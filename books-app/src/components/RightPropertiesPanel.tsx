@@ -85,6 +85,9 @@ interface RightPropertiesPanelProps {
   onSaveInfographicAsTemplate: (el: BookElement) => void;
   /** no longer used: the overflow box's "Shorten with ETB2B AI" is the panel's own "Edit with AI" (Phase 3) */
   onRequestAiTextFit?: (el: BookElement) => void;
+  /** "Edit myself": the frame's words typed on the page itself (BookCanvas); false when that cannot be (the panel's
+      own box below is used instead) */
+  onEditTextOnCanvas?: (elementId: string) => boolean;
 }
 
 type InspectorTab = 'properties' | 'styles' | 'swatches' | 'align' | 'links';
@@ -168,6 +171,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
   onOpenDimensionsModal,
   onOpenInfographicsModal,
   onSaveInfographicAsTemplate,
+  onEditTextOnCanvas,
 }) => {
   const [chosenPanelTab, setPanelTab] = useState<InspectorTab>('properties');
   // styles, swatches and align only change the design: a Content editor has Properties and Links
@@ -873,8 +877,10 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     setAi(IDLE_AI);
   };
 
+  /* "Edit myself": the words are typed on the page, looking as they print; the box below stays as a second way */
   const editMyself = () => {
     setEditMode('manual');
+    if (onEditTextOnCanvas?.(el.id)) return;
     window.requestAnimationFrame(() => {
       copyRef.current?.focus();
       copyRef.current?.scrollIntoView({ block: 'nearest' });

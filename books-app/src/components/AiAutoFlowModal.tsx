@@ -264,7 +264,7 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({
                   onChange={(e) => setImageMode(e.target.value as 'placeholders' | 'keep_photos')}
                   className="w-full bg-[#121214] border border-white/[0.08] rounded px-2 py-1 text-[11px] text-[#ECEAE4]"
                 >
-                  <option value="placeholders">Clean X-Cross Placeholders (with photo briefs)</option>
+                  <option value="placeholders">Empty Photo Frames (each photo brief in its tooltip)</option>
                   <option value="keep_photos">Keep Existing Template Photographs</option>
                 </select>
               </div>
@@ -476,7 +476,7 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({
                 {plan.imageUpdates.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[11px] uppercase tracking-wider text-[#8F8C84]">
-                      Labeled Image Placeholders ({imageMode === 'placeholders' ? 'Clean X-Cross Frames' : 'Keeping Existing Photos'})
+                      Photo Frames ({imageMode === 'placeholders' ? 'Left Empty, Named in Layers' : 'Keeping Existing Photos'})
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {plan.imageUpdates.map((img, i) => (

@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Crop, Hand, RotateCw } from 'lucide-react';
 import type {
   BookElement,
@@ -11,8 +11,10 @@ import type {
 } from '../types/bookstudio';
 import { formatMeasurement, getEffectivePageDimensions, mmToUnit } from '../engines/dimensionEngine';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
-import { measureTextOverflow, paragraphExtraMm, paragraphsForDrawing } from '../engines/textEngine';
+import { measureTextOverflow } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
+import { FRAME_TEXT_CLASS, frameTextBoxStyle, frameTextStyle, shownTextOf, textBlocksOf } from '../engines/frameText';
+import { framesAtPoint, nextFrameBehind } from '../engines/layerOrder';
 import {
   fadeBoxes,
   orderKeyOf,
@@ -25,35 +27,42 @@ import {
 } from '../engines/pageTurn';
 import type { ComponentDragKind } from './LeftSidebar';
 import { PageTurn, prefersReducedMotion, type ActiveTurn, type VisiblePage } from './PageTurn';
+import { TextFrameEditor } from './TextFrameEditor';
 
 const BASE_PX_PER_MM = 2.05; // crisp desktop viewing scale at 100% zoom
 
-/** a text frame's type size on screen */
-function fontPxOf(el: BookElement, pxPerMm: number): number {
-  return el.textStyle ? (el.textStyle.fontSizePt / 72) * 25.4 * pxPerMm : 12;
+/** the frames whose words are typed on the page (a page number frame's are its page's number) */
+const TEXT_EDIT_TYPES = new Set<BookElement['type']>(['text', 'header', 'footer', 'logo']);
+
+/** an empty photo frame's tooltip: its name (and the photo it is meant for), and what to do with it */
+function emptyFrameTip(el: BookElement): string {
+  const brief = el.image?.alt && el.image.alt !== 'Empty image frame' && el.image.alt !== el.name ? el.image.alt : '';
+  return `${[el.name || 'Photo frame', brief].filter(Boolean).join(' · ')}: drag a photograph here, or choose one in Properties`;
 }
 
 /* What a frame draws (its photo, shape, chart or words): shared by the editor's pages and the turning leaf (PageTurn),
    so a page in mid-turn is the page itself. `textEditor`, while a frame's words are being typed, takes the place of its
-   drawn words. */
-function FrameArt({
+   drawn words (the same style and blocks, engines/frameText.ts). `preview`: the page as it prints (Preview, the
+   turning leaf): an empty photo frame draws nothing. Exported for functions/lib/books-frames.test.js. */
+export function FrameArt({
   el,
   pageNumber,
   pxPerMm,
   textEditor,
+  preview = false,
 }: {
   el: BookElement;
   pageNumber: number;
   pxPerMm: number;
   textEditor?: React.ReactNode;
+  preview?: boolean;
 }) {
-  const fontPx = fontPxOf(el, pxPerMm);
   return (
     <>
-      {/* IMAGE FRAME */}
+      {/* IMAGE FRAME (see-through: a photo set to fit shows what is under it, as it prints) */}
       {el.type === 'image' && (
         <div
-          className="w-full h-full overflow-hidden relative bg-[#E5E1D8]"
+          className="w-full h-full overflow-hidden relative"
           style={{
             borderRadius: `${(el.image?.borderRadiusMm || 0) * pxPerMm}px`,
           }}
@@ -83,28 +92,22 @@ function FrameArt({
                   .join(' '),
               }}
             />
-            ) : (
-              <div className="w-full h-full relative flex flex-col items-center justify-center text-[#6B6760] text-[11px] border border-[#9E998F] bg-[#EAE6DD]/80">
-                <svg
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  className="absolute inset-0 w-full h-full pointer-events-none"
-                >
-                  <line x1="0" y1="0" x2="100" y2="100" stroke="#A6A096" strokeWidth="0.6" />
-                  <line x1="100" y1="0" x2="0" y2="100" stroke="#A6A096" strokeWidth="0.6" />
-                </svg>
-                <div className="relative z-10 bg-[#EAE6DD]/92 px-2 py-1 text-center max-w-[88%] rounded-[2px] border border-[#C9C3B8]/80">
-                  <div className="text-[11px] font-semibold tracking-wide uppercase text-[#4B4842] truncate">
-                    {el.name || 'Image Placeholder'}
-                  </div>
-                  <div className="text-[11px] text-[#736E65] truncate">
-                    {el.image?.alt && el.image.alt !== 'Empty image frame'
-                      ? el.image.alt
-                      : 'Drop photograph or select in Properties'}
-                  </div>
-                </div>
-              </div>
-            )}
+          ) : preview ? null : (
+            /* an empty photo frame, as InDesign draws one: a thin edge and a cross, no words and no fill (what is
+               under it shows, as it prints); its name is in the tooltip and the Layers panel. Preview, the turning
+               leaf, thumbnails and exports draw nothing. */
+            <div title={emptyFrameTip(el)} data-empty-photo-frame="" className="w-full h-full relative border border-[#9E998F]/80">
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full pointer-events-none"
+              >
+                <line x1="0" y1="0" x2="100" y2="100" stroke="#9E998F" strokeOpacity="0.8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                <line x1="100" y1="0" x2="0" y2="100" stroke="#9E998F" strokeOpacity="0.8" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              </svg>
+            </div>
+          )}
         </div>
       )}
 
@@ -158,62 +161,21 @@ function FrameArt({
         />
       )}
 
-      {/* TEXT / HEADER / FOOTER / PAGE NUMBER / LOGO */}
+      {/* TEXT / HEADER / FOOTER / PAGE NUMBER / LOGO: drawn and typed alike (engines/frameText.ts) */}
       {(el.type === 'text' ||
         el.type === 'header' ||
         el.type === 'footer' ||
         el.type === 'pageNumber' ||
         el.type === 'logo') &&
         el.textStyle && (
-          <div
-            className="w-full h-full overflow-hidden flex flex-col"
-            style={{
-              padding: `${(el.textStyle.insetMm || 0) * pxPerMm}px`,
-              justifyContent:
-                el.textStyle.verticalAlign === 'middle'
-                  ? 'center'
-                  : el.textStyle.verticalAlign === 'bottom'
-                    ? 'flex-end'
-                    : 'flex-start',
-            }}
-          >
+          <div style={frameTextBoxStyle(el.textStyle, pxPerMm)}>
             {textEditor ? (
               textEditor
             ) : (
-              <div
-                style={{
-                  fontFamily: `"${el.textStyle.fontFamily}", serif`,
-                  fontSize: `${fontPx}px`,
-                  fontWeight: el.textStyle.fontWeight,
-                  fontStyle: el.textStyle.fontStyle || 'normal',
-                  color: el.textStyle.color,
-                  lineHeight: el.textStyle.lineHeight,
-                  letterSpacing: `${el.textStyle.letterSpacingEm}em`,
-                  textAlign: el.textStyle.textAlign,
-                  textTransform: el.textStyle.textTransform || 'none',
-                  columnCount: el.textStyle.columns || 1,
-                  columnGap: `${(el.textStyle.columnGapMm || 5) * pxPerMm}px`,
-                  whiteSpace: 'pre-wrap',
-                  // the font's own widths at every zoom, as the fit is measured (no rounding to screen pixels)
-                  textRendering: 'geometricPrecision',
-                }}
-                className="w-full select-none pointer-events-none"
-              >
-                {(() => {
-                  const shown =
-                    el.type === 'pageNumber'
-                      ? (el.text || '{{page}}').replace('{{page}}', String(pageNumber).padStart(2, '0'))
-                      : el.text || '';
-                  /* paragraphs are an empty line apart; a Paragraph Gap wider than that line adds the
-                     difference above each paragraph (textEngine measures exactly this) */
-                  const extraMm = paragraphExtraMm(el.textStyle);
-                  if (!(extraMm > 0)) return shown;
-                  return paragraphsForDrawing(shown).map((para, pi) => (
-                    <div key={pi} style={pi ? { marginTop: `${extraMm * pxPerMm}px` } : undefined}>
-                      {para}
-                    </div>
-                  ));
-                })()}
+              <div className={`${FRAME_TEXT_CLASS} select-none pointer-events-none`} style={frameTextStyle(el, pxPerMm)}>
+                {textBlocksOf(shownTextOf(el, pageNumber)).map((para, pi) => (
+                  <div key={pi}>{para}</div>
+                ))}
               </div>
             )}
           </div>
@@ -224,7 +186,7 @@ function FrameArt({
 
 /* A page drawn clean, as in preview (no guides, rulers, outlines, handles or caption): the turning leaf's faces and
    the pages under it. Drawn once per turn (memoised); isolated, so a frame's own stacking order stays inside it. */
-const CleanPage = React.memo(function CleanPage({
+export const CleanPage = React.memo(function CleanPage({
   page,
   pageNumber,
   pxPerMm,
@@ -266,7 +228,7 @@ const CleanPage = React.memo(function CleanPage({
                 zIndex: el.zIndex,
               }}
             >
-              <FrameArt el={el} pageNumber={pageNumber} pxPerMm={pxPerMm} />
+              <FrameArt el={el} pageNumber={pageNumber} pxPerMm={pxPerMm} preview />
             </div>
           ))}
       </div>
@@ -301,6 +263,7 @@ interface BookCanvasProps {
     patch: Partial<BookElement>,
     commitHistory?: boolean
   ) => void;
+  onGestureEnd?: () => void;
   onDropComponent: (pageId: string, kind: ComponentDragKind, xMm: number, yMm: number) => void;
   onDropImageOnPage: (
     pageId: string,
@@ -320,6 +283,10 @@ interface BookCanvasProps {
   onToggleSnapGrid: () => void;
   onToggleSnapObjects: () => void;
   onExitPreview: () => void;
+  /** "Edit myself" (the Properties panel): the frame whose words to type on the page, once per new `seq` */
+  editTextRequest?: { elementId: string; seq: number } | null;
+  /** a right-click on a frame (it is selected first): the frame menu opens there (App.tsx, FrameContextMenu) */
+  onFrameContextMenu?: (at: { pageId: string; elementId: string; x: number; y: number }) => void;
 }
 
 interface SnapLine {
@@ -373,6 +340,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   onToggleSnapGrid,
   onToggleSnapObjects,
   onExitPreview,
+  onGestureEnd,
+  editTextRequest,
+  onFrameContextMenu,
 }) => {
   const pxPerMm = BASE_PX_PER_MM * zoom;
   // fit is measured with each frame's real font: once a font has loaded, every frame is measured again
@@ -493,6 +463,92 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   /* a locked frame stays put for a Designer; for a Content editor nothing moves anyway, so its words and photo can
      still be edited */
   const isFrozen = (el: BookElement) => el.locked && canDesign;
+
+  /* ---------- frames: typing on the page, the frame underneath, the frame menu (design team feedback, 30 Nov) ---------- */
+  /* the last press on a frame: where the caret goes when that press opens the frame's words (double-click, A, T) */
+  const lastPressRef = useRef<{ id: string; x: number; y: number; at: number } | null>(null);
+  const caretPointFor = (id: string) => {
+    const p = lastPressRef.current;
+    return p && p.id === id && Date.now() - p.at < 1500 ? { x: p.x, y: p.y } : null;
+  };
+  const endTyping = (id: string) => setEditingTextId((cur) => (cur === id ? null : cur));
+  /* typing stops when its frame is no longer on the pages shown, or for Preview */
+  useEffect(() => {
+    if (!editingTextId) return;
+    const shown = !previewMode && visiblePages.some((vp) => vp.page.elements.some((e) => e.id === editingTextId && !e.hidden));
+    if (!shown) setEditingTextId(null);
+  }, [editingTextId, previewMode, visiblePages]);
+  /* "Edit myself": the frame's words are typed on the page, the caret after the last word */
+  useEffect(() => {
+    if (!editTextRequest) return;
+    const el = visiblePages.flatMap((vp) => vp.page.elements).find((e) => e.id === editTextRequest.elementId);
+    if (!el || previewMode || el.hidden || !el.textStyle || !TEXT_EDIT_TYPES.has(el.type) || isFrozen(el)) return;
+    lastPressRef.current = null;
+    setCroppingImageId(null);
+    setEditingTextId(el.id);
+    // only a new request opens the words (not the pages being drawn again)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editTextRequest?.seq]);
+
+  /** a press on a frame: Cmd/Ctrl+click selects the frame underneath; the Type tool on a text frame places the caret;
+      anything else is the frame's own drag (startElementDrag) */
+  const pressFrame = (e: React.MouseEvent<HTMLDivElement>, page: BookPage, dim: PageDimensions, el: BookElement) => {
+    lastPressRef.current = { id: el.id, x: e.clientX, y: e.clientY, at: Date.now() };
+    if (!previewMode && e.button === 0 && (e.metaKey || e.ctrlKey) && !e.altKey && (activeTool === 'select' || activeTool === 'direct_select')) {
+      e.stopPropagation();
+      e.preventDefault();
+      // the point on the page, in millimetres (the page box turns with the canvas view about its centre)
+      const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+      const a = (-canvasViewRotation * Math.PI) / 180;
+      const dx = e.clientX - (box.left + box.width / 2);
+      const dy = e.clientY - (box.top + box.height / 2);
+      const xMm = (dx * Math.cos(a) - dy * Math.sin(a)) / pxPerMm + dim.widthMm / 2;
+      const yMm = (dx * Math.sin(a) + dy * Math.cos(a)) / pxPerMm + dim.heightMm / 2;
+      const hits = framesAtPoint(page.elements.filter((f) => !isFrozen(f)), xMm, yMm);
+      const next = nextFrameBehind(hits, selectedElementIds);
+      onSelectPage(page.id);
+      if (next) {
+        setEditingTextId(null);
+        setCroppingImageId(null);
+        onSelectElements(page.id, [next]);
+      }
+      return;
+    }
+    if (
+      !previewMode &&
+      e.button === 0 &&
+      activeTool === 'type' &&
+      canDesign &&
+      TEXT_EDIT_TYPES.has(el.type) &&
+      el.textStyle &&
+      !isFrozen(el) &&
+      editingTextId !== el.id
+    ) {
+      // the Type tool on a text frame types into it, where it was clicked (it never draws a new frame over it)
+      e.stopPropagation();
+      e.preventDefault();
+      onSelectPage(page.id);
+      onSelectElements(page.id, [el.id]);
+      setCroppingImageId(null);
+      setEditingTextId(el.id);
+      return;
+    }
+    startElementDrag(e, page, dim, el);
+  };
+
+  /** a right-click on a frame: it is selected (unless it already is) and the frame menu opens */
+  const openFrameMenu = (e: React.MouseEvent, page: BookPage, el: BookElement) => {
+    if (previewMode || !onFrameContextMenu) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onSelectPage(page.id);
+    if (!selectedElementIds.includes(el.id)) {
+      setEditingTextId(null);
+      onSelectElements(page.id, [el.id]);
+    }
+    onFrameContextMenu({ pageId: page.id, elementId: el.id, x: e.clientX, y: e.clientY });
+  };
+  /* ---------- end of frames ---------- */
 
   const handleViewportMouseDown = (e: React.MouseEvent) => {
     if (activeTool === 'zoom' && !previewMode) {
@@ -1138,8 +1194,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     )
                   )}
 
-                {/* Clipped Page Content Layer */}
-                <div className="absolute inset-0 overflow-hidden">
+                {/* Clipped Page Content Layer: its own stacking (each frame keeps its layer, always; the selection is
+                    drawn above it) and clipped, never scrolled (the caret of words past the page's edge moves nothing) */}
+                <div className="absolute inset-0 overflow-clip isolate">
                   {[...page.elements]
                     .filter((e) => !e.hidden)
                     .sort((a, b) => a.zIndex - b.zIndex)
@@ -1149,12 +1206,12 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                       const isCropping = croppingImageId === el.id;
                       const ov = el.type === 'text' ? measureTextOverflow(el) : null;
 
-                      const fontPx = fontPxOf(el, pxPerMm);
-
                       return (
                         <div
                           key={el.id}
-                          onMouseDown={(e) => startElementDrag(e, page, dim, el)}
+                          data-frame-id={el.id}
+                          onMouseDown={(e) => pressFrame(e, page, dim, el)}
+                          onContextMenu={(e) => openFrameMenu(e, page, el)}
                           onDoubleClick={(e) => {
                             if (previewMode || isFrozen(el)) return;
                             e.stopPropagation();
@@ -1197,16 +1254,17 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             height: `${el.heightMm * pxPerMm}px`,
                             transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
                             opacity: el.opacity ?? 1,
-                            zIndex: isSelected ? 30 : el.zIndex,
+                            // a frame is drawn at its own layer, selected or not (the selection is drawn above all)
+                            zIndex: el.zIndex,
                           }}
                           data-overflow={!previewMode && ov?.isOverflowing ? 'true' : undefined}
                           className={`absolute group ${
                             previewMode
                               ? ''
                               : isCropping
-                                ? 'cursor-move ring-2 ring-[#C6A26B]'
+                                ? 'cursor-move'
                                 : isSelected
-                                  ? 'ring-1 ring-[#C6A26B]'
+                                  ? ''
                                   : 'hover:ring-1 hover:ring-[#56A8D8]/60'
                           } ${
                             /* text that does not fit: a clear red outline on the frame, for both roles (editor only:
@@ -1219,43 +1277,29 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             pageNumber={pageNumber}
                             pxPerMm={pxPerMm}
                             textEditor={
-                              isEditingText && el.textStyle ? (
-                                <textarea
-                                  autoFocus
-                                  value={el.text || ''}
-                                  onMouseDown={(e) => e.stopPropagation()}
-                                  onChange={(e) =>
+                              isEditingText && el.textStyle && !previewMode ? (
+                                <TextFrameEditor
+                                  el={el}
+                                  pxPerMm={pxPerMm}
+                                  text={el.text || ''}
+                                  caretPoint={caretPointFor(el.id)}
+                                  onChange={(next) =>
                                     onUpdateElement(
                                       page.id,
                                       el.id,
                                       // the master link is the design's: a Content editor's edit changes the words only
                                       canDesign
-                                        ? {
-                                            text: e.target.value,
-                                            overriddenFromMaster: el.masterElementId
-                                              ? true
-                                              : el.overriddenFromMaster,
-                                          }
-                                        : { text: e.target.value },
+                                        ? { text: next, overriddenFromMaster: el.masterElementId ? true : el.overriddenFromMaster }
+                                        : { text: next },
                                       false
                                     )
                                   }
-                                  onBlur={() => setEditingTextId(null)}
-                                  style={{
-                                    fontFamily: `"${el.textStyle.fontFamily}", serif`,
-                                    fontSize: `${fontPx}px`,
-                                    fontWeight: el.textStyle.fontWeight,
-                                    fontStyle: el.textStyle.fontStyle || 'normal',
-                                    color: el.textStyle.color,
-                                    lineHeight: el.textStyle.lineHeight,
-                                    letterSpacing: `${el.textStyle.letterSpacingEm}em`,
-                                    textAlign: el.textStyle.textAlign,
-                                    textTransform: el.textStyle.textTransform || 'none',
-                                  }}
-                                  className="w-full h-full bg-transparent resize-none focus:outline-none"
+                                  onGestureEnd={onGestureEnd}
+                                  onExit={() => endTyping(el.id)}
                                 />
                               ) : undefined
                             }
+                            preview={previewMode}
                           />
 
                           {/* OVERFLOW WARNING INDICATOR (Never shown in Preview or Exports) */}
@@ -1267,35 +1311,6 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                               <AlertTriangle className="w-2.5 h-2.5" />
                               <span>+{ov.overflowWords} words don't fit</span>
                             </div>
-                          )}
-
-                          {/* RESIZE & ROTATE HANDLES */}
-                          {isSelected && canDesign && !el.locked && !isEditingText && !isCropping && (
-                            <>
-                              {(
-                                [
-                                  ['nw', '-top-1 -left-1 cursor-nwse-resize'],
-                                  ['n', '-top-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
-                                  ['ne', '-top-1 -right-1 cursor-nesw-resize'],
-                                  ['e', 'top-1/2 -right-1 -translate-y-1/2 cursor-ew-resize'],
-                                  ['se', '-bottom-1 -right-1 cursor-nwse-resize'],
-                                  ['s', '-bottom-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
-                                  ['sw', '-bottom-1 -left-1 cursor-nesw-resize'],
-                                  ['w', 'top-1/2 -left-1 -translate-y-1/2 cursor-ew-resize'],
-                                ] as const
-                              ).map(([h, cls]) => (
-                                <div
-                                  key={h}
-                                  onMouseDown={(e) => startResize(e, page, el, h)}
-                                  className={`absolute w-2 h-2 bg-white border border-[#C6A26B] z-40 ${cls}`}
-                                />
-                              ))}
-                              <div
-                                onMouseDown={(e) => startRotate(e, page, el)}
-                                title="Drag to rotate element (Shift snaps 15°)"
-                                className="absolute -top-5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#18181B] border border-[#C6A26B] cursor-grab z-40"
-                              />
-                            </>
                           )}
                         </div>
                       );
@@ -1322,6 +1337,62 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* SELECTION: the outline and handles of the selected frames, drawn above every frame (selecting a
+                    frame never changes the order frames are drawn in); only the handles take the pointer */}
+                {!previewMode && (
+                  <div className="absolute inset-0 pointer-events-none z-30" data-selection-overlay="">
+                    {page.elements
+                      .filter((el) => !el.hidden && (selectedElementIds.includes(el.id) || croppingImageId === el.id))
+                      .map((el) => {
+                        const isSelected = selectedElementIds.includes(el.id);
+                        const isEditingText = editingTextId === el.id;
+                        const isCropping = croppingImageId === el.id;
+                        return (
+                          <div
+                            key={el.id}
+                            className={`absolute ${isCropping ? 'ring-2' : 'ring-1'} ring-[#C6A26B]`}
+                            style={{
+                              left: `${el.xMm * pxPerMm}px`,
+                              top: `${el.yMm * pxPerMm}px`,
+                              width: `${el.widthMm * pxPerMm}px`,
+                              height: `${el.heightMm * pxPerMm}px`,
+                              transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+                            }}
+                          >
+                            {/* RESIZE & ROTATE HANDLES */}
+                            {isSelected && canDesign && !el.locked && !isEditingText && !isCropping && (
+                              <>
+                                {(
+                                  [
+                                    ['nw', '-top-1 -left-1 cursor-nwse-resize'],
+                                    ['n', '-top-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
+                                    ['ne', '-top-1 -right-1 cursor-nesw-resize'],
+                                    ['e', 'top-1/2 -right-1 -translate-y-1/2 cursor-ew-resize'],
+                                    ['se', '-bottom-1 -right-1 cursor-nwse-resize'],
+                                    ['s', '-bottom-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
+                                    ['sw', '-bottom-1 -left-1 cursor-nesw-resize'],
+                                    ['w', 'top-1/2 -left-1 -translate-y-1/2 cursor-ew-resize'],
+                                  ] as const
+                                ).map(([h, cls]) => (
+                                  <div
+                                    key={h}
+                                    onMouseDown={(e) => startResize(e, page, el, h)}
+                                    className={`absolute w-2 h-2 bg-white border border-[#C6A26B] pointer-events-auto ${cls}`}
+                                  />
+                                ))}
+                                <div
+                                  onMouseDown={(e) => startRotate(e, page, el)}
+                                  title="Drag to rotate element (Shift snaps 15°)"
+                                  className="absolute -top-5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#18181B] border border-[#C6A26B] cursor-grab pointer-events-auto"
+                                />
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                )}
 
                 {/* Page Footer Caption below trim (Editor Only) */}
                 {!previewMode && (

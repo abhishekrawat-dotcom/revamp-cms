@@ -78,6 +78,19 @@
   );
 }
 
+/* A text frame's words, drawn and typed alike (engines/frameText.ts): one block per paragraph. Every paragraph after
+   the first opens with the empty line that separates paragraphs in the words (drawn here, never a character the caret
+   stops on) and the Paragraph Gap beyond it. [data-lead-inline]: while typing, words straight in the editor (after
+   everything was deleted) are the first paragraph, so every block after them is a paragraph too. */
+.bs-frame-text > div + div,
+.bs-frame-text[data-lead-inline] > div {
+  margin-top: var(--bs-para-gap, 0px);
+}
+.bs-frame-text > div + div::before,
+.bs-frame-text[data-lead-inline] > div::before {
+  content: "\A";
+}
+
 /* Turning the pages (components/PageTurn.tsx). With reduced motion nothing ever rotates or slides: BookCanvas
    cross-fades in 120 ms instead, and this guard hides a turning leaf should the setting change mid-turn. */
 @media (prefers-reduced-motion: reduce) {

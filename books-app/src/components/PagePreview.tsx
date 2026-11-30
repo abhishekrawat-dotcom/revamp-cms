@@ -1,13 +1,12 @@
 import React from 'react';
 import type { BookElement, BookPage, BookTemplate } from '../types/bookstudio';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
+import { FRAME_TEXT_CLASS, frameTextBoxStyle, frameTextStyle, shownTextOf, textBlocksOf } from '../engines/frameText';
 
 /* A page drawn as the editor's preview draws it (photos with their crop, text with its styles, live charts): the
    template library's cards, its full preview and My Templates all use it. */
 
 /* ---------- page previews ---------- */
-
-const PT_TO_MM = 25.4 / 72;
 
 /** an infographic's SVG, sized to fill its frame */
 function fittedInfographicSvg(el: BookElement): string {
@@ -31,18 +30,8 @@ function PreviewElement({ el, pxPerMm, pageNumber }: { el: BookElement; pxPerMm:
   };
   if (el.type === 'image') {
     const im = el.image;
-    if (!im?.src) {
-      /* an empty frame: the tint behind it shows, as it prints; its name only when the page is large enough to read */
-      return (
-        <div style={{ ...box, outline: '1px dashed rgba(0,0,0,0.18)', outlineOffset: -1 }}>
-          {pxPerMm >= 1.2 && (
-            <div className="w-full h-full flex items-center justify-center px-2 text-center text-[11px] leading-snug text-black/45">
-              {el.name}
-            </div>
-          )}
-        </div>
-      );
-    }
+    /* an empty photo frame draws nothing, as it prints (the tint under it shows); its name is in the Layers panel */
+    if (!im?.src) return null;
     const filter = [
       im.brightness !== undefined && im.brightness !== 100 ? `brightness(${im.brightness}%)` : '',
       im.contrast !== undefined && im.contrast !== 100 ? `contrast(${im.contrast}%)` : '',
@@ -104,36 +93,13 @@ function PreviewElement({ el, pxPerMm, pageNumber }: { el: BookElement; pxPerMm:
     return <div style={box} dangerouslySetInnerHTML={{ __html: fittedInfographicSvg(el) }} />;
   }
   if (el.textStyle && (el.type === 'text' || el.type === 'header' || el.type === 'footer' || el.type === 'pageNumber' || el.type === 'logo')) {
-    const ts = el.textStyle;
+    /* the page's own way of drawing words (engines/frameText.ts): the same blocks, paragraph gaps and wrapping */
     return (
-      <div
-        style={{
-          ...box,
-          display: 'flex',
-          flexDirection: 'column',
-          padding: (ts.insetMm || 0) * pxPerMm,
-          justifyContent: ts.verticalAlign === 'middle' ? 'center' : ts.verticalAlign === 'bottom' ? 'flex-end' : 'flex-start',
-        }}
-      >
-        <div
-          style={{
-            fontFamily: `"${ts.fontFamily}", serif`,
-            fontSize: ts.fontSizePt * PT_TO_MM * pxPerMm,
-            fontWeight: ts.fontWeight,
-            fontStyle: ts.fontStyle || 'normal',
-            color: ts.color,
-            lineHeight: ts.lineHeight,
-            letterSpacing: `${ts.letterSpacingEm}em`,
-            textAlign: ts.textAlign,
-            textTransform: ts.textTransform || 'none',
-            columnCount: ts.columns || 1,
-            columnGap: (ts.columnGapMm || 5) * pxPerMm,
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {el.type === 'pageNumber'
-            ? (el.text || '{{page}}').replace('{{page}}', String(pageNumber).padStart(2, '0'))
-            : el.text || ''}
+      <div style={{ ...frameTextBoxStyle(el.textStyle, pxPerMm), ...box }}>
+        <div className={FRAME_TEXT_CLASS} style={frameTextStyle(el, pxPerMm)}>
+          {textBlocksOf(shownTextOf(el, pageNumber)).map((para, pi) => (
+            <div key={pi}>{para}</div>
+          ))}
         </div>
       </div>
     );

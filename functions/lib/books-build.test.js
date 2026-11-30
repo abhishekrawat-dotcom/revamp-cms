@@ -137,7 +137,7 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
     rules.designChanges(book, edited).length === 0 && rules.designChanges(book, added).length === 0 &&
     rules.designChanges(book, dragged).length === 1 && rules.designChanges(book, marked).length === 1 &&
     /elements: sourcePage\.elements\.filter\(keep\)\.map/.test(APPX) && /pagesCopy\.splice\(pIdx \+ 1, 0, nextPage\);/.test(APPX) && /const page = pageFromLayout\(activeProject, choiceId, \{/.test(APPX) &&
-    /commitProjectUpdate\(\(proj\) => insertPagesAfter\(proj, activePage\.id, made\)\)/.test(APPX) && /: \{ text: e\.target\.value \},/.test(CANVAS),
+    /commitProjectUpdate\(\(proj\) => insertPagesAfter\(proj, activePage\.id, made\)\)/.test(APPX) && /: \{ text: next \},/.test(CANVAS),
     { edited: rules.designChanges(book, edited), added: rules.designChanges(book, added), dragged: rules.designChanges(book, dragged), marked: rules.designChanges(book, marked) });
   var b2 = Object.assign({}, book, { updatedAt: '1' }), m2 = Object.assign({}, edited, { updatedAt: '2' }), t2 = Object.assign({}, book, { updatedAt: '3', name: 'Theirs' });
   var mg = rules.mergeBooks(b2, m2, t2);

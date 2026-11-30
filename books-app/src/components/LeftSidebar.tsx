@@ -86,6 +86,8 @@ interface LeftSidebarProps {
   onDeleteElements: (pageId: string, ids: string[]) => void;
   onDuplicateElements: (pageId: string, ids: string[]) => void;
   onReorderLayer: (pageId: string, elementId: string, direction: 'up' | 'down') => void;
+  /** a layer dragged in front of (above) or behind (below) another (top of the list = front) */
+  onMoveLayer: (pageId: string, elementId: string, targetId: string, place: 'above' | 'below') => void;
   onGroupSelected: () => void;
   onUngroupSelected: () => void;
   onSaveSelectedAsComponent: () => void;
@@ -216,6 +218,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onDeleteElements,
   onDuplicateElements,
   onReorderLayer,
+  onMoveLayer,
   onGroupSelected,
   onUngroupSelected,
   onSaveSelectedAsComponent,
@@ -243,6 +246,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const [newMasterName, setNewMasterName] = useState('');
   const [newChapterTitle, setNewChapterTitle] = useState('');
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
+  /* dragging a layer to a new place in the order: the layer dragged, and the line it would land on */
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [layerDrop, setLayerDrop] = useState<{ id: string; place: 'above' | 'below' } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const assetCategories = useMemo(() => {
@@ -525,12 +531,54 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               )}
             </div>
 
-            <div className="space-y-1">
+            {/* the order is the design: a Designer drags a layer to a new place (top = front); a Content editor is told why not */}
+            {canDesign ? (
+              <p className="text-[11px] text-[#7F7C75]">Drag a layer to change the order: the top one is in front.</p>
+            ) : (
+              <p className="text-[11px] text-[#7F7C75]">Layer order is part of the design: a Designer changes it.</p>
+            )}
+
+            <div className="space-y-1" onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setLayerDrop(null);
+            }}>
               {sortedLayers.map((el) => {
                 const isSelected = selectedElementIds.includes(el.id);
+                const dropHere = layerDrop && layerDrop.id === el.id && dragLayerId !== el.id ? layerDrop.place : null;
                 return (
                   <div
                     key={el.id}
+                    draggable={canDesign && editingLayerId !== el.id}
+                    onDragStart={(e) => {
+                      if (!canDesign) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('application/x-bookstudio-layer', el.id);
+                      setDragLayerId(el.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragLayerId || !e.dataTransfer.types.includes('application/x-bookstudio-layer')) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const place = e.clientY < r.top + r.height / 2 ? 'above' : 'below';
+                      if (!layerDrop || layerDrop.id !== el.id || layerDrop.place !== place) setLayerDrop({ id: el.id, place });
+                    }}
+                    onDrop={(e) => {
+                      const id = e.dataTransfer.getData('application/x-bookstudio-layer') || dragLayerId;
+                      if (!id) return;
+                      e.preventDefault();
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const place = e.clientY < r.top + r.height / 2 ? 'above' : 'below';
+                      setLayerDrop(null);
+                      setDragLayerId(null);
+                      if (id !== el.id) onMoveLayer(activePage.id, id, el.id, place);
+                    }}
+                    onDragEnd={() => {
+                      setDragLayerId(null);
+                      setLayerDrop(null);
+                    }}
                     onClick={(e) => {
                       if (e.shiftKey) {
                         onSelectElements(
@@ -542,12 +590,21 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         onSelectElements([el.id]);
                       }
                     }}
-                    className={`group px-2 py-1.5 rounded border flex items-center gap-1.5 text-[11px] cursor-pointer transition-colors ${
+                    className={`group relative px-2 py-1.5 rounded border flex items-center gap-1.5 text-[11px] cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-[#2A2824] border-[#C6A26B]/60 text-[#F4F1EA]'
                         : 'bg-[#1D1D21] border-transparent hover:border-white/[0.08] text-[#C8C5BC]'
-                    }`}
+                    } ${dragLayerId === el.id ? 'opacity-50' : ''}`}
                   >
+                    {/* where the dragged layer lands: a clear line above or below this one */}
+                    {dropHere && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute left-0 right-0 h-0.5 bg-[#C6A26B] rounded-full pointer-events-none ${
+                          dropHere === 'above' ? '-top-[3px]' : '-bottom-[3px]'
+                        }`}
+                      />
+                    )}
                     <span className="text-[11px] font-mono-tabular text-[#8F8C84] w-4 shrink-0 uppercase">
                       {el.type.slice(0, 2)}
                     </span>
