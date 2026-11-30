@@ -136,7 +136,7 @@ check('8.8 the cross-fade draws the old pages where they were (both spreads cent
 
 /* ---------- 9 source checks ---------- */
 function src(rel) { return fs.readFileSync(path.join(APP, 'src', rel), 'utf8'); }
-var CANVAS = src('components/BookCanvas.tsx'), TURN = src('components/PageTurn.tsx'), CSS = src('index.css'), ENG = src('engines/pageTurn.ts');
+var CANVAS = src('components/BookCanvas.tsx'), FT = src('engines/frameText.ts'), TURN = src('components/PageTurn.tsx'), CSS = src('index.css'), ENG = src('engines/pageTurn.ts');
 check('9.1 reduced motion: the system setting is read as a turn starts, and the stylesheet hides a turning leaf under it',
   /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/.test(TURN) && /prefersReducedMotion\(\)/.test(CANVAS) &&
   /@media \(prefers-reduced-motion: reduce\) \{\s*\.book-turn-3d \{\s*display: none !important;/.test(CSS) && /className="book-turn book-turn-3d"/.test(TURN));
@@ -155,7 +155,7 @@ check('9.6 a new turn replaces the running one (keyed by its id) and every anima
   /key=\{turn\.id\}/.test(CANVAS) && /a\.cancel\(\);/.test(TURN) && /window\.clearTimeout\(safety\);/.test(TURN) && /setTurn\(\(t\) => \(t && t\.id === id \? null : t\)\)/.test(CANVAS));
 check('9.7 a zoom ends a running turn at once (its sizes were planned at the old zoom)', /turnPxRef\.current = pxPerMm;\s*setTurn\(null\);/.test(CANVAS));
 check('9.8 the leaf\'s pages are drawn clean (CleanPage: no guides, outlines, handles or caption), with the editor\'s own frame drawing (FrameArt)',
-  /const CleanPage = React\.memo\(function CleanPage\(/.test(CANVAS) && /<FrameArt el=\{el\} pageNumber=\{pageNumber\} pxPerMm=\{pxPerMm\} \/>/.test(CANVAS) &&
+  /const CleanPage = React\.memo\(function CleanPage\(/.test(CANVAS) && /<FrameArt el=\{el\} pageNumber=\{pageNumber\} pxPerMm=\{pxPerMm\} preview \/>/.test(CANVAS) &&
   (function () { var m = CANVAS.match(/const CleanPage = React\.memo\(function CleanPage\([\s\S]*?\n\}\);/); return !!m && !/showGuides|selectedElementIds|isOverflowing|previewMode|Page \{pageNumber\}/.test(m[0]); })() &&
   /<FrameArt\s+el=\{el\}\s+pageNumber=\{pageNumber\}\s+pxPerMm=\{pxPerMm\}\s+textEditor=\{/.test(CANVAS));
 check('9.9 the page the leaf lands on is hidden with opacity (still the page a click reaches), never visibility or display',
@@ -170,8 +170,8 @@ check('9.12 exports draw the book, not the screen: they import no component and 
   !/PageTurn|book-turn|pageTurn/.test(EXP) && !/from '\.\.\/components\//.test(EXP) && !/querySelector|getElementById|getElementsBy/.test(EXP) &&
   /export async function renderPageToCanvas\(\s*page: BookPage,/.test(EXP));
 check('9.13 the canvas\'s shared drawing kept its rules (text measured as drawn, the overflow outline editor-only)',
-  /paragraphsForDrawing\(shown\)/.test(CANVAS) && /textRendering: 'geometricPrecision'/.test(CANVAS) &&
-  /!previewMode && ov\?\.isOverflowing \? 'outline-2 outline-dashed outline-offset-1 outline-\[#D94F3D\]' : ''/.test(CANVAS) && /: \{ text: e\.target\.value \},/.test(CANVAS));
+  /paragraphsForDrawing\(shown\)/.test(FT) && /textRendering: 'geometricPrecision'/.test(FT) && /textBlocksOf\(shownTextOf\(el, pageNumber\)\)/.test(CANVAS) &&
+  /!previewMode && ov\?\.isOverflowing \? 'outline-2 outline-dashed outline-offset-1 outline-\[#D94F3D\]' : ''/.test(CANVAS) && /: \{ text: next \},/.test(CANVAS));
 
 /* Preview moves between spreads (combined QA, 30 Nov 2026: it had no way to, so Preview could never turn a page) */
 var APPSRC = fs.readFileSync(path.join(APP, 'src', 'App.tsx'), 'utf8');

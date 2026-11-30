@@ -34,6 +34,7 @@ import type { AlignAction, BookElement, BookProject, InDesignTool } from '../typ
 import { formatNumericValue, unitToMm } from '../engines/dimensionEngine';
 import { GOOGLE_FONTS_CATALOG, loadGoogleFont } from '../engines/fontEngine';
 import { parseZoomPercent, ZOOM_SHORTCUTS, zoomPercentLabel } from '../engines/zoom';
+import { ARRANGE_ITEMS, LAYER_ORDER_REASON, type ArrangeAction } from '../engines/layerOrder';
 
 export interface InDesignControlBarProps {
   project: BookProject;
@@ -86,6 +87,8 @@ export interface InDesignControlBarProps {
   onDeleteSelected: () => void;
   onGroupSelected: () => void;
   onUngroupSelected: () => void;
+  /** Object › Arrange (Bring to Front, Bring Forward, Send Backward, Send to Back) on the selected frames */
+  onArrange: (action: ArrangeAction) => void;
   onAlignElements: (action: AlignAction) => void;
   onUpdateElement: (pageId: string, elementId: string, patch: Partial<BookElement>) => void;
   onOpenModal: (
@@ -176,6 +179,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   onDeleteSelected,
   onGroupSelected,
   onUngroupSelected,
+  onArrange,
   onAlignElements,
   onUpdateElement,
   onOpenModal,
@@ -207,7 +211,11 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   /* items marked design: true change the book's design: a Content editor is not offered them */
   const allMenus: Record<
     MenuKey,
-    { label: string; items: Array<{ label: string; shortcut?: string; divider?: boolean; disabled?: boolean; design?: boolean; checked?: boolean; action?: () => void }> }
+    {
+      label: string;
+      /* note: a line of explanation, not a command; checked: a ticked switch */
+      items: Array<{ label: string; shortcut?: string; divider?: boolean; disabled?: boolean; design?: boolean; checked?: boolean; note?: boolean; action?: () => void }>;
+    }
   > = {
     file: {
       label: 'File',
@@ -266,6 +274,15 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
     object: {
       label: 'Object',
       items: [
+        /* Arrange: a Content editor sees it switched off, with the reason (the layer order is the design) */
+        ...ARRANGE_ITEMS.map((a) => ({
+          label: a.label,
+          shortcut: a.shortcut,
+          disabled: !canDesign || selectedCount === 0,
+          action: () => onArrange(a.action),
+        })),
+        ...(canDesign ? [] : [{ label: LAYER_ORDER_REASON, note: true }]),
+        { label: '', divider: true, design: true },
         { label: 'Group Selected Frames', disabled: selectedCount < 2, design: true, action: onGroupSelected },
         { label: 'Ungroup Selected', disabled: selectedCount === 0, design: true, action: onUngroupSelected },
         { label: '', divider: true, design: true },
@@ -361,6 +378,10 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
                       {m.items.map((item, idx) =>
                         item.divider ? (
                           <div key={idx} className="my-1 border-t border-white/[0.08]" />
+                        ) : item.note ? (
+                          <p key={idx} className="px-3 py-1.5 text-[11px] leading-snug text-[#A19E95]">
+                            {item.label}
+                          </p>
                         ) : (
                           <button
                             key={idx}

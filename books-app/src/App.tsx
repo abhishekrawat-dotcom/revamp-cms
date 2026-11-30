@@ -126,6 +126,8 @@ import { MergeConflictsModal, type MergeDialogState } from './components/MergeCo
 import { EditorialDashboard } from './components/EditorialDashboard';
 import { NewPageLayoutPicker } from './components/NewPageLayoutPicker';
 import { SaveTemplateDialog, type SaveTemplateForm } from './components/SaveTemplateDialog';
+import { FrameContextMenu, type FrameMenuAction } from './components/FrameContextMenu';
+import { arrangeFrames, arrangeShortcutOf, LAYER_ORDER_REASON, moveFrameTo, type ArrangeAction } from './engines/layerOrder';
 
 type ActiveModal =
   | null
@@ -658,6 +660,10 @@ export default function App() {
   /* "Add page" (1) and "Insert spread" (2) first ask which of the book's layouts the new page is made from */
   const [pagePicker, setPagePicker] = useState<{ count: 1 | 2 } | null>(null);
   const [aiInitialPrompt, setAiInitialPrompt] = useState('');
+  /* the frame menu a right-click on a frame opens (FrameContextMenu), and "Edit myself" asking the canvas to type a
+     frame's words on the page (a new seq each time) */
+  const [frameMenu, setFrameMenu] = useState<{ pageId: string; elementId: string; x: number; y: number } | null>(null);
+  const [canvasTextRequest, setCanvasTextRequest] = useState<{ elementId: string; seq: number } | null>(null);
 
   // Save & History stacks
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved'>('saved');
@@ -1555,25 +1561,34 @@ export default function App() {
     [commitProjectUpdate]
   );
 
-  const handleReorderLayer = (pageId: string, elementId: string, direction: 'up' | 'down') => {
+  /* ---------- layer order (design team feedback, 30 Nov 2026: frames overlap freely and their layers reorder) ----------
+     Arrange (the Object menu, the frame's right-click menu, Cmd/Ctrl+[ and ]), the Layers panel's arrows and its drag:
+     each is one undo step; the page's layers are numbered 1..N again; a group's frames move as one
+     (engines/layerOrder.ts). The order is the design: a Content editor is told so (the server refuses it too). */
+  const commitLayerOrder = (pageId: string, reorder: (elements: BookElement[]) => BookElement[] | null) => {
+    if (!requireDesigner(LAYER_ORDER_REASON)) return;
+    const page = activeProject.pages.find((p) => p.id === pageId);
+    // already in that order: no change and no undo step
+    if (!page || !reorder(page.elements)) return;
     commitProjectUpdate((proj) => ({
       ...proj,
-      pages: proj.pages.map((p) => {
-        if (p.id !== pageId) return p;
-        const sorted = [...p.elements].sort((a, b) => a.zIndex - b.zIndex);
-        const idx = sorted.findIndex((e) => e.id === elementId);
-        if (idx < 0) return p;
-        const targetIdx = direction === 'up' ? Math.min(sorted.length - 1, idx + 1) : Math.max(0, idx - 1);
-        if (targetIdx === idx) return p;
-        const [moved] = sorted.splice(idx, 1);
-        sorted.splice(targetIdx, 0, moved);
-        return {
-          ...p,
-          elements: sorted.map((el, i) => ({ ...el, zIndex: i + 1 })),
-        };
-      }),
+      pages: proj.pages.map((p) => (p.id === pageId ? { ...p, elements: reorder(p.elements) || p.elements } : p)),
     }));
   };
+
+  /** Bring to Front, Bring Forward, Send Backward, Send to Back: the selected frames (or `ids`) on the page shown */
+  const handleArrange = (action: ArrangeAction, ids: string[] = selectedElementIds) => {
+    if (ids.length === 0) return;
+    commitLayerOrder(activePage.id, (els) => arrangeFrames(els, ids, action));
+  };
+
+  /** the Layers panel's arrows: one step forward (up) or backward (down) */
+  const handleReorderLayer = (pageId: string, elementId: string, direction: 'up' | 'down') =>
+    commitLayerOrder(pageId, (els) => arrangeFrames(els, [elementId], direction === 'up' ? 'forward' : 'backward'));
+
+  /** the Layers panel's drag: a layer put in front of (above) or behind (below) another */
+  const handleMoveLayer = (pageId: string, elementId: string, targetId: string, place: 'above' | 'below') =>
+    commitLayerOrder(pageId, (els) => moveFrameTo(els, elementId, targetId, place));
 
   const handleGroupSelected = () => {
     if (selectedElementIds.length < 2) return;
@@ -1608,6 +1623,45 @@ export default function App() {
             }
       ),
     }));
+  };
+
+  /** "Edit myself" and the frame menu's "Edit text on the page": the frame's words typed on the page, when it can be
+      (a text frame shown and not locked for a Designer); false leaves the Properties panel's own box to it */
+  const editTextOnCanvas = (elementId: string): boolean => {
+    const el = activePage.elements.find((e) => e.id === elementId);
+    if (!el || previewMode || el.hidden || !el.textStyle || !['text', 'header', 'footer', 'logo'].includes(el.type)) return false;
+    if (el.locked && canDesign) return false;
+    setCanvasTextRequest((r) => ({ elementId, seq: (r?.seq || 0) + 1 }));
+    return true;
+  };
+
+  /** what the frame menu does, on the frames it was opened for */
+  const handleFrameMenu = (action: FrameMenuAction, pageId: string, ids: string[]) => {
+    const setOn = (patch: Partial<BookElement>) =>
+      commitProjectUpdate((proj) => ({
+        ...proj,
+        pages: proj.pages.map((p) =>
+          p.id !== pageId ? p : { ...p, elements: p.elements.map((el) => (ids.includes(el.id) ? { ...el, ...patch } : el)) }
+        ),
+      }));
+    if (action === 'edit_text') {
+      editTextOnCanvas(ids[0]);
+      return;
+    }
+    if (action === 'front' || action === 'forward' || action === 'backward' || action === 'back') {
+      commitLayerOrder(pageId, (els) => arrangeFrames(els, ids, action));
+      return;
+    }
+    if (!requireDesigner('Frames are part of the design: a Designer duplicates, deletes, locks, hides and groups them.')) return;
+    if (action === 'duplicate') handleDuplicateElements(pageId, ids);
+    else if (action === 'delete') handleDeleteElements(pageId, ids);
+    else if (action === 'lock') setOn({ locked: true });
+    else if (action === 'unlock') setOn({ locked: false });
+    else if (action === 'hide') {
+      setOn({ hidden: true });
+      setSelectedElementIds([]);
+    } else if (action === 'group') handleGroupSelected();
+    else if (action === 'ungroup') handleUngroupSelected();
   };
 
   const handleAddComponent = (
@@ -2448,6 +2502,29 @@ export default function App() {
     };
   }, [view, activeModal, mergeDialog, pagePicker]);
   /* ---------- end of canvas keys ---------- */
+  /* ---------- Arrange keys (design team feedback, 30 Nov 2026), on the selected frames: Bring to Front Shift+Cmd/Ctrl+],
+     Bring Forward Cmd/Ctrl+], Send Backward Cmd/Ctrl+[, Send to Back Shift+Cmd/Ctrl+[ (never while typing) ---------- */
+  const arrangeRef = useRef(handleArrange);
+  arrangeRef.current = handleArrange;
+  useEffect(() => {
+    if (view !== 'studio' || activeModal !== null || mergeDialog !== null || pagePicker !== null) return;
+    const onArrangeKey = (e: KeyboardEvent) => {
+      const action = arrangeShortcutOf(e);
+      if (!action) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      // Cmd+[ and Cmd+] are also the browser's Back and Forward
+      e.preventDefault();
+      arrangeRef.current(action);
+    };
+    window.addEventListener('keydown', onArrangeKey);
+    return () => window.removeEventListener('keydown', onArrangeKey);
+  }, [view, activeModal, mergeDialog, pagePicker]);
+  /* the frame menu closes with the book, Preview or the dashboard */
+  useEffect(() => {
+    setFrameMenu(null);
+  }, [view, previewMode, activeProject.id]);
+  /* ---------- end of Arrange keys ---------- */
 
   // Dashboard Actions
   const handleCreateBookFromTemplate = async (templateId: string) => {
@@ -2793,6 +2870,7 @@ export default function App() {
               onDeleteSelected={() => handleDeleteElements(activePage.id, selectedElementIds)}
               onGroupSelected={handleGroupSelected}
               onUngroupSelected={handleUngroupSelected}
+              onArrange={(action) => handleArrange(action)}
               onAlignElements={handleAlignElements}
               onUpdateElement={(pageId, elId, patch) => handleUpdateElement(pageId, elId, patch)}
               onOpenModal={openModal}
@@ -2832,6 +2910,7 @@ export default function App() {
                 onDeleteElements={handleDeleteElements}
                 onDuplicateElements={handleDuplicateElements}
                 onReorderLayer={handleReorderLayer}
+                onMoveLayer={handleMoveLayer}
                 onGroupSelected={handleGroupSelected}
                 onUngroupSelected={handleUngroupSelected}
                 onSaveSelectedAsComponent={() => void handleSaveCustomComponent()}
@@ -2943,6 +3022,8 @@ export default function App() {
                 onToggleSnapGrid={() => setSnapToGrid((s) => !s)}
                 onToggleSnapObjects={() => setSnapToObjects((s) => !s)}
                 onExitPreview={() => setPreviewMode(false)}
+                editTextRequest={canvasTextRequest}
+                onFrameContextMenu={setFrameMenu}
               />
             </div>
 
@@ -2971,6 +3052,7 @@ export default function App() {
                 onOpenDimensionsModal={() => openModal('dimensions')}
                 onOpenInfographicsModal={() => openModal('infographics')}
                 onSaveInfographicAsTemplate={(el) => void handleSaveCustomComponent(el)}
+                onEditTextOnCanvas={editTextOnCanvas}
                 onRequestAiTextFit={(el) => {
                   setAiInitialPrompt(
                     `The text frame "${el.name}" is overflowing its frame. Suggest a concise editorial rewrite that fits without altering our approved typography or layout.`
@@ -3044,6 +3126,37 @@ export default function App() {
               onSaveAsTemplate={openSaveAsTemplate}
             />
           )}
+
+          {/* the frame menu (a right-click on a frame): on the selected frames, or the frame clicked */}
+          {frameMenu &&
+            !previewMode &&
+            (() => {
+              const page = activeProject.pages.find((p) => p.id === frameMenu.pageId);
+              const frame = page?.elements.find((e) => e.id === frameMenu.elementId);
+              if (!page || !frame) return null;
+              const ids = selectedElementIds.includes(frame.id) ? selectedElementIds : [frame.id];
+              const frames = page.elements.filter((e) => ids.includes(e.id));
+              return (
+                <FrameContextMenu
+                  key={`${frameMenu.elementId}_${frameMenu.x}_${frameMenu.y}`}
+                  x={frameMenu.x}
+                  y={frameMenu.y}
+                  canDesign={canDesign}
+                  count={frames.length}
+                  canEditText={
+                    frames.length === 1 &&
+                    !!frame.textStyle &&
+                    ['text', 'header', 'footer', 'logo'].includes(frame.type) &&
+                    !(frame.locked && canDesign)
+                  }
+                  allLocked={frames.length > 0 && frames.every((e) => e.locked)}
+                  canGroup={frames.length > 1}
+                  canUngroup={frames.some((e) => !!e.groupId)}
+                  onAction={(action) => handleFrameMenu(action, page.id, ids)}
+                  onClose={() => setFrameMenu(null)}
+                />
+              );
+            })()}
         </div>
       )}
 

@@ -140,7 +140,7 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
     rules.designChanges(book, dragged).length === 1 && rules.designChanges(book, marked).length === 1 &&
     /\.filter\(\(e\) => e\.id === el\.id \|\| isFurniture\(e\)\)/.test(FLOWT) && /list\.splice\(idx \+ 1, 0, \.\.\.added\);/.test(FLOWT) &&
     /continueOnNextPage\(proj, pageId, elementId,/.test(APPX) && /const page = pageFromLayout\(activeProject, choiceId, \{/.test(APPX) &&
-    /commitProjectUpdate\(\(proj\) => insertPagesAfter\(proj, activePage\.id, made\)\)/.test(APPX) && /: \{ text: e\.target\.value \},/.test(CANVAS),
+    /commitProjectUpdate\(\(proj\) => insertPagesAfter\(proj, activePage\.id, made\)\)/.test(APPX) && /: \{ text: next \},/.test(CANVAS),
     { edited: rules.designChanges(book, edited), added: rules.designChanges(book, added), dragged: rules.designChanges(book, dragged), marked: rules.designChanges(book, marked) });
   var b2 = Object.assign({}, book, { updatedAt: '1' }), m2 = Object.assign({}, edited, { updatedAt: '2' }), t2 = Object.assign({}, book, { updatedAt: '3', name: 'Theirs' });
   var mg = rules.mergeBooks(b2, m2, t2);

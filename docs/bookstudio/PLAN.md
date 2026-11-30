@@ -474,3 +474,35 @@ The design team (InDesign users) asked for "Smart Snap" and "Canvas zoom and scr
   - `books-build` (70)
   - `api-books` (291)
   - the full suite: only `books-build` 1.1 fails until `books/` is rebuilt
+
+## Design team feedback (30 Nov): placeholders, layers, text editor
+
+The design team (InDesign users) asked for three things: "no text in image placeholder", "each element can be overlap and reorder of the layers" and "text editor should appear same as preview while editing". Branch `fb-canvas-frames`.
+
+- **Empty photo frames** (`BookCanvas.tsx` FrameArt, `PagePreview.tsx`)
+  - On the page: a thin edge and a cross, as InDesign draws one. No words, no label box and no fill, so the tint under it shows, as it prints.
+  - The frame's name (and its photo brief) is only in the tooltip and the Layers panel.
+  - Preview (W), the turning leaf (CleanPage, FrameArt's new `preview` input), the template previews and the exports draw nothing at all.
+  - A photo still drops onto it.
+- **Overlap and layer order** (`engines/layerOrder.ts`)
+  - Frames overlap freely. A selected frame keeps its own layer: its outline and handles are drawn in an overlay above every frame (the handles still resize and rotate), so selecting never lifts it.
+  - **Arrange:** Bring to Front (Shift+Cmd/Ctrl+]), Bring Forward (Cmd/Ctrl+]), Send Backward (Cmd/Ctrl+[), Send to Back (Shift+Cmd/Ctrl+[). They are in the Object menu, the keys and a new right-click menu on a frame (`FrameContextMenu.tsx`), which also holds Edit text, Duplicate, Delete, Lock or Unlock, Hide, Group and Ungroup.
+  - Arrange works on every selected frame at once. A group's frames always move as one and stay together in the order.
+  - **Layers panel:** drag a row to a new place (top = front), with a gold drop line. The ▲/▼ arrows step past the next frame or group.
+  - **Select behind:** Cmd/Ctrl+click selects the next frame under the pointer, round and round (for both roles: it only selects).
+  - After any change the page's layers are numbered 1..N again. Each change is one undo step, and none when nothing moves.
+  - Designer only: for a Content editor, Arrange and the frame actions are shown off with the reason in one line, and the drag is off. The shared rules (`book-rules.js`, "layer order") and the server refuse it anyway.
+- **Typing looks like the page** (`engines/frameText.ts`, `TextFrameEditor.tsx`)
+  - One way of drawing a frame's words, shared by the page, Preview, the turning leaf, the template previews and the editor: font, size, weight, style, leading, tracking, colour, alignment, columns and gap, inset, vertical alignment, text rendering and wrapping.
+  - Each paragraph is a block. Every paragraph after the first opens with its empty line, drawn by the stylesheet (`index.css`, `.bs-frame-text`), plus the Paragraph Gap.
+  - The editor types into that same element, in the same place (a contentEditable, no textarea). Lines break exactly where they break on the page; headless check: pixel-identical for a two-column, middle-aligned, justified, paragraph-spaced frame and for a turned italic one.
+  - Words past the frame are clipped as drawn (the red outline says so), never scrolled; the browser's break-word on editable text is switched off.
+  - **Keys:** Enter is a new paragraph (an empty line in the words); Shift+Enter is a line break. Paste is plain text only; bold and italic are refused. Undo and redo while typing are the browser's own, and the editor's other keys never reach the shortcuts (Save and Export still work).
+  - Escape, clicking away or Tab ends the typing: one undo step, through `onGestureEnd` from the canvas undo branch.
+  - **Words mapped back exactly:** words not typed over keep every character (whitespace the page does not show included); unchanged words give the identical string.
+  - **Ways in:** double-click, the A tool, the T tool on a text frame (the caret goes where clicked, never a new frame over it), "Edit myself" in Properties (opens the words on the page, caret after the last word; the panel's box stays as a second way) and the right-click menu's Edit text.
+  - A Content editor types words exactly as before: the words only, never a style or the master link.
+- **Tests:**
+  - `books-frames` (53): placeholders, layer order (single, several, groups, 1..N, no-op, the drag, the keys, Content editor refused by the shared rules), select-behind, the selection never lifting a frame, the editor's round-trip and one style builder, and the wiring.
+  - `books-pageturn`, `books-text` and `books-build` source checks follow the drawing into `engines/frameText.ts`.
+  - The full suite passes.
