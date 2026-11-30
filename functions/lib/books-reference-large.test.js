@@ -234,7 +234,8 @@ async function main() {
   var MATCH = fs.readFileSync(path.join(APP, 'src', 'components', 'MatchReferenceModal.tsx'), 'utf8');
   check('6.1 no 20 MB limit left on a reference PDF', !/20 \* 1024 \* 1024/.test(BOX) && !/larger than 20 MB/.test(BOX));
   check('6.2 the box: 500 MB for any file, a large PDF read here as pages, a small one sent whole, at most 16 pictures',
-    /file\.size > MAX_REFERENCE_FILE_BYTES/.test(BOX) && /pdfPagesForAi\(file, want/.test(BOX) && /PDF_WHOLE_MAX_BYTES/.test(BOX) && /MAX_REFERENCE_PICTURES - picturesOf/.test(BOX) &&
+    /file\.size > MAX_REFERENCE_FILE_BYTES/.test(BOX) && /readReferencePdf\(file, \{\s*mayGoWhole: fitsWhole,\s*want: Math\.min\(PDF_PAGES_FOR_AI, room\)/.test(BOX) &&
+    /const fitsWhole = file\.size <= PDF_WHOLE_MAX_BYTES/.test(BOX) && /MAX_REFERENCE_PICTURES - picturesOf/.test(BOX) &&
     /Each file can be up to 500 MB/.test(BOX));
   check('6.3 while a file is read: the line says so, choosing and analysing wait',
     /role="status"/.test(BOX) && /disabled=\{!!upload\.reading\}/.test(BOX) && /disabled=\{analyzing \|\| !!upload\.reading\}/.test(BOX) && /!!upload\.reading/.test(MATCH) &&

@@ -371,3 +371,21 @@ Each phase is released and tested on its own.
   - A large IDML is cut down to what the server reads; an .indd sends only its first bytes.
   - At most 16 pictures (books-ai.js `MAX_REF_IMAGES`, gemini.js `MAX_IMAGES`).
 - QA kit: p7-*.js (combined) and p8 (the fixes); tests books-pageturn, books-only, books-reference-large.
+
+## Design team feedback (30 Nov): PDF reference
+
+"PDF reference fix": a PDF of an existing book is uploaded so ETB2B AI reads its design (Import Reference Design, and Layout › Match a reference design; Designers only, as before). ETB2B AI used to guess the page size, fonts and colours from pictures, and a long PDF of 18 MB or less was sent whole, which Claude cannot take (about 100 pages a request), so the person saw "ETB2B AI could not answer".
+
+- **Measured from the PDF itself** (`engines/pdfMeasure.ts`, run by `engines/referencePages.ts readReferencePdf` with EventSphere's PDF reader):
+  - **Page size** in mm from each page's boxes: the TrimBox when the PDF sets one, else the CropBox or MediaBox, and the review says which. PDF.js does not give the TrimBox, so the page dictionaries are read from the file (also inside compressed object streams; for a file over 24 MB only where PDF.js itself read).
+  - **Spreads:** pages twice as wide as the single pages, or wide pages where a portrait book is likely, are read as spreads: one page (half) is reported, with "Read as spreads: each page is half". Landscape pages that may be spreads are kept whole, with "Use half the width" in the review.
+  - **Fonts:** the real names of the fonts the text is set in (subset tag taken off), how much text each sets and at which sizes, each mapped to the nearest Google font with the reason: the same family when it is a Google font (the server's whole Google Fonts list), else a known equal (Minion → Crimson Pro, Helvetica → Inter, Futura → Jost…), else the closest by style.
+  - **Colours:** the main flat colours of the drawn pages (white paper, soft edges of type and photo grain left out) as #RRGGBB.
+  - Best-effort: a scan, an encrypted file or a page that cannot be drawn says what was not read and never stops the upload.
+- **Long PDFs are never sent whole:** a PDF of more than 20 pages, however small, is read as 8 pages spread across it. A short, small PDF still goes whole and now shows a thumbnail of its first page.
+- **ETB2B AI is told the measured facts** (`books-ai.js` analyze-template): the page size and its box, the spread finding, the fonts by their PDF names with the Google font to use, and the colours, with the rule to use them and not guess. Every field is checked on the server; the answer's shape is unchanged.
+- **The review** fills in the measured page size and fonts and marks them "Measured from the PDF". It also lists the fonts in the PDF (names, Google font, sizes, share, reason) and the sampled colours (with "Add to the swatches"), and offers the measured size back when it has been changed. IDML facts flow as before.
+- **Out of scope:** rebuilding the reference's layouts as master pages (the master pages ETB2B AI suggests are still described in words).
+- **Tests:**
+  - `books-reference-measure` (65): real PDF.js on PDFs made with pdf-lib;
+  - `books-reference-large` (41), `books-reference` (70), `api-books` (291), `llm` (154), `doc-pictures` (143), `readable-text` (13).

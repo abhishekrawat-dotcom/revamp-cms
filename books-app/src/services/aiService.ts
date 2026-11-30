@@ -20,6 +20,8 @@ export async function analyzeUploadedTemplates(payload: {
   files: Array<{ name: string; mimeType: string; base64: string }>;
   idmlMetadata?: Record<string, unknown> | null;
   bookBrief?: string;
+  /** what was measured from each reference PDF (engines/pdfMeasure.ts measurementForAi): ETB2B AI is told to use it */
+  measured?: Array<Record<string, unknown>>;
 }): Promise<TemplateAnalysisReport> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data: any = await apiSend('POST', '/ai/analyze-template', payload);

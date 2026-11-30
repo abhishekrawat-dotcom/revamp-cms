@@ -98,6 +98,65 @@ var REF_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 /* up to 16 pictures: a large reference PDF (up to 500 MB, owner 30 Nov 2026) is read in the browser and up to 8 of its
    pages come as pictures (books-app/src/engines/referencePages.ts MAX_REFERENCE_PICTURES) */
 var MAX_REF_IMAGES = 16, MAX_REF_PDFS = 3, MAX_REF_BYTES = 24 * 1024 * 1024, MAX_REF_FILES = 24;
+
+/* analyze-template: what the editor measured from each reference PDF itself (design team feedback, 30 Nov 2026, "PDF
+   reference fix"; books-app/src/engines/pdfMeasure.ts measurementForAi): the page size from its page boxes (with
+   spreads read as two pages), the fonts the text is set in (their names in the PDF and the nearest Google font), and
+   the main colours of the drawn pages. Every field is checked here again, and a name from a PDF keeps only plain
+   characters, so nothing in a file can speak to ETB2B AI as an instruction. */
+var MAX_MEASURED = 3, MEASURED_BOXES = ['TrimBox', 'CropBox', 'MediaBox'], MEASURED_SPREADS = ['single', 'spreads', 'maybe'];
+var FONT_KINDS = { serif: 'serif', sans: 'sans serif', mono: 'monospaced', script: 'script' };
+function plainName(v, max) { return str(v, 300).replace(/[^A-Za-z0-9 .,&()+\-_']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 80); }
+function mm1(v) { return Math.round(Number(v) * 10) / 10; }
+function share(v) { var p = num(v, 0, 1, 0) * 100; return p >= 10 ? Math.round(p) + '%' : p >= 1 ? mm1(p) + '%' : 'under 1%'; }
+function measuredFacts(list) {
+  var blocks = [], any = { page: false, fonts: false, colours: false };
+  arr(list, MAX_MEASURED).forEach(function (m) {
+    if (!m || typeof m !== 'object') return;
+    var lines = [], name = plainName(m.fileName, 120) || 'the PDF', count = Math.round(num(m.pageCount, 0, 100000, 0));
+    var read = arr(m.pagesRead, 16).map(function (n) { return Math.round(num(n, 1, 100000, 0)); }).filter(Boolean);
+    var p = m.page && typeof m.page === 'object' ? m.page : null;
+    if (p && finite(p.widthMm) && finite(p.heightMm) && +p.widthMm >= 20 && +p.heightMm >= 20 && +p.widthMm <= 3000 && +p.heightMm <= 3000) {
+      var w = mm1(p.widthMm), h = mm1(p.heightMm), box = MEASURED_BOXES.indexOf(p.box) !== -1 ? p.box : 'CropBox';
+      var spreads = MEASURED_SPREADS.indexOf(p.spreads) !== -1 ? p.spreads : 'single';
+      var sw = finite(p.spreadWidthMm) ? mm1(num(p.spreadWidthMm, 20, 6000, 0)) : 0;
+      var line = '  - Page size: ' + w + ' × ' + h + ' mm, from the PDF\'s ' + box +
+        (box === 'TrimBox' ? ' (the finished page).' : ' (the PDF sets no TrimBox, so bleed or printer\'s marks may be included).');
+      if (spreads === 'spreads') line += ' Read as spreads: each page is half' + (sw ? ' (the PDF\'s pages are ' + sw + ' × ' + h + ' mm two-page spreads' + (p.mixed ? ', with some single pages' : '') + ')' : '') + '; this is the size of one page.';
+      else if (spreads === 'maybe') line += ' The pages are wider than tall: if the pictures show two pages side by side, each is a spread and one page is ' + mm1(w / 2) + ' × ' + h + ' mm; otherwise one page is ' + w + ' × ' + h + ' mm.';
+      lines.push(line);
+      any.page = true;
+    }
+    var fonts = arr(m.fonts, 12).map(function (f) {
+      f = f || {};
+      var family = plainName(f.family, 60), google = fontName(plainName(f.google, 60), '');
+      if (!family || !google) return '';
+      var names = arr(f.pdfNames, 6).map(function (n) { return plainName(n, 60); }).filter(Boolean);
+      var sizes = arr(f.sizesPt, 4).filter(function (n) { return finite(n) && +n >= 3 && +n <= 500; }).map(mm1);
+      return '    - "' + family + '"' + (names.length ? ' (in the PDF: ' + names.join(', ') + ')' : '') + ': ' +
+        (f.exact === true ? 'the Google font ' + google : 'not a Google font; use ' + google) + '; ' + (FONT_KINDS[f.kind] || 'sans serif') +
+        (f.display === true ? ', display' : '') + (sizes.length ? '; set at ' + sizes.join(', ') + ' pt' : '') + '; ' + share(f.share) + ' of the text.';
+    }).filter(Boolean);
+    if (fonts.length) { lines.push('  - Fonts the text is set in (most text first):'); lines.push.apply(lines, fonts); any.fonts = true; }
+    var colours = arr(m.colours, 10).map(function (c) {
+      c = c || {};
+      var x = hex(c.hex, '');
+      return x ? x + ' (' + (['dark', 'light', 'grey', 'colour'].indexOf(c.kind) !== -1 ? c.kind : 'colour') + ', ' + share(c.share) + ')' : '';
+    }).filter(Boolean);
+    if (colours.length) { lines.push('  - Main colours of the drawn pages, largest first (flat areas; white paper left out; photographs can add colours): ' + colours.join(', ') + '.'); any.colours = true; }
+    var notes = arr(m.notes, 6).map(function (n) { return plainName(n, 200); }).filter(Boolean);
+    if (notes.length) lines.push('  - Notes: ' + notes.join(' '));
+    if (!lines.length) return;
+    blocks.push('- From "' + name + '"' + (count ? ' (' + count + ' page' + (count === 1 ? '' : 's') + (read.length ? '; pages ' + read.join(', ') + ' measured' : '') + ')' : '') + ':\n' + lines.join('\n'));
+  });
+  if (!blocks.length) return '';
+  var rules = [];
+  if (any.page) rules.push('- pageSize.widthMm and pageSize.heightMm: exactly the measured size of one page (never a whole spread), with the orientation that follows from it.');
+  if (any.fonts) rules.push('- typography: use the Google font given for each measured font (the PDF\'s own font names are not Google fonts). Decide which role each plays from its sizes and how much text it sets. Use another Google font only for a role the PDF does not show, and say so in typography.notes.');
+  if (any.colours) rules.push('- colourPalette: take the paper, ink and accent colours from the measured colours where they fit, as #RRGGBB.');
+  return '\n\nMEASURED FROM THE PDF ITSELF (read from the file by the editor, exact; use these values and do not estimate them from the pictures):\n' +
+    blocks.join('\n') + '\nHow to use the measured facts:\n' + rules.join('\n');
+}
 var MAX_FLOW_CHARS = 150000;
 /* edit-text: one frame's words (a long essay frame is well under this), and the answer kept to about as long again */
 var MAX_EDIT_CHARS = 20000, MAX_EDIT_ANSWER = 24000, MAX_EDIT_REQUEST = 1000;
@@ -152,6 +211,7 @@ var PROMPTS = {
     var idml = b.idmlMetadata && typeof b.idmlMetadata === 'object' ? b.idmlMetadata : null;
     if (!images.length && !pdfs.length && !idml) return { status: 400, error: 'Add at least one reference page (JPG, PNG, WebP or PDF) or an IDML file first.' };
     var brief = str(b.bookBrief, 4000).trim();
+    var measured = measuredFacts(b.measured);
     return {
       prompt: 'You are an expert editorial art director and coffee table book designer.\n' +
         'Analyse the attached book design reference files' + (idml ? ' and this parsed IDML metadata: ' + json(idml, 6000) : '') +
@@ -162,7 +222,8 @@ var PROMPTS = {
         '3. Typography hierarchy using real Google Fonts families that match the reference (displayFont, headingFont, bodyFont, captionFont, quoteFont, numericalFont) plus sizes in pt.\n' +
         '4. Grid system: column count, column gap in mm, baseline grid in mm, and top/bottom/inner/outer margins in mm.\n' +
         '5. Recurring page layout categories, image placement patterns, text hierarchy rules, decorative patterns, the chapter opening style, and 5 recommended master-page blueprints.\n' +
-        'Describe only what the references show; where something cannot be seen, give a sensible editorial default and say so in typography.notes.',
+        'Describe only what the references show; where something cannot be seen, give a sensible editorial default and say so in typography.notes.' +
+        measured,
       opts: { images: images, inlineFiles: pdfs },
       skipped: skipped
     };
@@ -506,4 +567,4 @@ function run(name, body, ctx) {
 
 module.exports = { run: run, NAMES: NAMES, ROUTE: ROUTE, NO_DATA_NOTE: NO_DATA_NOTE,
   _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
-    MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES, MAX_REF_IMAGES: MAX_REF_IMAGES, MAX_REF_BYTES: MAX_REF_BYTES, MAX_REF_FILES: MAX_REF_FILES } };
+    MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES, MAX_REF_IMAGES: MAX_REF_IMAGES, MAX_REF_BYTES: MAX_REF_BYTES, MAX_REF_FILES: MAX_REF_FILES, measuredFacts: measuredFacts } };
