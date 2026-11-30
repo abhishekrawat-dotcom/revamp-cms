@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import type { BookProject, ContentSection } from '../types/bookstudio';
 import { uploadManuscript } from '../services/storageService';
-import { countWords, findTextElementsOnPage } from '../engines/textEngine';
-import { sectionPlacement } from '../engines/pourEngine';
+import { countWords, fitTextToFrame } from '../engines/textEngine';
+import { collectPlaceholderTexts, sectionPlacement } from '../engines/pourEngine';
+import { assignSectionToFrame, chooseAssignFrame } from '../engines/flowTools';
+import { BUILTIN_BOOK_TEMPLATES } from '../data/bookTemplates';
 import { EditorialCountsPanel, useEditorialCounts } from './EditorialDashboard';
 import { PourManuscriptModal } from './PourManuscriptModal';
 
@@ -51,6 +53,12 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [assignPageMap, setAssignPageMap] = useState<Record<string, string>>({});
+  /* "Put into a frame on this page" that would write over someone's words: asked first */
+  const [confirmAssign, setConfirmAssign] = useState<{ sectionId: string; pageId: string; frameId: string; text: string } | null>(null);
+  const [assigned, setAssigned] = useState<string | null>(null);
+  const placeholders = useMemo(() => collectPlaceholderTexts(project, BUILTIN_BOOK_TEMPLATES), [project.masterPages, project.designSystem]);
+  /* the page a section goes to when none is chosen: the page open on the canvas */
+  const defaultAssignPage = project.pages.some((p) => p.id === activePageId) ? activePageId : project.pages[0]?.id || '';
 
   const counts = useEditorialCounts(project);
   const placement = useMemo(() => sectionPlacement(project), [project]);
@@ -100,47 +108,55 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
     setNewBody('');
   };
 
-  const handleAssignToPage = (section: ContentSection) => {
-    const targetPageId = assignPageMap[section.id] || project.pages[0]?.id;
-    if (!targetPageId) return;
+  /* puts the section into a frame on the chosen page (by default the page open on the canvas): a free frame of its kind
+     first, never a running head or page number; writing over someone's words is asked first (engines/flowTools.ts) */
+  const handleAssignToPage = (section: ContentSection, confirmed = false) => {
+    const targetPageId = assignPageMap[section.id] || defaultAssignPage;
+    const pageNo = project.pages.findIndex((p) => p.id === targetPageId) + 1;
     const targetPage = project.pages.find((p) => p.id === targetPageId);
     if (!targetPage) return;
-
-    // Assign into matching text frame on page without altering frame geometry
-    const textFrames = findTextElementsOnPage(targetPage);
-    const chosenFrame =
-      textFrames.find((f) => f.textRole === section.kind) ||
-      textFrames.find((f) => f.textRole === 'body') ||
-      textFrames[0];
+    setAssigned(null);
+    const choice = chooseAssignFrame(targetPage, section, { placeholders, fit: fitTextToFrame });
+    const frame = choice.frame;
     // a new frame is the design's: a Content editor puts the section into a frame the page already has
-    if (!chosenFrame && !canDesign) {
-      const n = project.pages.findIndex((p) => p.id === targetPageId) + 1;
-      setUploadError(`Page ${n} has no text frame to put this section in. Choose another page, or use "Pour into frames", which finds the frames for you.`);
+    if (!frame && !canDesign) {
+      setUploadError(`Page ${pageNo} has no text frame to put this section in. Choose another page, or use "Pour into frames", which finds the frames for you.`);
       return;
     }
     setUploadError(null);
+    if (frame && choice.replacesWords > 0 && !confirmed) {
+      setConfirmAssign({
+        sectionId: section.id,
+        pageId: targetPageId,
+        frameId: frame.id,
+        text: `"${frame.name || 'Text frame'}" on page ${pageNo} already has ${choice.replacesWords} ${choice.replacesWords === 1 ? 'word' : 'words'}. Replace them with "${section.title}"?`,
+      });
+      return;
+    }
+    setConfirmAssign(null);
+    if (frame) {
+      onUpdateProject(assignSectionToFrame(project, section.id, targetPageId, frame.id));
+      setAssigned(
+        `"${section.title}" is in "${frame.name || 'Text frame'}" on page ${pageNo}.` +
+          (choice.overflowWords
+            ? ` ${choice.overflowWords} ${choice.overflowWords === 1 ? "word doesn't" : "words don't"} fit it: select the frame to continue on the next page, or use "Pour into frames".`
+            : '')
+      );
+      return;
+    }
 
+    // the page has no text frame: a Designer's section gets a new one inside the margins
+    const m = project.dimensions.margins;
+    const w = Math.max(60, project.dimensions.widthMm - m.inner - m.outer);
+    const newFrameId = `el_txt_${Date.now()}`;
     const updatedPages = project.pages.map((p) => {
       if (p.id !== targetPageId) return p;
-      if (chosenFrame) {
-        return {
-          ...p,
-          elements: p.elements.map((el) =>
-            el.id === chosenFrame.id
-              ? { ...el, text: section.body, contentSectionId: section.id }
-              : el
-          ),
-        };
-      }
-      // If page has no text frame yet, place a new clean text frame aligned to margins (a Designer's only: see above)
-      const m = project.dimensions.margins;
-      const w = Math.max(60, project.dimensions.widthMm - m.inner - m.outer);
       return {
         ...p,
         elements: [
           ...p.elements,
           {
-            id: `el_txt_${Date.now()}`,
+            id: newFrameId,
             name: section.title,
             type: 'text' as const,
             xMm: m.outer,
@@ -173,18 +189,14 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
         ],
       };
     });
-
-    const updatedSections = project.contentSections.map((s) =>
-      s.id === section.id
-        ? { ...s, assignedPageId: targetPageId, assignedElementId: chosenFrame?.id }
-        : s
-    );
-
     onUpdateProject({
       ...project,
       pages: updatedPages,
-      contentSections: updatedSections,
+      contentSections: project.contentSections.map((s) =>
+        s.id === section.id ? { ...s, assignedPageId: targetPageId, assignedElementId: newFrameId } : s
+      ),
     });
+    setAssigned(`Page ${pageNo} had no text frame, so "${section.title}" is in a new one.`);
   };
 
   return (
@@ -272,6 +284,15 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
               {uploadError}
             </div>
           )}
+          {assigned && (
+            <div role="status" className="p-3 bg-[#1F2A1C] border border-[#8AA678]/45 rounded text-xs text-[#CFE3C2] flex items-center gap-3">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="flex-1">{assigned}</span>
+              <button onClick={() => setAssigned(null)} aria-label="Dismiss" className="px-1 text-[#A19E95] hover:text-white cursor-pointer">
+                ✕
+              </button>
+            </div>
+          )}
           {poured && (
             <div role="status" className="p-3 bg-[#1F2A1C] border border-[#8AA678]/45 rounded text-xs text-[#CFE3C2] flex items-center gap-3">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -314,6 +335,7 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
                 >
                   <option value="body">Editorial Body Copy</option>
                   <option value="heading">Heading / Chapter Title</option>
+                  <option value="subheading">Subheading</option>
                   <option value="quote">Pull Quote</option>
                   <option value="caption">Image Caption</option>
                   <option value="interview">Interview Excerpt</option>
@@ -389,10 +411,12 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <select
-                          value={assignPageMap[sec.id] || sec.assignedPageId || project.pages[0]?.id || ''}
-                          onChange={(e) =>
-                            setAssignPageMap((prev) => ({ ...prev, [sec.id]: e.target.value }))
-                          }
+                          value={assignPageMap[sec.id] || defaultAssignPage}
+                          aria-label={`The page to put "${sec.title}" on`}
+                          onChange={(e) => {
+                            setAssignPageMap((prev) => ({ ...prev, [sec.id]: e.target.value }));
+                            setConfirmAssign(null);
+                          }}
                           className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 text-[11px] text-[#ECEAE4]"
                         >
                           {project.pages.map((p, idx) => (
@@ -409,6 +433,20 @@ export const ContentManagerModal: React.FC<ContentManagerModalProps> = ({
                           <ArrowRight className="w-3 h-3 text-[#C6A26B]" />
                         </button>
                       </div>
+                      {confirmAssign && confirmAssign.sectionId === sec.id && (
+                        <div role="alertdialog" aria-label="Replace the words in this frame?" className="p-2.5 bg-[#2A2418] border border-[#C6A26B]/40 rounded text-[11px] text-[#EAD9B8] flex flex-wrap items-center gap-2">
+                          <span className="flex-1 min-w-[12rem]">{confirmAssign.text}</span>
+                          <button
+                            onClick={() => handleAssignToPage(sec, true)}
+                            className="px-2.5 py-1 rounded bg-[#C6A26B] text-[#121214] font-medium cursor-pointer"
+                          >
+                            Replace the words
+                          </button>
+                          <button onClick={() => setConfirmAssign(null)} className="px-2.5 py-1 rounded bg-white/[0.08] text-[#ECEAE4] cursor-pointer">
+                            Keep them
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

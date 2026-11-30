@@ -1,72 +1,241 @@
 import type { BookElement, BookPage, BookProject, MasterPage } from '../types/bookstudio';
+import { CONTENT_KEYS, sameBook } from '../services/bookRules';
 
-/**
- * Applies a Master Page to a target page while preserving any user-added or overridden content elements.
- */
-export function applyMasterToPage(page: BookPage, master: MasterPage, replaceAll = false): BookPage {
-  const clonedMasterElements: BookElement[] = master.elements.map((mel, idx) => ({
-    ...structuredClone(mel),
-    id: `el_${page.id}_m_${mel.id}_${idx}`,
-    masterElementId: mel.id,
-    overriddenFromMaster: false,
-  }));
+/* Master pages and the words on their pages (design team feedback, 30 Nov 2026: "Data Flow is not working properly").
+   A page made from a master page has copies of the master's frames, each linked to its master frame (masterElementId).
+   Applying or editing the master updates those frames' DESIGN only (position, size, style, name, layer, lock, photo
+   effects, chart colours): what a frame HOLDS (its words and manuscript link, the photo in it and where it sits, a
+   chart's data; lib/book-rules.js names these) stays as it is on the page, and the frame keeps its id. Re-applying a
+   master, or changing its background, never wipes poured or flowed text and never adds a second copy of a frame. */
 
-  if (replaceAll) {
-    return {
-      ...page,
-      masterPageId: master.id,
-      detachedFromMaster: false,
-      backgroundColor: master.backgroundColor,
-      elements: clonedMasterElements,
-    };
-  }
+function clone<T>(v: T): T {
+  return v === undefined ? v : JSON.parse(JSON.stringify(v));
+}
+function same(a: unknown, b: unknown): boolean {
+  return sameBook(a as never, b as never);
+}
+function pick<T extends object>(o: T | undefined, keys: string[]): Partial<T> {
+  const out: Record<string, unknown> = {};
+  if (!o) return out as Partial<T>;
+  for (const k of keys) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = (o as Record<string, unknown>)[k];
+  return out as Partial<T>;
+}
+function words(t?: string): number {
+  return t && t.trim() ? t.trim().split(/\s+/).length : 0;
+}
 
-  // Keep user-created and overridden elements, replace non-overridden master-linked items
-  const keptLocalElements = page.elements.filter(
-    (el) => !el.masterElementId || el.overriddenFromMaster
-  );
-
-  // Avoid duplicating master elements that were overridden
-  const overriddenMasterIds = new Set(
-    keptLocalElements.map((e) => e.masterElementId).filter(Boolean)
-  );
-  const activeMasterItems = clonedMasterElements.filter(
-    (mel) => !overriddenMasterIds.has(mel.masterElementId)
-  );
-
+/** what a frame holds of a kind (its words and link, the photo and its crop, the chart's data) */
+function contentOf(el: BookElement | undefined): { text?: string; contentSectionId?: string; image?: object; infographic?: object } {
+  if (!el) return {};
   return {
-    ...page,
-    masterPageId: master.id,
-    detachedFromMaster: false,
-    backgroundColor: master.backgroundColor,
-    elements: [...activeMasterItems, ...keptLocalElements],
+    text: el.text,
+    contentSectionId: el.contentSectionId,
+    image: el.image ? pick(el.image, CONTENT_KEYS.image) : undefined,
+    infographic: el.infographic ? pick(el.infographic, CONTENT_KEYS.infographic) : undefined,
   };
 }
 
-/**
- * Propagates edits made on a Master Page to every linked, non-detached page in the book,
- * while strictly preserving individual page overrides.
- */
-export function syncMasterChangesAcrossBook(
-  project: BookProject,
-  updatedMaster: MasterPage
-): BookProject {
-  const nextMasters = project.masterPages.map((m) =>
-    m.id === updatedMaster.id ? updatedMaster : m
-  );
+/** does a page frame hold anything of its own: words, a photo or chart data that are not its master frame's */
+function holdsOwnContent(el: BookElement, masterEl?: BookElement): boolean {
+  if (el.contentSectionId) return true;
+  if (words(el.text) > 0 && el.text !== masterEl?.text && el.textRole !== 'folio' && el.textRole !== 'running_head') return true;
+  if (el.image && String(el.image.src || '').trim() && el.image.src !== masterEl?.image?.src) return true;
+  if (el.infographic && !same(pick(el.infographic, CONTENT_KEYS.infographic), masterEl?.infographic ? pick(masterEl.infographic, CONTENT_KEYS.infographic) : null)) return true;
+  return false;
+}
 
-  const nextPages = project.pages.map((page) => {
-    if (page.masterPageId !== updatedMaster.id || page.detachedFromMaster) {
-      return page;
+/** the kind of frame content can move between when a page changes master: text by its role, else the frame's type */
+function kindOf(el: BookElement): string {
+  if (el.type === 'text') {
+    switch (el.textRole) {
+      case 'display':
+      case 'heading':
+      case 'subheading':
+        return 'text:heading';
+      case 'quote':
+        return 'text:quote';
+      case 'caption':
+        return 'text:caption';
+      case 'folio':
+      case 'running_head':
+        return 'furniture';
+      default:
+        return 'text:body';
     }
-    return applyMasterToPage(page, updatedMaster, false);
+  }
+  if (el.type === 'image' || el.type === 'infographic') return el.type;
+  return 'furniture';
+}
+
+/**
+ * A master frame's design with the page frame's content: the page frame's id, words, manuscript link, photo (src,
+ * assetId, crop, focal point, caption) and chart data stay; everything else is the master's. Content still equal to
+ * the master's own content before this change (`before`, the master frame as it was) follows the master instead, so a
+ * Designer's new sample words or photo on the master reach pages nobody has filled.
+ */
+function withPageContent(masterEl: BookElement, pageEl: BookElement, before: BookElement | undefined): BookElement {
+  const out: BookElement = { ...clone(masterEl), id: pageEl.id, masterElementId: masterEl.id, overriddenFromMaster: false };
+  delete out.contentSectionId;
+  if (pageEl.groupId) out.groupId = pageEl.groupId;
+  const followsMaster = (k: 'text' | 'image' | 'infographic') => !!before && same(contentOf(pageEl)[k], contentOf(before)[k]);
+  if (!followsMaster('text')) {
+    if (pageEl.text !== undefined) out.text = pageEl.text;
+    else delete out.text;
+  }
+  if (pageEl.contentSectionId) out.contentSectionId = pageEl.contentSectionId;
+  if (pageEl.image && !followsMaster('image')) {
+    out.image = { ...(out.image || pageEl.image), ...pick(pageEl.image, CONTENT_KEYS.image) };
+    for (const k of CONTENT_KEYS.image) if (!Object.prototype.hasOwnProperty.call(pageEl.image, k)) delete (out.image as unknown as Record<string, unknown>)[k];
+  }
+  if (pageEl.infographic && !followsMaster('infographic')) {
+    out.infographic = { ...(out.infographic || pageEl.infographic), ...pick(pageEl.infographic, CONTENT_KEYS.infographic) };
+  }
+  return out;
+}
+
+/** content moved into a new master's frame of the same kind (a page changing master): the frame keeps the old frame's
+    id, so the manuscript's "assigned to" link still finds it */
+function withMovedContent(target: BookElement, from: BookElement): BookElement {
+  const out: BookElement = { ...target, id: from.id };
+  if (from.type === 'text') {
+    out.text = from.text;
+    if (from.contentSectionId) out.contentSectionId = from.contentSectionId;
+  } else if (from.type === 'image' && from.image) {
+    out.image = { ...(target.image || from.image), ...pick(from.image, CONTENT_KEYS.image) };
+  } else if (from.type === 'infographic' && from.infographic) {
+    out.infographic = { ...(target.infographic || from.infographic), ...pick(from.infographic, CONTENT_KEYS.infographic) };
+  }
+  return out;
+}
+
+/** frames in reading order: top to bottom, then left to right */
+function byReading(a: BookElement, b: BookElement): number {
+  return Math.abs(a.yMm - b.yMm) > 3 ? a.yMm - b.yMm : a.xMm - b.xMm;
+}
+
+export interface ApplyMasterOptions {
+  /** the master page as it was before this change (when an edited master is synced to its pages): a page frame still
+      holding the master's own words or photo follows the edit, and a master frame the page did not have then (it was
+      taken off the page) is not put back */
+  previous?: MasterPage | null;
+  /** the book's master pages: when a page changes master, what its frames from the old master hold of their own moves
+      into the new master's frames of the same kind */
+  masters?: MasterPage[];
+}
+
+/**
+ * Applies a master page to a page.
+ *   - Frames linked to this master (masterElementId) take the master frame's design and keep their own content and id;
+ *     a frame a Designer changed on the page (overriddenFromMaster) is left as it is.
+ *   - The master's frames the page lacks are added (new ids, unique on the page), except, when an edited master is
+ *     synced (`previous`), frames the master already had: those were taken off this page on purpose.
+ *   - Frames linked to another master (the page changes master), changed on the page or not: their own words, photos
+ *     and chart data move into the new master's frames of the same kind, in reading order; what has no such frame stays
+ *     on the page unlinked, so nothing anyone wrote is lost; frames holding only the old master's own content go.
+ *   - Frames of the page's own (no master link) stay.
+ * `replaceAll` (not used by the editor) replaces every frame with fresh copies of the master's.
+ */
+export function applyMasterToPage(page: BookPage, master: MasterPage, replaceAll = false, opts: ApplyMasterOptions = {}): BookPage {
+  const used = new Set(page.elements.map((e) => e.id));
+  const freshId = (mel: BookElement, idx: number) => {
+    const base = `el_${page.id}_m_${mel.id}_${idx}`;
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+    used.add(id);
+    return id;
+  };
+  const freshCopy = (mel: BookElement, idx: number): BookElement => {
+    const copy: BookElement = { ...clone(mel), id: freshId(mel, idx), masterElementId: mel.id, overriddenFromMaster: false };
+    delete copy.contentSectionId;
+    return copy;
+  };
+  const look = { masterPageId: master.id, detachedFromMaster: false, backgroundColor: master.backgroundColor };
+
+  if (replaceAll) {
+    used.clear();
+    return { ...page, ...look, elements: master.elements.map(freshCopy) };
+  }
+
+  const thisMaster = new Set(master.elements.map((m) => m.id));
+  const before = opts.previous && opts.previous.id === master.id ? opts.previous : page.masterPageId === master.id ? master : null;
+  const beforeEl = new Map((before?.elements || []).map((m) => [m.id, m]));
+  const otherMasterEl = new Map<string, BookElement>();
+  for (const m of opts.masters || []) if (m.id !== master.id) for (const e of m.elements) otherMasterEl.set(e.id, e);
+
+  /* a page frame's master frame: its link, or (books made before links were kept: a new blank book's pages copied the
+     master's frames with the master's own ids) the frame of this master with its id, on a page of this master */
+  const linkOf = (el: BookElement): string | undefined =>
+    el.masterElementId || (page.masterPageId === master.id && thisMaster.has(el.id) ? el.id : undefined);
+  const linked = new Map<string, BookElement>();
+  for (const el of page.elements) {
+    const l = linkOf(el);
+    if (l && thisMaster.has(l) && !linked.has(l)) linked.set(l, el);
+  }
+
+  /* 1 this master's frames: the page's own copy updated in place, or a new copy */
+  const updated = new Map<string, BookElement>();
+  const added: BookElement[] = [];
+  master.elements.forEach((mel, idx) => {
+    const pageEl = linked.get(mel.id);
+    if (pageEl) {
+      updated.set(pageEl.id, pageEl.overriddenFromMaster ? pageEl : withPageContent(mel, pageEl, beforeEl.get(mel.id)));
+      return;
+    }
+    if (opts.previous && beforeEl.has(mel.id) && page.masterPageId === master.id) return; // taken off this page on purpose
+    added.push(freshCopy(mel, idx));
   });
 
-  return {
-    ...project,
-    masterPages: nextMasters,
-    pages: nextPages,
-  };
+  /* 2 frames linked to another master (or to a frame this master no longer has) */
+  const moved = new Map<string, BookElement | null>(); // old frame id -> the new frame now holding its content (null: removed)
+  const leaving = page.elements.filter((el) => {
+    const l = linkOf(el);
+    return !!l && !(thisMaster.has(l) && linked.get(l) === el);
+  });
+  const freeTargets = [...added].sort(byReading);
+  for (const el of [...leaving].sort(byReading)) {
+    const l = linkOf(el)!;
+    const masterEl = otherMasterEl.get(l) || beforeEl.get(l);
+    if (holdsOwnContent(el, masterEl)) {
+      const kind = kindOf(el);
+      /* the new master's frame of the same role first (a heading to a heading, not to a chapter numeral), else kind */
+      let at = kind === 'furniture' ? -1 : freeTargets.findIndex((t) => kindOf(t) === kind && t.type === el.type && t.textRole === el.textRole);
+      if (at < 0 && kind !== 'furniture') at = freeTargets.findIndex((t) => kindOf(t) === kind);
+      if (at >= 0) {
+        const target = freeTargets.splice(at, 1)[0];
+        const filled = withMovedContent(target, el);
+        added[added.indexOf(target)] = filled;
+        moved.set(el.id, null);
+      } else {
+        moved.set(el.id, { ...el, masterElementId: undefined, overriddenFromMaster: false });
+      }
+    } else {
+      moved.set(el.id, null);
+    }
+  }
+
+  const kept: BookElement[] = [];
+  for (const el of page.elements) {
+    if (updated.has(el.id)) kept.push(updated.get(el.id)!);
+    else if (moved.has(el.id)) {
+      const m = moved.get(el.id);
+      if (m) kept.push(m);
+    } else kept.push(el);
+  }
+  return { ...page, ...look, elements: [...added, ...kept] };
+}
+
+/**
+ * Propagates edits made on a Master Page to every linked, non-detached page in the book: each page's frames take the
+ * new design and keep what they hold (applyMasterToPage with the master as it was).
+ */
+export function syncMasterChangesAcrossBook(project: BookProject, updatedMaster: MasterPage): BookProject {
+  const previous = project.masterPages.find((m) => m.id === updatedMaster.id) || null;
+  const nextMasters = project.masterPages.map((m) => (m.id === updatedMaster.id ? updatedMaster : m));
+  const nextPages = project.pages.map((page) => {
+    if (page.masterPageId !== updatedMaster.id || page.detachedFromMaster) return page;
+    return applyMasterToPage(page, updatedMaster, false, { previous, masters: project.masterPages });
+  });
+  return { ...project, masterPages: nextMasters, pages: nextPages };
 }
 
 /**

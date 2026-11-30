@@ -424,3 +424,53 @@ The design team (InDesign users) asked for "Smart Snap" and "Canvas zoom and scr
   - `books-zoom` (32)
   - `books-build` 6.13–6.14 updated for the new scale
   - `books-pageturn`, `books-text`, `books-templates`, `books-pour` and `readable-text` unchanged and passing
+
+## Design team feedback (30 Nov): Data Flow
+
+"Data Flow is not working properly." Fixed on branch `fb-dataflow`.
+
+- **Auto-Flow Data** (toolbar, both roles; `AiAutoFlowModal.tsx`, `engines/autoFlowEngine.ts`, AI step `auto-flow-data`)
+  - **Photos:** by default no photo changes (it used to blank every photo, covers included). "Take out the photos it names" empties only the frames ETB2B AI named, the photo and its library link together. A caption is placed only when the text itself has one, into the caption frame beside the photo.
+  - **Manuscript:** the book's sections and chapters stay. Each frame Auto-Flow fills is linked to a section made from its words, in its page's chapter. Body text that runs on across frames is one section. Sample words and running heads never become manuscript.
+  - **New pages:**
+    - go before the back cover and the back matter before it, two at a time in a book of facing pages;
+    - are copies of the book's own body pages, taken in turn (never the covers, title, copyright, contents or back matter), with their master links;
+    - have every text frame filled or emptied. A heading with no heading frame opens the body text.
+    - An odd count gets a quiet extra page (running head and page number only).
+  - **Never sent or written:** running heads, headers, footers and page numbers.
+  - **Markdown:** taken off by the server, with the cleaner edit-text uses (`plainWords`).
+  - **What is sent:** the book's frames as whole pages up to 110,000 characters, never cut into broken JSON, and the model is told when pages were left out. One pass takes about 12,000 words, cut at a paragraph end; the preview says so first.
+  - **The preview, before Apply:**
+    - the words given compared with the words placed ("N words not placed", kept as a "Not placed by Auto-Flow" section);
+    - every changed text frame measured with the real fonts, overflows listed;
+    - photos, new pages and charts.
+  - **Apply:** one undoable change, and a Content editor's flow is checked by the shared rules first. Upload takes Word, RTF and PDF through the manuscript import, as well as text.
+- **Master pages** (`engines/masterPageEngine.ts`): applying or editing a master updates only the design of its frames on each page.
+  - Words, manuscript links, photos (with crop and focal point) and chart data stay, and frames keep their ids. Re-applying or changing the background never wipes or duplicates anything, for either role.
+  - Changing a page's master moves its own content into the new master's frames of the same kind.
+  - A frame taken off a page is not put back by a master edit.
+  - Blank books' unlinked copies are matched by id.
+- **Pour manuscript** (`engines/pourEngine.ts`)
+  - Heading and body frames it passes over lose their sample words.
+  - A subheading takes the next free heading frame only when no free body frame comes first; otherwise it is set as its own paragraph in the body text.
+  - Pages are added two at a time, after the facing page of a left-hand page, and "Page N" labels are renumbered.
+- **Continue on the next page** (`engines/flowTools.ts`): one change (one Undo, one save) for both roles.
+  - The rest goes into the next page's empty frame of the same kind.
+  - Otherwise a pair of pages goes in: the same frame with the rest, then an empty one, which the next continue fills.
+- **Manuscript import**
+  - **Word:** Title and Heading 1 → heading, Heading 2 and below → subheading, Caption → caption, list items one per line.
+  - **Plain text:** captions guessed by their opening words ("Plate 4", "Fig. 2"); a short line between body paragraphs → subheading.
+  - **PDF** (`engines/manuscriptText.ts`): paragraphs from the page's own line spacing; repeated running heads and page numbers dropped; a sentence over a page break joined.
+- **Put into a frame on this page:** the page open on the canvas by default, never a running head or page number, and a question before anyone's words are replaced, with a warning when the words don't fit.
+- **Chart data** (`ChartDataRows.tsx`)
+  - A note when a chart type draws fewer rows than it has (gauges and SWOT 4, maps 5, pillars 3).
+  - Labels cut with "…".
+  - Paste a table copied from a spreadsheet, or CSV.
+  - Each row is one change, saved when the row is left.
+- **Tests:**
+  - `books-dataflow` (62, new: a real template book with fixed AI plans)
+  - `books-pour` (59, pairs)
+  - `books-text` (68)
+  - `books-build` (70)
+  - `api-books` (291)
+  - the full suite: only `books-build` 1.1 fails until `books/` is rebuilt

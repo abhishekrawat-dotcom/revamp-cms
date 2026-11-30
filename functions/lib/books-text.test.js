@@ -266,9 +266,9 @@ check('10.5 "Edit with AI | Edit myself": manual is the default; the AI\'s answe
   /onUpdateElement\(activePage\.id, el\.id, \{ text: ai\.suggestion \}\)/.test(RIGHT) && />Apply</.test(RIGHT) && />Discard</.test(RIGHT) &&
   ['Shorten to fit', 'Fix grammar and spelling', 'Make it clearer', 'Ask for a change'].every(function (t) { return RIGHT.indexOf(t) !== -1; }) &&
   /apiSend<[^>]*>\('POST', '\/ai\/edit-text', payload\)/.test(AIS));
-check('10.6 a Content editor\'s continuation only fills an empty text frame (content); a new frame is the Designer\'s',
-  /if \(next && frame\) \{[\s\S]{0,300}onUpdateElement\(next\.id, frame\.id, \{ text: split\.continuationText \}\);\n\s*onUpdateElement\(activePage\.id, el\.id, \{ text: split\.fittingText \}\);/.test(RIGHT) &&
-  /if \(canDesign\) \{\n\s*onContinueOverflowToNextPage\(activePage\.id, el\.id\);/.test(RIGHT));
+check('10.6 "Continue on the next page" is one change for both roles (design team feedback, 30 Nov 2026): the panel asks the editor once, which applies engines/flowTools.ts continueOnNextPage as one update (its behaviour: books-dataflow.test.js section 4)',
+  /const continueOnNextPage = \(\) => \{\n\s*const r = onContinueOverflowToNextPage\(activePage\.id, el\.id\);/.test(RIGHT) && !/onUpdateElement\(next\.id/.test(RIGHT) &&
+  /commitProjectUpdate\(\(proj\) => run\(proj\)\.project \|\| proj\)/.test(src('App.tsx')));
 check('10.7 no bare "ET" in what the panel says', !/[^A-Za-z]ET[^A-Za-z0-9]/.test(RIGHT.replace(/ETB2B/g, '')));
 
 process.stdout.write('books-text: ' + passed + ' passed, ' + failed + ' failed\n');

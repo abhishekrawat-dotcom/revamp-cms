@@ -19,12 +19,23 @@ export interface MergeConflict {
 export type ConflictChoice = 'mine' | 'theirs';
 
 interface Rules {
+  CONTENT_ELEMENT_KEYS: string[];
+  CONTENT_IMAGE_KEYS: string[];
+  CONTENT_INFOGRAPHIC_KEYS: string[];
   designChanges(before: unknown, after: unknown): string[];
   mergeBooks(base: unknown, mine: unknown, theirs: unknown): { merged: unknown; conflicts: MergeConflict[] };
   resolveConflicts(merged: unknown, conflicts: MergeConflict[], choices: Record<string, ConflictChoice>): unknown;
   same(a: unknown, b: unknown): boolean;
 }
 const R = rules as unknown as Rules;
+
+/** What a frame holds rather than how it looks (lib/book-rules.js): its words and manuscript link, the photo in it and
+    where it sits, a chart's data. Applying a master page keeps these on a page's frames (engines/masterPageEngine.ts). */
+export const CONTENT_KEYS = {
+  element: R.CONTENT_ELEMENT_KEYS.filter((k) => k !== 'id' && k !== 'image' && k !== 'infographic'),
+  image: [...R.CONTENT_IMAGE_KEYS],
+  infographic: [...R.CONTENT_INFOGRAPHIC_KEYS],
+};
 
 /** The design changes `after` makes to `before`, as sentences ([] = content only). */
 export function designChanges(before: BookProject, after: BookProject): string[] {

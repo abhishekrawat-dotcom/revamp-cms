@@ -26,11 +26,9 @@ import {
   Minimize2,
   Palette,
   PenLine,
-  Plus,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   Type as TypeIcon,
   X,
 } from 'lucide-react';
@@ -39,7 +37,6 @@ import type {
   BookElement,
   BookPage,
   BookProject,
-  InfographicItem,
   InfographicVisualVariant,
 } from '../types/bookstudio';
 import { BUILTIN_INFOGRAPHIC_TEMPLATES } from '../data/infographicTemplates';
@@ -58,11 +55,12 @@ import {
   measureTextOverflow,
   minimumSizePt,
   shrinkTextToFit,
-  splitOverflowTextForContinuation,
   tightenSpacingToFit,
 } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
 import { editTextWithAi, type EditTextInstruction } from '../services/aiService';
+import type { ContinueResult } from '../engines/flowTools';
+import { ChartDataRows } from './ChartDataRows';
 import { PhotoResolutionBadge } from './PhotoResolutionBadge';
 import { errorText } from '../services/api';
 
@@ -78,7 +76,8 @@ interface RightPropertiesPanelProps {
   onUpdatePage: (pageId: string, patch: Partial<BookPage>) => void;
   onAlignElements: (action: AlignAction) => void;
   onJumpToElement: (pageId: string, elementId: string) => void;
-  onContinueOverflowToNextPage: (pageId: string, elementId: string) => void;
+  /** carries the words that don't fit on (one change for both roles) and says what happened */
+  onContinueOverflowToNextPage: (pageId: string, elementId: string) => ContinueResult | void;
   onOpenTypographyModal: () => void;
   onOpenDimensionsModal: () => void;
   onOpenInfographicsModal: () => void;
@@ -125,17 +124,6 @@ function wordsLabel(n: number): string {
 }
 function dontFit(n: number): string {
   return `${wordsLabel(n)} ${n === 1 ? "doesn't" : "don't"} fit`;
-}
-
-/* where "Continue on the next page" pours the rest: an empty text frame of the same kind on the next page (its words
-   are content, so both roles can fill it) */
-function continuationFrame(next: BookPage, source: BookElement): BookElement | null {
-  const role = source.textRole || 'body';
-  const empty = next.elements.filter(
-    (e) => e.type === 'text' && !e.hidden && !e.locked && !!e.textStyle && countWords(e.text) === 0 && (e.textRole || 'body') === role
-  );
-  if (!empty.length) return null;
-  return empty.reduce((a, b) => (b.widthMm * b.heightMm > a.widthMm * a.heightMm ? b : a));
 }
 
 const EDITORIAL_SWATCH_LIBRARY = [
@@ -926,40 +914,11 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     );
   };
 
-  /* both roles: the words that do not fit go on into an empty text frame of the same kind on the next page; with
-     none there, a Designer gets a new frame (or a new page), a Content editor is told what to add */
+  /* both roles, one change: the words that do not fit go on into an empty text frame of the same kind on the next page,
+     or onto a new page laid out like this one (two in a book of facing pages, so later pages keep their side) */
   const continueOnNextPage = () => {
-    const idx = project.pages.findIndex((p) => p.id === activePage.id);
-    const next = idx >= 0 ? project.pages[idx + 1] : undefined;
-    const split = splitOverflowTextForContinuation(el);
-    if (!split.continuationText) {
-      say('warn', 'There are not enough words to split. Shorten them or edit them yourself.');
-      return;
-    }
-    const frame = next ? continuationFrame(next, el) : null;
-    if (next && frame) {
-      // the rest is put on the next page first, then this frame keeps what fits: at every step all the words are in the book
-      onUpdateElement(next.id, frame.id, { text: split.continuationText });
-      onUpdateElement(activePage.id, el.id, { text: split.fittingText });
-      say('ok', `The rest (${wordsLabel(countWords(split.continuationText))}) now continues in "${frame.name}" on page ${idx + 2}.`);
-      return;
-    }
-    if (canDesign) {
-      onContinueOverflowToNextPage(activePage.id, el.id);
-      say(
-        'ok',
-        next
-          ? `The rest (${wordsLabel(countWords(split.continuationText))}) now continues in a new frame on page ${idx + 2}.`
-          : `The rest (${wordsLabel(countWords(split.continuationText))}) now continues on a new page after this one.`
-      );
-      return;
-    }
-    say(
-      'warn',
-      next
-        ? `Page ${idx + 2} has no empty text frame like this one to continue in. Add a page after this one from a layout with a text frame, then try again.`
-        : 'This is the last page. Add a page after it from a layout with a text frame, then try again.'
-    );
+    const r = onContinueOverflowToNextPage(activePage.id, el.id);
+    if (r) say(r.ok ? 'ok' : 'warn', r.message);
   };
 
   const fixBtn = 'py-1 px-2 text-left text-[11px] bg-[#3B2522] hover:bg-[#4B2E2A] text-[#F5E6E3] rounded cursor-pointer';
@@ -1918,108 +1877,15 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
           </div>
           )}
 
-          {/* Data Rows */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[#8F8C84]">
-                Data Entries ({el.infographic.items.length})
-              </span>
-              <button
-                onClick={() => {
-                  const nextItem: InfographicItem = {
-                    id: `it_${Date.now()}`,
-                    label: `Item ${el.infographic!.items.length + 1}`,
-                    value: 50,
-                    unit: el.infographic!.items[0]?.unit || '%',
-                    description: 'Editable metric note',
-                  };
-                  onUpdateElement(activePage.id, el.id, {
-                    infographic: {
-                      ...el.infographic!,
-                      items: [...el.infographic!.items, nextItem],
-                    },
-                  });
-                }}
-                className="text-[11px] text-[#C6A26B] hover:text-[#DFC08E] flex items-center gap-0.5 cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                <span>Add Row</span>
-              </button>
-            </div>
-
-            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
-              {el.infographic.items.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className="p-2 bg-[#121214] border border-white/[0.06] rounded space-y-1"
-                >
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      value={item.label}
-                      onChange={(e) => {
-                        const next = [...el.infographic!.items];
-                        next[idx] = { ...item, label: e.target.value };
-                        onUpdateElement(activePage.id, el.id, {
-                          infographic: { ...el.infographic!, items: next },
-                        });
-                      }}
-                      className="flex-1 bg-[#1C1C20] px-1.5 py-0.5 text-[11px] text-[#ECEAE4] rounded"
-                    />
-                    <input
-                      type="number"
-                      value={item.value}
-                      onChange={(e) => {
-                        const next = [...el.infographic!.items];
-                        next[idx] = { ...item, value: parseFloat(e.target.value) || 0 };
-                        onUpdateElement(activePage.id, el.id, {
-                          infographic: { ...el.infographic!, items: next },
-                        });
-                      }}
-                      className="w-14 bg-[#1C1C20] px-1.5 py-0.5 font-mono-tabular text-[11px] text-[#C6A26B] rounded"
-                    />
-                    <input
-                      type="text"
-                      value={item.unit || ''}
-                      placeholder="%"
-                      onChange={(e) => {
-                        const next = [...el.infographic!.items];
-                        next[idx] = { ...item, unit: e.target.value };
-                        onUpdateElement(activePage.id, el.id, {
-                          infographic: { ...el.infographic!, items: next },
-                        });
-                      }}
-                      className="w-9 bg-[#1C1C20] px-1 py-0.5 text-[11px] text-[#98958D] rounded"
-                    />
-                    <button
-                      onClick={() => {
-                        const next = el.infographic!.items.filter((_, i) => i !== idx);
-                        onUpdateElement(activePage.id, el.id, {
-                          infographic: { ...el.infographic!, items: next },
-                        });
-                      }}
-                      className="text-[#7F7C75] hover:text-[#E07A5F] cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={item.description || ''}
-                    placeholder="Caption / annotation..."
-                    onChange={(e) => {
-                      const next = [...el.infographic!.items];
-                      next[idx] = { ...item, description: e.target.value };
-                      onUpdateElement(activePage.id, el.id, {
-                        infographic: { ...el.infographic!, items: next },
-                      });
-                    }}
-                    className="w-full bg-transparent text-[11px] text-[#8F8C84] focus:bg-[#1C1C20] focus:text-white px-1 py-0.5 rounded focus:outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
+          {/* Data rows: one change per row edit, a pasted table, a note when the chart draws fewer rows (ChartDataRows) */}
+          <ChartDataRows
+            chart={el.infographic}
+            onChangeItems={(items) =>
+              onUpdateElement(activePage.id, el.id, {
+                infographic: { ...el.infographic!, items },
+              })
+            }
+          />
 
           {canDesign && (
             <button

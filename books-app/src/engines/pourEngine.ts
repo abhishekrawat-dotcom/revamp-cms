@@ -440,6 +440,8 @@ export interface PourPlacement {
   kind: ContentSection['kind'];
   words: number;
   pieces: PourPiece[];
+  /** a subheading set as its own paragraph in the body text */
+  inBody?: boolean;
 }
 
 export interface PourLeftover {
@@ -471,6 +473,12 @@ export interface PourPlan {
   alreadyPlaced: string[];
   /** the last of the book's own pages that gets words; '' when none */
   lastExistingPageId: string;
+  /** heading and body frames the pour passed over that held a template's sample words: they are left empty, so no
+      sample words print between the poured text */
+  framesCleared: number;
+  /** subheadings set as their own paragraph in the body text, because no free heading frame came before the next free
+      body frame (see planPour) */
+  subheadingsInBody: number;
   summary: string;
 }
 
@@ -509,6 +517,38 @@ interface FlowState {
 
 const FLOW: Record<FrameGroup, boolean> = { heading: true, body: true, quote: false, caption: false };
 
+/** does the book lay its pages out in facing pairs (spreads): pages are then added two at a time */
+export function addsPagesInPairs(project: Pick<BookProject, 'dimensions'>): boolean {
+  return project.dimensions?.spreadMode !== 'single';
+}
+
+/** the page index new pages go after so a spread is not split: a left-hand page (odd index; the cover, index 0, stands
+    alone) is followed by its facing right-hand page first, unless that is the back cover */
+export function spreadEndIndex(pages: Pick<BookPage, 'role'>[], idx: number, pairs: boolean): number {
+  if (!pairs || idx < 0 || idx % 2 === 0) return idx;
+  return idx + 1 < pages.length && pages[idx + 1].role !== 'back_cover' ? idx + 1 : idx;
+}
+
+/** pages labelled "Page N" by the editor keep saying their own number after pages are put in before them */
+export function renumberPageLabels(before: BookProject, after: BookProject, newIds: Set<string>): BookProject {
+  const was = new Map(before.pages.map((p, i) => [p.id, i]));
+  let changed = false;
+  const pages = after.pages.map((p, i) => {
+    if (newIds.has(p.id)) {
+      const label = `Page ${i + 1}`;
+      if (p.label === label) return p;
+      changed = true;
+      return { ...p, label };
+    }
+    const old = was.get(p.id);
+    const m = /^Page (\d+)(.*)$/.exec(p.label || '');
+    if (old === undefined || old === i || !m || Number(m[1]) !== old + 1) return p;
+    changed = true;
+    return { ...p, label: `Page ${i + 1}${m[2]}` };
+  });
+  return changed ? { ...after, pages } : after;
+}
+
 /**
  * Plans pouring manuscript sections into the book's text frames, without changing any frame's place, size or style.
  *
@@ -518,10 +558,18 @@ const FLOW: Record<FrameGroup, boolean> = { heading: true, body: true, quote: fa
  * Headings and body text keep strict reading order (a section never goes into a frame read before the previous one);
  * consecutive body sections share a frame, a paragraph break between them, as far as it fits. Quotes and captions go
  * into the first free frame of their kind on the page the text has reached, or the next page that has one.
+ * Subheadings (design team feedback, 30 Nov 2026): a subheading goes into the next free heading frame only when no free
+ * body frame comes before it; otherwise it is set as its own paragraph in the body text where it falls, so a page's
+ * body frames are never left half empty while it waits for the next page's heading frame. A chapter heading (kind
+ * "heading") always starts at the next free heading frame.
+ * Heading and body frames the pour passes over that still hold a template's sample words are emptied, so no sample
+ * words print between the poured text.
  * Each frame is filled only as far as `fit` says fits; the rest goes on into the next frame of its kind.
  * Frames that already have words are left alone unless `replaceExisting`; empty frames and template words count as free.
  * When the frames run out, either pages from the chosen layout are added after the last page that has received words
- * and the text reads on there, or the pour stops. A section is placed whole or not at all; when heading or body text
+ * (after its facing page when it is a left-hand page, so a spread is not split) and the text reads on there, or the pour
+ * stops. Pages are added two at a time in a book of facing pages, so every later page stays on its side; a page the
+ * pour added is labelled "Page N", and pages already labelled with their number are renumbered. A section is placed whole or not at all; when heading or body text
  * cannot be placed, everything after it is kept back too, so nothing is placed out of order; what was not placed is
  * listed with its words and why. A manuscript section's own text is never changed.
  */
@@ -564,6 +612,8 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
      text reads on into the new pages without a jump */
   const layoutId = options.addPagesFrom || null;
   const probe = layoutId ? pageFromLayout(project, layoutId, { newId: () => 'probe' }) : null;
+  const pairs = addsPagesInPairs(project);
+  const step = pairs ? 2 : 1;
   const layoutKinds = new Set((probe ? probe.elements.map(groupOfFrame) : []).filter(Boolean) as FrameGroup[]);
   const newPages: BookPage[] = [];
   let insertAfterIdx: number | null = null;
@@ -575,34 +625,34 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
   };
   const grow = (): Slot[] | null => {
     if (!probe) return null;
-    if (newPages.length >= maxAdded) {
+    if (newPages.length + step > maxAdded) {
       limitHit = true;
       return null;
     }
     if (insertAfterIdx === null) {
       const m = lastUsedIdx();
-      insertAfterIdx = m >= 0 ? m : startIdx;
+      insertAfterIdx = spreadEndIndex(pages, m >= 0 ? m : startIdx, pairs);
     }
-    const page = pageFromLayout(project, layoutId!, { chapterId: pages[insertAfterIdx]?.chapterId, newId });
-    if (!page) return null;
-    newPages.push(page);
-    const pageIdx = pages.length + newPages.length - 1;
-    const added: Slot[] = readingOrder(page.elements.filter((e) => groupOfFrame(e) !== null)).map((el) => ({
-      pageIdx,
-      isNew: true,
-      el,
-      group: groupOfFrame(el)!,
-      pos: seq.length,
-      usable: true,
-      text: null,
-    }));
-    added.forEach((s, k) => (s.pos = seq.length + k));
+    const made: BookPage[] = [];
+    for (let k = 0; k < step; k++) {
+      const page = pageFromLayout(project, layoutId!, { chapterId: pages[insertAfterIdx]?.chapterId, newId });
+      if (!page) return null;
+      made.push(page);
+    }
+    const added: Slot[] = [];
+    for (const page of made) {
+      newPages.push(page);
+      const pageIdx = pages.length + newPages.length - 1;
+      for (const el of readingOrder(page.elements.filter((e) => groupOfFrame(e) !== null))) {
+        added.push({ pageIdx, isNew: true, el, group: groupOfFrame(el)!, pos: seq.length + added.length, usable: true, text: null });
+      }
+    }
     seq.push(...added);
     return added;
   };
   const ungrow = (added: Slot[]) => {
     seq.splice(seq.length - added.length, added.length);
-    newPages.pop();
+    newPages.splice(newPages.length - step, step);
     if (!newPages.length) insertAfterIdx = null;
   };
   /* may the pour write in this frame now */
@@ -701,11 +751,24 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
   const leftovers: PourLeftover[] = [];
   const st: FlowState = { flowPos: -1, openBody: null, curPage: startIdx };
   let flowStopped = false;
-  for (const item of items) {
+  /* a subheading waits for a heading frame only when no free body frame comes first (see above) */
+  const subheadingInBody = (item: Item): boolean => {
+    if (item.section.kind !== 'subheading' || !st.openBody) return false;
+    for (const x of seq) {
+      if (x.pos <= st.flowPos || !open(x)) continue;
+      if (x.group === 'heading') return false;
+      if (x.group === 'body') return true;
+    }
+    return true;
+  };
+  const inBody = new Set<string>();
+  for (const item0 of items) {
     if (flowStopped) {
-      leftovers.push(leftoverOf(item, 'it comes after text that did not fit, so it was kept back to keep the order'));
+      leftovers.push(leftoverOf(item0, 'it comes after text that did not fit, so it was kept back to keep the order'));
       continue;
     }
+    const item: Item = subheadingInBody(item0) ? { ...item0, group: 'body' } : item0;
+    if (item !== item0) inBody.add(item.section.id);
     const r = placeItem(item, st);
     if ('used' in r) {
       framesOf.set(item.section.id, r.used);
@@ -728,16 +791,30 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
   seq.forEach((s) => {
     if (s.text !== null) textFor.set(s.el.id, s);
   });
+  /* heading and body frames of the book's own pages that the flow passed over, still holding sample words: emptied */
+  const cleared = new Set<string>();
+  for (const s of seq) {
+    if (s.isNew || s.text !== null || !FLOW[s.group] || s.pos >= st.flowPos) continue;
+    if (insertAfterIdx !== null && s.pageIdx > insertAfterIdx) continue;
+    if (!wordsIn(s.el.text) || isBookLabel(s.el, pages[s.pageIdx]) || !isPlaceholderText(s.el.text, options.placeholders, s.el)) continue;
+    cleared.add(s.el.id);
+  }
   const markOverridden = !!options.markOverridden;
   const applyTo = (el: BookElement): BookElement => {
     const s = textFor.get(el.id);
-    if (!s) return el;
+    if (!s) return cleared.has(el.id) ? { ...el, text: '' } : el;
     const next: BookElement = { ...el, text: s.text!, contentSectionId: s.sectionId };
     if (markOverridden && el.masterElementId) next.overriddenFromMaster = true;
     return next;
   };
+  /* the added pages up to the last one that got words, and in a book of facing pages an even number of them */
+  let keepCount = 0;
+  newPages.forEach((p, i) => {
+    if (p.elements.some((el) => textFor.has(el.id))) keepCount = i + 1;
+  });
+  if (pairs && keepCount % 2 === 1 && keepCount < newPages.length) keepCount += 1;
   const keptNew = newPages
-    .filter((p) => p.elements.some((el) => textFor.has(el.id)))
+    .slice(0, keepCount)
     .map((p) => ({
       ...p,
       elements: p.elements.map((el) => (textFor.has(el.id) ? applyTo(el) : groupOfFrame(el) ? { ...el, text: '' } : el)),
@@ -745,13 +822,10 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
   const afterIdx = insertAfterIdx ?? startIdx;
   const afterPage = pages[afterIdx];
   let poured: BookProject = { ...project, pages: pages.map((p) => ({ ...p, elements: p.elements.map(applyTo) })) };
-  if (keptNew.length) poured = insertPagesAfter(poured, afterPage ? afterPage.id : null, keptNew);
   const newIds = new Set(keptNew.map((p) => p.id));
+  if (keptNew.length) poured = renumberPageLabels(project, insertPagesAfter(poured, afterPage ? afterPage.id : null, keptNew), newIds);
   const numberOf = new Map<string, number>();
-  poured.pages.forEach((p, i) => {
-    numberOf.set(p.id, i + 1);
-    if (newIds.has(p.id)) p.label = `Page ${i + 1}`;
-  });
+  poured.pages.forEach((p, i) => numberOf.set(p.id, i + 1));
   const pageOfEl = new Map<string, BookPage>();
   poured.pages.forEach((p) => p.elements.forEach((el) => pageOfEl.set(el.id, p)));
 
@@ -764,6 +838,7 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
       sectionId: item.section.id,
       title: item.section.title,
       kind: item.section.kind,
+      ...(inBody.has(item.section.id) ? { inBody: true } : {}),
       words: item.words,
       pieces: used.map((s) => {
         const pg = pageOfEl.get(s.el.id)!;
@@ -817,6 +892,8 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
       const m = lastUsedIdx();
       return m >= 0 ? pages[m].id : '';
     })(),
+    framesCleared: cleared.size,
+    subheadingsInBody: placements.filter((p) => p.inBody).length,
     summary: '',
   };
   plan.summary = pourSummary(plan);
@@ -841,7 +918,9 @@ function plural(n: number, one: string, many?: string): string {
 }
 
 /** "12 sections into 9 frames on pages 3–8; 2 pages will be added; 0 words left over" */
-export function pourSummary(plan: Pick<PourPlan, 'sectionsPlaced' | 'framesUsed' | 'pageNumbers' | 'pagesAdded' | 'wordsLeftOver'>): string {
+export function pourSummary(
+  plan: Pick<PourPlan, 'sectionsPlaced' | 'framesUsed' | 'pageNumbers' | 'pagesAdded' | 'wordsLeftOver'> & Partial<Pick<PourPlan, 'framesCleared'>>
+): string {
   const nums = plan.pageNumbers;
   const where = !nums.length ? '' : nums.length === 1 ? ` on page ${nums[0]}` : ` on pages ${nums[0]}–${nums[nums.length - 1]}`;
   const parts = [
@@ -849,6 +928,7 @@ export function pourSummary(plan: Pick<PourPlan, 'sectionsPlaced' | 'framesUsed'
     plan.pagesAdded ? `${plural(plan.pagesAdded, 'page')} will be added` : 'no pages added',
     `${plural(plan.wordsLeftOver, 'word')} left over`,
   ];
+  if (plan.framesCleared) parts.push(`sample words taken out of ${plural(plan.framesCleared, 'frame')} passed over`);
   return parts.join('; ');
 }
 
