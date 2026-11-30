@@ -14,7 +14,12 @@
 //     unicode, {{page}}, whitespace the page does not show), typing, Enter, Shift+Enter, the browser's placeholders,
 //     paste; ONE style builder for the drawn words and the editor;
 //   6 the wiring: "Edit myself" opens the words on the page; the Type tool types into a text frame; Arrange in the
-//     Object menu, the right-click menu and the keys; the Layers drag; a Content editor sees them off with the reason.
+//     Object menu, the right-click menu and the keys; the Layers drag; a Content editor sees them off with the reason;
+//   7 the QA fixes (30 Nov 2026): words that don't fit fill the columns in order and keep their first line, as the
+//     PDF prints them (textEngine.drawnTextFill, frameText), typing never scrolls to words not drawn; the zoom keys while
+//     typing, Cmd/Ctrl+[ ] never Back/Forward (layerOrder.handleArrangeKey); re-applying or editing a master keeps the
+//     page's stacking (masterPageEngine, on the Legacy Monograph's essay page); groups of one never left (layerOrder);
+//     the menus' keys the platform's way (keyLabels); the frame menu from a handle; page captions within their page.
 // No network, no database, no AI. Exits 1 on any failure.
 'use strict';
 var fs = require('fs'), path = require('path'), Module = require('module');
@@ -204,11 +209,11 @@ check('5.10 the editor\'s words have exactly the drawn words\' style (font, size
   !!sd && sd === se && /column-count:2/.test(sd) && /column-gap:13\.(8|79+)\d*px/.test(sd) && /text-rendering:geometricPrecision/.test(sd) && /overflow-wrap:normal/.test(sd) &&
   /line-break:auto/.test(sd) && /--bs-para-gap:9\.\d+px/.test(sd) && /white-space:pre-wrap/.test(sd), { sd: sd, se: se });
 check('5.11 …in the same box (inset, middle or bottom, clipped, never scrolled), editable, with no scrollbar',
-  (drawnHtml.match(/^<div style="([^"]*)"/) || [])[1] === (editorHtml.match(/^<div style="([^"]*)"/) || [])[1] && /overflow:clip/.test(drawnHtml) && /justify-content:center/.test(drawnHtml) &&
+  (drawnHtml.match(/^<div style="([^"]*)"/) || [])[1] === (editorHtml.match(/^<div style="([^"]*)"/) || [])[1] && /overflow:clip/.test(drawnHtml) && /justify-content:safe center/.test(drawnHtml) &&
   /contentEditable="true"|contenteditable="true"/.test(editorHtml) && !/<textarea/.test(editorHtml) && !/overflow:auto|overflow-y:auto/.test(editorHtml));
 check('5.12 one style builder: the page (FrameArt), the editor and the template previews all draw words with frameTextStyle / frameTextBoxStyle / textBlocksOf',
-  /style=\{frameTextBoxStyle\(el\.textStyle, pxPerMm\)\}/.test(CANVAS) && /className=\{`\$\{FRAME_TEXT_CLASS\} select-none pointer-events-none`\} style=\{frameTextStyle\(el, pxPerMm\)\}/.test(CANVAS) &&
-  /style=\{frameTextStyle\(el, pxPerMm\)\}/.test(EDITOR) && /className=\{`\$\{FRAME_TEXT_CLASS\} /.test(EDITOR) && /frameTextStyle\(el, pxPerMm\)/.test(PREVIEW) &&
+  /style=\{frameTextBoxStyle\(el\.textStyle, pxPerMm\)\}/.test(CANVAS) && /className=\{`\$\{FRAME_TEXT_CLASS\} select-none pointer-events-none`\} style=\{frameTextStyle\(el, pxPerMm, pageNumber\)\}/.test(CANVAS) &&
+  /style=\{frameTextStyle\(el, pxPerMm\)\}/.test(EDITOR) && /className=\{`\$\{FRAME_TEXT_CLASS\} /.test(EDITOR) && /frameTextStyle\(el, pxPerMm, pageNumber\)/.test(PREVIEW) &&
   /textBlocksOf\(shownTextOf\(el, pageNumber\)\)/.test(PREVIEW) && !/<textarea/.test(CANVAS));
 check('5.13 the stylesheet draws each later paragraph\'s empty line and its gap (and while typing after everything was deleted)',
   /\.bs-frame-text > div \+ div,\n\.bs-frame-text\[data-lead-inline\] > div \{\n\s*margin-top: var\(--bs-para-gap, 0px\);/.test(CSS) && /\.bs-frame-text > div \+ div::before,\n\.bs-frame-text\[data-lead-inline\] > div::before \{\n\s*content: "\\A";/.test(CSS));
@@ -239,9 +244,9 @@ check('6.4 the right-click menu: Arrange and duplicate, delete, lock or unlock, 
   /\{!canDesign && \(\n\s*<p[^>]*>\n\s*\{FRAME_MENU_DESIGN_REASON\}/.test(MENU) && /onContextMenu=\{\(e\) => openFrameMenu\(e, page, el\)\}/.test(CANVAS) &&
   /onFrameContextMenu=\{setFrameMenu\}/.test(APPX) && /onAction=\{\(action\) => handleFrameMenu\(action, page\.id, ids\)\}/.test(APPX) &&
   /removeEventListener\('mousedown', away, true\)/.test(MENU) && /removeEventListener\('keydown', key, true\)/.test(MENU));
-check('6.5 the keys: one listener of its own, never while typing, Cmd+[ and ] kept from the browser\'s Back and Forward',
-  /const action = arrangeShortcutOf\(e\);[\s\S]{0,200}t\.isContentEditable \|\| t\.tagName === 'INPUT'[\s\S]{0,200}e\.preventDefault\(\);\n\s*arrangeRef\.current\(action\);/.test(APPX) &&
-  /window\.removeEventListener\('keydown', onArrangeKey\)/.test(APPX));
+check('6.5 the keys: one listener of its own, never while typing, Cmd+[ and ] kept from the browser\'s Back and Forward (everywhere: section 7)',
+  /const onArrangeKey = \(e: KeyboardEvent\) => \{\n\s*handleArrangeKey\(e, \(action\) => arrangeRef\.current\(action\)\);/.test(APPX) &&
+  /window\.addEventListener\('keydown', onArrangeKey\)/.test(APPX) && /window\.removeEventListener\('keydown', onArrangeKey\)/.test(APPX));
 check('6.6 the Layers panel: a Designer drags a row (top = front) with a clear drop line; a Content editor cannot, and is told why',
   /draggable=\{canDesign && editingLayerId !== el\.id\}/.test(LEFT) && /setData\('application\/x-bookstudio-layer', el\.id\)/.test(LEFT) &&
   /onMoveLayer\(activePage\.id, id, el\.id, place\)/.test(LEFT) && /\{dropHere && \(/.test(LEFT) && /Layer order is part of the design: a Designer changes it\./.test(LEFT) &&
@@ -250,6 +255,199 @@ check('6.7 every reorder is one undo step (commitProjectUpdate with history), an
   /commitProjectUpdate\(\(proj\) => \(\{\n\s*\.\.\.proj,\n\s*pages: proj\.pages\.map\(\(p\) => \(p\.id === pageId \? \{ \.\.\.p, elements: reorder\(p\.elements\) \|\| p\.elements \} : p\)\),\n\s*\}\)\);/.test(APPX));
 var small = [CANVAS, EDITOR, MENU, LEFT, BAR].join('\n').match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g) || [];
 check('6.8 nothing under 11 px; no bare "ET" in what the new parts say', small.length === 0 && !/[^A-Za-z]ET[^A-Za-z0-9]/.test((MENU + EDITOR + FTS + src('engines/layerOrder.ts')).replace(/ETB2B/g, '')), small);
+
+/* ---------- 7 the QA fixes (30 Nov 2026) ---------- */
+/* one bundle, so the measure set here is the one frameText and the master engine use */
+function loadEntry(contents) {
+  var file = path.join(APP, 'src', 'qa-entry.ts');
+  var out = esbuild.buildSync({ stdin: { contents: contents, resolveDir: path.join(APP, 'src'), sourcefile: 'qa-entry.ts', loader: 'ts' }, bundle: true, write: false, format: 'cjs',
+    platform: 'node', target: 'node18', jsx: 'automatic', logLevel: 'silent', external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/server', 'lucide-react'] });
+  var m = new Module(file, module);
+  m.filename = file;
+  m.paths = Module._nodeModulePaths(path.dirname(file));
+  m._compile(out.outputFiles[0].text, file);
+  return m.exports;
+}
+var Q = loadEntry([
+  "export { frameTextStyle, frameTextBoxStyle } from './engines/frameText';",
+  "export { drawnTextFill, layoutTextLines, measureTextOverflow, textBoxOf } from './engines/textEngine';",
+  "export { setMeasure, PT_TO_MM } from './engines/textMeasure';",
+  "export { applyMasterToPage, syncMasterChangesAcrossBook } from './engines/masterPageEngine';",
+  "export { createProjectFromBookTemplate } from './data/sampleProject';",
+  "export * from './engines/layerOrder';",
+  "export { shortcutLabel, isMacKeyboard } from './engines/keyLabels';",
+  "export { ZOOM_SHORTCUTS, zoomCommandOf } from './engines/zoom';"
+].join('\n'));
+/* a monospace measure: every character 0.5 em, so what fits is known exactly */
+Q.setMeasure(function (text, font) { return Array.from(text).length * 0.5 * font.sizePt * Q.PT_TO_MM + (font.letterSpacingEm || 0) * font.sizePt * Q.PT_TO_MM * Array.from(text).length; });
+function tf(id, w, h, text, st, extra) {
+  return el(id, 'text', 10, 10, w, h, 1, Object.assign({ textRole: 'body', text: text, textStyle: Object.assign({}, style, { fontFamily: 'Mono', textAlign: 'left' }, st || {}) }, extra || {}));
+}
+function many(n, from) { var out = []; for (var i = 0; i < n; i++) out.push('w' + ((from || 0) + i)); return out.join(' '); }
+var big = tf('big', 100, 40, many(400) + '\n\n' + many(80, 400), { columns: 2, verticalAlign: 'middle' });
+var small = tf('small', 100, 40, many(30), { columns: 2, verticalAlign: 'middle' });
+var fillBig = Q.drawnTextFill(big), fillSmall = Q.drawnTextFill(small);
+var bigBox = Q.textBoxOf(big.textStyle, big.widthMm, big.heightMm);
+check('7.1 words that don\'t fit: the canvas lays them as the PDF does (the same decision as layoutTextLines), the block the frame\'s text height plus the fit\'s own tolerance',
+  fillBig.overflow === true && Q.layoutTextLines(big).overflow === true && Math.abs(fillBig.blockHeightMm - (bigBox.heightMm + Math.max(0.05, bigBox.lineHeightMm * 0.04))) < 1e-9 &&
+  fillSmall.overflow === false && Q.layoutTextLines(small).overflow === false, { fillBig: fillBig, fillSmall: fillSmall });
+(function () {
+  /* the same decision as the PDF's for many frames: columns, alignment, inset, paragraph gaps, sizes, page numbers */
+  var bad = [], seed = 7;
+  function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+  for (var k = 0; k < 300; k++) {
+    var cols = 1 + Math.floor(rnd() * 3), n = Math.floor(rnd() * 260), paras = [];
+    for (var p = 0, at = 0; at < n; p++) { var len = 1 + Math.floor(rnd() * 60); paras.push(many(Math.min(len, n - at), at)); at += len; }
+    var e = tf('r' + k, 30 + rnd() * 150, 8 + rnd() * 90, paras.join(rnd() < 0.5 ? '\n\n' : '\n'), { columns: cols, columnGapMm: rnd() < 0.2 ? 0 : 2 + rnd() * 8, insetMm: rnd() * 5,
+      paragraphSpacingMm: rnd() * 12, fontSizePt: 6 + rnd() * 10, lineHeight: 1 + rnd() * 0.8, verticalAlign: ['top', 'middle', 'bottom'][Math.floor(rnd() * 3)] }, rnd() < 0.1 ? { type: 'pageNumber', text: 'Page {{page}} ' + many(Math.floor(rnd() * 40)) } : {});
+    var f = Q.drawnTextFill(e, 123), l = Q.layoutTextLines(e, { pageNumber: 123 });
+    if (f.overflow !== l.overflow) bad.push(e.id);
+  }
+  check('7.2 …for 300 random frames (1–3 columns, any alignment, inset, paragraph gap, size and leading; page number frames) the canvas and the PDF decide alike', bad.length === 0, bad);
+})();
+(function () {
+  /* the PDF's lines of an overflowing frame: from the top whatever the alignment, the columns filled in order */
+  var ok2 = ['top', 'middle', 'bottom'].every(function (va) {
+    var e = Object.assign({}, big, { textStyle: Object.assign({}, big.textStyle, { verticalAlign: va }) });
+    var lines = Q.layoutTextLines(e).lines, words = [];
+    lines.slice().sort(function (a, b) { return a.column - b.column || a.yMm - b.yMm; }).forEach(function (ln) { words.push.apply(words, ln.text.trim().split(/\s+/)); });
+    var inOrder = words.every(function (w, i) { return w === 'w' + i; });
+    return inOrder && Math.abs(lines[0].yMm - (e.textStyle.insetMm || 0)) < 1e-6 && lines.some(function (ln) { return ln.column === 1; });
+  });
+  check('7.3 the PDF prints an overflowing frame from its top whatever its alignment, column 2 straight on from column 1 (what the canvas now shows)', ok2);
+})();
+var sBig = Q.frameTextStyle(big, 2), sSmall = Q.frameTextStyle(small, 2);
+check('7.4 the canvas (and the editor: one style) for words that don\'t fit: that height, the columns filled in order (column-fill auto), no orphan or widow rule, the column past the last never drawn (clip-path, half a gap out), glyphs whole above and below',
+  sBig.height === (fillBig.blockHeightMm * 2) + 'px' && sBig.flexShrink === 0 && sBig.columnFill === 'auto' && sBig.orphans === 1 && sBig.widows === 1 &&
+  sBig.clipPath === 'inset(-' + (big.textStyle.fontSizePt * Q.PT_TO_MM * 2) + 'px -' + (big.textStyle.columnGapMm / 2 * 2) + 'px)' && sBig.overflow === undefined &&
+  sSmall.height === undefined && sSmall.columnFill === undefined && sSmall.clipPath === undefined && sSmall.columnCount === 2, { sBig: sBig, sSmall: sSmall });
+check('7.5 …its box keeps the first line of a block taller than the frame (safe centre / safe end), as the PDF lays it; top as before',
+  Q.frameTextBoxStyle({ verticalAlign: 'middle' }, 2).justifyContent === 'safe center' && Q.frameTextBoxStyle({ verticalAlign: 'bottom' }, 2).justifyContent === 'safe flex-end' &&
+  Q.frameTextBoxStyle({ verticalAlign: 'top' }, 2).justifyContent === 'flex-start' && Q.frameTextStyle(tf('c', 100, 40, 'x', { columns: 2.6 }), 2).columnCount === 3 &&
+  /CSS\.supports\('justify-content', 'safe center'\) \? 'safe ' : ''/.test(FTS));
+check('7.6 one style everywhere: the page, the template previews and the turning leaf give it the page number; previews and the leaf draw again when the font arrives',
+  /style=\{frameTextStyle\(el, pxPerMm, pageNumber\)\}/.test(CANVAS) && /frameTextStyle\(el, pxPerMm, pageNumber\)/.test(PREVIEW) && /style=\{frameTextStyle\(el, pxPerMm\)\}/.test(EDITOR) &&
+  /export const PagePreview = React\.memo\(function PagePreview\([\s\S]{0,400}useFontsVersion\(\);/.test(PREVIEW) && /export const CleanPage = React\.memo\(function CleanPage\([\s\S]{0,500}useFontsVersion\(\);/.test(CANVAS));
+check('7.7 typing never scrolls the canvas to words not drawn (held while a key types or moves the caret, and while an edit lands); the caret in the words drawn is followed; Cmd/Ctrl keys and the wheel let go',
+  /const caretDrawn = \(\): boolean =>/.test(EDITOR) && /if \(caretDrawn\(\)\) \{\n\s*letGo\(\);/.test(EDITOR) && /if \(e\.metaKey \|\| e\.ctrlKey\) letGo\(\);\n\s*else hold\(\);/.test(EDITOR) &&
+  /for \(const t of \['beforeinput', 'paste', 'cut', 'drop'\]\) root\.addEventListener\(t, hold, true\);/.test(EDITOR) && /n\.addEventListener\('scroll', keep, \{ passive: true \}\);/.test(EDITOR) &&
+  /n\.addEventListener\('wheel', letGo, \{ passive: true \}\);/.test(EDITOR) && /n\.removeEventListener\('scroll', keep\);/.test(EDITOR) && /root\.removeEventListener\('input', settle\);/.test(EDITOR));
+
+/* keys while typing */
+var keyOf = function (key, code, mods) { return Object.assign({ key: key, code: code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false }, mods || {}); };
+check('7.8 the editor lets the zoom keys reach the canvas zoom (default prevented, not stopped) and stops Cmd/Ctrl+[ ] (prevented and stopped: no Arrange, no Back/Forward)',
+  /if \(zoomCommandOf\(e\)\) \{\n\s*e\.preventDefault\(\);\n\s*return;\n\s*\}/.test(EDITOR) && /if \(arrangeShortcutOf\(e\)\) \{\n\s*e\.preventDefault\(\);\n\s*e\.stopPropagation\(\);\n\s*return;\n\s*\}/.test(EDITOR) &&
+  EDITOR.indexOf('if (zoomCommandOf(e))') < EDITOR.indexOf('// nothing else reaches the editor\'s shortcuts') && ['=', '-', '0', '1'].every(function (k) { return !!Q.zoomCommandOf(keyOf(k, '', { metaKey: true })); }));
+(function () {
+  function press(e, tag, editable) {
+    var log = { prevented: false, arranged: null };
+    var ev = Object.assign({}, e, { target: tag ? { tagName: tag, isContentEditable: !!editable } : null, preventDefault: function () { log.prevented = true; } });
+    var was = Q.handleArrangeKey(ev, function (a) { log.arranged = a; });
+    log.was = was;
+    return log;
+  }
+  var inInput = press(keyOf('[', 'BracketLeft', { metaKey: true }), 'INPUT'), inArea = press(keyOf(']', 'BracketRight', { ctrlKey: true, shiftKey: true }), 'TEXTAREA'),
+    inWords = press(keyOf(']', 'BracketRight', { metaKey: true }), 'DIV', true), onPage = press(keyOf('}', 'BracketRight', { metaKey: true, shiftKey: true }), 'DIV'),
+    other = press(keyOf('s', 'KeyS', { metaKey: true }), 'INPUT'), alt = press(keyOf('[', 'BracketLeft', { metaKey: true, altKey: true }), 'DIV');
+  check('7.9 Cmd/Ctrl+[ ] in a Properties box, a text area or the words: Back/Forward prevented and nothing else; elsewhere they arrange; other keys untouched',
+    inInput.prevented && inInput.arranged === null && inArea.prevented && inArea.arranged === null && inWords.prevented && inWords.arranged === null &&
+    onPage.prevented && onPage.arranged === 'front' && !other.prevented && other.was === false && !alt.prevented && alt.arranged === null,
+    { inInput: inInput, inArea: inArea, inWords: inWords, onPage: onPage, other: other, alt: alt });
+})();
+
+/* re-applying a master keeps the page's stacking (Legacy Monograph, page 17, master "A — Essay page") */
+(function () {
+  var book = Q.createProjectFromBookTemplate('tpl_premium_legacy_monograph');
+  var page = book.pages[16], master = book.masterPages.filter(function (m) { return m.id === page.masterPageId; })[0];
+  var short = function (id) { return id.replace(/^tpl_premium_legacy_monograph_p17_/, '').replace(/^el_.*_m_tpl_premium_legacy_monograph_m_essay_(\w+)_\d+$/, 'new:$1'); };
+  function orderOf(pg) { return Q.stackOf(pg.elements).map(function (e) { return short(e.id); }).join(','); }
+  function tidyZ(pg) { var z = pg.elements.map(function (e) { return e.zIndex; }).sort(function (a, b) { return a - b; }); return z.every(function (v, i) { return v === i + 1; }); }
+  function arranged(pg, id, action) { return Object.assign({}, pg, { elements: Q.arrangeFrames(pg.elements, [id], action) }); }
+  var heading = page.elements.filter(function (e) { return /p17_heading$/.test(e.id); })[0].id;
+  [['as the template has them (some marked changed on the page)', page], ['all still following their master', Object.assign({}, page, { elements: page.elements.map(function (e) { return Object.assign({}, e, { overriddenFromMaster: false }); }) })]].forEach(function (c, ci) {
+    var front = arranged(c[1], heading, 'front');
+    var re = Q.applyMasterToPage(front, master, false, { masters: book.masterPages });
+    var twice = Q.applyMasterToPage(re, master, false, { masters: book.masterPages });
+    check('7.10.' + (ci + 1) + ' Bring to Front on the heading, then Masters › A — Essay page › Apply to Current Page (' + c[0] + '): the order stays, layers 1..N, no ties; again changes nothing',
+      orderOf(front) === 'stand,body,tline,tstart,tend,tseg,rh,folio,heading' && orderOf(re) === orderOf(front) && tidyZ(re) && JSON.stringify(twice) === JSON.stringify(re),
+      { front: orderOf(front), reapplied: orderOf(re), z: re.elements.map(function (e) { return short(e.id) + e.zIndex; }) });
+  });
+  var back = arranged(page, page.elements.filter(function (e) { return /p17_folio$/.test(e.id); })[0].id, 'back');
+  var edited = Object.assign({}, master, { backgroundColor: '#EEEEEE', elements: master.elements.map(function (m) { return Object.assign({}, m, { zIndex: 10 - m.zIndex }); }) });
+  var bookBack = Object.assign({}, book, { pages: book.pages.map(function (p, i) { return i === 16 ? back : p; }) });
+  var synced = Q.syncMasterChangesAcrossBook(bookBack, edited).pages[16];
+  check('7.11 editing the master (even its own layer order) keeps the page\'s stacking for the frames on it; layers 1..N', orderOf(synced) === orderOf(back) && tidyZ(synced) && synced.backgroundColor === '#EEEEEE',
+    { page: orderOf(back), synced: orderOf(synced) });
+  /* a master frame the page lacks comes back where the master has it: just in front of the master frame below it */
+  var noStand = Object.assign({}, arranged(page, heading, 'front'));
+  noStand.elements = noStand.elements.filter(function (e) { return !/p17_tstart$/.test(e.id); });
+  var back2 = Q.applyMasterToPage(noStand, master, false, { masters: book.masterPages });
+  check('7.12 a master frame new to the page goes where the master has it (just in front of the master frame below it, tline); the rest keep their order; 1..N',
+    orderOf(back2) === 'stand,body,tline,new:tstart,tend,tseg,rh,folio,heading' && tidyZ(back2), orderOf(back2));
+  var opener = book.masterPages.filter(function (m) { return /m_opener$/.test(m.id); })[0];
+  var grouped = Object.assign({}, page, { elements: page.elements.map(function (e) { return /p17_heading$/.test(e.id) ? Object.assign({}, e, { groupId: 'gq' }) : e; })
+    .concat([el('own1', 'shape', 20, 20, 10, 10, 10, { groupId: 'gq', shape: { shapeKind: 'rect', fill: '#000', stroke: 'transparent', strokeWidthMm: 0, cornerRadiusMm: 0 } })]) });
+  var moved = Q.applyMasterToPage(grouped, opener, false, { masters: book.masterPages });
+  var sizes = {};
+  moved.elements.forEach(function (e) { if (e.groupId) sizes[e.groupId] = (sizes[e.groupId] || 0) + 1; });
+  check('7.12b a page changing master: a frame whose group partner went is no longer a group (never a group of one)',
+    Object.keys(sizes).every(function (k) { return sizes[k] > 1; }) && moved.elements.some(function (e) { return e.id === 'own1' && !e.groupId; }), sizes);
+  var switched = Q.applyMasterToPage(arranged(page, heading, 'front'), opener, false, { masters: book.masterPages });
+  var all = Q.applyMasterToPage(page, master, true);
+  check('7.13 a page changing master, and a fresh copy of a master: layers 1..N, never two frames on one layer', tidyZ(switched) && tidyZ(all) && switched.elements.length > 0,
+    { switched: switched.elements.map(function (e) { return e.zIndex; }), all: all.elements.map(function (e) { return e.zIndex; }) });
+})();
+
+/* groups: never a group of one */
+(function () {
+  var g = [el('a', 'shape', 0, 0, 1, 1, 1, { groupId: 'g' }), el('b', 'shape', 0, 0, 1, 1, 2, { groupId: 'g' }), el('c', 'shape', 0, 0, 1, 1, 3, { groupId: 'h' }), el('d', 'shape', 0, 0, 1, 1, 4, { groupId: 'h' }), el('e', 'shape', 0, 0, 1, 1, 5)];
+  var gid = function (els) { return els.map(function (x) { return x.id + ':' + (x.groupId || '-'); }).join(' '); };
+  check('7.14 Ungroup with one member chosen ungroups its whole group (its partner too); nothing to ungroup is no change (no undo step)',
+    gid(Q.ungroupFrames(g, ['a'])) === 'a:- b:- c:h d:h e:-' && gid(Q.ungroupFrames(g, ['b', 'c'])) === 'a:- b:- c:- d:- e:-' && Q.ungroupFrames(g, ['e']) === null && !('groupId' in Q.ungroupFrames(g, ['a'])[1]));
+  check('7.15 Group: a new group of the chosen frames; a group it leaves with one frame is no group; fewer than two frames is no change',
+    gid(Q.groupFrames(g, ['b', 'c', 'd'], 'n')) === 'a:- b:n c:n d:n e:-' && gid(Q.groupFrames(g, ['b', 'e'], 'n')) === 'a:- b:n c:h d:h e:n' && Q.groupFrames(g, ['e'], 'n') === null);
+  check('7.16 after a delete (or anything) no group of one is left; nothing to tidy keeps the same frames',
+    gid(Q.tidyGroups(g.filter(function (x) { return x.id !== 'a'; }))) === 'b:- c:h d:h e:-' && Q.tidyGroups(g) === g && Q.withoutLoneGroups(g) === null);
+  var n = 0;
+  var copies = Q.regroupCopies([Object.assign({}, g[0], { id: 'a2' }), Object.assign({}, g[1], { id: 'b2' }), Object.assign({}, g[2], { id: 'c2' }), Object.assign({}, g[4], { id: 'e2' })], function () { return 'new' + (++n); });
+  check('7.17 copies (Duplicate, Paste): a copied group is a new group of its own; a copy of one member alone is not grouped', gid(copies) === 'a2:new1 b2:new1 c2:- e2:-', gid(copies));
+  check('7.18 the editor uses them: Ungroup and Group (no undo step when nothing changes), Delete, Duplicate and Paste',
+    /const handleUngroupSelected = \(\) => \{\n\s*if \(!ungroupFrames\(activePage\.elements, selectedElementIds\)\) return;/.test(APPX) && /elements: ungroupFrames\(p\.elements, selectedElementIds\) \|\| p\.elements/.test(APPX) &&
+    /const handleGroupSelected = \(\) => \{\n\s*if \(!groupFrames\(activePage\.elements, selectedElementIds, 'grp'\)\) return;/.test(APPX) && /elements: groupFrames\(p\.elements, selectedElementIds, gid\) \|\| p\.elements/.test(APPX) &&
+    /elements: tidyGroups\(p\.elements\.filter\(\(el\) => !idSet\.has\(el\.id\)\)\)/.test(APPX) && (APPX.match(/regroupCopies\(/g) || []).length === 2);
+})();
+
+var LEFTX = src('components/LeftSidebar.tsx');
+check('7.18b the Layers panel marks a frame "· grp" only in a group of two or more (a book saved with a group of one shows it as not grouped)',
+  /\{el\.groupId && \(groupSizes\.get\(el\.groupId\) \|\| 0\) > 1 && \(\n\s*<span className="text-\[11px\] text-\[#C6A26B\] ml-1">· grp<\/span>/.test(LEFTX) &&
+  /for \(const el of activePage\.elements\) if \(el\.groupId\) sizes\.set\(el\.groupId, \(sizes\.get\(el\.groupId\) \|\| 0\) \+ 1\);/.test(LEFTX));
+
+/* the menus' keys, the platform's way */
+check('7.19 the keys on a Mac: ⌘ ⇧ ⌥ in Apple\'s order (⌃⌥⇧⌘), Delete ⌫; elsewhere as written',
+  Q.ARRANGE_ITEMS.map(function (a) { return Q.shortcutLabel(a.shortcut, true); }).join(' ') === '⇧⌘] ⌘] ⌘[ ⇧⌘[' &&
+  ['in', 'out', 'fit-page', 'fit-spread', 'actual'].map(function (k) { return Q.shortcutLabel(Q.ZOOM_SHORTCUTS[k], true); }).join(' ') === '⌘= ⌘− ⌘0 ⌥⌘0 ⌘1' &&
+  Q.shortcutLabel('Ctrl+Shift+Z', true) === '⇧⌘Z' && Q.shortcutLabel('Del', true) === '⌫' && Q.shortcutLabel('W', true) === 'W' && Q.shortcutLabel('Ctrl++', true) === '⌘+' &&
+  Q.ARRANGE_ITEMS.map(function (a) { return Q.shortcutLabel(a.shortcut, false); }).join(' ') === 'Shift+Ctrl+] Ctrl+] Ctrl+[ Shift+Ctrl+[' && Q.shortcutLabel('Ctrl+Alt+0', false) === 'Ctrl+Alt+0' &&
+  Q.shortcutLabel('Del', false) === 'Del' && Q.shortcutLabel('Hyper+X', true) === 'Hyper+X');
+check('7.20 …which keyboard: a Mac or an iPad by its platform; Windows, Linux, ChromeOS and no browser not',
+  Q.isMacKeyboard({ platform: 'MacIntel' }) && Q.isMacKeyboard({ userAgentData: { platform: 'macOS' } }) && Q.isMacKeyboard({ platform: 'iPad' }) &&
+  !Q.isMacKeyboard({ platform: 'Win32' }) && !Q.isMacKeyboard({ userAgentData: { platform: 'Windows' }, platform: 'MacIntel' }) && !Q.isMacKeyboard({ platform: 'Linux x86_64' }) && !Q.isMacKeyboard(null));
+var BAR = src('components/InDesignControlBar.tsx');
+check('7.21 one helper for every menu\'s keys: the menu bar (File, Edit, Object, View…), the frame menu and the Undo, Redo and Save tooltips',
+  /\{shortcutLabel\(item\.shortcut\)\}/.test(BAR) && /\{shortcutLabel\(row\.shortcut\)\}/.test(MENU) && /title=\{`Undo \(\$\{shortcutLabel\('Ctrl\+Z'\)\}\)`\}/.test(BAR) &&
+  /title=\{`Redo \(\$\{shortcutLabel\('Ctrl\+Shift\+Z'\)\}\)`\}/.test(BAR) && /save the book \(\$\{shortcutLabel\('Ctrl\+S'\)\}\)/.test(BAR) && !/>\{item\.shortcut\}<|\{row\.shortcut\}<\/span>/.test(BAR + MENU));
+
+/* the frame menu from a handle; captions within their page */
+var overlay = CANVAS.slice(CANVAS.indexOf('data-selection-overlay'), CANVAS.indexOf('data-selection-overlay') + 4000);
+check('7.22 a right-click on a resize or rotate handle opens the frame\'s menu (a thin rule\'s handles cover its middle); the handles still resize only with the main button',
+  (overlay.match(/onContextMenu=\{\(e\) => openFrameMenu\(e, page, el\)\}/g) || []).length === 2 && /onMouseDown=\{\(e\) => startResize\(e, page, el, h\)\}\n\s*onContextMenu=\{\(e\) => openFrameMenu\(e, page, el\)\}/.test(overlay) &&
+  /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(CANVAS));
+var caption = CANVAS.slice(CANVAS.indexOf('data-page-caption'), CANVAS.indexOf('data-page-caption') + 700);
+check('7.23 the page captions: within their own page\'s width, no wrapping, each part shortened with an ellipsis; the page number and name first, the size gives way',
+  /className="absolute -bottom-6 left-0 right-0 px-1\.5 flex items-center gap-3 overflow-hidden whitespace-nowrap text-\[11px\][^"]*"\n\s*data-page-caption=""/.test(CANVAS) &&
+  /<span className="min-w-0 truncate">\n\s*Page \{pageNumber\} · \{page\.label\}/.test(caption) && /<span className="ml-auto min-w-0 truncate font-mono-tabular" style=\{\{ flexShrink: 100 \}\}>/.test(caption) && !/justify-between/.test(caption));
+check('7.24 nothing under 11 px and no bare "ET" in the new parts', !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(caption + overlay) &&
+  !/[^A-Za-z]ET[^A-Za-z0-9]/.test((src('engines/keyLabels.ts') + EDITOR + FTS).replace(/ETB2B/g, '')));
 
 process.stdout.write('books-frames: ' + passed + ' passed, ' + failed + ' failed\n');
 process.exit(failed ? 1 : 0);

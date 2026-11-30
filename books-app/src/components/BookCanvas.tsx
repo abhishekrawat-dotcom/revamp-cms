@@ -199,7 +199,7 @@ export function FrameArt({
             {textEditor ? (
               textEditor
             ) : (
-              <div className={`${FRAME_TEXT_CLASS} select-none pointer-events-none`} style={frameTextStyle(el, pxPerMm)}>
+              <div className={`${FRAME_TEXT_CLASS} select-none pointer-events-none`} style={frameTextStyle(el, pxPerMm, pageNumber)}>
                 {textBlocksOf(shownTextOf(el, pageNumber)).map((para, pi) => (
                   <div key={pi}>{para}</div>
                 ))}
@@ -226,6 +226,8 @@ export const CleanPage = React.memo(function CleanPage({
   paper: string;
   bookDimensions: PageDimensions;
 }) {
+  // words that don't fit are drawn as the PDF prints them, measured with the real font: drawn again once it arrives
+  useFontsVersion();
   const dim = getEffectivePageDimensions(page, bookDimensions);
   return (
     <div
@@ -1548,6 +1550,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             {/* RESIZE & ROTATE HANDLES */}
                             {isSelected && canDesign && !el.locked && !isEditingText && !isCropping && (
                               <>
+                                {/* a right-click on a handle opens the frame's menu, as on the frame (QA, 30 Nov 2026: on a
+                                    thin rule the handles cover the middle of the frame) */}
                                 {(
                                   [
                                     ['nw', '-top-1 -left-1 cursor-nwse-resize'],
@@ -1563,11 +1567,13 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                                   <div
                                     key={h}
                                     onMouseDown={(e) => startResize(e, page, el, h)}
+                                    onContextMenu={(e) => openFrameMenu(e, page, el)}
                                     className={`absolute w-2 h-2 bg-white border border-[#C6A26B] pointer-events-auto ${cls}`}
                                   />
                                 ))}
                                 <div
                                   onMouseDown={(e) => startRotate(e, page, el)}
+                                  onContextMenu={(e) => openFrameMenu(e, page, el)}
                                   title="Drag to rotate element (Shift snaps 15°)"
                                   className="absolute -top-5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#18181B] border border-[#C6A26B] cursor-grab pointer-events-auto"
                                 />
@@ -1579,13 +1585,19 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                   </div>
                 )}
 
-                {/* Page Footer Caption below trim (Editor Only) */}
+                {/* Page Footer Caption below trim (Editor Only): within its own page's width, each part shortened
+                    with an ellipsis when the page is narrow (QA, 30 Nov 2026: a spread's captions ran into each other
+                    at the spine; a little room at each end keeps two pages' captions apart there); the page's number
+                    and name keep their room first, the size gives way */}
                 {!previewMode && (
-                  <div className="absolute -bottom-6 left-0 right-0 flex items-center justify-between text-[11px] text-[#8F8C84] pointer-events-none">
-                    <span>
+                  <div
+                    className="absolute -bottom-6 left-0 right-0 px-1.5 flex items-center gap-3 overflow-hidden whitespace-nowrap text-[11px] text-[#8F8C84] pointer-events-none"
+                    data-page-caption=""
+                  >
+                    <span className="min-w-0 truncate">
                       Page {pageNumber} · {page.label}
                     </span>
-                    <span className="font-mono-tabular">
+                    <span className="ml-auto min-w-0 truncate font-mono-tabular" style={{ flexShrink: 100 }}>
                       {formatMeasurement(dim.widthMm, project.unit, 0)} ×{' '}
                       {formatMeasurement(dim.heightMm, project.unit, 0)}
                       {page.dimensionsOverride ? ' (Custom)' : ''}

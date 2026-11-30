@@ -1,12 +1,16 @@
 import type { BookElement, BookPage, BookProject, MasterPage } from '../types/bookstudio';
 import { CONTENT_KEYS, sameBook } from '../services/bookRules';
+import { stackOf, tidyGroups } from './layerOrder';
 
 /* Master pages and the words on their pages (design team feedback, 30 Nov 2026: "Data Flow is not working properly").
    A page made from a master page has copies of the master's frames, each linked to its master frame (masterElementId).
    Applying or editing the master updates those frames' DESIGN only (position, size, style, name, layer, lock, photo
    effects, chart colours): what a frame HOLDS (its words and manuscript link, the photo in it and where it sits, a
    chart's data; lib/book-rules.js names these) stays as it is on the page, and the frame keeps its id. Re-applying a
-   master, or changing its background, never wipes poured or flowed text and never adds a second copy of a frame. */
+   master, or changing its background, never wipes poured or flowed text and never adds a second copy of a frame.
+   The stacking is the page's own arrangement (QA, 30 Nov 2026: a Bring to Front on a master frame was undone by
+   re-applying the master, leaving two frames on one layer): frames already on the page keep their order; a master
+   frame new to the page goes where it is in the master's order; the layers are numbered 1..N (stackedLikeThePage). */
 
 function clone<T>(v: T): T {
   return v === undefined ? v : JSON.parse(JSON.stringify(v));
@@ -108,6 +112,66 @@ function withMovedContent(target: BookElement, from: BookElement): BookElement {
   return out;
 }
 
+/**
+ * The page's frames after a master is applied, stacked (layers 1..N, back to front, no two on one layer):
+ *   - frames already on the page (`onPage`: the master's frames updated in place, the page's own, those kept unlinked)
+ *     in the order they were stacked on the page (`pageZ`: their layer before), whatever their master says;
+ *   - a frame new to the page (`added`: the master's frames the page lacked, a new master's frames) where it is in the
+ *     master's own order: just in front of the nearest master frame below it that is on the page, else just behind the
+ *     nearest one above it; with none of the master's frames on the page (a page changing master), among the page's
+ *     frames by the master's layer number, as before (a tie behind the page's frame).
+ * The list order is [...added, ...onPage], as before.
+ */
+function stackedLikeThePage(
+  master: MasterPage,
+  added: BookElement[],
+  onPage: BookElement[],
+  pageZ: Map<string, number>,
+  linkOf: (el: BookElement) => string | undefined
+): BookElement[] {
+  const z = (el: BookElement) => pageZ.get(el.id) ?? (Number(el.zIndex) || 0);
+  const order: BookElement[] = onPage
+    .map((el, i) => ({ el, i }))
+    .sort((a, b) => z(a.el) - z(b.el) || a.i - b.i)
+    .map((x) => x.el);
+  const masterOrder = stackOf(master.elements).map((m) => m.id);
+  const newByMaster = new Map<string, BookElement>();
+  for (const el of added) if (el.masterElementId) newByMaster.set(el.masterElementId, el);
+  const placed = new Set<BookElement>();
+  const at = (masterId: string) => order.findIndex((el) => linkOf(el) === masterId && (placed.has(el) || !newByMaster.has(masterId)));
+  const anyOnPage = masterOrder.some((id) => !newByMaster.has(id) && at(id) >= 0);
+  const place = (el: BookElement, i: number) => {
+    order.splice(i, 0, el);
+    placed.add(el);
+  };
+  masterOrder.forEach((mid, k) => {
+    const el = newByMaster.get(mid);
+    if (!el) return;
+    if (anyOnPage) {
+      for (let j = k - 1; j >= 0; j--) {
+        const below = at(masterOrder[j]);
+        if (below >= 0) return place(el, below + 1);
+      }
+      for (let j = k + 1; j < masterOrder.length; j++) {
+        const above = newByMaster.has(masterOrder[j]) ? -1 : at(masterOrder[j]);
+        if (above >= 0) return place(el, above);
+      }
+      return place(el, 0);
+    }
+    // a page changing master: by layer number among the page's frames, in the master's order
+    const mz = Number(el.zIndex) || 0;
+    let i = 0;
+    while (i < order.length && (placed.has(order[i]) || z(order[i]) < mz)) i++;
+    place(el, i);
+  });
+  // anything the master's order did not place (a frame with no master link) at the back, as listed
+  const rest = added.filter((el) => !placed.has(el));
+  order.unshift(...rest);
+  const layer = new Map<BookElement, number>();
+  order.forEach((el, i) => layer.set(el, i + 1));
+  return [...added, ...onPage].map((el) => (el.zIndex === layer.get(el) ? el : { ...el, zIndex: layer.get(el) as number }));
+}
+
 /** frames in reading order: top to bottom, then left to right */
 function byReading(a: BookElement, b: BookElement): number {
   return Math.abs(a.yMm - b.yMm) > 3 ? a.yMm - b.yMm : a.xMm - b.xMm;
@@ -153,7 +217,10 @@ export function applyMasterToPage(page: BookPage, master: MasterPage, replaceAll
 
   if (replaceAll) {
     used.clear();
-    return { ...page, ...look, elements: master.elements.map(freshCopy) };
+    const copies = master.elements.map(freshCopy);
+    // the master's own order, numbered 1..N (no two on one layer)
+    const layer = new Map(stackOf(copies).map((el, i) => [el.id, i + 1]));
+    return { ...page, ...look, elements: tidyGroups(copies.map((el) => ({ ...el, zIndex: layer.get(el.id) as number }))) };
   }
 
   const thisMaster = new Set(master.elements.map((m) => m.id));
@@ -221,7 +288,11 @@ export function applyMasterToPage(page: BookPage, master: MasterPage, replaceAll
       if (m) kept.push(m);
     } else kept.push(el);
   }
-  return { ...page, ...look, elements: [...added, ...kept] };
+  /* the stacking stays the page's: each frame still on it at its own layer (not the master's), new ones where the
+     master has them */
+  const pageZ = new Map(page.elements.map((el) => [el.id, Number(el.zIndex) || 0]));
+  // a group a frame that went leaves with one frame is no group (engines/layerOrder)
+  return { ...page, ...look, elements: tidyGroups(stackedLikeThePage(master, added, kept, pageZ, linkOf)) };
 }
 
 /**

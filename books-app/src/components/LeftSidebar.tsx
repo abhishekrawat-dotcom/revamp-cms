@@ -273,6 +273,13 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     () => [...activePage.elements].sort((a, b) => b.zIndex - a.zIndex),
     [activePage.elements]
   );
+  /* a group is two frames or more: a frame left alone in its group (a book saved before groups of one were tidied away,
+     engines/layerOrder) shows as not grouped */
+  const groupSizes = useMemo(() => {
+    const sizes = new Map<string, number>();
+    for (const el of activePage.elements) if (el.groupId) sizes.set(el.groupId, (sizes.get(el.groupId) || 0) + 1);
+    return sizes;
+  }, [activePage.elements]);
 
   /* where each library photo is placed, and how sharp it prints there (pixels over the frame's print size) */
   const assetOfImage = useMemo(() => {
@@ -633,7 +640,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         className="flex-1 truncate"
                       >
                         {el.name}
-                        {el.groupId && (
+                        {el.groupId && (groupSizes.get(el.groupId) || 0) > 1 && (
                           <span className="text-[11px] text-[#C6A26B] ml-1">· grp</span>
                         )}
                       </span>

@@ -127,7 +127,17 @@ import { EditorialDashboard } from './components/EditorialDashboard';
 import { NewPageLayoutPicker } from './components/NewPageLayoutPicker';
 import { SaveTemplateDialog, type SaveTemplateForm } from './components/SaveTemplateDialog';
 import { FrameContextMenu, type FrameMenuAction } from './components/FrameContextMenu';
-import { arrangeFrames, arrangeShortcutOf, LAYER_ORDER_REASON, moveFrameTo, type ArrangeAction } from './engines/layerOrder';
+import {
+  arrangeFrames,
+  groupFrames,
+  handleArrangeKey,
+  LAYER_ORDER_REASON,
+  moveFrameTo,
+  regroupCopies,
+  tidyGroups,
+  ungroupFrames,
+  type ArrangeAction,
+} from './engines/layerOrder';
 
 type ActiveModal =
   | null
@@ -1522,7 +1532,8 @@ export default function App() {
         pages: proj.pages.map((p) =>
           p.id !== pageId
             ? p
-            : { ...p, elements: p.elements.filter((el) => !idSet.has(el.id)) }
+            : // a group left with one frame is no group (engines/layerOrder)
+              { ...p, elements: tidyGroups(p.elements.filter((el) => !idSet.has(el.id))) }
         ),
       }));
       setSelectedElementIds([]);
@@ -1538,21 +1549,25 @@ export default function App() {
         ...proj,
         pages: proj.pages.map((p) => {
           if (p.id !== pageId) return p;
-          const clones = p.elements
-            .filter((el) => ids.includes(el.id))
-            .map((el, i) => {
-              const nid = `el_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`;
-              newIds.push(nid);
-              return {
-                ...structuredClone(el),
-                id: nid,
-                name: `${el.name} Copy`,
-                xMm: Number((el.xMm + 6).toFixed(1)),
-                yMm: Number((el.yMm + 6).toFixed(1)),
-                zIndex: p.elements.length + i + 2,
-                masterElementId: undefined,
-              };
-            });
+          const clones = regroupCopies(
+            p.elements
+              .filter((el) => ids.includes(el.id))
+              .map((el, i) => {
+                const nid = `el_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`;
+                newIds.push(nid);
+                return {
+                  ...structuredClone(el),
+                  id: nid,
+                  name: `${el.name} Copy`,
+                  xMm: Number((el.xMm + 6).toFixed(1)),
+                  yMm: Number((el.yMm + 6).toFixed(1)),
+                  zIndex: p.elements.length + i + 2,
+                  masterElementId: undefined,
+                };
+              }),
+            // copies of a group are a new group of their own; a copy of one member alone is not grouped
+            () => `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+          );
           return { ...p, elements: [...p.elements, ...clones] };
         }),
       }));
@@ -1590,37 +1605,25 @@ export default function App() {
   const handleMoveLayer = (pageId: string, elementId: string, targetId: string, place: 'above' | 'below') =>
     commitLayerOrder(pageId, (els) => moveFrameTo(els, elementId, targetId, place));
 
+  /* Group and Ungroup (engines/layerOrder): a group is two frames or more; ungrouping one member ungroups its whole
+     group, and no change at all is no undo step */
   const handleGroupSelected = () => {
-    if (selectedElementIds.length < 2) return;
+    if (!groupFrames(activePage.elements, selectedElementIds, 'grp')) return;
     const gid = `grp_${Date.now()}`;
     commitProjectUpdate((proj) => ({
       ...proj,
       pages: proj.pages.map((p) =>
-        p.id !== activePage.id
-          ? p
-          : {
-              ...p,
-              elements: p.elements.map((el) =>
-                selectedElementIds.includes(el.id) ? { ...el, groupId: gid } : el
-              ),
-            }
+        p.id !== activePage.id ? p : { ...p, elements: groupFrames(p.elements, selectedElementIds, gid) || p.elements }
       ),
     }));
   };
 
   const handleUngroupSelected = () => {
-    if (selectedElementIds.length === 0) return;
+    if (!ungroupFrames(activePage.elements, selectedElementIds)) return;
     commitProjectUpdate((proj) => ({
       ...proj,
       pages: proj.pages.map((p) =>
-        p.id !== activePage.id
-          ? p
-          : {
-              ...p,
-              elements: p.elements.map((el) =>
-                selectedElementIds.includes(el.id) ? { ...el, groupId: undefined } : el
-              ),
-            }
+        p.id !== activePage.id ? p : { ...p, elements: ungroupFrames(p.elements, selectedElementIds) || p.elements }
       ),
     }));
   };
@@ -2364,17 +2367,21 @@ export default function App() {
           ...proj,
           pages: proj.pages.map((p) => {
             if (p.id !== activePage.id) return p;
-            const clones = clipboardElements.map((el, i) => {
-              const nid = `el_paste_${Date.now()}_${i}`;
-              pastedIds.push(nid);
-              return {
-                ...structuredClone(el),
-                id: nid,
-                xMm: Number((el.xMm + 6).toFixed(1)),
-                yMm: Number((el.yMm + 6).toFixed(1)),
-                zIndex: p.elements.length + i + 2,
-              };
-            });
+            // copies of a group are a new group of their own; a copy of one member alone is not grouped
+            const clones = regroupCopies(
+              clipboardElements.map((el, i) => {
+                const nid = `el_paste_${Date.now()}_${i}`;
+                pastedIds.push(nid);
+                return {
+                  ...structuredClone(el),
+                  id: nid,
+                  xMm: Number((el.xMm + 6).toFixed(1)),
+                  yMm: Number((el.yMm + 6).toFixed(1)),
+                  zIndex: p.elements.length + i + 2,
+                };
+              }),
+              () => `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+            );
             return { ...p, elements: [...p.elements, ...clones] };
           }),
         }));
@@ -2508,14 +2515,9 @@ export default function App() {
   arrangeRef.current = handleArrange;
   useEffect(() => {
     if (view !== 'studio' || activeModal !== null || mergeDialog !== null || pagePicker !== null) return;
+    // never while typing; Cmd+[ and Cmd+] (the browser's Back and Forward) are stopped everywhere (engines/layerOrder)
     const onArrangeKey = (e: KeyboardEvent) => {
-      const action = arrangeShortcutOf(e);
-      if (!action) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
-      // Cmd+[ and Cmd+] are also the browser's Back and Forward
-      e.preventDefault();
-      arrangeRef.current(action);
+      handleArrangeKey(e, (action) => arrangeRef.current(action));
     };
     window.addEventListener('keydown', onArrangeKey);
     return () => window.removeEventListener('keydown', onArrangeKey);

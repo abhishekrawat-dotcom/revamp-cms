@@ -506,3 +506,29 @@ The design team (InDesign users) asked for three things: "no text in image place
   - `books-frames` (53): placeholders, layer order (single, several, groups, 1..N, no-op, the drag, the keys, Content editor refused by the shared rules), select-behind, the selection never lifting a frame, the editor's round-trip and one style builder, and the wiring.
   - `books-pageturn`, `books-text` and `books-build` source checks follow the drawing into `engines/frameText.ts`.
   - The full suite passes.
+
+### QA fixes to the canvas work (30 Nov, branch fb-canvas2)
+
+Browser QA of the two canvas branches found these; each is fixed and tested.
+
+- **Words that don't fit now show exactly what the PDF prints** (`engines/frameText.ts`, `textEngine.drawnTextFill`)
+  - Before: an overflowing two-column frame balanced its columns over the whole text, so column 2 started far past where column 1 ended (47 words never shown on page 12 of Legacy Monograph). A middle- or bottom-aligned overflowing frame lost its first lines at the top.
+  - Now the block is the frame's height, laid from the top, its columns filled one after another (no orphan or widow rule), exactly as the fit and the PDF lay them. The lines that don't fit go to a column past the frame, which is never drawn. Text that fits is drawn as before (balanced, top, middle or bottom).
+  - Vertical alignment is "safe", so a block taller than the frame always keeps its first line.
+  - The same style is used while typing, in Preview, on the turning leaf and in the template previews (which now draw again once the font arrives).
+  - Typing never scrolls the canvas to words that are not drawn. Zoomed in, the canvas still follows the caret through the words that are drawn.
+- **Keys while typing** (`TextFrameEditor.tsx`, `layerOrder.handleArrangeKey`)
+  - Cmd/Ctrl + = − 0 1 zoom the canvas while typing, as in InDesign; the browser never zooms the page.
+  - Cmd/Ctrl + [ and ] do nothing while typing or in a Properties box (no Arrange), and never go Back or Forward.
+- **Master pages keep the page's stacking** (`masterPageEngine.ts`)
+  - Re-applying or editing a master no longer takes each frame's layer back from the master, which had undone a Bring to Front and left two frames on one layer.
+  - Frames already on the page keep their order. A master frame new to the page goes where the master has it (just in front of the master frame below it). Layers are numbered 1..N.
+- **Smaller fixes**
+  - Ungroup with one member selected ungroups its whole group. No group of one is left after Ungroup, Group, Delete, Duplicate, Paste or a master change, and the Layers panel no longer marks a lone frame "· grp".
+  - Menu keys show ⌘ ⇧ ⌥ on a Mac and Ctrl, Shift, Alt elsewhere. One helper (`engines/keyLabels.ts`) serves every menu, the frame menu and the Undo, Redo and Save tooltips.
+  - A right-click on a resize or rotate handle opens the frame menu (a thin rule's handles cover its middle).
+  - A spread's page captions each stay within their own page, shortened with an ellipsis, and apart at the spine.
+- **Tests:**
+  - `books-frames` (80, section 7): the fill decision matches the PDF's for 300 random frames; the style for words that don't fit; the keys; master re-apply and edit on Legacy Monograph's essay page; groups; key labels; handles; captions.
+  - Headless (the real BookCanvas, TextFrameEditor and the review PDF made by `pdfEngine` and read back with pdf.js): the canvas and the PDF show the same words per column for top-, middle- and bottom-aligned overflowing frames, drawn and while typing, and nothing scrolls. The zoom and bracket keys report the browser default prevented. Also checked: the frame menu from a rule's handle, Mac and Windows labels, Ungroup and captions at 30–100%.
+  - The full suite passes, apart from `books-build` 1.1 until `books/` is rebuilt.
