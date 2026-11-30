@@ -389,3 +389,38 @@ Each phase is released and tested on its own.
 - **Tests:**
   - `books-reference-measure` (65): real PDF.js on PDFs made with pdf-lib;
   - `books-reference-large` (41), `books-reference` (70), `api-books` (291), `llm` (154), `doc-pictures` (143), `readable-text` (13).
+
+## Design team feedback (30 Nov): snap, zoom/scroll, undo (branch fb-canvas-move)
+
+The design team (InDesign users) asked for "Smart Snap" and "Canvas zoom and scroll". Undo for canvas gestures was fixed at the same time.
+
+- **Smart Snap** (`engines/snap.ts`, wired in `BookCanvas.tsx`)
+  - **When:** while moving a frame, a selection or a group (they move and snap as one box), while resizing (only the edges being dragged), and while drawing a new frame (its corners).
+  - **Targets:**
+    - the margins as they fall on the page (inner and outer by left- or right-hand page, from `layoutSuggest.pageGrid`; the margin guides are now drawn from it too, so single view shows a right-hand page's margins the right way round);
+    - every column edge;
+    - the trim and the bleed;
+    - the page's centre lines;
+    - other visible frames' edges and centres, on this page and on the facing page (spread view), turned frames by their turned box;
+    - equal spacing (as far from a neighbour as it is from the next, or halfway between two);
+    - the baseline grid from the top margin, only with Snap to Grid on.
+  - **How:** left, centre and right (top, middle, bottom) are all tried. The nearest target within 6 screen pixels wins, so the reach in mm follows the zoom. Cmd/Ctrl held while dragging places the frame freely. A press that moves under 3 px is a click and never moves a frame.
+  - **Smart guides:** magenta lines spanning only the aligned frames (a few mm past the frame for a page guide), with equal gaps marked in green. Nothing crosses the whole page.
+  - **Switches:** View › Smart Guides and View › Snap to Grid (ticked), the same switches as the canvas strip's.
+- **Zoom and scroll** (`engines/zoom.ts`; `BookCanvas.tsx` viewport; `App.tsx` zoom state and the "Canvas keys" block; `InDesignControlBar.tsx`; `CanvasRulers.tsx`)
+  - **Scale:** 100% is real size (96 px to the inch). InDesign's steps run 25–800% (range 10–800%), plus Fit Page and Fit Spread. The zoom box in the bar takes a typed percentage.
+  - **Scrolling:** the canvas scrolls a stage sized to the spread plus a pasteboard. The stage is centred while it is smaller than the window and never clipped, so every part of a zoomed spread can be reached.
+  - **Pan:** Space + drag, the Hand tool or the middle button all scroll the canvas, with no transform and no lag. Space does nothing in Preview (it turns the page there) or while typing.
+  - **Zoom about the pointer:** Cmd/Ctrl + wheel and a trackpad pinch keep the spot under the pointer fixed, and the browser's own zoom is stopped. A plain wheel scrolls.
+  - **Shortcuts** (only with Cmd/Ctrl; the View menu shows them): = zooms in, − zooms out, 0 is Fit Page, Alt + 0 is Fit Spread, 1 is Actual Size.
+  - **Fitting:** opening a book still fits it. Fit Page brings the page being worked on to the middle.
+  - **Pinned:** the rulers, the canvas strip and the HUD stay put while the canvas scrolls. Each page's ruler counts from its own trim, follows scroll and zoom, and the spine is numbered once.
+- **Undo per gesture** (`engines/gestureHistory.ts`; `App.tsx` `commitProjectUpdate(…, false, true)` and `handleGestureEnd`; BookCanvas `onGestureEnd`)
+  - Each of these is ONE undo step: a drag, a resize, a turn, moving a photo in its frame, drawing a frame, a typing session (ended by blur or Esc), and a burst of arrow-key nudges (450 ms after the keys are let go).
+  - A gesture that changed nothing records nothing.
+  - Undo during an unfinished burst takes the burst back. A merge rebases the gesture's base like the undo stack.
+- **Tests:**
+  - `books-snap` (50)
+  - `books-zoom` (32)
+  - `books-build` 6.13–6.14 updated for the new scale
+  - `books-pageturn`, `books-text`, `books-templates`, `books-pour` and `readable-text` unchanged and passing

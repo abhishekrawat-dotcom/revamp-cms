@@ -61,6 +61,8 @@ import { BUILTIN_INFOGRAPHIC_TEMPLATES } from './data/infographicTemplates';
 import { BUILTIN_BOOK_TEMPLATES } from './data/bookTemplates';
 import { ensureProjectFontsLoaded } from './engines/fontEngine';
 import { getEffectivePageDimensions } from './engines/dimensionEngine';
+import { clampZoom, fitZoomFor, stepZoom, zoomCommandOf } from './engines/zoom';
+import { finishGesture, gestureBaseAfter, UNDO_LIMIT } from './engines/gestureHistory';
 import {
   applyMasterToPage,
   createMasterFromPage,
@@ -586,18 +588,8 @@ function createElementFromKind(
   }
 }
 
-/* Fitting the zoom to the page or spread (Books Phase 4): BookCanvas draws a page at BASE_PX_PER_MM px per mm at 100%,
-   on a stage with 48 px margins at the sides and 56 px above and below (they hold the rulers, the canvas strip, the
-   bleed guide and the page captions). The fit is the largest zoom (whole hundredths, 30% to 220%) at which the page or
-   spread and its bleed are wholly inside the canvas. */
-const CANVAS_PX_PER_MM = 2.05; // BookCanvas.tsx BASE_PX_PER_MM
-const STAGE_X_PX = 48 * 2 + 8;
-const STAGE_Y_PX = 56 * 2 + 8;
-export function fitZoomFor(areaW: number, areaH: number, widthMm: number, heightMm: number): number | null {
-  if (!(areaW > 0 && areaH > 0 && widthMm > 0 && heightMm > 0)) return null;
-  const z = Math.min((areaW - STAGE_X_PX) / (widthMm * CANVAS_PX_PER_MM), (areaH - STAGE_Y_PX) / (heightMm * CANVAS_PX_PER_MM));
-  return Math.max(0.3, Math.min(2.2, Math.floor(z * 100) / 100));
-}
+/* Fitting the zoom to the page or spread: engines/zoom.ts fitZoomFor (100% is real size on screen since the design
+   team's feedback of 30 Nov 2026; the canvas scrolls, with a pasteboard and pinned rulers). */
 
 export default function App() {
   const [user, setUser] = useState<SignedInUser | null>(null);
@@ -641,7 +633,8 @@ export default function App() {
   const [fontCollection, setFontCollection] = useState<UserFontCollection>(DEFAULT_FONT_COLLECTION);
 
   // Workspace view states
-  const [zoom, setZoom] = useState(0.76);
+  // 1 = real size on screen (engines/zoom.ts); fitted when a book opens
+  const [zoom, setZoom] = useState(0.4);
   const [viewMode, setViewMode] = useState<'spread' | 'single'>('spread');
   const [previewMode, setPreviewMode] = useState(false);
   const [showGuides, setShowGuides] = useState(true);
@@ -669,6 +662,9 @@ export default function App() {
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved'>('saved');
   const [undoStack, setUndoStack] = useState<BookProject[]>([]);
   const [redoStack, setRedoStack] = useState<BookProject[]>([]);
+  /* One undo step per canvas gesture (engines/gestureHistory.ts): the book as it was before a gesture's first
+     unrecorded change; handleGestureEnd records it as one step. */
+  const gestureBaseRef = useRef<BookProject | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
   const hydratedRef = useRef(false);
 
@@ -865,9 +861,11 @@ export default function App() {
         if (prevBase) {
           setUndoStack((st) => st.map((s) => rebaseOnto(prevBase, s, book)));
           setRedoStack((st) => st.map((s) => rebaseOnto(prevBase, s, book)));
+          if (gestureBaseRef.current?.id === book.id) gestureBaseRef.current = rebaseOnto(prevBase, gestureBaseRef.current, book);
         } else {
           setUndoStack([]);
           setRedoStack([]);
+          gestureBaseRef.current = null;
         }
       }
       setSaveState('saved');
@@ -969,6 +967,7 @@ export default function App() {
       if (activeProjectIdRef.current === pm.bookId) {
         setUndoStack((st) => st.map((s) => rebaseOnto(pm.base, s, pm.latest)));
         setRedoStack((st) => st.map((s) => rebaseOnto(pm.base, s, pm.latest)));
+        if (gestureBaseRef.current?.id === pm.bookId) gestureBaseRef.current = rebaseOnto(pm.base, gestureBaseRef.current, pm.latest);
       }
       upsertSummary(finalBook);
       pendingMergeRef.current = null;
@@ -1063,6 +1062,7 @@ export default function App() {
       if (activeProjectIdRef.current === bookId) {
         setUndoStack([]);
         setRedoStack([]);
+        gestureBaseRef.current = null;
       }
       setSaveState('saved');
       upsertSummary(latest);
@@ -1104,6 +1104,7 @@ export default function App() {
     setActiveProjectId(copy.id);
     setUndoStack([]);
     setRedoStack([]);
+    gestureBaseRef.current = null;
     try {
       await persistProjectNow(copy);
       // the book that was saved elsewhere is read again, so this tab does not keep the refused version
@@ -1128,9 +1129,11 @@ export default function App() {
   }, [saveState]);
 
   /* Every change to the open book comes here. A Content editor's change that would alter the design (the shared
-     rules' designChanges) is not applied, so the editor never sends a save the server refuses. */
+     rules' designChanges) is not applied, so the editor never sends a save the server refuses. `gesture`: an
+     unrecorded change that is part of a canvas gesture (a drag, a resize, typing, arrow nudges), recorded as one undo
+     step when the gesture ends. */
   const commitProjectUpdate = useCallback(
-    (updater: (prev: BookProject) => BookProject, recordHistory = true) => {
+    (updater: (prev: BookProject) => BookProject, recordHistory = true, gesture = false) => {
       setProjects((prevList) => {
         const current = prevList.find((p) => p.id === activeProjectId);
         if (!current || current.id === PLACEHOLDER_ID) return prevList;
@@ -1150,6 +1153,8 @@ export default function App() {
         if (recordHistory) {
           setUndoStack((stack) => [...stack.slice(-39), structuredClone(current)]);
           setRedoStack([]);
+        } else if (gesture) {
+          gestureBaseRef.current = gestureBaseAfter(gestureBaseRef.current, current);
         }
 
         setSaveState('unsaved');
@@ -1160,6 +1165,25 @@ export default function App() {
     },
     [activeProjectId, scheduleAutosave]
   );
+
+  /* A canvas gesture has ended (BookCanvas onGestureEnd, or a pause after arrow-key nudges): its changes become one
+     undo step, read after every change of the gesture has been applied (inside the state update). Nothing is
+     recorded when the gesture changed nothing. */
+  const handleGestureEnd = useCallback(() => {
+    if (!gestureBaseRef.current) return;
+    setProjects((list) => {
+      const base = gestureBaseRef.current;
+      if (!base) return list;
+      gestureBaseRef.current = null;
+      const stack = finishGesture(base, list.find((p) => p.id === base.id), [], UNDO_LIMIT);
+      if (stack) {
+        const step = structuredClone(stack[stack.length - 1]);
+        setUndoStack((st) => [...st.slice(-(UNDO_LIMIT - 1)), step]);
+        setRedoStack([]);
+      }
+      return list;
+    });
+  }, []);
 
   /* undo and redo put back a whole earlier state; for a Content editor only one that keeps the design as it is now */
   const applyHistoryState = useCallback(
@@ -1173,7 +1197,22 @@ export default function App() {
   );
 
   const handleUndo = useCallback(() => {
-    if (editsBlockedRef.current || undoStack.length === 0) return;
+    if (editsBlockedRef.current) return;
+    /* a gesture still open (arrow nudges within their pause): undo takes it back as one step */
+    const pending = gestureBaseRef.current;
+    if (pending) {
+      gestureBaseRef.current = null;
+      if (finishGesture(pending, activeProject, [])) {
+        if (!canDesignRef.current && designChanges(activeProject, pending).length) {
+          gestureBaseRef.current = pending;
+        } else {
+          setRedoStack((r) => [...r.slice(-39), structuredClone(activeProject)]);
+          applyHistoryState(pending);
+          return;
+        }
+      }
+    }
+    if (undoStack.length === 0) return;
     const previous = undoStack[undoStack.length - 1];
     if (previous.id !== activeProject.id) return;
     if (!canDesignRef.current) {
@@ -1189,7 +1228,13 @@ export default function App() {
   }, [undoStack, activeProject, applyHistoryState]);
 
   const handleRedo = useCallback(() => {
-    if (editsBlockedRef.current || redoStack.length === 0) return;
+    if (editsBlockedRef.current) return;
+    /* a gesture still open is a new change: it is recorded, and there is nothing left to redo */
+    if (gestureBaseRef.current) {
+      handleGestureEnd();
+      return;
+    }
+    if (redoStack.length === 0) return;
     const restored = redoStack[redoStack.length - 1];
     if (restored.id !== activeProject.id) return;
     if (!canDesignRef.current) {
@@ -1202,7 +1247,7 @@ export default function App() {
     setRedoStack(redoStack.slice(0, -1));
     setUndoStack((u) => [...u.slice(-39), structuredClone(activeProject)]);
     applyHistoryState(restored);
-  }, [redoStack, activeProject, applyHistoryState]);
+  }, [redoStack, activeProject, applyHistoryState, handleGestureEnd]);
 
   /* Who else is here: this tab says where it is every 30 s and when the page changes, and hears who else has the
      book open (seen in the last 70 s). Stops when the book is closed. */
@@ -1360,41 +1405,61 @@ export default function App() {
       canvasObserverRef.current = ro;
     }
   }, []);
-  const fitZoom = useMemo(() => {
-    if (!canvasArea) return null;
-    const book = activeProject.dimensions;
-    let wMm = 0;
-    let hMm = 0;
-    let bleed = 0;
-    for (const vp of visiblePages) {
-      const d = getEffectivePageDimensions(vp.page, book);
-      wMm += d.widthMm;
-      hMm = Math.max(hMm, d.heightMm);
-      bleed = Math.max(bleed, Number(d.bleedMm) || 0);
-    }
-    const pagesAcross = viewMode === 'spread' && activeProject.pages.length > 1 ? 2 : 1;
-    wMm = Math.max(wMm, book.widthMm * pagesAcross) + bleed * 2;
-    hMm = Math.max(hMm, book.heightMm) + bleed * 2;
-    const turned = canvasViewRotation === 90 || canvasViewRotation === 270;
-    return fitZoomFor(canvasArea.w, canvasArea.h, turned ? hMm : wMm, turned ? wMm : hMm);
-  }, [canvasArea, visiblePages, activeProject.dimensions, activeProject.pages.length, viewMode, canvasViewRotation]);
+  /* Fit Spread: the page or spread shown (at least a spread of the book's pages in spread view); Fit Page: the page being
+     worked on. Each with its bleed, in a canvas with its pasteboard and rulers (engines/zoom.ts fitZoomFor). The zoom
+     follows the canvas's size in the fit last chosen until the person zooms in or out. */
+  const [fitMode, setFitMode] = useState<'spread' | 'page'>('spread');
+  const fitZoomOf = useCallback(
+    (mode: 'spread' | 'page'): number | null => {
+      if (!canvasArea) return null;
+      const book = activeProject.dimensions;
+      let wMm = 0;
+      let hMm = 0;
+      let bleed = 0;
+      const shown = mode === 'page' ? visiblePages.filter((vp) => vp.page.id === activePage.id) : visiblePages;
+      for (const vp of shown.length ? shown : visiblePages) {
+        const d = getEffectivePageDimensions(vp.page, book);
+        wMm += d.widthMm;
+        hMm = Math.max(hMm, d.heightMm);
+        bleed = Math.max(bleed, Number(d.bleedMm) || 0);
+      }
+      const pagesAcross = mode === 'spread' && viewMode === 'spread' && activeProject.pages.length > 1 ? 2 : 1;
+      wMm = Math.max(wMm, book.widthMm * pagesAcross) + bleed * 2;
+      hMm = Math.max(hMm, book.heightMm) + bleed * 2;
+      const turned = canvasViewRotation === 90 || canvasViewRotation === 270;
+      return fitZoomFor(canvasArea.w, canvasArea.h, turned ? hMm : wMm, turned ? wMm : hMm, { rulers: showRulers && !previewMode });
+    },
+    [canvasArea, visiblePages, activePage.id, activeProject.dimensions, activeProject.pages.length, viewMode, canvasViewRotation, showRulers, previewMode]
+  );
+  const fitZoom = useMemo(() => fitZoomOf(fitMode), [fitZoomOf, fitMode]);
   /* true once the person has chosen a zoom in this book and view */
   const zoomChosenRef = useRef(false);
   const studioOpen = view === 'studio';
   useEffect(() => {
     zoomChosenRef.current = false;
+    setFitMode('spread');
   }, [activeProjectId, studioOpen, viewMode]);
   useEffect(() => {
     if (!zoomChosenRef.current && fitZoom !== null) setZoom(fitZoom);
   }, [fitZoom, activeProjectId, studioOpen, viewMode]);
   const setZoomByPerson = useCallback((next: number | ((z: number) => number)) => {
     zoomChosenRef.current = true;
-    setZoom(next);
+    setZoom((z) => clampZoom(typeof next === 'function' ? next(z) : next));
   }, []);
-  const fitToScreen = () => {
+  /* after Fit Page or Fit Spread the canvas scrolls the page or spread to the middle (BookCanvas focusRequest) */
+  const [canvasFocus, setCanvasFocus] = useState<{ seq: number; target: 'page' | 'spread'; zoom: number } | null>(null);
+  const fitTo = (mode: 'spread' | 'page') => {
+    const z = fitZoomOf(mode);
     zoomChosenRef.current = false;
-    if (fitZoom !== null) setZoom(fitZoom);
+    setFitMode(mode);
+    if (z === null) return;
+    setZoom(z);
+    setCanvasFocus((f) => ({ seq: (f?.seq || 0) + 1, target: mode, zoom: z }));
   };
+  const fitToScreen = () => fitTo('spread');
+  const fitToPage = () => fitTo('page');
+  const zoomActualSize = () => setZoomByPerson(1);
+  const zoomStepBy = (dir: 1 | -1) => setZoomByPerson((z) => stepZoom(z, dir));
 
   // Element CRUD Handlers
   const handleUpdateElement = useCallback(
@@ -1413,7 +1478,29 @@ export default function App() {
                 }
           ),
         }),
-        recordHistory
+        recordHistory,
+        // an unrecorded change is the canvas's, part of a gesture: one undo step when it ends (handleGestureEnd)
+        !recordHistory
+      );
+    },
+    [commitProjectUpdate]
+  );
+  /* several frames at once (a selection or a group moved together on the canvas): one change of the book */
+  const handleUpdateElements = useCallback(
+    (pageId: string, patches: Array<{ id: string; patch: Partial<BookElement> }>, recordHistory = true) => {
+      if (!patches.length) return;
+      const byId = new Map(patches.map((p) => [p.id, p.patch]));
+      commitProjectUpdate(
+        (proj) => ({
+          ...proj,
+          pages: proj.pages.map((p) =>
+            p.id !== pageId
+              ? p
+              : { ...p, elements: p.elements.map((el) => (byId.has(el.id) ? { ...el, ...byId.get(el.id) } : el)) }
+          ),
+        }),
+        recordHistory,
+        !recordHistory
       );
     },
     [commitProjectUpdate]
@@ -2272,6 +2359,8 @@ export default function App() {
         const step = e.shiftKey ? 5 : 1;
         const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
         const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        // a burst of nudges is one undo step (canvasKeys below ends it)
+        nudgeGestureRef.current();
         commitProjectUpdate((proj) => ({
           ...proj,
           pages: proj.pages.map((p) =>
@@ -2290,7 +2379,7 @@ export default function App() {
                   ),
                 }
           ),
-        }));
+        }), false, true);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         // Adobe InDesign Single-Key Tool & Screen Mode Shortcuts
         const k = e.key.toLowerCase();
@@ -2326,6 +2415,62 @@ export default function App() {
     handleDeleteElements,
     commitProjectUpdate,
   ]);
+
+  /* ---------- Canvas keys: zoom shortcuts and arrow-nudge bursts (design team feedback, 30 Nov 2026) ----------
+     Zoom: Ctrl/Cmd + = in, Ctrl/Cmd + − out, Ctrl/Cmd + 0 Fit Page, Ctrl/Cmd + Alt + 0 Fit Spread, Ctrl/Cmd + 1 Actual
+     Size (engines/zoom.ts zoomCommandOf; only with Cmd/Ctrl, so plain keys still type and page). The browser's own page
+     zoom is stopped. Arrow nudges: a burst (keys held or tapped in quick succession) is one undo step, recorded
+     450 ms after the last arrow key is let go (or 1.2 s after the last nudge, should the key's release be missed). */
+  const NUDGE_PAUSE_MS = 450;
+  const NUDGE_HELD_MS = 1200;
+  const nudgeTimerRef = useRef<number | null>(null);
+  const endNudgeBurstIn = (ms: number) => {
+    if (nudgeTimerRef.current !== null) window.clearTimeout(nudgeTimerRef.current);
+    nudgeTimerRef.current = window.setTimeout(() => {
+      nudgeTimerRef.current = null;
+      canvasKeysRef.current.handleGestureEnd();
+    }, ms);
+  };
+  const endNudgeBurstInRef = useRef(endNudgeBurstIn);
+  endNudgeBurstInRef.current = endNudgeBurstIn;
+  const nudgeGestureRef = useRef<() => void>(() => {});
+  nudgeGestureRef.current = () => endNudgeBurstIn(NUDGE_HELD_MS);
+  const canvasKeysRef = useRef({ fitToPage, fitToScreen, zoomActualSize, zoomStepBy, handleGestureEnd });
+  canvasKeysRef.current = { fitToPage, fitToScreen, zoomActualSize, zoomStepBy, handleGestureEnd };
+  useEffect(() => {
+    if (view !== 'studio' || activeModal !== null || mergeDialog !== null || pagePicker !== null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cmd = zoomCommandOf(e);
+      if (!cmd) return;
+      e.preventDefault();
+      const k = canvasKeysRef.current;
+      if (cmd === 'in') k.zoomStepBy(1);
+      else if (cmd === 'out') k.zoomStepBy(-1);
+      else if (cmd === 'fit-page') k.fitToPage();
+      else if (cmd === 'fit-spread') k.fitToScreen();
+      else k.zoomActualSize();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key.startsWith('Arrow') && nudgeTimerRef.current !== null) endNudgeBurstInRef.current(NUDGE_PAUSE_MS);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [view, activeModal, mergeDialog, pagePicker]);
+  /* a nudge burst still waiting for its pause is recorded when the canvas closes or a dialog opens */
+  useEffect(() => {
+    return () => {
+      if (nudgeTimerRef.current !== null) {
+        window.clearTimeout(nudgeTimerRef.current);
+        nudgeTimerRef.current = null;
+        canvasKeysRef.current.handleGestureEnd();
+      }
+    };
+  }, [view, activeModal, mergeDialog, pagePicker]);
+  /* ---------- end of canvas keys ---------- */
 
   // Dashboard Actions
   const handleCreateBookFromTemplate = async (templateId: string) => {
@@ -2403,6 +2548,7 @@ export default function App() {
       setSelectedElementIds([]);
       setUndoStack([]);
       setRedoStack([]);
+      gestureBaseRef.current = null;
       setSaveState('saved');
       setView('studio');
     } catch (err) {
@@ -2652,6 +2798,13 @@ export default function App() {
               onRedo={handleRedo}
               onZoomChange={setZoomByPerson}
               onFitToScreen={fitToScreen}
+              onFitPage={fitToPage}
+              onActualSize={zoomActualSize}
+              onZoomStep={zoomStepBy}
+              snapToGrid={snapToGrid}
+              snapToObjects={snapToObjects}
+              onToggleSnapGrid={() => setSnapToGrid((v) => !v)}
+              onToggleSnapObjects={() => setSnapToObjects((v) => !v)}
               onViewModeChange={setViewMode}
               onTogglePreview={() => setPreviewMode((p) => !p)}
               onToggleGuides={() => setShowGuides((g) => !g)}
@@ -2798,14 +2951,16 @@ export default function App() {
                   setSelectedElementIds(ids);
                 }}
                 onUpdateElement={handleUpdateElement}
+                onUpdateElements={handleUpdateElements}
+                onGestureEnd={handleGestureEnd}
                 onDropComponent={(pageId, kind, xMm, yMm) =>
                   handleAddComponent(kind, undefined, { pageId, xMm, yMm })
                 }
                 onDropImageOnPage={handleDropImageOnPage}
                 onCreateDrawnElement={handleCreateDrawnElement}
-                onZoomStep={(delta) =>
-                  setZoomByPerson((z) => Math.max(0.3, Math.min(2.2, Number((z + delta).toFixed(2)))))
-                }
+                onZoomStep={zoomStepBy}
+                onZoomTo={setZoomByPerson}
+                focusRequest={canvasFocus}
                 onSelectTool={setActiveTool}
                 onRotateCanvasView={handleRotateCanvasView}
                 onToggleSnapGrid={() => setSnapToGrid((s) => !s)}

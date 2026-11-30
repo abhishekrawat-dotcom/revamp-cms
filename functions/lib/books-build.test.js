@@ -249,24 +249,32 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
   check('6.12 "Also here": fixed-size initial circles that never shrink away (names and pages in tooltips), the words only where there is room',
     /className="flex shrink-0 items-center gap-1 ml-1 rounded/.test(BAR6) && /title=\{`Also here: \$\{othersHere\.map/.test(BAR6) &&
     /className="flex items-center justify-center w-6 h-6 rounded-full/.test(BAR6) && /<span className="hidden 2xl:inline text-\[11px\] text-\[#8F8C84\] whitespace-nowrap">Also here:<\/span>/.test(BAR6));
-  var baseOk = /const BASE_PX_PER_MM = 2\.05;/.test(CANVAS6) && /const CANVAS_PX_PER_MM = 2\.05; \/\/ BookCanvas\.tsx BASE_PX_PER_MM/.test(APPX) &&
-    /className="relative my-14 mx-12 transition-transform duration-150"/.test(CANVAS6);
-  check('6.13 the zoom is fitted when a book opens and when the view switches (the canvas area measured; BookCanvas\'s scale and stage margins), and kept once the person zooms',
+  /* the zoom since the design team's feedback of 30 Nov 2026: 100% is real size (96 px to the inch), the canvas scrolls
+     a stage with a pasteboard (no flex-centring, no transform pan), and the fit takes the pasteboard and the rulers off
+     (books-zoom.test.js checks the zoom itself) */
+  var ZOOM6 = read(path.join(APP, 'src', 'engines', 'zoom.ts'));
+  var baseOk = /const BASE_PX_PER_MM = PX_PER_MM_AT_100;/.test(CANVAS6) && /export const PX_PER_MM_AT_100 = 96 \/ 25\.4;/.test(ZOOM6) &&
+    /import \{ clampZoom, fitZoomFor, stepZoom, zoomCommandOf \} from '\.\/engines\/zoom';/.test(APPX) && !/transition-transform duration-150/.test(CANVAS6);
+  check('6.13 the zoom is fitted when a book opens and when the view switches (the canvas area measured; the stage\'s pasteboard and the rulers taken off), and kept once the person zooms',
     baseOk && /<div ref=\{canvasAreaRef\} className="relative flex-1 min-w-0 min-h-0 flex">/.test(APPX) && /new ResizeObserver\(measure\)/.test(APPX) &&
-    /useEffect\(\(\) => \{\n\s*zoomChosenRef\.current = false;\n\s*\}, \[activeProjectId, studioOpen, viewMode\]\);/.test(APPX) &&
+    /useEffect\(\(\) => \{\n\s*zoomChosenRef\.current = false;\n\s*setFitMode\('spread'\);\n\s*\}, \[activeProjectId, studioOpen, viewMode\]\);/.test(APPX) &&
     /if \(!zoomChosenRef\.current && fitZoom !== null\) setZoom\(fitZoom\);/.test(APPX) && /onZoomChange=\{setZoomByPerson\}/.test(APPX) &&
-    /onFitToScreen=\{fitToScreen\}/.test(APPX) && /setZoomByPerson\(\(z\) => Math\.max\(0\.3, Math\.min\(2\.2/.test(APPX) && (APPX.match(/\bsetZoom\(/g) || []).length === 3);
+    /onFitToScreen=\{fitToScreen\}/.test(APPX) && /onFitPage=\{fitToPage\}/.test(APPX) && /onZoomStep=\{zoomStepBy\}/.test(APPX) &&
+    /setZoom\(\(z\) => clampZoom\(typeof next === 'function' \? next\(z\) : next\)\);/.test(APPX) && (APPX.match(/\bsetZoom\(/g) || []).length === 3);
   (function () {
-    var m = /const CANVAS_PX_PER_MM[\s\S]*?\nexport function fitZoomFor[\s\S]*?\n\}\n/.exec(APPX);
     var fit = null;
     try {
       var esb = require(path.join(APP, 'node_modules', 'esbuild'));
-      var js6 = esb.transformSync(m[0].replace('export function', 'function'), { loader: 'ts' }).code;
-      fit = new Function(js6 + '\nreturn fitZoomFor;')();
+      var out = esb.buildSync({ entryPoints: [path.join(APP, 'src', 'engines', 'zoom.ts')], bundle: true, write: false, format: 'cjs', platform: 'neutral', target: 'es2020', logLevel: 'silent' });
+      var mod = { exports: {} };
+      new Function('module', 'exports', out.outputFiles[0].text)(mod, mod.exports);
+      fit = mod.exports.fitZoomFor;
     } catch (e) { fit = null; }
     var wide = fit && fit(1000, 700, 606, 306); // a 600 mm landscape spread and its 3 mm bleed, in a 1000 × 700 px canvas
-    check('6.14 …a wide 600 mm landscape spread opens wholly visible (it was cut off at 76%), never past 30–220%',
-      !!fit && wide === 0.72 && 606 * 2.05 * wide + 104 <= 1000 && fit(4000, 3000, 100, 100) === 2.2 && fit(150, 150, 600, 300) === 0.3 && fit(0, 700, 600, 300) === null, wide);
+    var ruled = fit && fit(1000, 700, 606, 306, { rulers: true });
+    check('6.14 …a wide 600 mm landscape spread opens wholly visible at real-size scale (with or without the rulers), never past 10–800%',
+      !!fit && wide === 0.39 && 606 * (96 / 25.4) * wide + 104 <= 1000 && ruled === 0.38 && 606 * (96 / 25.4) * ruled + 124 <= 1000 &&
+      fit(5000, 5000, 100, 100) === 8 && fit(4000, 3000, 100, 100) === 7.62 && fit(150, 150, 600, 300) === 0.1 && fit(0, 700, 600, 300) === null, [wide, ruled]);
   })();
   var small6 = [EXPM6, ED6, BAR6].join('\n').match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g) || [];
   check('6.15 the export dialog\'s, the drawer\'s and the top bar\'s words are 11 px or more, and never a bare "ET"', small6.length === 0 && !/\bET\b/.test(EXPM6 + GATE + PRE6), small6);
