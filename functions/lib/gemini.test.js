@@ -153,14 +153,14 @@ async function run() {
     'pictures travel as inlineData parts after the text and the file', JSON.stringify(sentParts));
   ok(withPics.parsed.a === 'b' && withPics.provider === 'gemini' && withPics.model === GEMINI_TEXT_MODEL, 'a text answer says which provider and model gave it', JSON.stringify(withPics));
   [[{ mimeType: 'image/svg+xml', data: 'AAAA' }], [{ mimeType: 'application/pdf', data: 'AAAA' }], [{ mimeType: 'image/png' }],
-    [1, 2, 3, 4, 5, 6, 7].map(function () { return { mimeType: 'image/png', data: 'AAAA' }; })].forEach(function (images, i) {
+    Array.from({ length: 17 }, function () { return { mimeType: 'image/png', data: 'AAAA' }; })].forEach(function (images, i) {   // one over MAX_IMAGES (16)
     var threw = false; seen = [];
     try { callGeminiJson('p', SCHEMA, { images: images }); } catch (e) { threw = true; }
     ok(threw && seen.length === 0, 'pictures: bad set ' + (i + 1) + ' is refused before any request');
   });
   script = [answerWith('{"a":"b"}')]; seen = []; captureLogs();
-  try { await callGeminiJson('p', SCHEMA, { images: [1, 2, 3, 4, 5, 6].map(function () { return { mimeType: 'image/webp', data: 'AAAA' }; }) }); } finally { releaseLogs(); }
-  ok(seen.length === 1 && seen[0].body.contents[0].parts.length === 7, 'six pictures are allowed');
+  try { await callGeminiJson('p', SCHEMA, { images: Array.from({ length: 16 }, function () { return { mimeType: 'image/webp', data: 'AAAA' }; }) }); } finally { releaseLogs(); }
+  ok(seen.length === 1 && seen[0].body.contents[0].parts.length === 17, 'sixteen pictures are allowed (a Books reference: 8 pages of two large PDFs)');
 
   script = [{ status: 200, body: { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'ZWRpdGVk' } }] }, finishReason: 'STOP' }] } }]; seen = []; captureLogs();
   try { img = await callGeminiImage('make the sky darker', { image: { mimeType: 'image/jpeg', data: '/9j/4AAQ' } }); } finally { releaseLogs(); }

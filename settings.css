@@ -26,6 +26,10 @@
 /* Their role in Books: the three choices in one row, wrapping on a phone; an admin's in words instead */
 .ac-books-opts{ display:flex; flex-wrap:wrap; gap:4px 20px; margin-top:6px; }
 .ac-books-admin{ margin:6px 0 0; font-size:13px; }
+/* Books only: its chip, and the line that says why "No access" is not a choice for it */
+.ac-chip.ac-books{ background:var(--surface); border-color:var(--text-muted); }
+.ac-books-why{ margin:6px 0 0; }
+.ac-books-opts input:disabled + span{ color:var(--text-muted); }
 
 .ac-portal input{ width:16px; height:16px; margin:0; accent-color:var(--accent); flex-shrink:0; }
 .ac-list{ list-style:none; margin:16px 0 0; padding:0; }

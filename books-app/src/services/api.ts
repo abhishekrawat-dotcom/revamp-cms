@@ -8,6 +8,8 @@ interface RevampAuthApi {
   currentUser(): { email?: string | null; displayName?: string | null; photoURL?: string | null } | null;
   whenResolved(): Promise<void>;
   mountAccountMenu(el: HTMLElement): void;
+  /** GET /api/access/me, asked once a page (auth.js); null when it could not be read */
+  access?(): Promise<{ you?: { role?: string; label?: string; books?: string } | null } | null>;
 }
 declare global {
   interface Window {
@@ -59,6 +61,24 @@ export function currentUser(): SignedInUser | null {
   const u = window.RevampAuth?.currentUser();
   if (!u) return null;
   return { email: u.email || '', displayName: u.displayName || '', photoURL: u.photoURL || '' };
+}
+
+/** This person's EventSphere access, as far as the Books dashboard needs it: their role ('books' for Books only:
+ *  no events side at all). Null when it is not known (it could not be read), so nothing is decided on it. */
+export interface EventSphereAccess {
+  role: string;
+  booksOnly: boolean;
+}
+export async function loadAccess(): Promise<EventSphereAccess | null> {
+  const ra = window.RevampAuth;
+  if (!ra || typeof ra.access !== 'function') return null;
+  try {
+    const a = await ra.access();
+    const role = a && a.you && typeof a.you.role === 'string' ? a.you.role : '';
+    return role ? { role, booksOnly: role === 'books' } : null;
+  } catch {
+    return null;
+  }
 }
 
 export function mountAccountMenu(el: HTMLElement | null): void {

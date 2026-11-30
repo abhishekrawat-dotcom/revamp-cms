@@ -363,15 +363,28 @@
       ssoHint.hidden = true;
     }
 
-    /* writes the session cookie the server checks before leaving, so the next page isn't bounced back here */
+    /* the role the server gives this person (GET /api/access/me), or '' when it cannot be said in ROLE_WAIT_MS: then
+       the usual place, and the server's gate still sends someone with Books only on to Books */
+    var ROLE_WAIT_MS = 4000;
+    function roleNow(){
+      var asked = RevampAuth.access().then(function(a){ return (a && a.you && a.you.role) || ''; }, function(){ return ''; });
+      var late = new Promise(function(resolve){ setTimeout(function(){ resolve(''); }, ROLE_WAIT_MS); });
+      return Promise.race([asked, late]);
+    }
+
+    /* writes the session cookie the server checks before leaving, so the next page isn't bounced back here; someone
+       with Books only lands on Books, whatever ?next= says (unless it is in Books): RevampAuth.landingFor */
     var entering = false;
     function enterApp(){
       if (entering) return;
       entering = true;
       setBusy('Signing you in…', false);
       RevampAuth.ensureSession().then(function(){
-        /* replace: Back from the app must not land on a page that only forwards again */
-        location.replace(location.origin + destination());
+        return roleNow().then(function(role){
+          var go = typeof RevampAuth.landingFor === 'function' ? RevampAuth.landingFor(role, destination()) : destination();
+          /* replace: Back from the app must not land on a page that only forwards again */
+          location.replace(location.origin + go);
+        });
       }, function(err){
         entering = false;
         setIdle();

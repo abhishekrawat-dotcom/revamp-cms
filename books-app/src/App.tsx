@@ -2737,6 +2737,7 @@ export default function App() {
               <BookCanvas
                 project={activeProject}
                 visiblePages={visiblePages}
+                viewMode={viewMode}
                 activePageId={activePage.id}
                 selectedElementIds={selectedElementIds}
                 zoom={zoom}

@@ -2,7 +2,10 @@
    follows Settings › Access (lib/access-control.js): a blocked company account is sent to sign-in with
    ?denied=blocked, an uninvited Google account with ?denied=1, an invited one is let in, and an API call is
    answered 403 { code: 'no-access' } in words. Without a database (a local server with no credentials) it falls
-   back to the rule before Access: company accounts only. firebase-admin and lib/firebase.js are stand-ins here:
+   back to the rule before Access: company accounts only. Books only (the owner, 30 Nov 2026): every CMS page but
+   books.html is a 302 to /books.html, books.html and /api/books/* and GET /api/access/me go through, every other /api/
+   route is 403 { code: 'books-only' } "Your access is to Books only.", the public paths stay as for anyone.
+   firebase-admin and lib/firebase.js are stand-ins here:
    no network, no real project. Exits 1 on any failure. */
 'use strict';
 
@@ -39,7 +42,7 @@ function run(url, token, opts) {
     var headers = {};
     if (token && opts.bearer) headers.authorization = 'Bearer ' + token;
     else if (token) headers.cookie = 'theme=dark; __session=' + encodeURIComponent(token);
-    var req = { url: url, method: 'GET', headers: headers };
+    var req = { url: url, method: opts.method || 'GET', headers: headers };
     var res = { headersSent: false, status: 0, headers: {},
       writeHead: function (s, h) { res.status = s; res.headers = h || {}; res.headersSent = true; },
       end: function (b) { resolve({ status: res.status, headers: res.headers, body: b ? String(b) : '', req: req }); } };
@@ -50,7 +53,8 @@ function run(url, token, opts) {
 (async function () {
   DOCS['config/access'] = { stored: true, defaultRole: 'editor', members: {
     'sachitanand.rai@timesinternet.in': { role: 'admin', portals: ['*'] }, 'gone@timesinternet.in': { role: 'blocked', portals: ['*'] },
-    'guest@gmail.com': { role: 'viewer', portals: ['cio'] } } };
+    'guest@gmail.com': { role: 'viewer', portals: ['cio'] },
+    'bo@timesinternet.in': { role: 'books', books: 'designer' }, 'bo2@gmail.com': { role: 'books', books: 'content', portals: ['*'] } } };
   AC.forget();
   var r = await run('/Event_Listing.html', 'member');
   check('a company account goes through, with its access on req.user', r.next === true && r.req.user.access.role === 'editor' && r.req.user.access.portals[0] === '*', r);
@@ -74,6 +78,50 @@ function run(url, token, opts) {
   check('…signed out: 401', r.status === 401, r);
   r = await run('/e/some-event', '');
   check('a published site stays public', r.next === true);
+
+  /* ---------- Books only ---------- */
+  var pages = ['/Event_Listing.html', '/edit-event.html?event=x#content/speakers', '/people.html', '/settings.html', '/create-event.html', '/custom_editor.html?event=x',
+    '/marketing.html', '/activity-log.html', '/audience-registrations.html', '/dashboard.html', '/promo-mailer-studio.html', '/ai-report.html', '/preview/some-event',
+    '/review.html', '/books.html/../settings.html'];
+  var sent = [];
+  for (var pg of pages) { r = await run(pg, 'bo'); sent.push(r.status === 302 && r.headers.Location === '/books.html' ? 'books' : pg + ' ' + (r.next ? 'next' : r.status + ' ' + r.headers.Location)); }
+  check('Books only: every CMS page (and a preview) is a 302 to /books.html', sent.every(function (x) { return x === 'books'; }), sent);
+  r = await run('/Event_Listing.html', 'bo2@gmail.com');
+  check('…an invited Google account with Books only too', r.status === 302 && r.headers.Location === '/books.html', r);
+  r = await run('/books.html', 'bo');
+  check('…books.html goes through, with its access on req.user', r.next === true && r.req.user.access.role === 'books' && r.req.user.access.books === 'designer', r);
+  r = await run('/books.html?x=1', 'bo2@gmail.com');
+  check('…with a query too', r.next === true, r);
+  var through = [];
+  for (var ap of ['/api/books/me', '/api/books/list', '/api/books/book?id=x', '/api/books/asset/abc/thumb', '/api/access/me']) {
+    var a1 = await run(ap, 'bo', { bearer: true }), a2 = await run(ap, 'bo');
+    through.push(a1.next === true && a2.next === true ? 'next' : ap);
+  }
+  check('…the Books API and GET /api/access/me go through (Bearer or cookie)', through.every(function (x) { return x === 'next'; }), through);
+  r = await run('/api/books/book', 'bo', { bearer: true, method: 'PUT' });
+  check('…a save of a book goes through', r.next === true, r);
+  var refused = [];
+  for (var ev of [['GET', '/api/events'], ['GET', '/api/event?eventId=x'], ['PATCH', '/api/event'], ['GET', '/api/people/speakers'], ['GET', '/api/access'], ['POST', '/api/access/member'],
+    ['POST', '/api/access/me'], ['POST', '/api/dash-bot'], ['GET', '/api/chat/history?eventId=x'], ['GET', '/api/promo/kit?eventId=x'], ['GET', '/api/event/registrations?eventId=x'],
+    ['GET', '/api/settings/approvals'], ['GET', '/api/library/speakers'], ['GET', '/api/et/portals'], ['GET', '/api/me/working-portal'], ['GET', '/api/activity/all'], ['GET', '/api/books'],
+    ['GET', '/api/booksx/me'], ['GET', '/api/books/../events'], ['GET', '/api/access/me/../../events']]) {
+    r = await run(ev[1], 'bo', { bearer: true, method: ev[0] });
+    var bb = {}; try { bb = JSON.parse(r.body); } catch (e) { /* not JSON */ }
+    refused.push(r.status === 403 && bb.code === 'books-only' && bb.error === 'Your access is to Books only.' ? 'refused' : ev.join(' ') + ' ' + (r.next ? 'next' : r.status));
+  }
+  check('…every other /api/ route: 403 books-only, "Your access is to Books only."', refused.every(function (x) { return x === 'refused'; }), refused);
+  r = await run('/x/clip.mp4', 'bo');
+  check('…a file that is not a page and not public: 404, as for anyone', r.status === 404, r);
+  var pub = [];
+  for (var pp of ['/', '/index.html', '/auth.js', '/e/some-event', '/s/sometoken', '/speakers/asha-rao', '/sponsors/acme', '/api/public/site-data?eventId=x', '/api/register', '/img/x.png', '/books/app.js']) {
+    r = await run(pp, 'bo');
+    pub.push(r.next === true && !r.req.user ? 'public' : pp);
+  }
+  check('…the sign-in page, the app\'s scripts and the public paths: as for anyone (no sign-in read)', pub.every(function (x) { return x === 'public'; }), pub);
+  r = await run('/Event_Listing.html', 'member');
+  check('people with an events role are not sent to Books', r.next === true && r.req.user.access.role === 'editor', r);
+  r = await run('/books.html', 'member');
+  check('…and may open books.html as before (Books itself says whether they have a Books role)', r.next === true, r);
 
   noDb = true; AC.forget();
   r = await run('/Event_Listing.html', 'member');

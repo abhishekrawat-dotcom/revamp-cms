@@ -9,6 +9,16 @@
                              list of config/approvals: an approver is an Approver or an Admin here)
                    editor    creates and edits events, sites and promotions, and sends them for approval
                    viewer    sees everything it may, changes nothing
+                   books     Books only (the owner, 30 Nov 2026: "If I have given access for designer or editor only, the
+                             after login screen should be book page directly; no need to showcase the event, speaker,
+                             sponsors etc."): opens Books and nothing else — never an event, speaker, sponsor,
+                             promotion, registration, setting or ETB2B AI of the events side. Rank 0, below Viewer, so
+                             every events route (which needs Viewer or more) refuses it ("Your access is to Books
+                             only."); only /api/books/ and GET /api/access/me need less (needFor 'books'). It always
+                             has a Books role (Designer or Content editor: setMember refuses it without one); portals
+                             and sections do not apply (stored and read as [], so nothing of them is ever theirs). The
+                             gate (lib/access.js) sends its pages other than books.html to /books.html and refuses its
+                             other /api/ calls; the sign-in page lands it on Books (auth.js landingFor).
      SCOPE         each person works in the ET portals chosen for them; an admin sees every portal
      SECTIONS      (the owner, 17 Nov 2026: "Add option to allocate functions of this platform like I want to share
                    below sections only with the developers") each person opens only the parts of the app chosen for
@@ -20,13 +30,14 @@
                    set per person: 'designer' (everything) or 'content' (Content editor: everything except the
                    design), or none. Admins are always Designers; nobody else has Books unless an admin gives it
                    (a company account not on the list has none). lib/api-books.js checks it on every /api/books/
-                   route, so those routes need only Viewer here (needFor): a Viewer may be a Books Designer.
+                   route, so those routes need only 'books' here (needFor, rank 0): a Viewer may be a Books Designer,
+                   and someone with Books only (ROLES above) gets in there and nowhere else.
      FIRST ADMIN   sachitanand.rai@timesinternet.in
 
    The list lives in ACCESS_DOC (config/access):
      { defaultRole: 'editor' | 'viewer',
-       members: { '<email>': { role: admin|approver|editor|viewer|blocked, portals: ['*'] | [slug…],
-                               sections: ['*'] | [section id…] (SECTIONS; missing = all),
+       members: { '<email>': { role: admin|approver|editor|viewer|books|blocked, portals: ['*'] | [slug…] ([] for books),
+                               sections: ['*'] | [section id…] (SECTIONS; missing = all; [] for books),
                                books: 'designer' | 'content' | '' (BOOKS; missing = none), name, addedBy, addedAt,
                                updatedBy, updatedAt } },
        updatedAt, updatedBy }
@@ -48,19 +59,23 @@
      aiRoute(path)                      -> true for the assistant's own routes, which need section 'ai' as well
      sectionOfUrl(url), sectionOfRoute(route), sectionLabel(id) -> the section an address or a console route
                                            belongs to (null for none), and its name (auth.js has the same rules)
-     can(access, need)                  -> boolean (need: viewer < editor < approver < admin)
+     can(access, need)                  -> boolean (need: books < viewer < editor < approver < admin)
+     booksOnly(access)                  -> true for someone with Books only (role 'books')
      portalOk(access, portal)           -> boolean
      eventOk(access, eventData)         -> boolean (eventData: the event document, or null for one that does not exist)
      approverEmails(cfg)                -> [email] of Approvers and Admins
      approversWith(cfg, listed)         -> the same, from the starting point made of `listed` (config/approvals'
                                            raw `approvers`, read now) while nothing has been saved
-     needFor(method, path)              -> 'viewer' | 'editor' | 'admin': what a request needs (VIEWER_WRITES below)
+     needFor(method, path)              -> 'books' | 'viewer' | 'editor' | 'admin': what a request needs (VIEWER_WRITES
+                                           below; 'books' for /api/books/ and GET /api/access/me only)
      everywhereOnly(path)               -> true for the reports over every portal
      refusedSentence, outsideSentence, everywhereSentence -> what a refused request answers
      publicView(cfg, access)            -> what GET /api/access answers (all of it for an admin, one's own for others)
      setMember(fb, actor, input)        -> Promise<cfg>  (input: { email, role, portals, sections, books, name };
                                            sections or books left out (or null) keep what the person had; books '' is
-                                           none; an admin is always 'designer', a blocked person '')
+                                           none; an admin is always 'designer', a blocked person ''; Books only needs
+                                           'designer' or 'content' (400 'books-needs-role') and keeps no portals or
+                                           sections)
      BOOKS_ROLES                        -> [{ id, label }] the Books roles Settings › Access offers
      removeMember(fb, actor, email)     -> Promise<cfg>
      setDefaultRole(fb, actor, role)    -> Promise<cfg>
@@ -70,14 +85,16 @@
 
 var ALLOWED_DOMAIN = String(process.env.ALLOWED_EMAIL_DOMAIN || 'timesinternet.in').toLowerCase();
 var FIRST_ADMIN = 'sachitanand.rai@timesinternet.in';
-var ROLES = ['admin', 'approver', 'editor', 'viewer'];
-var RANK = { viewer: 1, editor: 2, approver: 3, admin: 4 };
+var ROLES = ['admin', 'approver', 'editor', 'viewer', 'books'];
+var RANK = { books: 0, viewer: 1, editor: 2, approver: 3, admin: 4 };
 var DEFAULT_ROLES = ['editor', 'viewer'];
 var ALL = '*';
 var CACHE_MS = 15000;
 var MAX_MEMBERS = 500;
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-var LABELS = { admin: 'Admin', approver: 'Approver', editor: 'Editor', viewer: 'Viewer', blocked: 'No access' };
+var LABELS = { admin: 'Admin', approver: 'Approver', editor: 'Editor', viewer: 'Viewer', books: 'Books only', blocked: 'No access' };
+/* what a refused request of someone with Books only answers, whatever it asked for */
+var BOOKS_ONLY_SENTENCE = 'Your access is to Books only.';
 /* The parts of the app an admin can give or withhold. 'event' ones are the event rail's items (sidebar.js
    RAIL_SECTIONS, same ids); 'main' ones are the main pages' functions. */
 var SECTIONS = [
@@ -106,6 +123,7 @@ var PRESETS = [
   { id: 'developer', label: 'Developer', sections: ['dashboard', 'content', 'speakers', 'agenda', 'sponsors', 'design', 'activity', 'settings'] }
 ];
 /* Books (BOOKS above): the roles an admin can give; '' is none */
+var BOOKS_NEEDS_ROLE = 'Choose Designer or Content editor for someone with Books only.';
 var BOOKS_ROLES = [{ id: 'designer', label: 'Designer' }, { id: 'content', label: 'Content editor' }];
 var BOOKS_IDS = BOOKS_ROLES.map(function (x) { return x.id; });
 /* the Books role a member has, from their access role and what is stored: an admin is always a Designer, a blocked
@@ -148,9 +166,11 @@ function normalise(raw) {
     if (!e || !isObj(m)) return;
     var role = ROLES.indexOf(m.role) !== -1 || m.role === 'blocked' ? m.role : '';
     if (!role) return;
-    var portals = role === 'admin' || role === 'blocked' ? [ALL] : cleanPortals(m.portals);
-    var sections = role === 'admin' || role === 'blocked' ? [ALL] : cleanSections(m.sections);
-    members[e] = { role: role, portals: portals.length ? portals : [ALL], sections: sections.length ? sections : [ALL], books: booksOf(role, m.books), name: String(m.name || '').slice(0, 120),
+    /* Books only: no portals and no sections at all, whatever is stored */
+    var none = role === 'books';
+    var portals = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : cleanPortals(m.portals);
+    var sections = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : cleanSections(m.sections);
+    members[e] = { role: role, portals: none ? [] : portals.length ? portals : [ALL], sections: none ? [] : sections.length ? sections : [ALL], books: booksOf(role, m.books), name: String(m.name || '').slice(0, 120),
       addedBy: String(m.addedBy || ''), addedAt: m.addedAt || null, updatedBy: String(m.updatedBy || ''), updatedAt: m.updatedAt || null };
   });
   return { defaultRole: DEFAULT_ROLES.indexOf(raw.defaultRole) !== -1 ? raw.defaultRole : 'editor', members: members,
@@ -198,6 +218,7 @@ function accessOf(cfg, decoded) {
   var email = decoded.email.toLowerCase(), m = cfg && cfg.members ? cfg.members[email] : null;
   if (m) {
     if (m.role === 'blocked') return { denied: 'blocked' };
+    if (m.role === 'books') return { email: email, role: 'books', portals: [], sections: [], books: booksOf('books', m.books), member: true };
     return { email: email, role: m.role, portals: m.role === 'admin' ? [ALL] : m.portals,
       sections: m.role === 'admin' ? [ALL] : (m.sections || [ALL]), books: booksOf(m.role, m.books), member: true };
   }
@@ -205,20 +226,29 @@ function accessOf(cfg, decoded) {
   if (isCompany(email)) return { email: email, role: (cfg && cfg.defaultRole) || 'editor', portals: [ALL], sections: [ALL], books: '', member: false };
   return { denied: 'outside' };
 }
-function can(access, need) { return !!access && !access.denied && (RANK[access.role] || 0) >= (RANK[need] || 99); }
+/* an unknown role can do nothing, and an unknown need is never met (Books only's rank is 0, so `|| 0` must not be used) */
+function rankOf(role) { return Object.prototype.hasOwnProperty.call(RANK, role) ? RANK[role] : -1; }
+function can(access, need) {
+  if (!access || access.denied) return false;
+  var want = Object.prototype.hasOwnProperty.call(RANK, need) ? RANK[need] : 99;
+  return rankOf(access.role) >= want;
+}
+function booksOnly(access) { return !!access && !access.denied && access.role === 'books'; }
 function everywhere(access) { return !!access && (access.role === 'admin' || (access.portals || []).indexOf(ALL) !== -1); }
 function portalOk(access, portal) { return everywhere(access) || (!!portal && (access.portals || []).indexOf(portal) !== -1); }
 /* An event this person may open: any, for someone on every portal; else one in their portals — or one still being
    made (no createdAt yet, or no event at all: Create Event's steps write before the event exists), or one without a
    portal that they made themselves. */
 function eventOk(access, ev) {
+  /* Books only (or anything below Viewer) opens no event at all */
+  if (!can(access, 'viewer')) return false;
   if (everywhere(access)) return true;
   if (!ev || !ev.createdAt) return true;
   if (ev.portal) return portalOk(access, ev.portal);
   return String(ev.createdBy || '').toLowerCase() === String(access.email || '');
 }
 function sectionOk(access, id) {
-  if (!access || access.denied) return false;
+  if (!access || access.denied || access.role === 'books') return false;
   if (access.role === 'admin') return true;
   var list = access.sections || [ALL];
   return list.indexOf(ALL) !== -1 || list.indexOf(id) !== -1;
@@ -341,10 +371,14 @@ var EVERYWHERE_ONLY = {
 };
 function needFor(method, path) {
   method = String(method || 'GET').toUpperCase(); path = String(path || '').split('?')[0];
-  if (path.indexOf('/api/access') === 0) return method === 'GET' || method === 'HEAD' ? 'viewer' : 'admin';
+  var read = method === 'GET' || method === 'HEAD';
+  /* one's own access (auth.js asks it on every page): anyone let in, Books only included */
+  if (path === '/api/access/me' && read) return 'books';
+  if (path.indexOf('/api/access') === 0) return read ? 'viewer' : 'admin';
   /* Books has a role of its own (BOOKS), which lib/api-books.js checks on every route and refuses without: the
-     events role does not decide it, so a Viewer given Books may still save a book */
-  if (path.indexOf('/api/books/') === 0) return 'viewer';
+     events role does not decide it, so a Viewer given Books may still save a book, and someone with Books only
+     (rank 0) gets in here and nowhere else */
+  if (path.indexOf('/api/books/') === 0) return 'books';
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return 'viewer';
   return VIEWER_WRITES[method + ' ' + path] ? 'viewer' : 'editor';
 }
@@ -355,6 +389,7 @@ function portalNames(access) {
 }
 /* the sentence a refused request answers with */
 function refusedSentence(access, need) {
+  if (booksOnly(access)) return BOOKS_ONLY_SENTENCE;
   if (need === 'admin') return 'Only an admin can change who has access. Ask an admin.';
   if (access && access.role === 'viewer') return 'You have view-only access (Viewer), so this can\'t be changed from your account. Ask an admin if you need Editor access.';
   return 'Your access (' + (LABELS[access && access.role] || 'none') + ') does not include this. Ask an admin.';
@@ -366,16 +401,21 @@ function outsideSentence(access, portal) {
 function everywhereSentence() { return 'This covers every portal, so it is for people who work on all portals. Ask an admin if you need it.'; }
 
 function publicView(cfg, access) {
-  var you = access && !access.denied ? { email: access.email, role: access.role, label: LABELS[access.role], portals: access.portals,
-    sections: access.role === 'admin' ? [ALL] : (access.sections || [ALL]), books: booksOf(access.role, access.books), member: !!access.member } : null;
-  var out = { you: you, roles: ROLES.concat('blocked').map(function (r) { return { id: r, label: LABELS[r] }; }), canManage: can(access, 'admin'), defaultRole: cfg.defaultRole,
+  var only = booksOnly(access);
+  var you = access && !access.denied ? { email: access.email, role: access.role, label: LABELS[access.role], portals: only ? [] : access.portals,
+    sections: access.role === 'admin' ? [ALL] : only ? [] : (access.sections || [ALL]), books: booksOf(access.role, access.books), member: !!access.member } : null;
+  var roles = ROLES.concat('blocked').map(function (r) { return { id: r, label: LABELS[r] }; });
+  var admins0 = Object.keys(cfg.members).filter(function (e) { return cfg.members[e].role === 'admin'; }).sort();
+  /* Books only: their own access, the Books roles' names and who to ask — nothing of the events side's settings */
+  if (only) return { you: you, roles: roles, canManage: false, booksRoles: BOOKS_ROLES, domain: ALLOWED_DOMAIN, admins: admins0 };
+  var out = { you: you, roles: roles, canManage: can(access, 'admin'), defaultRole: cfg.defaultRole,
     sections: SECTIONS, presets: PRESETS, booksRoles: BOOKS_ROLES,
     domain: ALLOWED_DOMAIN, stored: !!cfg.stored,
     /* who to ask */
-    admins: Object.keys(cfg.members).filter(function (e) { return cfg.members[e].role === 'admin'; }).sort() };
+    admins: admins0 };
   if (out.canManage) {
     out.members = Object.keys(cfg.members).sort(function (a, b) {
-      var ra = RANK[cfg.members[a].role] || 0, rb = RANK[cfg.members[b].role] || 0;
+      var ra = rankOf(cfg.members[a].role), rb = rankOf(cfg.members[b].role);
       return ra === rb ? (a < b ? -1 : 1) : rb - ra;
     }).map(function (e) { return Object.assign({ email: e, label: LABELS[cfg.members[e].role], company: isCompany(e) }, cfg.members[e]); });
   }
@@ -418,21 +458,28 @@ function setMember(fb, actor, input) {
   var email = cleanEmail(input.email);
   if (!email) return Promise.reject(httpErr(400, 'Give a full e-mail address, like name@company.com.', 'bad-email'));
   var role = ROLES.indexOf(input.role) !== -1 || input.role === 'blocked' ? input.role : '';
-  if (!role) return Promise.reject(httpErr(400, 'Choose a role: Admin, Approver, Editor, Viewer or No access.', 'bad-role'));
-  var portals = role === 'admin' || role === 'blocked' ? [ALL] : cleanPortals(input.portals);
-  if (!portals.length) return Promise.reject(httpErr(400, 'Choose the portals this person works in, or All portals.', 'no-portals'));
-  var given = input.sections === undefined ? null : (role === 'admin' || role === 'blocked' ? [ALL] : cleanSections(input.sections));
-  if (given && !given.length) return Promise.reject(httpErr(400, 'Choose the sections this person can open, or All sections.', 'no-sections'));
+  if (!role) return Promise.reject(httpErr(400, 'Choose a role: Admin, Approver, Editor, Viewer, Books only or No access.', 'bad-role'));
+  /* Books only keeps no portals and no sections: whatever is sent for them is not used */
+  var none = role === 'books';
+  var portals = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : cleanPortals(input.portals);
+  if (!none && !portals.length) return Promise.reject(httpErr(400, 'Choose the portals this person works in, or All portals.', 'no-portals'));
+  var given = none ? [] : input.sections === undefined ? null : (role === 'admin' || role === 'blocked' ? [ALL] : cleanSections(input.sections));
+  if (!none && given && !given.length) return Promise.reject(httpErr(400, 'Choose the sections this person can open, or All sections.', 'no-sections'));
   /* books: left out (or null) keeps what the person had; '' is none; anything else must be one of BOOKS_ROLES */
   var givenBooks = input.books == null ? null : input.books;
   if (givenBooks !== null && givenBooks !== '' && BOOKS_IDS.indexOf(givenBooks) === -1) {
     return Promise.reject(httpErr(400, 'Choose a Books role: Designer, Content editor, or none.', 'bad-books'));
   }
+  if (none && givenBooks === '') return Promise.reject(httpErr(400, BOOKS_NEEDS_ROLE, 'books-needs-role'));
   return change(fb, actor, function (next, cfg, now, by) {
     var before = next.members[email] || null;
     if (email === by && role !== 'admin') throw httpErr(400, 'You can\'t take away your own admin access. Ask another admin.', 'self');
-    var sections = role === 'admin' || role === 'blocked' ? [ALL] : (given || (before && before.sections) || [ALL]);
+    /* sections left out keep what the person had — none from Books only, which keeps none: then all of them */
+    var kept = before && before.role !== 'books' && Array.isArray(before.sections) && before.sections.length ? before.sections : null;
+    var sections = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : (given || kept || [ALL]);
     var books = booksOf(role, givenBooks !== null ? givenBooks : (before && before.books) || '');
+    /* Books only without a Books role would open nothing at all: refused (books left out and none kept) */
+    if (none && !books) throw httpErr(400, BOOKS_NEEDS_ROLE, 'books-needs-role');
     var m = { role: role, portals: portals, sections: sections, books: books, name: String(input.name != null ? input.name : (before && before.name) || '').trim().slice(0, 120),
       addedBy: before ? before.addedBy : by, addedAt: before ? before.addedAt : now, updatedBy: by, updatedAt: now };
     if (before && before.role === m.role && JSON.stringify(before.portals) === JSON.stringify(m.portals) &&
@@ -475,6 +522,7 @@ module.exports = {
   readConfig: readConfig, forget: forget, accessOf: accessOf, can: can, portalOk: portalOk, eventOk: eventOk, everywhere: everywhere,
   approverEmails: approverEmails, approversWith: approversWith, publicView: publicView, deniedSentence: deniedSentence, isCompany: isCompany,
   needFor: needFor, everywhereOnly: everywhereOnly, refusedSentence: refusedSentence, outsideSentence: outsideSentence,
+  booksOnly: booksOnly, BOOKS_ONLY_SENTENCE: BOOKS_ONLY_SENTENCE, BOOKS_NEEDS_ROLE: BOOKS_NEEDS_ROLE,
   everywhereSentence: everywhereSentence, portalNames: portalNames,
   SECTIONS: SECTIONS, SECTION_IDS: SECTION_IDS, PRESETS: PRESETS, sectionOk: sectionOk, sectionsFor: sectionsFor, sectionSentence: sectionSentence,
   sectionLabel: sectionLabel, sectionOfUrl: sectionOfUrl, sectionOfRoute: sectionOfRoute, aiRoute: aiRoute,

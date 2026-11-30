@@ -383,7 +383,7 @@ export const MatchReferenceModal: React.FC<MatchReferenceModalProps> = ({ projec
                 </button>
                 <button
                   onClick={analyze}
-                  disabled={upload.analyzing || (upload.templateFiles.length === 0 && !upload.idmlMetadata)}
+                  disabled={upload.analyzing || !!upload.reading || (upload.templateFiles.length === 0 && !upload.idmlMetadata)}
                   className="px-4 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] disabled:opacity-50 text-[#121214] text-xs font-medium rounded flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {upload.analyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}

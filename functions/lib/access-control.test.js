@@ -168,8 +168,8 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
     AC.needFor('POST', '/api/event/publish') === 'editor' && AC.needFor('DELETE', '/api/event') === 'editor');
   check('1 …a Viewer may still talk to ETB2B AI on the dashboard, keep a working portal and open mailers', ['POST /api/dash-bot', 'POST /api/dash-bot/turn', 'PUT /api/me/working-portal',
     'POST /api/promo/mailer/doc', 'POST /api/promo/mailer/render', 'POST /api/promo/social/html'].every(function (r) { var p = r.split(' '); return AC.needFor(p[0], p[1]) === 'viewer'; }));
-  check('1 …the access list\'s changes need Admin, reading it Viewer', AC.needFor('POST', '/api/access/member') === 'admin' && AC.needFor('POST', '/api/access/default') === 'admin' &&
-    AC.needFor('GET', '/api/access') === 'viewer' && AC.needFor('GET', '/api/access/me?x=1') === 'viewer');
+  check('1 …the access list\'s changes need Admin, reading it Viewer — one\'s own access anyone let in (Books only included)', AC.needFor('POST', '/api/access/member') === 'admin' && AC.needFor('POST', '/api/access/default') === 'admin' &&
+    AC.needFor('GET', '/api/access') === 'viewer' && AC.needFor('GET', '/api/access/me?x=1') === 'books' && AC.needFor('POST', '/api/access/me') === 'admin');
   var cio = { email: 'e@timesinternet.in', role: 'editor', portals: ['cio'] }, all = { email: 'x@timesinternet.in', role: 'editor', portals: ['*'] };
   check('1 eventOk: on every portal, any event', AC.eventOk(all, { portal: 'hr', createdAt: CREATED }));
   check('1 …in chosen portals: their portals\' events only', AC.eventOk(cio, { portal: 'cio', createdAt: CREATED }) && !AC.eventOk(cio, { portal: 'hr', createdAt: CREATED }));
@@ -367,7 +367,7 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
   check('5 Settings has Access first, then Publishing approvals', SET.indexOf('id="ac-body"') !== -1 && SET.indexOf('id="ac-body"') < SET.indexOf('id="pa-body"') &&
     SET.indexOf('settings-access.js') !== -1 && SET.indexOf('settings-access.js') < SET.indexOf('settings.js"') && SET.indexOf('Revamp CMS') === -1);
   check('5 settings-access.js: the four roles and No access, each in words; portals; the default; the log', ['admin', 'approver', 'editor', 'viewer', 'blocked'].every(function (r) { return new RegExp('\\b' + r + ': \'').test(SA); }) &&
-    /ORDER = \['admin', 'approver', 'editor', 'viewer', 'blocked'\]/.test(SA) && /All portals/.test(SA) && /Company accounts not on the list below/.test(SA) && /Changes to access/.test(SA) &&
+    /ORDER = \['admin', 'approver', 'editor', 'viewer', 'books', 'blocked'\]/.test(SA) && /All portals/.test(SA) && /Company accounts not on the list below/.test(SA) && /Changes to access/.test(SA) &&
     /C\.saveAccessMember/.test(SA) && /C\.removeAccessMember/.test(SA) && /C\.saveAccessDefault/.test(SA) && /el\('ac-keep'\)\.focus\(\)/.test(SA));
   var esbuild = path.join(ROOT, 'node_modules', '.bin', 'esbuild');
   if (fs.existsSync(esbuild)) {
@@ -523,9 +523,10 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
     AC.accessOf(cfg7, g('d@timesinternet.in')).books === 'designer' && AC.accessOf(cfg7, g('c@timesinternet.in')).books === 'content' &&
     AC.accessOf(cfg7, g('boss7@timesinternet.in')).books === 'designer' && AC.accessOf(cfg7, g('n@timesinternet.in')).books === '' &&
     AC.accessOf(cfg7, g('walkin@timesinternet.in')).books === '' && AC.accessOf(cfg7, g('off@timesinternet.in')).denied === 'blocked');
-  check('7 /api/books/ needs only Viewer here (Books checks its own role); everything else as before',
-    AC.needFor('PUT', '/api/books/book') === 'viewer' && AC.needFor('POST', '/api/books/presence') === 'viewer' && AC.needFor('DELETE', '/api/books/book?id=x') === 'viewer' &&
-    AC.needFor('POST', '/api/booksx') === 'editor' && AC.needFor('PATCH', '/api/event') === 'editor');
+  check('7 /api/books/ needs only \'books\' here (rank 0: Books checks its own role); everything else as before',
+    AC.needFor('PUT', '/api/books/book') === 'books' && AC.needFor('POST', '/api/books/presence') === 'books' && AC.needFor('DELETE', '/api/books/book?id=x') === 'books' &&
+    AC.needFor('POST', '/api/booksx') === 'editor' && AC.needFor('GET', '/api/booksx') === 'viewer' && AC.needFor('PATCH', '/api/event') === 'editor' &&
+    ['viewer', 'editor', 'approver', 'admin'].every(function (r) { return AC.can({ role: r }, 'books'); }));
   var pv7 = AC.publicView(cfg7, AC.accessOf(cfg7, g('c@timesinternet.in')));
   check('7 publicView: you.books, and the roles to choose from', pv7.you.books === 'content' && JSON.stringify(pv7.booksRoles) === JSON.stringify(AC.BOOKS_ROLES) && !pv7.members, pv7.you);
   var pv7a = AC.publicView(cfg7, AC.accessOf(cfg7, g('boss7@timesinternet.in')));
@@ -576,6 +577,76 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
   check('7 …and Books lets that Viewer in as a Designer', r.status === 200 && r.body.role === 'designer' && r.body.canDesign === true, r.body);
   r = await call('GET', '/api/books/me', 'walkin');
   check('7 …but not a company account not on the list', r.status === 403 && r.body.code === 'no-books', r.body);
+
+  /* ================= 8. Books only (the owner, 30 Nov 2026: "If I have given access for designer or editor only, the
+     after login screen should be book page directly; no need to showcase the event, speaker, sponsors etc.") ========= */
+  check('8 the role: Books only, rank 0 below Viewer, one of the roles', AC.ROLES.indexOf('books') !== -1 && AC.RANK.books === 0 && AC.RANK.viewer === 1 &&
+    AC.LABELS.books === 'Books only');
+  var cfg8 = AC._test.normalise({ members: {
+    'bd@timesinternet.in': { role: 'books', books: 'designer', portals: ['cio'], sections: ['speakers'] },
+    'bc@gmail.com': { role: 'books', books: 'content' },
+    'bx@timesinternet.in': { role: 'books', books: 'owner' } } });
+  check('8 stored: no portals and no sections whatever is stored, its Books role read safely (none when it is not one)',
+    JSON.stringify(cfg8.members['bd@timesinternet.in'].portals) === '[]' && JSON.stringify(cfg8.members['bd@timesinternet.in'].sections) === '[]' &&
+    cfg8.members['bd@timesinternet.in'].books === 'designer' && cfg8.members['bc@gmail.com'].books === 'content' && cfg8.members['bx@timesinternet.in'].books === '', cfg8.members);
+  var bd = AC.accessOf(cfg8, g('bd@timesinternet.in')), bc = AC.accessOf(cfg8, g('bc@gmail.com'));
+  check('8 accessOf: role books, no portals, no sections, the Books role; an invited Google account too',
+    bd.role === 'books' && JSON.stringify(bd.portals) === '[]' && JSON.stringify(bd.sections) === '[]' && bd.books === 'designer' && bd.member === true &&
+    bc.role === 'books' && bc.books === 'content' && !bc.denied, [bd, bc]);
+  check('8 can(): only the \'books\' need — never Viewer or more; denied and unknown roles nothing; an unknown need nobody',
+    AC.can(bd, 'books') && !AC.can(bd, 'viewer') && !AC.can(bd, 'editor') && !AC.can(bd, 'admin') && !AC.can({ denied: 'blocked' }, 'books') &&
+    !AC.can({ role: 'owner' }, 'books') && !AC.can({ role: 'admin' }, 'nonsense') && AC.can({ role: 'viewer' }, 'books') && AC.booksOnly(bd) && !AC.booksOnly({ role: 'viewer' }));
+  check('8 needFor: \'books\' only for /api/books/ and reading one\'s own access; every events route Viewer or more',
+    AC.needFor('GET', '/api/books/me') === 'books' && AC.needFor('PUT', '/api/books/book') === 'books' && AC.needFor('HEAD', '/api/access/me') === 'books' &&
+    ['GET /api/events', 'GET /api/event', 'GET /api/people/speakers', 'GET /api/access', 'POST /api/dash-bot', 'GET /api/chat/history', 'GET /api/promo/kit',
+      'GET /api/event/registrations', 'GET /api/settings/approvals', 'GET /api/books', 'GET /api/booksx/me', 'GET /api/access/me/x', 'POST /api/access/member']
+      .every(function (x) { var p = x.split(' '); var n = AC.needFor(p[0], p[1]); return n !== 'books' && !AC.can(bd, n); }));
+  check('8 sections, portals, events: none of them theirs', !AC.sectionOk(bd, 'speakers') && !AC.sectionOk(bd, 'ai') && !AC.portalOk(bd, 'cio') && !AC.everywhere(bd) &&
+    !AC.eventOk(bd, { portal: 'cio', createdAt: CREATED }) && !AC.eventOk(bd, null) && !AC.eventOk(bd, { createdAt: CREATED, createdBy: 'bd@timesinternet.in' }));
+  check('8 the refusal sentence: "Your access is to Books only."', AC.refusedSentence(bd, 'viewer') === 'Your access is to Books only.' &&
+    AC.refusedSentence(bd, 'admin') === 'Your access is to Books only.' && /view-only/.test(AC.refusedSentence({ role: 'viewer' }, 'editor')));
+  var pv8 = AC.publicView(cfg8, bd);
+  check('8 publicView: you.role books, its label and Books role, no portals or sections; the roles list has it; nothing of the events side\'s settings',
+    pv8.you.role === 'books' && pv8.you.label === 'Books only' && pv8.you.books === 'designer' && JSON.stringify(pv8.you.portals) === '[]' && JSON.stringify(pv8.you.sections) === '[]' &&
+    pv8.roles.some(function (x) { return x.id === 'books' && x.label === 'Books only'; }) && pv8.canManage === false && !pv8.members && !pv8.sections && !pv8.presets && pv8.defaultRole === undefined &&
+    JSON.stringify(pv8.booksRoles) === JSON.stringify(AC.BOOKS_ROLES), pv8);
+  check('8 …an admin\'s roles list has Books only, between Viewer and No access', JSON.stringify(AC.publicView(cfg8, { role: 'admin', email: 'x@timesinternet.in', portals: ['*'] }).roles.map(function (x) { return x.id; })) ===
+    '["admin","approver","editor","viewer","books","blocked"]');
+  setList({ 'sachitanand.rai@timesinternet.in': M('admin') });
+  var bad8 = [];
+  for (var t8 of [{ books: '' }, {}, { books: null }]) {
+    try { await AC.setMember(FB, 'sachitanand.rai@timesinternet.in', Object.assign({ email: 'only@gmail.com', role: 'books' }, t8)); bad8.push('accepted'); } catch (e) { bad8.push(e.status + ' ' + e.code + ' ' + e.message); }
+  }
+  check('8 setMember: Books only without Designer or Content editor — 400 in words, nothing stored', bad8.every(function (x) { return x === '400 books-needs-role Choose Designer or Content editor for someone with Books only.'; }) &&
+    !FB.docs['config/access'].members['only@gmail.com'], bad8);
+  await AC.setMember(FB, 'sachitanand.rai@timesinternet.in', { email: 'only@gmail.com', role: 'books', books: 'content', portals: ['cio'], sections: ['speakers'], name: 'Only Books' });
+  var only = FB.docs['config/access'].members['only@gmail.com'];
+  check('8 …with one: stored as books, no portals or sections whatever was sent, the Books role, logged', only && only.role === 'books' && JSON.stringify(only.portals) === '[]' &&
+    JSON.stringify(only.sections) === '[]' && only.books === 'content' && lastLog().email === 'only@gmail.com' && lastLog().after.role === 'books' && lastLog().after.books === 'content', [only, lastLog()]);
+  await AC.setMember(FB, 'sachitanand.rai@timesinternet.in', { email: 'only@gmail.com', role: 'books', books: null });
+  check('8 …Books left out keeps the Books role it had', FB.docs['config/access'].members['only@gmail.com'].books === 'content');
+  err = null;
+  try { await AC.setMember(FB, 'sachitanand.rai@timesinternet.in', { email: 'nobk@timesinternet.in', role: 'books' }); } catch (e) { err = e; }
+  check('8 …someone new, Books left out (none kept): refused', err && err.code === 'books-needs-role' && !FB.docs['config/access'].members['nobk@timesinternet.in'], err && err.message);
+  await AC.setMember(FB, 'sachitanand.rai@timesinternet.in', { email: 'only@gmail.com', role: 'editor', portals: ['*'] });
+  check('8 …made an Editor later: every portal, every section, the Books role kept', FB.docs['config/access'].members['only@gmail.com'].role === 'editor' &&
+    JSON.stringify(FB.docs['config/access'].members['only@gmail.com'].sections) === '["*"]' && FB.docs['config/access'].members['only@gmail.com'].books === 'content', FB.docs['config/access'].members['only@gmail.com']);
+  err = null;
+  try { await AC.setDefaultRole(FB, 'sachitanand.rai@timesinternet.in', 'books'); } catch (e) { err = e; }
+  check('8 Books only is never the company default', err && err.code === 'bad-role');
+  r = await call('POST', '/api/access/member', 'sachitanand.rai', { email: 'only2@gmail.com', role: 'books', books: '' });
+  check('8 through the route: 400 books-needs-role', r.status === 400 && r.body.code === 'books-needs-role' && /Books only/.test(r.body.error), r.body);
+  r = await call('POST', '/api/access/member', 'sachitanand.rai', { email: 'only2@gmail.com', role: 'books', books: 'designer' });
+  check('8 …and saved with a Books role; the list shows "Books only"', r.status === 200 && r.body.members.some(function (m) { return m.email === 'only2@gmail.com' && m.role === 'books' && m.label === 'Books only' && m.books === 'designer'; }), r.body && r.body.error);
+  r = await call('GET', '/api/access/me', 'only2@gmail.com');
+  check('8 GET /api/access/me for Books only: 200, you.role books, no portal roster', r.status === 200 && r.body.you.role === 'books' && r.body.you.books === 'designer' && !r.body.portals && !r.body.members, r.body);
+  r = await call('GET', '/api/access', 'only2@gmail.com');
+  check('8 GET /api/access (the list) for Books only: 403 books-only, in words', r.status === 403 && r.body.code === 'books-only' && r.body.error === 'Your access is to Books only.', r.body);
+  r = await call('GET', '/api/books/me', 'only2@gmail.com');
+  check('8 …and Books lets them in as a Designer', r.status === 200 && r.body.role === 'designer', r.body);
+  var SA8 = read('settings-access.js');
+  check('8 settings-access.js: Books only in the role choice, in words; why No access is not offered', /books: 'Opens Books, the coffee table book editor, and nothing else/.test(SA8) &&
+    /Someone with Books only needs a role in Books: choose Designer or Content editor\./.test(SA8) && /Choose Designer or Content editor for someone with Books only\./.test(SA8));
 
   process.stdout.write('access-control: ' + passed + ' passed, ' + failed + ' failed\n');
   process.exit(failed ? 1 : 0);

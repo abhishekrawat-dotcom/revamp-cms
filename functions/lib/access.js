@@ -23,6 +23,13 @@
 // /s/<token> is: a shareable preview link a team member made for someone without an ET account. The 256-bit
 // token is the permission; it stops after 7 days or when stopped (lib/share-preview.js).
 //
+// BOOKS ONLY (role 'books', lib/access-control.js; the owner, 30 Nov 2026): someone let in with Books only may ask for
+// books.html, /api/books/* and GET /api/access/me, and the public paths as anyone may. Any other CMS page (the events
+// list, the console, the editor, Settings, Create Event, a preview …) is a 302 to /books.html; any other /api/ route
+// a 403 { code: 'books-only' } "Your access is to Books only." — which lib/http.js answers again on every route that
+// checks the caller (needFor: below Viewer), so the rule holds also where this gate is not in front (a local server
+// with REVAMP_AUTH_DISABLED=1, a test calling the router).
+//
 // WHAT: isServableFile() is the one rule for which files of this repository a web server may send, used by
 // server.js and tools/serve.js. It is an allow-list, because the repository is also the deployment: a
 // directory or file added tomorrow is private until someone lists it here.
@@ -34,6 +41,8 @@ const PROJECT_ID = process.env.GOOGLE_CLOUD_PROJECT || process.env.GCLOUD_PROJEC
 const SESSION_COOKIE = '__session';   // the one cookie name every Firebase hosting product passes through
 // /robots.txt and /sitemap.xml: for search engines, about the published sites only (lib/site-seo.js)
 const PUBLIC_PATHS = new Set(['/', '/index.html', '/auth.js', '/favicon.ico', '/robots.txt', '/sitemap.xml', '/sitemap-people.xml']);
+/* the one page someone with Books only opens (BOOKS ONLY above) */
+const BOOKS_PAGE = '/books.html';
 
 /* a Google sign-in (not email/password) with a verified address on the company domain — the rule before the
    access list, kept for when that list cannot be read at all (no database: a local server without credentials) */
@@ -239,6 +248,31 @@ function deny(req, res, urlPath, why) {
   res.end();
 }
 
+/* BOOKS ONLY (above): what someone with Books only may ask for beyond the public paths — books.html, the Books API and
+   their own access. An address that is not already in its simplest form is none of these. */
+function booksOnlyAllows(req, urlPath) {
+  const p = canonicalPath(urlPath);
+  if (p === null) return false;
+  if (p === BOOKS_PAGE || p.indexOf('/api/books/') === 0) return true;
+  const method = String(req.method || 'GET').toUpperCase();
+  return p === '/api/access/me' && (method === 'GET' || method === 'HEAD');
+}
+/* …and the answer to anything else: an /api/ call 403 in words, a page (or a preview) sent to Books, another file 404
+   as for anyone (deny below) */
+function toBooks(req, res, urlPath) {
+  if (urlPath.indexOf('/api/') === 0) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ error: require('./access-control').BOOKS_ONLY_SENTENCE, code: 'books-only' }));
+  }
+  const ext = path.extname(urlPath).toLowerCase();
+  if (ext && ext !== '.html' && urlPath.indexOf('/preview/') !== 0) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.end('Not found');
+  }
+  res.writeHead(302, { Location: BOOKS_PAGE, 'Cache-Control': 'no-store' });
+  res.end();
+}
+
 /* WHO MAY TAKE THINGS AWAY. Deleting an event and taking a live site offline are for approvers only (the
    owner's rule, 2026-11-03); team members draft, edit and ask for approval. An approver is someone with the
    Approver or Admin role in Settings › Access (lib/api.js approvalsConfig gives the list, which always holds an
@@ -261,6 +295,7 @@ function gate(req, res, next) {
   verifySession(sessionAuth(), token).then(function (decoded) {
     return accessFor(decoded).then(function (access) {
       if (access.denied) return deny(req, res, urlPath, access.denied);
+      if (access.role === 'books' && !booksOnlyAllows(req, urlPath)) return toBooks(req, res, urlPath);
       decoded.access = access;
       req.user = decoded;
       next();
@@ -271,5 +306,5 @@ function gate(req, res, next) {
   });
 }
 
-module.exports = { ALLOWED_DOMAIN, isAllowedUser, deniedMessage, accessFor, gate, isServableFile, isPublic, notAnApprover,
+module.exports = { ALLOWED_DOMAIN, isAllowedUser, deniedMessage, accessFor, gate, isServableFile, isPublic, notAnApprover, booksOnlyAllows, BOOKS_PAGE,
   verifySession, isReauth, SESSION_MAX_AGE_DAYS, REVOCATION_CHECK_MS, forgetSessions };

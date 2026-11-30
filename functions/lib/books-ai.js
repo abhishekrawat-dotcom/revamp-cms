@@ -95,7 +95,9 @@ var SCHEMAS = {
 
 /* ---------- what each step is asked (request body -> { prompt, opts } or { error }) ---------- */
 var REF_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-var MAX_REF_IMAGES = 6, MAX_REF_PDFS = 3, MAX_REF_BYTES = 24 * 1024 * 1024;
+/* up to 16 pictures: a large reference PDF (up to 500 MB, owner 30 Nov 2026) is read in the browser and up to 8 of its
+   pages come as pictures (books-app/src/engines/referencePages.ts MAX_REFERENCE_PICTURES) */
+var MAX_REF_IMAGES = 16, MAX_REF_PDFS = 3, MAX_REF_BYTES = 24 * 1024 * 1024, MAX_REF_FILES = 24;
 var MAX_FLOW_CHARS = 150000;
 /* edit-text: one frame's words (a long essay frame is well under this), and the answer kept to about as long again */
 var MAX_EDIT_CHARS = 20000, MAX_EDIT_ANSWER = 24000, MAX_EDIT_REQUEST = 1000;
@@ -137,7 +139,7 @@ function layoutPage(b) {
 
 var PROMPTS = {
   'analyze-template': function (b) {
-    var files = arr(b.files, 12), images = [], pdfs = [], bytes = 0, skipped = 0;
+    var files = arr(b.files, MAX_REF_FILES), images = [], pdfs = [], bytes = 0, skipped = 0;
     files.forEach(function (f) {
       var type = str(f && f.mimeType, 80).toLowerCase(), data = typeof (f && f.base64) === 'string' ? f.base64 : '';
       if (!data) return;
@@ -504,4 +506,4 @@ function run(name, body, ctx) {
 
 module.exports = { run: run, NAMES: NAMES, ROUTE: ROUTE, NO_DATA_NOTE: NO_DATA_NOTE,
   _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
-    MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES } };
+    MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES, MAX_REF_IMAGES: MAX_REF_IMAGES, MAX_REF_BYTES: MAX_REF_BYTES, MAX_REF_FILES: MAX_REF_FILES } };

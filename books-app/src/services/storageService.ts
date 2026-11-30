@@ -14,6 +14,7 @@ import type {
 } from '../types/bookstudio';
 import { apiGet, apiSend, apiUpload, pdfText } from './api';
 import { normalisePrefs, type LibrarySavedTemplate, type TemplatePrefs } from '../engines/templateLibrary';
+import { IDML_WHOLE_MAX_BYTES, MAX_REFERENCE_FILE_BYTES, slimIdml, tooLargeText } from '../engines/referencePages';
 
 /** the revision of each book as this tab last loaded or saved it */
 const REVS = new Map<string, number>();
@@ -304,6 +305,13 @@ export interface IdmlResult {
   };
 }
 
+/** An IDML package (or an .indd, which gets guidance) read by the server. A reference file may be up to 500 MB, but the
+    server takes 30 MB (and our hosting 32 MB in one request): an .indd sends only its first bytes (its name is all the
+    server reads), and a larger IDML is cut down here to the entries the server reads (engines/referencePages.ts). */
 export async function parseIdmlFile(file: File): Promise<IdmlResult> {
-  return apiUpload<IdmlResult>('/idml', file, file.name);
+  if (file.size > MAX_REFERENCE_FILE_BYTES) throw new Error(tooLargeText(file.name, file.size));
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  if (ext === 'indd') return apiUpload<IdmlResult>('/idml', file.slice(0, 1024), file.name);
+  if (file.size <= IDML_WHOLE_MAX_BYTES) return apiUpload<IdmlResult>('/idml', file, file.name);
+  return apiUpload<IdmlResult>('/idml', await slimIdml(file), file.name);
 }

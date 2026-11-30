@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Crop, Hand, RotateCw } from 'lucide-react';
 import type {
   BookElement,
@@ -13,13 +13,273 @@ import { formatMeasurement, getEffectivePageDimensions, mmToUnit } from '../engi
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
 import { measureTextOverflow, paragraphExtraMm, paragraphsForDrawing } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
+import {
+  fadeBoxes,
+  orderKeyOf,
+  planLeaf,
+  turnOf,
+  turnStyleOf,
+  viewModeOf,
+  type PageView,
+  type PlanPage,
+} from '../engines/pageTurn';
 import type { ComponentDragKind } from './LeftSidebar';
+import { PageTurn, prefersReducedMotion, type ActiveTurn, type VisiblePage } from './PageTurn';
 
 const BASE_PX_PER_MM = 2.05; // crisp desktop viewing scale at 100% zoom
+
+/** a text frame's type size on screen */
+function fontPxOf(el: BookElement, pxPerMm: number): number {
+  return el.textStyle ? (el.textStyle.fontSizePt / 72) * 25.4 * pxPerMm : 12;
+}
+
+/* What a frame draws (its photo, shape, chart or words): shared by the editor's pages and the turning leaf (PageTurn),
+   so a page in mid-turn is the page itself. `textEditor`, while a frame's words are being typed, takes the place of its
+   drawn words. */
+function FrameArt({
+  el,
+  pageNumber,
+  pxPerMm,
+  textEditor,
+}: {
+  el: BookElement;
+  pageNumber: number;
+  pxPerMm: number;
+  textEditor?: React.ReactNode;
+}) {
+  const fontPx = fontPxOf(el, pxPerMm);
+  return (
+    <>
+      {/* IMAGE FRAME */}
+      {el.type === 'image' && (
+        <div
+          className="w-full h-full overflow-hidden relative bg-[#E5E1D8]"
+          style={{
+            borderRadius: `${(el.image?.borderRadiusMm || 0) * pxPerMm}px`,
+          }}
+        >
+          {el.image?.src ? (
+            <img
+              src={el.image.src}
+              alt={el.image.alt || el.name}
+              draggable={false}
+              referrerPolicy="no-referrer"
+              className="w-full h-full select-none pointer-events-none"
+              style={{
+                objectFit: el.image.fit || 'cover',
+                objectPosition: `${el.image.focalX ?? 50}% ${el.image.focalY ?? 50}%`,
+                transform: `scale(${el.image.zoom || 1})`,
+                filter: [
+                  el.image.brightness !== undefined && el.image.brightness !== 100
+                    ? `brightness(${el.image.brightness}%)`
+                    : '',
+                  el.image.contrast !== undefined && el.image.contrast !== 100
+                    ? `contrast(${el.image.contrast}%)`
+                    : '',
+                  el.image.grayscale ? `grayscale(${el.image.grayscale}%)` : '',
+                  el.image.sepia ? `sepia(${el.image.sepia}%)` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              }}
+            />
+            ) : (
+              <div className="w-full h-full relative flex flex-col items-center justify-center text-[#6B6760] text-[11px] border border-[#9E998F] bg-[#EAE6DD]/80">
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                >
+                  <line x1="0" y1="0" x2="100" y2="100" stroke="#A6A096" strokeWidth="0.6" />
+                  <line x1="100" y1="0" x2="0" y2="100" stroke="#A6A096" strokeWidth="0.6" />
+                </svg>
+                <div className="relative z-10 bg-[#EAE6DD]/92 px-2 py-1 text-center max-w-[88%] rounded-[2px] border border-[#C9C3B8]/80">
+                  <div className="text-[11px] font-semibold tracking-wide uppercase text-[#4B4842] truncate">
+                    {el.name || 'Image Placeholder'}
+                  </div>
+                  <div className="text-[11px] text-[#736E65] truncate">
+                    {el.image?.alt && el.image.alt !== 'Empty image frame'
+                      ? el.image.alt
+                      : 'Drop photograph or select in Properties'}
+                  </div>
+                </div>
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* SHAPE / LINE / DECORATIVE */}
+      {(el.type === 'shape' || el.type === 'line' || el.type === 'decorative') &&
+        el.shape && (
+          el.type === 'line' || el.shape.shapeKind === 'rule' ? (
+            <div className="w-full h-full flex items-center">
+              <div
+                className="w-full"
+                style={{
+                  borderTopWidth: `${Math.max(1, (el.shape.strokeWidthMm || 0.4) * pxPerMm)}px`,
+                  borderTopStyle: el.shape.dashStyle || 'solid',
+                  borderTopColor: el.shape.stroke || '#C6A26B',
+                }}
+              />
+            </div>
+          ) : (
+            <div
+              className="w-full h-full"
+              style={{
+                backgroundColor: el.shape.fill || 'transparent',
+                borderWidth:
+                  el.shape.strokeWidthMm > 0
+                    ? `${el.shape.strokeWidthMm * pxPerMm}px`
+                    : 0,
+                borderStyle: el.shape.dashStyle || 'solid',
+                borderColor: el.shape.stroke || 'transparent',
+                borderRadius:
+                  el.shape.shapeKind === 'ellipse'
+                    ? '50%'
+                    : `${(el.shape.cornerRadiusMm || 0) * pxPerMm}px`,
+              }}
+            />
+          )
+        )}
+
+      {/* INFOGRAPHIC SVG */}
+      {/* the chart fills its frame at any zoom (its SVG has a viewBox; drawn at its own pixel size it showed
+          oversized and cut off) */}
+      {el.type === 'infographic' && el.infographic && (
+        <div
+          className="w-full h-full overflow-hidden pointer-events-none [&>svg]:w-full [&>svg]:h-full"
+          dangerouslySetInnerHTML={{
+            __html: renderInfographicToSvgString(
+              el.infographic,
+              Math.round(el.widthMm * 3.2),
+              Math.round(el.heightMm * 3.2)
+            ),
+          }}
+        />
+      )}
+
+      {/* TEXT / HEADER / FOOTER / PAGE NUMBER / LOGO */}
+      {(el.type === 'text' ||
+        el.type === 'header' ||
+        el.type === 'footer' ||
+        el.type === 'pageNumber' ||
+        el.type === 'logo') &&
+        el.textStyle && (
+          <div
+            className="w-full h-full overflow-hidden flex flex-col"
+            style={{
+              padding: `${(el.textStyle.insetMm || 0) * pxPerMm}px`,
+              justifyContent:
+                el.textStyle.verticalAlign === 'middle'
+                  ? 'center'
+                  : el.textStyle.verticalAlign === 'bottom'
+                    ? 'flex-end'
+                    : 'flex-start',
+            }}
+          >
+            {textEditor ? (
+              textEditor
+            ) : (
+              <div
+                style={{
+                  fontFamily: `"${el.textStyle.fontFamily}", serif`,
+                  fontSize: `${fontPx}px`,
+                  fontWeight: el.textStyle.fontWeight,
+                  fontStyle: el.textStyle.fontStyle || 'normal',
+                  color: el.textStyle.color,
+                  lineHeight: el.textStyle.lineHeight,
+                  letterSpacing: `${el.textStyle.letterSpacingEm}em`,
+                  textAlign: el.textStyle.textAlign,
+                  textTransform: el.textStyle.textTransform || 'none',
+                  columnCount: el.textStyle.columns || 1,
+                  columnGap: `${(el.textStyle.columnGapMm || 5) * pxPerMm}px`,
+                  whiteSpace: 'pre-wrap',
+                  // the font's own widths at every zoom, as the fit is measured (no rounding to screen pixels)
+                  textRendering: 'geometricPrecision',
+                }}
+                className="w-full select-none pointer-events-none"
+              >
+                {(() => {
+                  const shown =
+                    el.type === 'pageNumber'
+                      ? (el.text || '{{page}}').replace('{{page}}', String(pageNumber).padStart(2, '0'))
+                      : el.text || '';
+                  /* paragraphs are an empty line apart; a Paragraph Gap wider than that line adds the
+                     difference above each paragraph (textEngine measures exactly this) */
+                  const extraMm = paragraphExtraMm(el.textStyle);
+                  if (!(extraMm > 0)) return shown;
+                  return paragraphsForDrawing(shown).map((para, pi) => (
+                    <div key={pi} style={pi ? { marginTop: `${extraMm * pxPerMm}px` } : undefined}>
+                      {para}
+                    </div>
+                  ));
+                })()}
+              </div>
+            )}
+          </div>
+        )}
+    </>
+  );
+}
+
+/* A page drawn clean, as in preview (no guides, rulers, outlines, handles or caption): the turning leaf's faces and
+   the pages under it. Drawn once per turn (memoised); isolated, so a frame's own stacking order stays inside it. */
+const CleanPage = React.memo(function CleanPage({
+  page,
+  pageNumber,
+  pxPerMm,
+  paper,
+  bookDimensions,
+}: {
+  page: BookPage;
+  pageNumber: number;
+  pxPerMm: number;
+  paper: string;
+  bookDimensions: PageDimensions;
+}) {
+  const dim = getEffectivePageDimensions(page, bookDimensions);
+  return (
+    <div
+      style={{
+        position: 'relative',
+        isolation: 'isolate',
+        width: `${dim.widthMm * pxPerMm}px`,
+        height: `${dim.heightMm * pxPerMm}px`,
+        backgroundColor: page.backgroundColor || paper,
+      }}
+    >
+      <div className="absolute inset-0 overflow-hidden">
+        {[...page.elements]
+          .filter((e) => !e.hidden)
+          .sort((a, b) => a.zIndex - b.zIndex)
+          .map((el) => (
+            <div
+              key={el.id}
+              className="absolute"
+              style={{
+                left: `${el.xMm * pxPerMm}px`,
+                top: `${el.yMm * pxPerMm}px`,
+                width: `${el.widthMm * pxPerMm}px`,
+                height: `${el.heightMm * pxPerMm}px`,
+                transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+                opacity: el.opacity ?? 1,
+                zIndex: el.zIndex,
+              }}
+            >
+              <FrameArt el={el} pageNumber={pageNumber} pxPerMm={pxPerMm} />
+            </div>
+          ))}
+      </div>
+    </div>
+  );
+});
 
 interface BookCanvasProps {
   project: BookProject;
   visiblePages: Array<{ page: BookPage; pageNumber: number; side: 'single' | 'left' | 'right' }>;
+  /** the editor's view; when it is not given it is worked out from the pages shown (only the cover, or a last page
+      alone, is ambiguous: the mode seen before is kept) */
+  viewMode?: 'spread' | 'single';
   activePageId: string;
   selectedElementIds: string[];
   zoom: number;
@@ -89,6 +349,7 @@ const DRAW_TOOLS = new Set<InDesignTool>([
 export const BookCanvas: React.FC<BookCanvasProps> = ({
   project,
   visiblePages,
+  viewMode,
   activePageId,
   selectedElementIds,
   zoom,
@@ -126,6 +387,106 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     null
   );
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  /* ---------- turning the pages (PageTurn.tsx; when, engines/pageTurn.ts) ----------
+     The real pages are always the ones now shown, at once (a click, a drag or typing never waits); a turn is drawn
+     above them only while it runs. A turn is one spread forward or back (one page in single view); several at once is
+     one quick turn to the destination; the same spread drawn again (an edit, an autosave, a zoom), another view mode,
+     another book or a change of the book's page order is never a turn. */
+  const containerRef = useRef<HTMLDivElement>(null);
+  const shadowRef = useRef<HTMLDivElement>(null);
+  const [turn, setTurn] = useState<ActiveTurn | null>(null);
+  const turnSeqRef = useRef(0);
+  const shownRef = useRef<{ view: PageView; pages: VisiblePage[] } | null>(null);
+  const firstShownIndex = visiblePages.length ? visiblePages[0].pageNumber - 1 : -1;
+  const orderKey = useMemo(() => orderKeyOf(project.pages.map((p) => p.id)), [project.pages]);
+  const viewKey = `${project.id}|${viewMode ?? ''}|${firstShownIndex}|${visiblePages.map((v) => v.page.id).join(',')}|${orderKey}`;
+  const sizesOf = useCallback(
+    (list: VisiblePage[]): PlanPage[] =>
+      list.map((vp) => {
+        const d = getEffectivePageDimensions(vp.page, project.dimensions);
+        return { index: vp.pageNumber - 1, w: d.widthMm * pxPerMm, h: d.heightMm * pxPerMm };
+      }),
+    [project.dimensions, pxPerMm]
+  );
+  /* a zoom changes every size a running turn was planned with: it ends at once (declared before the turn's own effect,
+     so a zoom and a turn in the same moment still turn, at the new size) */
+  const turnPxRef = useRef(pxPerMm);
+  useLayoutEffect(() => {
+    if (turnPxRef.current === pxPerMm) return;
+    turnPxRef.current = pxPerMm;
+    setTurn(null);
+  }, [pxPerMm]);
+  useLayoutEffect(() => {
+    const prev = shownRef.current;
+    const mode = viewMode ?? viewModeOf(visiblePages.length, firstShownIndex, project.pages.length, prev?.view.mode);
+    const view: PageView = { firstPageIndex: firstShownIndex, count: visiblePages.length, mode, bookId: project.id, orderKey };
+    shownRef.current = { view, pages: visiblePages };
+    const t = turnOf(prev?.view, view);
+    if (!prev || t.kind === 'none') {
+      setTurn(null);
+      return;
+    }
+    const dir: 1 | -1 = t.distance > 0 ? 1 : -1;
+    const leafPossible = mode === 'spread' && !!planLeaf(sizesOf(prev.pages), sizesOf(visiblePages), dir);
+    const { style, durationMs } = turnStyleOf(t, mode, prefersReducedMotion(), leafPossible);
+    if (style === 'none') {
+      setTurn(null);
+      return;
+    }
+    /* the free height above and below the spread, read once as the turn begins (the lifted leaf may rise into it but
+       never past the canvas's edge, so a turn never makes the canvas scroll); a quarter-turned view keeps to the
+       stage's margins */
+    let roomY = 0;
+    const vp = viewportRef.current;
+    const box = containerRef.current;
+    if (style === 'leaf' && vp && box && canvasViewRotation % 180 === 0) {
+      const v = vp.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const top = v.top + vp.clientTop;
+      roomY = Math.max(0, Math.min(b.top - top, top + vp.clientHeight - b.bottom) - 2);
+    }
+    /* a new turn replaces the one running (it stops at once): never a queue */
+    turnSeqRef.current += 1;
+    setTurn({ id: turnSeqRef.current, kind: t.kind, dir, style, durationMs, roomY, from: prev.pages, to: visiblePages });
+    // only when what is shown changes (viewKey); the page content kept for the leaf is refreshed below on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewKey]);
+  useLayoutEffect(() => {
+    if (shownRef.current) shownRef.current.pages = visiblePages;
+  });
+  const endTurn = useCallback((id: number) => setTurn((t) => (t && t.id === id ? null : t)), []);
+  const turnPlan = useMemo(
+    () => (turn && turn.style === 'leaf' ? planLeaf(sizesOf(turn.from), sizesOf(turn.to), turn.dir, turn.roomY) : null),
+    [turn, sizesOf]
+  );
+  const turnFade = useMemo(() => {
+    if (!turn || turn.style !== 'fade') return null;
+    const to = sizesOf(turn.to);
+    const w = to.reduce((s, p) => s + p.w, 0);
+    const h = Math.max(...to.map((p) => p.h));
+    return { boxes: fadeBoxes(sizesOf(turn.from), w, h), w, h };
+  }, [turn, sizesOf]);
+  /* the real page the leaf lands on stays invisible until it lands (opacity, so it is still the page a click reaches) */
+  const turnHiddenPageId =
+    turn && turnPlan && turnPlan.hiddenTo !== null ? turn.to[turnPlan.hiddenTo]?.page.id ?? null : null;
+  const paperColor = project.designSystem.colors.paper;
+  const renderCleanPage = useCallback(
+    (vp: VisiblePage) => (
+      <CleanPage
+        page={vp.page}
+        pageNumber={vp.pageNumber}
+        pxPerMm={pxPerMm}
+        paper={paperColor}
+        bookDimensions={project.dimensions}
+      />
+    ),
+    [pxPerMm, paperColor, project.dimensions]
+  );
+  const spinePx =
+    visiblePages.length === 2
+      ? getEffectivePageDimensions(visiblePages[0].page, project.dimensions).widthMm * pxPerMm
+      : 0;
 
   const isPanActive = panMode || activeTool === 'hand';
   const isDrawTool = canDesign && DRAW_TOOLS.has(activeTool);
@@ -635,7 +996,14 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
         )}
 
         {/* Facing Pages / Spread Flex Container */}
-        <div className="relative flex items-center justify-center shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
+        <div ref={containerRef} className="relative flex items-center justify-center">
+          {/* the book's shadow on the desk (its own layer, so it can follow the book when the cover opens) */}
+          <div
+            ref={shadowRef}
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none shadow-[0_28px_70px_rgba(0,0,0,0.65)]"
+            style={{ transformOrigin: '0 0' }}
+          />
           {visiblePages.map(({ page, pageNumber, side }) => {
             const dim = getEffectivePageDimensions(page, project.dimensions);
             const pageW = dim.widthMm * pxPerMm;
@@ -681,6 +1049,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                   width: `${pageW}px`,
                   height: `${pageH}px`,
                   backgroundColor: page.backgroundColor || project.designSystem.colors.paper,
+                  // the page a turning leaf lands on shows when it lands (still there for a click meanwhile)
+                  opacity: turnHiddenPageId === page.id ? 0 : undefined,
                 }}
                 className={`relative shrink-0 overflow-visible transition-shadow ${
                   isActivePage && !previewMode
@@ -779,9 +1149,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                       const isCropping = croppingImageId === el.id;
                       const ov = el.type === 'text' ? measureTextOverflow(el) : null;
 
-                      const fontPx = el.textStyle
-                        ? (el.textStyle.fontSizePt / 72) * 25.4 * pxPerMm
-                        : 12;
+                      const fontPx = fontPxOf(el, pxPerMm);
 
                       return (
                         <div
@@ -846,207 +1214,49 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             !previewMode && ov?.isOverflowing ? 'outline-2 outline-dashed outline-offset-1 outline-[#D94F3D]' : ''
                           }`}
                         >
-                          {/* IMAGE FRAME */}
-                          {el.type === 'image' && (
-                            <div
-                              className="w-full h-full overflow-hidden relative bg-[#E5E1D8]"
-                              style={{
-                                borderRadius: `${(el.image?.borderRadiusMm || 0) * pxPerMm}px`,
-                              }}
-                            >
-                              {el.image?.src ? (
-                                <img
-                                  src={el.image.src}
-                                  alt={el.image.alt || el.name}
-                                  draggable={false}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full select-none pointer-events-none"
+                          <FrameArt
+                            el={el}
+                            pageNumber={pageNumber}
+                            pxPerMm={pxPerMm}
+                            textEditor={
+                              isEditingText && el.textStyle ? (
+                                <textarea
+                                  autoFocus
+                                  value={el.text || ''}
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  onChange={(e) =>
+                                    onUpdateElement(
+                                      page.id,
+                                      el.id,
+                                      // the master link is the design's: a Content editor's edit changes the words only
+                                      canDesign
+                                        ? {
+                                            text: e.target.value,
+                                            overriddenFromMaster: el.masterElementId
+                                              ? true
+                                              : el.overriddenFromMaster,
+                                          }
+                                        : { text: e.target.value },
+                                      false
+                                    )
+                                  }
+                                  onBlur={() => setEditingTextId(null)}
                                   style={{
-                                    objectFit: el.image.fit || 'cover',
-                                    objectPosition: `${el.image.focalX ?? 50}% ${el.image.focalY ?? 50}%`,
-                                    transform: `scale(${el.image.zoom || 1})`,
-                                    filter: [
-                                      el.image.brightness !== undefined && el.image.brightness !== 100
-                                        ? `brightness(${el.image.brightness}%)`
-                                        : '',
-                                      el.image.contrast !== undefined && el.image.contrast !== 100
-                                        ? `contrast(${el.image.contrast}%)`
-                                        : '',
-                                      el.image.grayscale ? `grayscale(${el.image.grayscale}%)` : '',
-                                      el.image.sepia ? `sepia(${el.image.sepia}%)` : '',
-                                    ]
-                                      .filter(Boolean)
-                                      .join(' '),
+                                    fontFamily: `"${el.textStyle.fontFamily}", serif`,
+                                    fontSize: `${fontPx}px`,
+                                    fontWeight: el.textStyle.fontWeight,
+                                    fontStyle: el.textStyle.fontStyle || 'normal',
+                                    color: el.textStyle.color,
+                                    lineHeight: el.textStyle.lineHeight,
+                                    letterSpacing: `${el.textStyle.letterSpacingEm}em`,
+                                    textAlign: el.textStyle.textAlign,
+                                    textTransform: el.textStyle.textTransform || 'none',
                                   }}
+                                  className="w-full h-full bg-transparent resize-none focus:outline-none"
                                 />
-                                ) : (
-                                  <div className="w-full h-full relative flex flex-col items-center justify-center text-[#6B6760] text-[11px] border border-[#9E998F] bg-[#EAE6DD]/80">
-                                    <svg
-                                      viewBox="0 0 100 100"
-                                      preserveAspectRatio="none"
-                                      className="absolute inset-0 w-full h-full pointer-events-none"
-                                    >
-                                      <line x1="0" y1="0" x2="100" y2="100" stroke="#A6A096" strokeWidth="0.6" />
-                                      <line x1="100" y1="0" x2="0" y2="100" stroke="#A6A096" strokeWidth="0.6" />
-                                    </svg>
-                                    <div className="relative z-10 bg-[#EAE6DD]/92 px-2 py-1 text-center max-w-[88%] rounded-[2px] border border-[#C9C3B8]/80">
-                                      <div className="text-[11px] font-semibold tracking-wide uppercase text-[#4B4842] truncate">
-                                        {el.name || 'Image Placeholder'}
-                                      </div>
-                                      <div className="text-[11px] text-[#736E65] truncate">
-                                        {el.image?.alt && el.image.alt !== 'Empty image frame'
-                                          ? el.image.alt
-                                          : 'Drop photograph or select in Properties'}
-                                      </div>
-                                    </div>
-                                  </div>
-                                )}
-                            </div>
-                          )}
-
-                          {/* SHAPE / LINE / DECORATIVE */}
-                          {(el.type === 'shape' || el.type === 'line' || el.type === 'decorative') &&
-                            el.shape && (
-                              el.type === 'line' || el.shape.shapeKind === 'rule' ? (
-                                <div className="w-full h-full flex items-center">
-                                  <div
-                                    className="w-full"
-                                    style={{
-                                      borderTopWidth: `${Math.max(1, (el.shape.strokeWidthMm || 0.4) * pxPerMm)}px`,
-                                      borderTopStyle: el.shape.dashStyle || 'solid',
-                                      borderTopColor: el.shape.stroke || '#C6A26B',
-                                    }}
-                                  />
-                                </div>
-                              ) : (
-                                <div
-                                  className="w-full h-full"
-                                  style={{
-                                    backgroundColor: el.shape.fill || 'transparent',
-                                    borderWidth:
-                                      el.shape.strokeWidthMm > 0
-                                        ? `${el.shape.strokeWidthMm * pxPerMm}px`
-                                        : 0,
-                                    borderStyle: el.shape.dashStyle || 'solid',
-                                    borderColor: el.shape.stroke || 'transparent',
-                                    borderRadius:
-                                      el.shape.shapeKind === 'ellipse'
-                                        ? '50%'
-                                        : `${(el.shape.cornerRadiusMm || 0) * pxPerMm}px`,
-                                  }}
-                                />
-                              )
-                            )}
-
-                          {/* INFOGRAPHIC SVG */}
-                          {/* the chart fills its frame at any zoom (its SVG has a viewBox; drawn at its own pixel size it showed
-                              oversized and cut off) */}
-                          {el.type === 'infographic' && el.infographic && (
-                            <div
-                              className="w-full h-full overflow-hidden pointer-events-none [&>svg]:w-full [&>svg]:h-full"
-                              dangerouslySetInnerHTML={{
-                                __html: renderInfographicToSvgString(
-                                  el.infographic,
-                                  Math.round(el.widthMm * 3.2),
-                                  Math.round(el.heightMm * 3.2)
-                                ),
-                              }}
-                            />
-                          )}
-
-                          {/* TEXT / HEADER / FOOTER / PAGE NUMBER / LOGO */}
-                          {(el.type === 'text' ||
-                            el.type === 'header' ||
-                            el.type === 'footer' ||
-                            el.type === 'pageNumber' ||
-                            el.type === 'logo') &&
-                            el.textStyle && (
-                              <div
-                                className="w-full h-full overflow-hidden flex flex-col"
-                                style={{
-                                  padding: `${(el.textStyle.insetMm || 0) * pxPerMm}px`,
-                                  justifyContent:
-                                    el.textStyle.verticalAlign === 'middle'
-                                      ? 'center'
-                                      : el.textStyle.verticalAlign === 'bottom'
-                                        ? 'flex-end'
-                                        : 'flex-start',
-                                }}
-                              >
-                                {isEditingText ? (
-                                  <textarea
-                                    autoFocus
-                                    value={el.text || ''}
-                                    onMouseDown={(e) => e.stopPropagation()}
-                                    onChange={(e) =>
-                                      onUpdateElement(
-                                        page.id,
-                                        el.id,
-                                        // the master link is the design's: a Content editor's edit changes the words only
-                                        canDesign
-                                          ? {
-                                              text: e.target.value,
-                                              overriddenFromMaster: el.masterElementId
-                                                ? true
-                                                : el.overriddenFromMaster,
-                                            }
-                                          : { text: e.target.value },
-                                        false
-                                      )
-                                    }
-                                    onBlur={() => setEditingTextId(null)}
-                                    style={{
-                                      fontFamily: `"${el.textStyle.fontFamily}", serif`,
-                                      fontSize: `${fontPx}px`,
-                                      fontWeight: el.textStyle.fontWeight,
-                                      fontStyle: el.textStyle.fontStyle || 'normal',
-                                      color: el.textStyle.color,
-                                      lineHeight: el.textStyle.lineHeight,
-                                      letterSpacing: `${el.textStyle.letterSpacingEm}em`,
-                                      textAlign: el.textStyle.textAlign,
-                                      textTransform: el.textStyle.textTransform || 'none',
-                                    }}
-                                    className="w-full h-full bg-transparent resize-none focus:outline-none"
-                                  />
-                                ) : (
-                                  <div
-                                    style={{
-                                      fontFamily: `"${el.textStyle.fontFamily}", serif`,
-                                      fontSize: `${fontPx}px`,
-                                      fontWeight: el.textStyle.fontWeight,
-                                      fontStyle: el.textStyle.fontStyle || 'normal',
-                                      color: el.textStyle.color,
-                                      lineHeight: el.textStyle.lineHeight,
-                                      letterSpacing: `${el.textStyle.letterSpacingEm}em`,
-                                      textAlign: el.textStyle.textAlign,
-                                      textTransform: el.textStyle.textTransform || 'none',
-                                      columnCount: el.textStyle.columns || 1,
-                                      columnGap: `${(el.textStyle.columnGapMm || 5) * pxPerMm}px`,
-                                      whiteSpace: 'pre-wrap',
-                                      // the font's own widths at every zoom, as the fit is measured (no rounding to screen pixels)
-                                      textRendering: 'geometricPrecision',
-                                    }}
-                                    className="w-full select-none pointer-events-none"
-                                  >
-                                    {(() => {
-                                      const shown =
-                                        el.type === 'pageNumber'
-                                          ? (el.text || '{{page}}').replace('{{page}}', String(pageNumber).padStart(2, '0'))
-                                          : el.text || '';
-                                      /* paragraphs are an empty line apart; a Paragraph Gap wider than that line adds the
-                                         difference above each paragraph (textEngine measures exactly this) */
-                                      const extraMm = paragraphExtraMm(el.textStyle);
-                                      if (!(extraMm > 0)) return shown;
-                                      return paragraphsForDrawing(shown).map((para, pi) => (
-                                        <div key={pi} style={pi ? { marginTop: `${extraMm * pxPerMm}px` } : undefined}>
-                                          {para}
-                                        </div>
-                                      ));
-                                    })()}
-                                  </div>
-                                )}
-                              </div>
-                            )}
+                              ) : undefined
+                            }
+                          />
 
                           {/* OVERFLOW WARNING INDICATOR (Never shown in Preview or Exports) */}
                           {!previewMode && ov?.isOverflowing && (
@@ -1131,8 +1341,29 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
           })}
 
           {/* Realistic Book Binding Spine Shadow on Facing Spreads */}
+          {/* on the spine itself (the left page's width in), its half over the page being uncovered while a leaf turns */}
           {visiblePages.length === 2 && (
-            <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-10 book-spine-shadow pointer-events-none z-20" />
+            <div
+              className="absolute top-0 bottom-0 -translate-x-1/2 w-10 book-spine-shadow pointer-events-none z-20"
+              style={{
+                left: `${spinePx}px`,
+                clipPath: turnPlan ? (turnPlan.spineHalf === 'right' ? 'inset(0 0 0 50%)' : 'inset(0 50% 0 0)') : undefined,
+              }}
+            />
+          )}
+
+          {/* Turning the pages: above the real pages only while a turn runs; pointer-events none */}
+          {turn && (
+            <PageTurn
+              key={turn.id}
+              turn={turn}
+              plan={turnPlan}
+              fade={turnFade}
+              renderPage={renderCleanPage}
+              containerRef={containerRef}
+              shadowRef={shadowRef}
+              onDone={endTurn}
+            />
           )}
         </div>
       </div>

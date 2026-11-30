@@ -17,6 +17,9 @@
          that answers CVE-2024-4367's kind of font bug), nothing is fetched from anywhere (the bytes are all it
          reads: no range or stream requests, no standard fonts or character maps, no XFA forms). extra may set only
          SAFE_EXTRA's options (disableFontFace).
+     RevampPdf.openFile(blob, extra) -> Promise<PDFDocumentProxy>
+         the same, read from a File or Blob a piece at a time (blob.slice), so a very large PDF is never held whole:
+         Books reads reference designs of up to 500 MB with it (books-app/src/engines/referencePages.ts)
      RevampPdf.renderPage(page, px) -> Promise<HTMLCanvasElement>
          a page (a PDFPageProxy) drawn whole on a new canvas whose long side is px — the one slide renderer: the
          console's speaker tools draw a brochure's pages with it, and Create Event the key slides of a presentation it
@@ -87,6 +90,25 @@
     });
   }
 
+  /* openFile(blob, extra): a PDF read from a file in this browser (a File or Blob) a piece at a time, so a file of
+     hundreds of MB is never held whole (Books' large reference designs, owner 30 Nov 2026: up to 500 MB). The same
+     OPTIONS as open(), except that PDF.js may ask for the parts it needs — and each is read here, from the file itself
+     (blob.slice): nothing is fetched from anywhere. */
+  function openFile(blob, extra) {
+    return load().then(function (lib) {
+      if (!blob || typeof blob.slice !== 'function' || !(blob.size > 0)) throw new Error('This PDF is empty.');
+      var t = new lib.PDFDataRangeTransport(blob.size, null);
+      t.requestDataRange = function (begin, end) {
+        blob.slice(begin, end).arrayBuffer().then(function (buf) { t.onDataRange(begin, new Uint8Array(buf)); }, function () { t.abort(); });
+      };
+      var o = { range: t, length: blob.size };
+      Object.keys(OPTIONS).forEach(function (k) { o[k] = OPTIONS[k]; });
+      o.disableRange = false;
+      if (extra && typeof extra === 'object') Object.keys(extra).forEach(function (k) { if (SAFE_EXTRA[k]) o[k] = extra[k]; });
+      return lib.getDocument(o).promise;
+    });
+  }
+
   function renderPage(page, px) {
     var doc = root.document;
     var v = page.getViewport({ scale: 1 }), scale = (+px || 1280) / Math.max(v.width, v.height);
@@ -96,5 +118,5 @@
     return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise.then(function () { return canvas; });
   }
 
-  root.RevampPdf = { VERSION: VERSION, LIB: LIB, WORKER: WORKER, OPTIONS: OPTIONS, load: load, open: open, renderPage: renderPage };
+  root.RevampPdf = { VERSION: VERSION, LIB: LIB, WORKER: WORKER, OPTIONS: OPTIONS, load: load, open: open, openFile: openFile, renderPage: renderPage };
 })(typeof window !== 'undefined' ? window : this);

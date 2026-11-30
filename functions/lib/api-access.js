@@ -3,8 +3,9 @@
 
      GET  /api/access/me       anyone let in -> { you: { email, role, label, portals, sections, books, member }, canManage,
                                roles, portals: [{ slug, name }], sections: [{ id, label, group }], presets,
-                               booksRoles: [{ id, label }], domain }
-     GET  /api/access          the same; for an admin also { members: [{ email, role, label, portals, books, name, company,
+                               booksRoles: [{ id, label }], domain }; someone with Books only (role 'books') gets
+                               only { you, roles, canManage: false, booksRoles, domain, admins }
+     GET  /api/access          the same (refused to Books only: 'books-only'); for an admin also { members: [{ email, role, label, portals, books, name, company,
                                addedBy, addedAt, updatedBy, updatedAt }], defaultRole, log: [{ at, by, action, email,
                                before, after }] }
      POST /api/access/member   { email, role, portals, sections, books, name }   add someone, or change their role,
@@ -14,7 +15,8 @@
      POST /api/access/default  { role: 'editor' | 'viewer' }    what a company account not on the list is     (admin)
    Each change answers what GET /api/access answers. A refusal is 400/403 { error, code } in words for the page:
    'not-admin', 'last-admin' (someone has to stay an admin), 'self' (an admin cannot demote or remove themselves),
-   'bad-email', 'bad-role', 'no-portals', 'no-sections', 'bad-books', 'too-many'. lib/http.js requireAdmin has already let only an admin through
+   'bad-email', 'bad-role', 'no-portals', 'no-sections', 'bad-books', 'books-needs-role' (Books only without Designer or
+   Content editor), 'too-many'. lib/http.js requireAdmin has already let only an admin through
    to the three changes; access-control.js checks it again inside the change's own transaction. */
 'use strict';
 
@@ -40,7 +42,8 @@ function handleMe(req, res) {
   H.requireAdmin(req, res, function (fb, decoded) {
     AC.readConfig(fb).then(function (cfg) {
       var out = AC.publicView(cfg, decoded.access);
-      out.portals = etEvents.portalList();
+      /* Books only: their own access and who to ask, not the events side's portal roster (publicView) */
+      if (!AC.booksOnly(decoded.access)) out.portals = etEvents.portalList();
       delete out.members;
       H.sendJson(res, 200, out);
     }).catch(function (err) { failed(res, 'read', err); });

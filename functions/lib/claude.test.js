@@ -140,7 +140,7 @@ async function run() {
   await scenario('an unknown effort', [answerWith('{"a":"b"}')], { effort: 'ludicrous' }, { requests: 1 });
   ok(seen[0].body.output_config.effort === 'low', 'an effort we do not know is sent as low');
   [{ inlineFile: { mimeType: 'image/png', data: 'AAAA' } }, { inlineFile: { mimeType: '', data: 'AAAA' } }, { images: [{ mimeType: 'image/svg+xml', data: 'AAAA' }] }, { images: [{ mimeType: 'image/png' }] },
-    { images: [1, 2, 3, 4, 5, 6, 7].map(function () { return { mimeType: 'image/png', data: 'AAAA' }; }) }].forEach(function (bad, i) {
+    { images: Array.from({ length: 17 }, function () { return { mimeType: 'image/png', data: 'AAAA' }; }) }].forEach(function (bad, i) {   // one over gemini.js MAX_IMAGES (16)
     var threw = false; seen = [];
     try { callClaudeJson('p', SCHEMA, bad); } catch (e) { threw = true; }
     ok(threw && seen.length === 0, 'a caller\'s mistake (' + (i + 1) + ') throws before any request');

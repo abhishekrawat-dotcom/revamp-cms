@@ -30,6 +30,15 @@ import { CURATED_IMAGE_ASSETS, EDITORIAL_PHOTOS } from '../data/curatedAssets';
 import { inferOrientation } from '../engines/dimensionEngine';
 import { loadGoogleFont } from '../engines/fontEngine';
 import { COLOUR_LABELS, normaliseHex } from '../engines/designSystemApply';
+import {
+  MAX_REFERENCE_FILE_BYTES,
+  MAX_REFERENCE_PICTURES,
+  PDF_PAGES_FOR_AI,
+  PDF_WHOLE_MAX_BYTES,
+  pdfPagesForAi,
+  sizeMb,
+  tooLargeText
+} from '../engines/referencePages';
 
 interface TemplateUploadModalProps {
   onClose: () => void;
@@ -79,7 +88,14 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
   const [idmlMetadata, setIdmlMetadata] = useState<Record<string, unknown> | null>(null);
   const [inddNotice, setInddNotice] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  /** the file being read in the browser ("Reading X.pdf: page 3 of 8"), null when none */
+  const [reading, setReading] = useState<string | null>(null);
   const previews = useRef<string[]>([]);
+  /** the files chosen so far, for the size and picture count of the next choice */
+  const filesRef = useRef<UploadedRefFile[]>([]);
+  useEffect(() => {
+    filesRef.current = templateFiles;
+  }, [templateFiles]);
 
   useEffect(
     () => () => {
@@ -95,8 +111,17 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
     setInddNotice(null);
 
     const nextRefs: UploadedRefFile[] = [];
-    for (const file of Array.from(files)) {
+    const chosen = () => [...filesRef.current, ...nextRefs];
+    const bytesOf = (list: UploadedRefFile[]) => list.reduce((n, f) => n + Math.floor((f.base64.length * 3) / 4), 0);
+    const picturesOf = (list: UploadedRefFile[]) => list.filter((f) => f.mimeType.startsWith('image/')).length;
+    const picked = Array.from(files);
+    e.target.value = '';
+    for (const file of picked) {
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (file.size > MAX_REFERENCE_FILE_BYTES) {
+        setErrorMsg(tooLargeText(file.name, file.size));
+        continue;
+      }
       if (ext === 'indd' || ext === 'idml') {
         try {
           const data = await parseIdmlFile(file);
@@ -120,33 +145,65 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
 
       try {
         if (file.type === 'application/pdf' || ext === 'pdf') {
-          if (file.size > 20 * 1024 * 1024) {
-            setErrorMsg(`${file.name} is larger than 20 MB. Export fewer pages, or lower-resolution spreads, and try again.`);
+          // a PDF that fits with what is already chosen goes whole; a larger one (up to 500 MB) is read here, and a few
+          // of its pages, spread across it, go to ETB2B AI as pictures (engines/referencePages.ts)
+          if (file.size <= PDF_WHOLE_MAX_BYTES && bytesOf(chosen()) + file.size <= PDF_WHOLE_MAX_BYTES) {
+            nextRefs.push({ name: file.name, mimeType: 'application/pdf', base64: await readFileAsBase64(file) });
             continue;
           }
-          nextRefs.push({ name: file.name, mimeType: 'application/pdf', base64: await readFileAsBase64(file) });
+          const room = MAX_REFERENCE_PICTURES - picturesOf(chosen());
+          if (room <= 0) {
+            setErrorMsg(`ETB2B AI looks at up to ${MAX_REFERENCE_PICTURES} reference pages at once. Remove some to add ${file.name}.`);
+            continue;
+          }
+          const want = Math.min(PDF_PAGES_FOR_AI, room);
+          setReading(`Reading ${file.name} (${sizeMb(file.size)})…`);
+          try {
+            const read = await pdfPagesForAi(file, want, (done, total) =>
+              setReading(`Reading ${file.name} (${sizeMb(file.size)}): page ${Math.min(done + 1, total)} of the ${total} ETB2B AI will look at…`)
+            );
+            nextRefs.push(...read.pages);
+            setInddNotice(
+              read.pageCount > read.pages.length
+                ? `${file.name} has ${read.pageCount} pages. ETB2B AI will look at ${read.pages.length} of them, spread from the first page to the last.`
+                : `Read all ${read.pageCount} page${read.pageCount === 1 ? '' : 's'} of ${file.name}.`
+            );
+          } finally {
+            setReading(null);
+          }
         } else if (file.type.startsWith('image/')) {
+          if (picturesOf(chosen()) >= MAX_REFERENCE_PICTURES) {
+            setErrorMsg(`ETB2B AI looks at up to ${MAX_REFERENCE_PICTURES} reference pages at once. Remove some to add ${file.name}.`);
+            continue;
+          }
+          if (file.size > 40 * 1024 * 1024) setReading(`Reading ${file.name} (${sizeMb(file.size)})…`);
           // ETB2B AI looks at a copy at most 1600 px on its long side: enough to read the layout, a fraction of the upload
           const small = await imageForAi(file);
           const previewUrl = URL.createObjectURL(file);
           previews.current.push(previewUrl);
           nextRefs.push({ name: file.name, mimeType: small.mimeType, base64: small.base64, previewUrl });
+          setReading(null);
         } else {
           setErrorMsg(`${file.name} is not a JPG, PNG, WebP, PDF or IDML file.`);
         }
       } catch (err) {
+        setReading(null);
         setErrorMsg(errorText(err, `${file.name} could not be read.`));
       }
     }
 
+    filesRef.current = chosen();
     setTemplateFiles((prev) => [...prev, ...nextRefs]);
-    e.target.value = '';
   };
 
   const removeFile = (idx: number) => setTemplateFiles((prev) => prev.filter((_, i) => i !== idx));
 
   /** the ETB2B AI analysis of the chosen pages; null (with the reason shown) when it cannot run or fails */
   const runAnalysis = async (bookBrief: string): Promise<TemplateAnalysisReport | null> => {
+    if (reading) {
+      setErrorMsg('Wait until the reference file has been read, then try again.');
+      return null;
+    }
     if (templateFiles.length === 0 && !idmlMetadata) {
       setErrorMsg('Upload at least one reference page (JPG, PNG, PDF or IDML) first.');
       return null;
@@ -169,7 +226,7 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
     }
   };
 
-  return { templateFiles, idmlMetadata, inddNotice, analyzing, handleTemplateFilesSelect, removeFile, runAnalysis };
+  return { templateFiles, idmlMetadata, inddNotice, analyzing, reading, handleTemplateFilesSelect, removeFile, runAnalysis };
 }
 
 export type ReferenceAnalysis = ReturnType<typeof useReferenceAnalysis>;
@@ -186,8 +243,13 @@ export const ReferenceUploadBox: React.FC<{ upload: ReferenceAnalysis; title?: s
     </div>
     <p className="text-[11px] text-[#98958D] leading-relaxed">
       Accepts JPG, JPEG, PNG, PDF spreads, or Adobe InDesign <span className="text-[#ECEAE4]">.IDML</span> packages (with guidance for .INDD export).
+      Each file can be up to 500 MB; a large PDF is read in your browser, and ETB2B AI looks at up to {PDF_PAGES_FOR_AI} of its pages.
     </p>
-    <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded cursor-pointer">
+    <label
+      className={`inline-flex items-center gap-2 px-3.5 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded ${
+        upload.reading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+      }`}
+    >
       <Upload className="w-3.5 h-3.5" />
       <span>Choose Template Spreads / IDML</span>
       <input
@@ -195,9 +257,17 @@ export const ReferenceUploadBox: React.FC<{ upload: ReferenceAnalysis; title?: s
         multiple
         accept=".jpg,.jpeg,.png,.pdf,.idml,.indd"
         onChange={upload.handleTemplateFilesSelect}
+        disabled={!!upload.reading}
         className="hidden"
       />
     </label>
+
+    {upload.reading && (
+      <div role="status" className="flex items-center gap-2 text-[11px] text-[#E6CFA5]">
+        <span className="w-3 h-3 rounded-full border-2 border-[#C6A26B] border-t-transparent animate-spin" aria-hidden="true" />
+        <span>{upload.reading}</span>
+      </div>
+    )}
 
     {upload.inddNotice && (
       <div className="p-2.5 bg-[#23211C] border border-[#C6A26B]/35 rounded text-[11px] text-[#E6CFA5]">{upload.inddNotice}</div>
@@ -1355,7 +1425,7 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
                 </button>
                 <button
                   onClick={handleRunAnalysis}
-                  disabled={analyzing}
+                  disabled={analyzing || !!upload.reading}
                   className="px-4 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] disabled:opacity-50 text-[#121214] text-xs font-medium rounded flex items-center gap-1.5 cursor-pointer"
                 >
                   {analyzing ? (

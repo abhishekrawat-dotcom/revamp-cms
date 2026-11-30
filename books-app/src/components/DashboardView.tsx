@@ -4,6 +4,7 @@ import {
   ArchiveRestore,
   BarChart3,
   BookOpen,
+  Clock,
   Cloud,
   Copy,
   Download,
@@ -26,7 +27,30 @@ import { groupByCategory } from '../engines/templateLibrary';
 /* the premium templates by the library's four groups, in the brief's order: "5 Luxury & Premium Editorial" … */
 const PREMIUM_GROUPS = groupByCategory(PREMIUM_BOOK_TEMPLATES);
 const BASIC_COUNT = BUILTIN_BOOK_TEMPLATES.length - PREMIUM_BOOK_TEMPLATES.length;
-import { mountAccountMenu, type SignedInUser } from '../services/api';
+import { loadAccess, mountAccountMenu, type EventSphereAccess, type SignedInUser } from '../services/api';
+
+/* the welcome block's words for each Books role (the owner, 30 Nov 2026: someone given Books only lands here) */
+const ROLE_NAME: Record<'designer' | 'content', string> = { designer: 'Designer', content: 'Content editor' };
+const ROLE_LINE: Record<'designer' | 'content', string> = {
+  designer: 'You can start, design and export books.',
+  content: 'You can change pages, text, photos and charts, not the design.',
+};
+/** "Asha Rao" -> Asha; no name -> from the address ("asha.rao@…" -> Asha); '' when neither says */
+export function firstNameOf(user: SignedInUser | null): string {
+  if (!user) return '';
+  const fromName = String(user.displayName || '').trim().split(/\s+/)[0] || '';
+  const raw = fromName || String(user.email || '').split('@')[0].split(/[._\-+0-9]+/).filter(Boolean)[0] || '';
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+}
+/** the last `n` books this person saved (the list's updatedBy is the saver's address), newest first */
+export function lastEditedBy(projects: BookSummary[], email: string, n = 3): BookSummary[] {
+  const me = String(email || '').trim().toLowerCase();
+  if (!me) return [];
+  return projects
+    .filter((p) => String(p.updatedBy || '').toLowerCase() === me)
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+    .slice(0, n);
+}
 
 interface DashboardViewProps {
   projects: BookSummary[];
@@ -78,6 +102,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const accountRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => mountAccountMenu(accountRef.current), []);
+  /* this person's EventSphere access: someone with Books only gets no way back to the events side (it is not theirs);
+     until it is known the arrow is not shown either */
+  const [access, setAccess] = useState<EventSphereAccess | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadAccess().then((a) => {
+      if (live) setAccess(a);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const showEventsLink = access !== null && !access.booksOnly;
+  const firstName = firstNameOf(user);
+  const inProgressCount = projects.filter((p) => p.status !== 'archived').length;
+  const archivedCount = projects.length - inProgressCount;
+  const recent = useMemo(() => lastEditedBy(projects, user ? user.email : ''), [projects, user]);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<'active' | 'archived'>('active');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -101,13 +142,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Top Studio Header */}
       <header className="h-14 border-b border-white/[0.08] bg-[#18181B] px-6 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <a
-            href="/Event_Listing.html"
-            title="Back to EventSphere's events"
-            className="p-1.5 -ml-1.5 text-[#A19E95] hover:text-white hover:bg-white/[0.06] rounded"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </a>
+          {showEventsLink && (
+            <a
+              href="/Event_Listing.html"
+              title="Back to EventSphere's events"
+              aria-label="Back to EventSphere's events"
+              className="p-1.5 -ml-1.5 text-[#A19E95] hover:text-white hover:bg-white/[0.06] rounded"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </a>
+          )}
           <span className="font-display text-lg font-semibold tracking-wide text-[#ECEAE4]">
             BOOKSTUDIO
           </span>
@@ -151,6 +195,68 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </main>
       ) : (
       <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-8 space-y-10">
+        {/* Welcome: who they are in Books, the team's books at a glance, and the last books they edited */}
+        {role !== null && (
+          <section
+            aria-labelledby="bk-welcome"
+            className="p-5 bg-[#18181B] border border-white/[0.08] rounded-md grid grid-cols-1 lg:grid-cols-[minmax(0,1.2fr)_auto_minmax(0,1.4fr)] gap-5 lg:gap-8 items-start"
+          >
+            <div className="space-y-1.5 min-w-0">
+              <h1 id="bk-welcome" className="font-display text-xl sm:text-2xl font-medium text-[#F4F1EA] break-words">
+                {firstName ? `Welcome, ${firstName}` : 'Welcome'}
+              </h1>
+              <p className="text-xs text-[#D7D4CC] leading-relaxed">
+                <span className="font-medium text-[#E6CFA5]">{ROLE_NAME[role]}</span> · {ROLE_LINE[role]}
+              </p>
+            </div>
+
+            <div className="flex gap-3" aria-label="The team's books">
+              <button
+                onClick={() => setFilterStatus('active')}
+                className="min-w-[96px] px-3 py-2 text-left bg-[#1E1E22] hover:bg-[#26262C] border border-white/[0.08] rounded cursor-pointer"
+              >
+                <span className="block font-mono-tabular text-lg text-[#F4F1EA]">{loading ? '–' : inProgressCount}</span>
+                <span className="block text-[11px] text-[#98958D]">In progress</span>
+              </button>
+              <button
+                onClick={() => setFilterStatus('archived')}
+                className="min-w-[96px] px-3 py-2 text-left bg-[#1E1E22] hover:bg-[#26262C] border border-white/[0.08] rounded cursor-pointer"
+              >
+                <span className="block font-mono-tabular text-lg text-[#F4F1EA]">{loading ? '–' : archivedCount}</span>
+                <span className="block text-[11px] text-[#98958D]">Archived</span>
+              </button>
+            </div>
+
+            <div className="min-w-0">
+              <h2 className="text-[11px] font-medium uppercase tracking-wider text-[#98958D] mb-1.5">Your last edits</h2>
+              {loading ? (
+                <p className="text-xs text-[#A19E95]">Loading…</p>
+              ) : recent.length === 0 ? (
+                <p className="text-xs text-[#A19E95]">The books you change will show here.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {recent.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        onClick={() => onOpenProject(p.id)}
+                        className="w-full flex items-center gap-2 px-2 py-1.5 -mx-2 text-left rounded hover:bg-white/[0.05] cursor-pointer"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-[#C6A26B] shrink-0" />
+                        <span className="text-xs text-[#ECEAE4] truncate">{p.name}</span>
+                        <span className="ml-auto shrink-0 font-mono-tabular text-[11px] text-[#98958D]">
+                          {p.updatedAt
+                            ? new Date(p.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                            : ''}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Creation Pathways: a Designer's (a Content editor is told so in one line) */}
         {role !== null && !canDesign && (
           <section className="p-4 bg-[#18181B] border border-white/[0.08] rounded-md flex flex-wrap items-center gap-3">
@@ -169,9 +275,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-medium text-[#F4F1EA]">
+              <h2 className="font-display text-2xl sm:text-3xl font-medium text-[#F4F1EA]">
                 Start a New Publication
-              </h1>
+              </h2>
               <p className="text-xs text-[#98958D] mt-1">
                 Launch unlimited books, executive reports, and live vector infographics, import existing IDML/PDF design systems, or start from custom press trim sizes.
               </p>

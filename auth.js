@@ -40,6 +40,15 @@
      .sectionLabel(id)                   -> the section's name
      .sectionOfUrl(url), .sectionOfRoute(route) -> the section an address or a console route belongs to, or null
      .urlOk(url)                         -> may this person follow that address (true when it is no section's)
+     .landingFor(role, next)             -> where someone lands after signing in: next (a path on this site the sign-in
+                                             page already checked) or the events list — but someone with Books only
+                                             (role 'books') always lands on /books.html (a next inside Books is kept)
+     .booksOnly(access)                  -> true for an answer of access() that is Books only
+
+   Books only (the owner, 30 Nov 2026: "If I have given access for designer or editor only, the after login screen
+   should be book page directly"): the server sends such a person's pages to /books.html and refuses their other API
+   calls (functions/lib/access.js); here the sign-in page lands them on Books (landingFor), any other CMS page a browser
+   kept in its cache goes there too (markRole), and the account menu leaves out Access & settings.
 
    Access: company Google accounts (ALLOWED_DOMAIN) and the Google accounts an admin invited in Settings ›
    Access, never one an admin blocked. The server decides it (functions/lib/access.js and access-control.js —
@@ -700,11 +709,10 @@
       who.appendChild(roleEl);
       access().then(function (a) {
         if (!a || !a.you || !roleEl.parentNode) return;
-        var names = {};
-        (a.portals || []).forEach(function (p) { names[p.slug] = p.name; });
-        var every = (a.you.portals || []).indexOf('*') !== -1;
-        roleEl.textContent = (a.you.label || a.you.role) + ' · ' + (every ? 'every portal' : (a.you.portals || []).map(function (p) { return names[p] || p; }).join(', '));
+        roleEl.textContent = roleWords(a);
         roleEl.hidden = false;
+        /* Books only: no Settings for them (the server sends settings.html to Books) */
+        if (booksOnly(a) && settings.parentNode) settings.parentNode.removeChild(settings);
         place();
       });
       /* The light/dark switch, on a page whose top bar has no room for it (the site editor, UX-078):
@@ -743,7 +751,7 @@
       settings.textContent = 'Access & settings';
       pop.appendChild(who);
       if (mode) pop.appendChild(mode);
-      pop.appendChild(settings);
+      if (!booksOnly(knownAccess)) pop.appendChild(settings);
       pop.appendChild(item);
       // leaving the menu with Tab closes it rather than stranding it open behind the focus
       pop.addEventListener('focusout', function (e) {
@@ -796,12 +804,47 @@
   // GET /api/access/me, asked once a page (asked again after a failure): { you: { email, role, label, portals },
   // canManage, portals, … }, or null when it could not be read
   var accessPromise = null;
+  var knownAccess = null;   // the last answer, for what must be decided at once (the account menu)
   function access() {
     if (!accessPromise) {
       accessPromise = authedFetch('/api/access/me').then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
-      accessPromise.then(function (a) { if (!a) accessPromise = null; });
+      accessPromise.then(function (a) { if (!a) accessPromise = null; else knownAccess = a; });
     }
     return accessPromise;
+  }
+  function booksOnly(a) { return !!(a && a.you && a.you.role === 'books'); }
+  var BOOKS_ROLE_WORDS = { designer: 'Designer', content: 'Content editor' };
+  /* the account menu's line: "Editor · every portal", "Viewer · ETCIO, ETHRWorld", "Books only · Designer" */
+  function roleWords(a) {
+    var you = a.you;
+    if (booksOnly(a)) return (you.label || 'Books only') + (BOOKS_ROLE_WORDS[you.books] ? ' · ' + BOOKS_ROLE_WORDS[you.books] : '');
+    var names = {};
+    (a.portals || []).forEach(function (p) { names[p.slug] = p.name; });
+    var every = (you.portals || []).indexOf('*') !== -1;
+    return (you.label || you.role) + ' · ' + (every ? 'every portal' : (you.portals || []).map(function (p) { return names[p] || p; }).join(', '));
+  }
+
+  /* ---------------------------------------------------------------- where someone lands (Books only)
+     The sign-in page sends everyone to `next` or the events list, except someone with Books only: always Books (a
+     `next` inside Books kept). On any other CMS page — one a browser kept, which the server's gate never saw — they are
+     sent there too (markRole). A CMS page is a page of the app's own (a top-level .html other than the sign-in page) or
+     a preview; published sites, shared previews and the speaker and sponsor pages are not, and stay as for anyone. */
+  var BOOKS_PAGE = '/books.html';
+  var LISTING_PAGE = '/Event_Listing.html';
+  function isBooksAddress(url) { return /^\/books\.html(?:[?#]|$)/.test(String(url || '')); }
+  function landingFor(role, next) {
+    var dest = next || LISTING_PAGE;
+    if (role !== 'books') return dest;
+    return isBooksAddress(dest) ? dest : BOOKS_PAGE;
+  }
+  function onCmsPage(pathname) {
+    var p = String(pathname || '');
+    if (p.indexOf('/preview/') === 0) return true;
+    return /^\/[^\/]+\.html$/.test(p) && p !== '/index.html' && p !== BOOKS_PAGE;
+  }
+  function sendToBooks() {
+    try { document.documentElement.style.visibility = 'hidden'; } catch (e) { /* no style: still leave */ }
+    location.replace(BOOKS_PAGE);
   }
   // <html data-rv-role="viewer|editor|approver|admin"> on every CMS page, for pages that hide what a role cannot
   // do; and for a Viewer a small note that says so (the server refuses every change anyway)
@@ -812,6 +855,7 @@
       return access().then(function (a) {
         var role = a && a.you && a.you.role;
         if (!role) return;
+        if (role === 'books' && onCmsPage(location.pathname)) return sendToBooks();
         document.documentElement.setAttribute('data-rv-role', role);
         applySections(a);
         if (role !== 'viewer' || document.getElementById('rv-view-only')) return;
@@ -938,7 +982,8 @@
   function applySections(a) {
     var you = a && a.you;
     if (!you) return;
-    mySections = you.role === 'admin' ? ['*'] : (Array.isArray(you.sections) && you.sections.length ? you.sections : ['*']);
+    /* Books only opens no section at all (the server keeps none for them) */
+    mySections = you.role === 'admin' ? ['*'] : you.role === 'books' ? [] : (Array.isArray(you.sections) && you.sections.length ? you.sections : ['*']);
     var off = Object.keys(SECTION_LABELS).filter(function (id) { return !sectionOk(id); });
     document.documentElement.setAttribute('data-rv-nosec', off.join(' '));
     if (off.length && !document.getElementById('rv-nosec-style')) {
@@ -960,6 +1005,8 @@
     sectionOfUrl: sectionOfUrl,
     sectionOfRoute: sectionOfRoute,
     urlOk: urlOk,
+    landingFor: landingFor,
+    booksOnly: booksOnly,
     signInWithGoogle: signInWithGoogle,
     signOutUser: signOutUser,
     signOutAndLeave: signOutAndLeave,

@@ -77,3 +77,11 @@
     rgba(0, 0, 0, 0) 100%
   );
 }
+
+/* Turning the pages (components/PageTurn.tsx). With reduced motion nothing ever rotates or slides: BookCanvas
+   cross-fades in 120 ms instead, and this guard hides a turning leaf should the setting change mid-turn. */
+@media (prefers-reduced-motion: reduce) {
+  .book-turn-3d {
+    display: none !important;
+  }
+}

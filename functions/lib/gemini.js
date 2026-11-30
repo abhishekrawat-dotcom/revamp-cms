@@ -37,7 +37,10 @@ var RETRY_PAUSE_MS = 1500;
 var INLINE_FILE_TYPES = ['application/pdf', 'text/plain'];
 var MAX_FILES = 3;
 var IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-var MAX_IMAGES = 6;
+/* the most pictures one call may carry (each caller keeps its own, smaller, limit): 16 since 30 Nov 2026, for Books'
+   reference designs, where a large PDF is read in the browser and up to 8 of its pages (two such PDFs: 16) come as
+   pictures (books-ai.js MAX_REF_IMAGES). Both providers take far more; 16 pictures of 1600 px are about 6 MB. */
+var MAX_IMAGES = 16;
 
 var FAILURES = {
   'ai-quota': { status: 429, retryable: true, error: 'The AI service is at its limit right now. Try again in a few minutes.' },

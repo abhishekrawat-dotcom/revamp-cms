@@ -127,13 +127,16 @@ function checkCaller(req, res, token, cb) {
       if (access.denied) return sendJson(res, 403, { error: AC.deniedSentence(access.denied), code: 'no-access' });
       decoded.access = access;
       var path = String(req.url || '').split('?')[0], need = AC.needFor(req.method, path);
-      if (!AC.can(access, need)) return sendJson(res, 403, { error: AC.refusedSentence(access, need), code: need === 'admin' ? 'not-admin' : 'view-only', role: access.role });
+      /* Books only (rank 0) is refused here by every route but /api/books/ and GET /api/access/me ("Your access is to
+         Books only.", 'books-only') */
+      if (!AC.can(access, need)) return sendJson(res, 403, { error: AC.refusedSentence(access, need), code: AC.booksOnly(access) ? 'books-only' : need === 'admin' ? 'not-admin' : 'view-only', role: access.role });
       /* the parts of the app an admin gave this person (Settings › Access, sections) */
       var secs = AC.sectionsFor(req.method, path);
       if (secs && !secs.some(function (id) { return AC.sectionOk(access, id); })) return sendJson(res, 403, { error: AC.sectionSentence(secs), code: 'no-section', sections: secs });
       if (AC.aiRoute(path) && !AC.sectionOk(access, 'ai')) return sendJson(res, 403, { error: AC.sectionSentence(['ai']), code: 'no-section', sections: ['ai'] });
       var go = function () { if (aiRateOk(req, res, path, decoded)) cb(fb, decoded); };
-      if (AC.everywhere(access)) return go();
+      /* portals do not apply to Books only: the only routes let through for it (Books, one's own access) name no event */
+      if (AC.everywhere(access) || AC.booksOnly(access)) return go();
       if (AC.everywhereOnly(path)) return sendJson(res, 403, { error: AC.everywhereSentence(), code: 'not-your-portal' });
       return portalCheck(fb, req, res, access, go);
     });
@@ -257,7 +260,8 @@ function portalCheck(fb, req, res, access, next) {
 /* For routes that are public but do more for a signed-in admin (site data and the preview page for an
    unpublished event, a test registration from the preview). Resolves the decoded token (with .access) of someone
    the access list lets in, taken from the Bearer header or the __session cookie, or null — it never rejects and
-   never answers the request. opts.eventId: the event in question, which must be one of theirs. */
+   never answers the request. opts.eventId: the event in question, which must be one of theirs. Someone with Books
+   only is not one of them (null): a draft site, its forms and its preview stay as closed to them as to anyone. */
 function adminFromRequest(req, opts) {
   var token = bearerToken(req) || sessionCookieToken(req);
   if (!token) return Promise.resolve(null);
@@ -267,7 +271,7 @@ function adminFromRequest(req, opts) {
   return session.verifySession(fb.auth, token).then(function (decoded) {
     return AC.readConfig(fb).then(function (cfg) {
       var access = AC.accessOf(cfg, decoded);
-      if (access.denied) return null;
+      if (access.denied || !AC.can(access, 'viewer')) return null;
       decoded.access = access;
       if (AC.everywhere(access) || !isEventId(eventId)) return decoded;
       return factsOf(fb, [eventId]).then(function (facts) { return AC.eventOk(access, facts[eventId]) ? decoded : null; });

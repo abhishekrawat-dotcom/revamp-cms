@@ -10,6 +10,10 @@
    Books (the owner, 26 Nov 2026; docs/bookstudio/PLAN.md, Phase 2): each person's role in the coffee table book
    editor (books.html) — Designer, Content editor, or No access (everyone's default). An admin is always a Designer;
    a blocked person has none. Saving sends `books` ('designer' | 'content' | '').
+   Books only (the owner, 30 Nov 2026: "If I have given access for designer or editor only, the after login screen
+   should be book page directly"): a role of its own, below Viewer — Books and nothing of the events side. Portals and
+   sections do not apply (hidden), and the Books role must be Designer or Content editor ("No access" is not offered).
+   Its row reads "Books only · Designer". Saving sends role 'books' with portals and sections [] and the Books role.
    The server decides all of it (functions/lib/access-control.js, api-access.js); this page only shows and asks.
    Data: GET /api/access, POST /api/access/member|remove|default (RevampCore.fetchAccess …). ES5. */
 (function () {
@@ -24,9 +28,15 @@
     approver: 'Approves publishing, deletes events and takes sites offline — and all an Editor does.',
     editor: 'Creates and edits events, sites and promotions, and sends them for approval.',
     viewer: 'Sees everything in their portals and changes nothing.',
+    books: 'Opens Books, the coffee table book editor, and nothing else — no events, speakers, sponsors or promotions.',
     blocked: 'Cannot sign in at all — a company account included.'
   };
-  var ORDER = ['admin', 'approver', 'editor', 'viewer', 'blocked'];
+  var ORDER = ['admin', 'approver', 'editor', 'viewer', 'books', 'blocked'];
+  /* Books only: why "No access" cannot be its Books role, and what Save says when none is chosen */
+  var BOOKS_ONLY_WHY = 'Someone with Books only needs a role in Books: choose Designer or Content editor.';
+  var BOOKS_ONLY_NEEDS = 'Choose Designer or Content editor for someone with Books only.';
+  /* roles that keep no portals and no sections */
+  function unscoped(role) { return role === 'admin' || role === 'blocked' || role === 'books'; }
   /* the Books role: '' (No access, the default), 'designer' or 'content' — the server's two labels, kept here */
   var BOOKS = [{ id: '', label: 'No access' }, { id: 'designer', label: 'Designer' }, { id: 'content', label: 'Content editor' }];
   var BOOKS_HELP = 'Designers set up books and their design; Content editors change pages, text, photos and infographics, not the design.';
@@ -53,14 +63,17 @@
   function roleWhere(x) {
     if (!x) return 'nothing';
     if (x.role === 'blocked') return 'No access';
+    /* "Books only · Designer": no portals to name */
+    if (x.role === 'books') return label('books') + ' · ' + booksLabel(booksOf(x));
     return label(x.role) + ' on ' + (x.role === 'admin' ? 'every portal' : where(x.portals));
   }
   /* someone's Books role as the server holds it: anything else (missing included) is No access */
   function booksOf(x) { var b = x && x.books; return b === 'designer' || b === 'content' ? b : ''; }
   function booksLabel(id) { var b = BOOKS.filter(function (x) { return x.id === id; })[0]; return b ? b.label : 'No access'; }
-  /* in words, for a row or a note: an admin always a Designer, a blocked person nothing to say */
+  /* in words, for a row or a note: an admin always a Designer, a blocked person nothing to say, Books only already
+     said by roleWhere */
   function booksWords(x) {
-    if (!x || x.role === 'blocked') return '';
+    if (!x || x.role === 'blocked' || x.role === 'books') return '';
     return x.role === 'admin' ? BOOKS_ADMIN : booksLabel(booksOf(x));
   }
   function el(id) { return document.getElementById(id); }
@@ -73,11 +86,13 @@
   function logExtras(before, after) {
     if (!after) return '';
     var parts = [];
-    if (before ? JSON.stringify(before.sections || ['*']) !== JSON.stringify(after.sections || ['*']) : !allSections(after.sections)) parts.push('sections: ' + sectionWords(after.sections));
+    /* Books only keeps no sections: nothing to say of them, to it or from it (unless sections were really chosen) */
+    var wasBooks = !!before && before.role === 'books';
+    if (after.role !== 'books' && (before && !wasBooks ? JSON.stringify(before.sections || ['*']) !== JSON.stringify(after.sections || ['*']) : !allSections(after.sections))) parts.push('sections: ' + sectionWords(after.sections));
     if (after.books !== undefined || (before && before.books !== undefined)) {
       var b0 = booksIn(before), b1 = booksIn(after);
-      /* an admin or a blocked person: the role already says it */
-      if (after.role !== 'admin' && after.role !== 'blocked' && b0 !== b1) parts.push('Books: ' + (before ? booksLabel(b0) + ' → ' : '') + booksLabel(b1));
+      /* an admin, a blocked person or Books only: the role already says it */
+      if (after.role !== 'admin' && after.role !== 'blocked' && after.role !== 'books' && b0 !== b1) parts.push('Books: ' + (before ? booksLabel(b0) + ' → ' : '') + booksLabel(b1));
     }
     return parts.length ? ' (' + parts.join('; ') + ')' : '';
   }
@@ -124,8 +139,8 @@
       : '';
     return '<li class="ac-row' + (m.role === 'blocked' ? ' ac-blocked' : '') + '">' +
       '<div class="ac-who"><div class="ac-name">' + esc(m.name || m.email) + '</div>' + (m.name ? '<div class="ac-mail">' + esc(m.email) + '</div>' : '') +
-      '<div class="ac-role"><span class="ac-chip ac-' + esc(m.role) + '">' + esc(label(m.role)) + '</span>' + (m.role === 'admin' || m.role === 'blocked' ? '' : ' <span>' + esc(where(m.portals)) + '</span>') + '</div>' +
-      (m.role === 'admin' || m.role === 'blocked' || allSections(m.sections) ? '' : '<div class="meta">Sections: ' + esc(sectionWords(m.sections)) + '</div>') +
+      '<div class="ac-role"><span class="ac-chip ac-' + esc(m.role) + '">' + esc(m.role === 'books' ? roleWhere(m) : label(m.role)) + '</span>' + (unscoped(m.role) ? '' : ' <span>' + esc(where(m.portals)) + '</span>') + '</div>' +
+      (unscoped(m.role) || allSections(m.sections) ? '' : '<div class="meta">Sections: ' + esc(sectionWords(m.sections)) + '</div>') +
       (booksWords(m) ? '<div class="meta">Books: ' + esc(booksWords(m)) + '</div>' : '') +
       '<div class="meta">' + esc(meta.join(' · ')) + '</div></div>' +
       '<div class="ac-acts">' + acts + '</div>' + ask + '</li>';
@@ -147,11 +162,12 @@
         '<p class="hint">They sign in with Google using exactly this address.</p></div>' +
       '<div class="field"><label for="ac-name">Name <span class="ac-opt">(optional)</span></label><input class="inp" id="ac-name" type="text" autocomplete="off" maxlength="120" value="' + esc(m.name || '') + '"></div></div>' +
       '<fieldset class="ac-set"><legend>Role</legend>' + roles + '</fieldset>' +
-      '<fieldset class="ac-set" id="ac-portals"' + (m.role === 'admin' || m.role === 'blocked' ? ' hidden' : '') + '><legend>Portals they work in</legend>' +
+      '<fieldset class="ac-set" id="ac-portals"' + (unscoped(m.role) ? ' hidden' : '') + '><legend>Portals they work in</legend>' +
         '<label class="pa-check"><input type="checkbox" id="ac-all"' + (all ? ' checked' : '') + '><span><b>All portals</b>, including ones added later</span></label>' +
         /* the roster (some sixty portals) only once All portals is unticked */
         '<div class="ac-grid" id="ac-grid"' + (all ? ' hidden' : '') + '>' + boxes + '</div></fieldset>' +
       '<p class="pa-msg" id="ac-portals-note"' + (m.role === 'admin' ? '' : ' hidden') + '>An admin works on every portal and opens every section.</p>' +
+      '<p class="pa-msg" id="ac-books-only-note"' + (m.role === 'books' ? '' : ' hidden') + '>Books only: no portals or sections — they sign in straight to Books.</p>' +
       sectionsBox(m) + booksBox(m) +
       '<div id="ac-form-msg"></div>' +
       '<div class="pa-acts"><button class="btn btn-primary" type="button" id="ac-save">' + (isNew ? 'Give access' : 'Save changes') + '</button>' +
@@ -170,7 +186,7 @@
     var presets = (data.presets || []).map(function (p) {
       return '<button class="btn btn-secondary btn-sm" type="button" data-preset="' + esc(p.id) + '">' + esc(p.label) + '</button>';
     }).join(' ');
-    return '<fieldset class="ac-set" id="ac-sections"' + (m.role === 'admin' || m.role === 'blocked' ? ' hidden' : '') + '><legend>Sections they can open</legend>' +
+    return '<fieldset class="ac-set" id="ac-sections"' + (unscoped(m.role) ? ' hidden' : '') + '><legend>Sections they can open</legend>' +
       '<label class="pa-check"><input type="checkbox" id="ac-sec-all"' + (all ? ' checked' : '') + '><span><b>All sections</b>, including ones added later</span></label>' +
       '<div id="ac-sec-pick"' + (all ? ' hidden' : '') + '>' +
         (presets ? '<p class="hint" style="margin:6px 0">Ready-made: ' + presets + '</p>' : '') +
@@ -180,13 +196,16 @@
   /* their role in Books (books.html): No access (the default), Designer or Content editor; an admin is always a
      Designer, and a blocked person has none, so it is not asked */
   function booksBox(m) {
-    var b = booksOf(m);
+    var b = booksOf(m), only = m.role === 'books';
+    /* Books only: "No access" is not offered (disabled, never checked), and one line says why */
     var opts = BOOKS.map(function (x) {
-      return '<label class="ac-portal"><input type="radio" name="ac-books" value="' + esc(x.id) + '"' + (b === x.id ? ' checked' : '') + '><span>' + esc(x.label) + '</span></label>';
+      var off = only && x.id === '';
+      return '<label class="ac-portal"><input type="radio" name="ac-books" value="' + esc(x.id) + '"' + (b === x.id && !off ? ' checked' : '') + (off ? ' disabled' : '') + '><span>' + esc(x.label) + '</span></label>';
     }).join('');
     return '<fieldset class="ac-set" id="ac-books" aria-describedby="ac-books-help"' + (m.role === 'blocked' ? ' hidden' : '') + '><legend>Their role in Books, the coffee table book editor</legend>' +
       '<p class="ac-books-admin" id="ac-books-admin"' + (m.role === 'admin' ? '' : ' hidden') + '>' + esc(BOOKS_ADMIN) + '</p>' +
       '<div class="ac-books-opts" id="ac-books-pick"' + (m.role === 'admin' ? ' hidden' : '') + '>' + opts + '</div>' +
+      '<p class="hint ac-books-why" id="ac-books-why"' + (only ? '' : ' hidden') + '>' + esc(BOOKS_ONLY_WHY) + '</p>' +
       '<p class="hint" id="ac-books-help">' + esc(BOOKS_HELP) + '</p></fieldset>';
   }
   function logBox() {
@@ -218,6 +237,9 @@
     var portals = el('ac-all') && el('ac-all').checked ? ['*'] : Array.prototype.map.call(body.querySelectorAll('input[name="ac-portal"]:checked'), function (b) { return b.value; });
     var sections = el('ac-sec-all') && el('ac-sec-all').checked ? ['*'] : Array.prototype.map.call(body.querySelectorAll('input[name="ac-section"]:checked'), function (b) { return b.value; });
     var bk = body.querySelector('input[name="ac-books"]:checked');
+    /* Books only: no portals and no sections; its Books role as chosen ('' when none is: Save says so) */
+    if (role === 'books') return { email: el('ac-email').value.trim().toLowerCase(), name: el('ac-name').value.trim(), role: role,
+      portals: [], sections: [], books: booksOf({ books: bk ? bk.value : '' }) };
     return { email: el('ac-email').value.trim().toLowerCase(), name: el('ac-name').value.trim(), role: role,
       portals: role === 'admin' || role === 'blocked' ? ['*'] : portals, sections: role === 'admin' || role === 'blocked' ? ['*'] : sections,
       books: role === 'admin' ? 'designer' : role === 'blocked' ? '' : booksOf({ books: bk ? bk.value : '' }) };
@@ -228,12 +250,21 @@
     if (!data.canManage) return;
     Array.prototype.forEach.call(body.querySelectorAll('input[name="ac-role"]'), function (r) {
       r.onchange = function () {
-        el('ac-portals').hidden = r.value === 'admin' || r.value === 'blocked';
+        var only = r.value === 'books';
+        el('ac-portals').hidden = unscoped(r.value);
         el('ac-portals-note').hidden = r.value !== 'admin';
-        el('ac-sections').hidden = r.value === 'admin' || r.value === 'blocked';
+        el('ac-books-only-note').hidden = !only;
+        el('ac-sections').hidden = unscoped(r.value);
         el('ac-books').hidden = r.value === 'blocked';
         el('ac-books-pick').hidden = r.value === 'admin';
         el('ac-books-admin').hidden = r.value !== 'admin';
+        /* Books only: "No access" is no choice for them (unticked and disabled), and the line says why */
+        el('ac-books-why').hidden = !only;
+        Array.prototype.forEach.call(body.querySelectorAll('input[name="ac-books"]'), function (b) {
+          if (b.value !== '') return;
+          b.disabled = only;
+          if (only) b.checked = false;
+        });
       };
     });
     el('ac-all').onchange = function () { el('ac-grid').hidden = el('ac-all').checked; };
@@ -252,15 +283,16 @@
       var m = chosen();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email)) { formMsg('Type the full e-mail address of their Google account.', true); el('ac-email').focus(); return; }
       if (!m.role) { formMsg('Choose a role.', true); return; }
-      if (!m.portals.length) { formMsg('Choose the portals they work in, or All portals.', true); return; }
-      if (!m.sections.length) { formMsg('Choose the sections they can open, or All sections.', true); return; }
+      if (m.role === 'books' && !m.books) { formMsg(BOOKS_ONLY_NEEDS, true); return; }
+      if (m.role !== 'books' && !m.portals.length) { formMsg('Choose the portals they work in, or All portals.', true); return; }
+      if (m.role !== 'books' && !m.sections.length) { formMsg('Choose the sections they can open, or All sections.', true); return; }
       busy(true); formMsg('Saving…');
       C.saveAccessMember(m).then(function (d) {
         var isNew = !editing;
         editing = null;
         take(d, (isNew ? 'Gave ' + m.email + ' access: ' : m.email + ' is now ') + roleWhere(m) +
-          (m.role === 'admin' || m.role === 'blocked' || allSections(m.sections) ? '' : ', with ' + sectionWords(m.sections)) + '.' +
-          (m.role === 'admin' || m.role === 'blocked' ? '' : ' Books: ' + booksWords(m) + '.'));
+          (unscoped(m.role) || allSections(m.sections) ? '' : ', with ' + sectionWords(m.sections)) + '.' +
+          (unscoped(m.role) ? '' : ' Books: ' + booksWords(m) + '.'));
       }, function (err) { busy(false); formMsg(C.errText(err), true); });
     };
     if (el('ac-cancel')) el('ac-cancel').onclick = function () { editing = null; render(); };
@@ -275,7 +307,9 @@
       b.onclick = function () {
         var m = (data.members || []).filter(function (x) { return x.email === b.getAttribute('data-edit'); })[0];
         if (!m) return;
-        editing = { email: m.email, name: m.name, role: m.role, portals: m.portals.slice(), sections: (m.sections || ['*']).slice(), books: booksOf(m) };
+        /* Books only keeps no portals or sections: the form starts from all of them, should another role be chosen */
+        var only = m.role === 'books';
+        editing = { email: m.email, name: m.name, role: m.role, portals: only ? ['*'] : m.portals.slice(), sections: only ? ['*'] : (m.sections || ['*']).slice(), books: booksOf(m) };
         confirming = '';
         render();
         el('ac-form-panel').scrollIntoView({ block: 'start', behavior: 'smooth' });
