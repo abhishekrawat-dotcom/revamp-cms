@@ -144,8 +144,9 @@ export async function apiUpload<T = Record<string, unknown>>(path: string, file:
 }
 
 /** The words of a PDF, read in this browser with EventSphere's PDF reader (pdf-reader.js), one paragraph per block:
-    paragraphs from the page's own line spacing, running heads and page numbers left out, a paragraph that runs over a
-    page break kept whole (engines/manuscriptText.ts). */
+    paragraphs from the page's own line spacing and first-line indents (PDF.js's empty end-of-line items are not lines),
+    running heads and page numbers left out, a paragraph that runs over a page break kept whole
+    (engines/manuscriptText.ts). */
 export async function pdfText(file: File): Promise<string> {
   if (!window.RevampPdf) throw new ApiError('The PDF reader is not loaded. Reload the page and try again.', 0, 'no-pdf', {});
   const doc = await window.RevampPdf.open(new Uint8Array(await file.arrayBuffer()));
@@ -158,6 +159,7 @@ export async function pdfText(file: File): Promise<string> {
         content.items.map((item) => ({
           str: item.str || '',
           y: item.transform ? item.transform[5] : null,
+          x: item.transform ? item.transform[4] : null,
           height: item.height || (item.transform ? Math.abs(item.transform[3]) : 0),
           hasEOL: !!item.hasEOL,
         }))

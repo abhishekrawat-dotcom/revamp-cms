@@ -15,12 +15,21 @@ import {
 import type { BookProject } from '../types/bookstudio';
 import {
   ONE_PASS_WORDS,
+  TEXT_PASS_WORDS,
+  autoFlowErrorText,
+  blocksForRequest,
+  blocksPass,
   extractLayoutSchemaForAutoFlow,
   firstPass,
+  flowBlocksOf,
   planAutoFlow,
   schemaWithinBudget,
+  textOfBlocks,
   type AutoFlowPlan,
+  type BlockKind,
+  type FlowBlock,
 } from '../engines/autoFlowEngine';
+import { kindKey } from '../engines/manuscriptText';
 import { collectPlaceholderTexts, wordsIn } from '../engines/pourEngine';
 import { fitTextToFrame } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
@@ -34,7 +43,11 @@ import { BUILTIN_BOOK_TEMPLATES } from '../data/bookTemplates';
 /* "Auto-Flow Data" (the toolbar, both roles; rebuilt after the design team's feedback of 30 Nov 2026): the person's text
    once, ETB2B AI's plan of which frame each part goes into, and a preview measured with the real fonts before anything
    changes: frames filled, pages added, photos, words that don't fit and words not placed. Apply is one change (one
-   Undo). The rules are engines/autoFlowEngine.ts's. */
+   Undo). The rules are engines/autoFlowEngine.ts's.
+   "Keep my exact words" (the default) places the text BY REFERENCE: it is sent as numbered blocks (a Word file's own
+   headings, subheadings and captions kept) and ETB2B AI answers block ids only, so the words go in exactly and a pass of
+   about 12,000 words is answered quickly. Unticked, ETB2B AI may tighten or rewrite and writes the words back, about
+   3,000 words a pass. */
 
 interface AiAutoFlowModalProps {
   project: BookProject;
@@ -92,8 +105,11 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<AutoFlowPlan | null>(null);
-  /* what was sent with the plan: the words compared with what is placed */
-  const [sent, setSent] = useState<{ text: string; rest: string } | null>(null);
+  /* what was sent with the plan: by reference its blocks (the words placed are theirs, exactly), else the words to
+     compare with what is placed; and the rest of the text, not sent in this pass */
+  const [sent, setSent] = useState<{ mode: 'blocks'; blocks: FlowBlock[]; rest: string } | { mode: 'text'; text: string; rest: string } | null>(null);
+  /* the kinds a Word file's own styles gave its paragraphs (headings, subheadings, captions), by their words */
+  const [knownKinds, setKnownKinds] = useState<Map<string, BlockKind>>(() => new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -128,7 +144,17 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
   }, [layoutSchema]);
 
   const wordCount = useMemo(() => wordsIn(rawData), [rawData]);
-  const pass = useMemo(() => firstPass(rawData), [rawData]);
+  /* one pass: by reference about 12,000 words in whole paragraphs; when ETB2B AI may rewrite, about 3,000 */
+  const blocks = useMemo(() => flowBlocksOf(rawData, knownKinds), [rawData, knownKinds]);
+  const blockPass = useMemo(() => blocksPass(blocks), [blocks]);
+  const textPass = useMemo(() => firstPass(rawData, TEXT_PASS_WORDS), [rawData]);
+  const pass = preserveExactText ? { words: blockPass.words, restWords: blockPass.restWords } : { words: textPass.words, restWords: textPass.restWords };
+  /* a plan made one way is not shown under the other */
+  const setExactWords = (on: boolean) => {
+    setPreserveExactText(on);
+    setPlan(null);
+    setSent(null);
+  };
 
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -136,10 +162,20 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
     setError(null);
     const chunks: string[] = [];
     try {
+      const kinds = new Map<string, BlockKind>();
       for (const f of Array.from(files)) {
-        const txt = READ_ON_SERVER.test(f.name) ? (await uploadManuscript(f)).rawText : await f.text();
+        let txt: string;
+        if (READ_ON_SERVER.test(f.name)) {
+          const read = await uploadManuscript(f);
+          txt = read.rawText;
+          /* the kinds the import read (a Word file's from its styles), kept for the blocks */
+          (read.sections || []).forEach((sec) => {
+            if (sec.body && ['heading', 'subheading', 'body', 'caption', 'quote'].includes(sec.kind)) kinds.set(kindKey(sec.body), sec.kind as BlockKind);
+          });
+        } else txt = await f.text();
         if (String(txt || '').trim()) chunks.push(String(txt).trim());
       }
+      if (kinds.size) setKnownKinds((prev) => new Map([...prev, ...kinds]));
       if (!chunks.length) setError('No text was found in that file.');
       else setRawData((prev) => (prev.trim() ? `${prev.trim()}\n\n${chunks.join('\n\n')}` : chunks.join('\n\n')));
     } catch (err) {
@@ -160,17 +196,29 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
     setPlan(null);
     setSent(null);
     try {
-      const result = await requestAiAutoFlowPlan({
-        rawData: pass.text,
-        preserveExactText,
-        autoExtendPages,
-        projectTitle: project.name,
-        pagesSchema: budget.pages,
-      });
-      setPlan(result);
-      setSent({ text: pass.text, rest: pass.rest });
+      if (preserveExactText) {
+        const result = await requestAiAutoFlowPlan({
+          blocks: blocksForRequest(blockPass.blocks),
+          preserveExactText: true,
+          autoExtendPages,
+          projectTitle: project.name,
+          pagesSchema: budget.pages,
+        });
+        setPlan(result);
+        setSent({ mode: 'blocks', blocks: blockPass.blocks, rest: textOfBlocks(blockPass.rest) });
+      } else {
+        const result = await requestAiAutoFlowPlan({
+          rawData: textPass.text,
+          preserveExactText: false,
+          autoExtendPages,
+          projectTitle: project.name,
+          pagesSchema: budget.pages,
+        });
+        setPlan(result);
+        setSent({ mode: 'text', text: textPass.text, rest: textPass.rest });
+      }
     } catch (err) {
-      setError(errorText(err, 'Auto-Flow could not make a plan. Please try again.'));
+      setError(autoFlowErrorText(err, 'Auto-Flow could not make a plan. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -184,7 +232,7 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
       imageMode,
       updateDocumentTitle,
       keepFrameNames: !canDesign,
-      sourceText: sent.text,
+      ...(sent.mode === 'blocks' ? { blocks: sent.blocks } : { sourceText: sent.text }),
       unsentText: sent.rest,
       placeholders,
       fit: fitTextToFrame,
@@ -278,8 +326,9 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
               <div className="p-2.5 bg-[#2A2418] border border-[#C6A26B]/40 rounded text-[11px] text-[#EAD9B8] flex gap-2">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#C6A26B]" />
                 <span>
-                  This is more than one Auto-Flow places (about {n(ONE_PASS_WORDS)} words). The first {plural(pass.words, 'word')} go in this pass; the other{' '}
-                  {plural(pass.restWords, 'word')} stay in the manuscript as not placed, for Pour manuscript or another Auto-Flow.
+                  {preserveExactText
+                    ? `This is more than one Auto-Flow places (about ${n(ONE_PASS_WORDS)} words). The first ${plural(pass.words, 'word')} go in this pass, ending with a whole paragraph; the other ${plural(pass.restWords, 'word')} stay in the manuscript as not placed, for Pour manuscript or another Auto-Flow.`
+                    : `When ETB2B AI may rewrite, one pass takes about ${n(TEXT_PASS_WORDS)} words. The first ${plural(pass.words, 'word')} go in this pass; the other ${plural(pass.restWords, 'word')} will need another pass (they stay in the manuscript as not placed). Tick "Keep my exact words" to place up to about ${n(ONE_PASS_WORDS)} words at once.`}
                 </span>
               </div>
             )}
@@ -300,10 +349,13 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-white/[0.08]">
               <label className="p-2.5 bg-[#19191E] border border-white/[0.07] rounded flex items-start gap-2 cursor-pointer">
-                <input type="checkbox" checked={preserveExactText} onChange={(e) => setPreserveExactText(e.target.checked)} className="mt-0.5 accent-[#C6A26B]" />
+                <input type="checkbox" checked={preserveExactText} onChange={(e) => setExactWords(e.target.checked)} className="mt-0.5 accent-[#C6A26B]" />
                 <div>
-                  <div className="text-[11px] font-medium text-[#ECEAE4]">Keep the wording exactly</div>
-                  <div className="text-[11px] text-[#8F8C84]">Your words and figures as written, nothing rewritten. Words not placed are counted and kept.</div>
+                  <div className="text-[11px] font-medium text-[#ECEAE4]">Keep my exact words</div>
+                  <div className="text-[11px] text-[#8F8C84]">
+                    ETB2B AI only says where each paragraph goes; your words and figures go in exactly as written. Untick to let it tighten or rewrite (about{' '}
+                    {n(TEXT_PASS_WORDS)} words at a time).
+                  </div>
                 </div>
               </label>
 
@@ -440,7 +492,7 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
                     <div className="text-[11px] text-[#A8A196] line-clamp-3 whitespace-pre-line">{result.notPlacedText.slice(0, 400)}</div>
                   </div>
                 )}
-                {result.wordsNotPlaced === 0 && preserveExactText && result.wordsGiven > 0 && (
+                {result.wordsNotPlaced === 0 && sent?.mode === 'blocks' && result.wordsGiven > 0 && (
                   <div className="text-[11px] text-[#A8C9B0]">
                     Every word you gave is on a page{result.smallDifferences ? ` (${plural(result.smallDifferences, 'word')} differ here and there, such as labels like "TITLE:")` : ''}.
                   </div>
@@ -471,7 +523,11 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
                       {result.emptyPagesAdded ? ' The last one is empty: pages are added two at a time so every later page stays on its side.' : ''}
                     </div>
                     {result.photoFramesToFill > 0 && (
-                      <div className="text-[#C6A26B]">{plural(result.photoFramesToFill, 'photo frame')} on them wait for photos (each says which photo it needs).</div>
+                      <div className="text-[#C6A26B]">
+                        {result.photoFramesToFill === 1
+                          ? 'One photo frame on them is waiting for a photo (it says which photo it needs).'
+                          : `${n(result.photoFramesToFill)} photo frames on them are waiting for photos (each says which photo it needs).`}
+                      </div>
                     )}
                   </div>
                 )}

@@ -1800,7 +1800,10 @@ export default function App() {
 
   /* "Continue on the next page" (both roles; design team feedback, 30 Nov 2026): the words that don't fit go on into the
      next page's empty frame of the same kind, or onto a new page (two in a book of facing pages) laid out like this
-     one. One change: one Undo, one save (engines/flowTools.ts). Returns what happened, for the panel to say. */
+     one. One change: one Undo, one save (engines/flowTools.ts). The canvas goes to the page the rest continues on with
+     that frame selected, and what happened is said in the notice under the top bar (it goes after 6 s): the panel the
+     button was in is gone by then (browser QA, 30 Nov 2026). Returns what happened; the panel says why when nothing
+     did. */
   const handleContinueOverflowToNextPage = (pageId: string, elementId: string): ContinueResult => {
     const stamp = Date.now().toString(36);
     /* the same ids each time it is worked out, so the page opened is the page made */
@@ -1815,6 +1818,8 @@ export default function App() {
     if (!r.ok || !r.project) return r;
     commitProjectUpdate((proj) => run(proj).project || proj);
     if (r.pageId) setActivePageId(r.pageId);
+    setSelectedElementIds(r.elementId ? [r.elementId] : []);
+    setNotice({ kind: 'info', text: r.message });
     return r;
   };
 

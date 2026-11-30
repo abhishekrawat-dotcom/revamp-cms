@@ -15,6 +15,12 @@
 //   4 "Continue on the next page": one change, a pair of pages or the next empty frame;
 //   5 manuscript import: Word heading levels, captions and lists; the kinds guessed for plain text; a PDF's paragraphs;
 //   6 "Put into a frame on this page"; 7 chart rows: a pasted table, the rows a chart draws, labels cut with "…".
+// Browser QA of the same day (30 Nov 2026), on the QA's own books (Artist Monograph, Legacy Monograph):
+//   8 Auto-Flow by reference (B3): the text as numbered blocks, the request and answer shapes, the server's clean, the
+//     words put in exactly, the blocks not placed, the size of a 12,000-word request, a stubbed answer end to end, the
+//     time-out said plainly; 9 the pour only into body pages (B1); 10 captions only beside their photo (B4); 11 new
+//     pages from plain body pages, their running heads (B8); 12 a PDF read with the real PDF.js (B2); 13 Markdown list
+//     markers (B5), chart units (B6), "Continue on the next page" said in the notice (B7).
 // No network, no database, no AI. Exits 1 on any failure.
 'use strict';
 var path = require('path'), Module = require('module');
@@ -34,7 +40,7 @@ var out = esbuild.buildSync({
       "export * from './engines/pourEngine';",
       "export * from './engines/flowTools';",
       "export { applyMasterToPage, syncMasterChangesAcrossBook } from './engines/masterPageEngine';",
-      "export { pdfItemsToText } from './engines/manuscriptText';",
+      "export { pdfItemsToText, manuscriptBlocks, kindKey } from './engines/manuscriptText';",
       "export { renderInfographicToSvgString, chartItemLimit, cut } from './engines/infographicEngine';",
       "export { fitTextToFrame, splitOverflowTextForContinuation } from './engines/textEngine';",
       "export { createProjectFromBookTemplate } from './data/sampleProject';",
@@ -154,11 +160,12 @@ function planFor(book) {
   check('1.7 new pages go before the back matter and the back cover (List of works, then the back cover, still last), four for three entries: always in pairs',
     at === 16 && r.pagesAdded === 4 && r.emptyPagesAdded === 1 && outB.pages.length === 22 && outB.pages[20].label === 'List of works' && outB.pages[21].role === 'back_cover' &&
     outB.pages.every(function (p, i) { return p.orderIndex === i; }), outB.pages.map(function (p) { return p.label; }));
-  var protoRoles = E.bodyPagePrototypes(book).map(function (p) { return p.role; });
-  check('1.8 …copies of body pages only (never the cover, title, copyright, contents, back matter or back cover), taken in turn',
-    protoRoles.length >= 3 && protoRoles.every(function (r0) { return ['front_cover', 'inside_front_cover', 'title_page', 'copyright', 'table_of_contents', 'back_cover', 'closing_page', 'acknowledgements'].indexOf(r0) === -1; }) &&
-    added.every(function (p) { return ['front_cover', 'title_page', 'copyright', 'table_of_contents', 'back_cover'].indexOf(p.role) === -1; }) &&
-    added[0].role === E.bodyPagePrototypes(book)[0].role && added[1].role === E.bodyPagePrototypes(book)[1].role, added.map(function (p) { return p.role; }));
+  var protos = E.bodyPagePrototypes(book), protoRoles = protos.map(function (p) { return p.role; });
+  var NOT_PLAIN = ['front_cover', 'inside_front_cover', 'title_page', 'copyright', 'table_of_contents', 'back_cover', 'closing_page', 'acknowledgements',
+    'chapter_opener', 'section_divider', 'foreword', 'introduction', 'timeline', 'infographic', 'image_gallery', 'full_bleed_image', 'quote_page'];
+  check('1.8 …copies of the book\'s plain body-text pages only (never a cover, title, copyright, contents, back matter, opener, foreword, timeline, chart, gallery or quote page), the one holding most first; an entry with a heading gets a layout with a heading frame',
+    protos.length >= 1 && protoRoles.every(function (r0) { return NOT_PLAIN.indexOf(r0) === -1; }) && protos[0].label === 'Essay' &&
+    added.slice(0, 3).every(function (p) { return p.role === protos[0].role && p.masterPageId === protos[0].masterPageId; }), { protos: protoRoles, added: added.map(function (p) { return p.role; }) });
   var sampleLeft = [];
   added.forEach(function (p) {
     p.elements.forEach(function (e) {
@@ -452,9 +459,10 @@ async function manuscriptChecks() {
   var t = E.parseChartTable('Region\tShare\tYear\nWest India\t38%\t2026\nIberia\t27%\t2026\nNotes only\t—');
   check('7.1 a table copied from a spreadsheet: the header row found, values with their unit, a year kept, a row without a number left out and counted',
     t.header && t.header[0] === 'Region' && t.items.length === 2 && t.items[0].label === 'West India' && t.items[0].value === 38 && t.items[0].unit === '%' && t.items[0].yearOrStep === '2026' && t.skipped === 1, t);
-  var c = E.parseChartTable('"Solar, wind",74,% of fleet\nStorage,"1,420",MWh,Commissioned in 2026\nLoss,(12)');
-  check('7.2 CSV: quoted commas, thousands separators, a unit column, a note, and a figure in brackets as a minus', c.items.length === 3 && c.items[0].label === 'Solar, wind' && c.items[0].value === 74 &&
-    c.items[0].description === '% of fleet' && c.items[1].value === 1420 && c.items[1].unit === 'MWh' && c.items[1].description === 'Commissioned in 2026' && c.items[2].value === -12 && !c.header, c);
+  var c = E.parseChartTable('"Solar, wind",74,%,Share of the fleet\nStorage,"1,420",MWh,Commissioned in 2026\nLoss,(12)');
+  check('7.2 CSV: quoted commas, thousands separators, a unit column (every cell a unit), a note, and a figure in brackets as a minus', c.items.length === 3 && c.items[0].label === 'Solar, wind' && c.items[0].value === 74 &&
+    c.items[0].unit === '%' && c.items[0].description === 'Share of the fleet' && c.items[1].value === 1420 && c.items[1].unit === 'MWh' && c.items[1].description === 'Commissioned in 2026' &&
+    c.items[2].value === -12 && !c.header, c);
   check('7.3 the rows a chart kind draws: gauges and SWOT 4, maps 5, pillars 3, bars every row', E.chartItemLimit('radial_gauges') === 4 && E.chartItemLimit('swot_matrix') === 4 &&
     E.chartItemLimit('india_map_data') === 5 && E.chartItemLimit('esg_pillars') === 3 && E.chartItemLimit('horizontal_bars') === null);
   var svg = E.renderInfographicToSvgString({ templateId: 't', variant: 'radial_gauges', title: 'T', subtitle: '', categoryLabel: '', sourceNote: '', fontFamily: 'Lora', backgroundColor: '#fff', textColor: '#000',
@@ -462,7 +470,424 @@ async function manuscriptChecks() {
   check('7.4 a label cut to fit ends with "…" so the cut shows', svg.indexOf('A label far too l…') !== -1 && E.cut('Short', 10) === 'Short' && E.cut('Exactly ten', 11) === 'Exactly ten', svg.match(/A label[^<]*/));
 })();
 
-var pending = 1;
+/* ---------- text for the tests below: plain sentences, the same every run ---------- */
+var LEXICON = ('the river light dyer cloth colour indigo stone studio painter village morning water season market loom thread pigment ' +
+  'courtyard window teacher student gallery canvas temple harvest monsoon evening memory family workshop brush paper').split(' ');
+function sentence(seed, n) {
+  var w = [];
+  for (var i = 0; i < n; i++) w.push(LEXICON[(seed * 7 + i * 13 + (seed % 5) * i) % LEXICON.length]);
+  w[0] = w[0].charAt(0).toUpperCase() + w[0].slice(1);
+  return w.join(' ') + '.';
+}
+function paragraph(seed, words) {
+  var out = [], n = 0, k = 0;
+  while (n < words) { var len = Math.min(8 + ((seed + k) % 9), words - n); if (len < 3) len = 3; out.push(sentence(seed * 31 + k, len)); n += len; k++; }
+  return out.join(' ');
+}
+function wordsOf(t) { return W(t).length; }
+
+/* ---------- 8 Auto-Flow by reference (B3) ---------- */
+var LEGACY = 'tpl_premium_legacy_monograph';
+function legacyBook() { return E.createProjectFromBookTemplate(LEGACY); }
+var LEGACY_TEMPLATES = [{ name: legacyBook().designSystem.sourceTemplateName, buildPages: function () { return legacyBook().pages; } }];
+function frameOf(book, id) { return elOf(book, id); }
+
+(function byReference() {
+  /* 8.1 the blocks */
+  var LONGP = paragraph(3, 312);
+  var RAW = ['Kamala Iyer: Rivers of Colour', 'Introduction', paragraph(1, 60), 'Early years', LONGP, '“Colour is a kind of weather,” she said.', 'Plate 4 — The river at dusk, 1986', paragraph(2, 40)].join('\n\n');
+  var blocks = E.flowBlocksOf(RAW);
+  var kinds = blocks.map(function (b) { return b.kind + (b.cont ? '+' : ''); }).join();
+  check('8.1 the text as numbered blocks, the manuscript import\'s own kinds: headings, a subheading between body paragraphs, a quote, a caption; a paragraph of 312 words in parts at sentence ends, marked as going on',
+    kinds === 'heading,heading,body,subheading,body,body+,body+,quote,caption,body' && blocks.every(function (b, i) { return b.id === 'b' + (i + 1) && b.words === wordsOf(b.text); }) &&
+    E.textOfBlocks(blocks.slice(4, 7)) === LONGP && blocks.slice(4, 7).every(function (b) { return b.words >= 30 && b.words <= 200; }), kinds);
+  var known = new Map([[E.kindKey('Introduction'), 'subheading'], [E.kindKey('Early years'), 'heading']]);
+  check('8.1b …a kind a Word file gave (its styles) wins over a guess', E.flowBlocksOf(RAW, known).map(function (b) { return b.kind; }).slice(0, 4).join() === 'heading,subheading,body,heading');
+  var lines = E.flowBlocksOf('EXECUTIVE SUMMARY\n' + paragraph(4, 45) + '\n\nKey figures\n- Solar: 74%\n- Storage: 62%');
+  check('8.1c a heading on the line before its paragraph is its own block; a list of short lines stays one block, its lines kept',
+    lines.length === 3 && lines[0].text === 'EXECUTIVE SUMMARY' && lines[0].kind === 'heading' && lines[1].kind === 'body' && lines[2].text === 'Key figures\n- Solar: 74%\n- Storage: 62%', lines);
+
+  /* 8.2 the words exactly */
+  var UNI = ['कमला अय्यर: नदी के रंग', 'Café “Kaveri” — the dyers’ ‘blue’ hour…  two spaces,\ta tab and a no-break space.',
+    'Ground pigments\n• Indigo from Tamil Nadu\n• Turmeric, 2 kg\n1. Mix\n2. Wait', LONGP, 'Last line with an emoji 🎨 and 50%.'];
+  var ub = E.flowBlocksOf(UNI.join('\n\n'));
+  var book = legacyBook(), ph = E.collectPlaceholderTexts(book, LEGACY_TEMPLATES);
+  var essay = book.pages[7], essayBody = first(essay, isText('body')), essayHead = first(essay, isText('heading'));
+  var allIds = ub.map(function (b) { return b.id; });
+  var r = E.planAutoFlow(book, { summary: 's', textUpdates: [{ pageId: essay.id, elementId: essayHead.id, blockIds: ['b1'] }, { pageId: essay.id, elementId: essayBody.id, blockIds: allIds.slice(1).reverse() }],
+    imageUpdates: [], infographicUpdates: [], additionalPages: [] }, { blocks: ub, imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });
+  check('8.2 the words put in are the blocks\' own words exactly (Devanagari, curly quotes, an em dash, two spaces, a tab, a no-break space, a list\'s line breaks, an emoji), a paragraph break between blocks, a long paragraph\'s parts joined as they were, in the order of the text whatever order the answer gave',
+    frameOf(r.project, essayHead.id).text === UNI[0] && frameOf(r.project, essayBody.id).text === UNI.slice(1).join('\n\n') && r.wordsNotPlaced === 0 && r.smallDifferences === 0 &&
+    r.wordsGiven === ub.reduce(function (a, b) { return a + b.words; }, 0), frameOf(r.project, essayBody.id).text);
+
+  /* 8.3 the request and the prompt */
+  var schema = E.extractLayoutSchemaForAutoFlow(book, { placeholders: ph });
+  var req = { blocks: E.blocksForRequest(ub), preserveExactText: true, autoExtendPages: true, projectTitle: 'Legacy', pagesSchema: E.schemaWithinBudget(schema).pages };
+  var asked = AI.PROMPTS['auto-flow-data'](req);
+  var listed = asked.prompt.split('Blocks (place ALL of them; one per line):\n')[1].split('\n').map(function (l) { return JSON.parse(l); });
+  check('8.3 by reference the blocks are sent as { id, kind, words, text } (a part that goes on marked), listed one per line as JSON so their own line breaks and quotation marks stay; the prompt says never to write the words, and never to invent facts',
+    req.blocks.every(function (b, i) { return Object.keys(b).join() === (ub[i].cont ? 'id,kind,words,text,cont' : 'id,kind,words,text') && b.text === ub[i].text; }) &&
+    listed.length === ub.length && listed.every(function (o, i) { return o.id === ub[i].id && o.text === ub[i].text && o.kind === ub[i].kind; }) &&
+    /PLACE BY REFERENCE: you never write, copy, shorten or change the person's words/.test(asked.prompt) && /Never use a block twice/.test(asked.prompt) &&
+    /Never invent facts, statistics/.test(asked.prompt) && /never write them/.test(asked.prompt) && asked.schema === AI.FLOW_BY_REFERENCE_SCHEMA && !(asked.opts && asked.opts.route), listed.length);
+  var RS = AI.FLOW_BY_REFERENCE_SCHEMA.properties;
+  check('8.3b the answer\'s shape: block ids for text frames, captions and new pages; never the words (no text, caption, heading or body field)',
+    Object.keys(RS.textUpdates.items.properties).join() === 'pageId,elementId,blockIds' && RS.textUpdates.items.properties.blockIds.type === 'ARRAY' && RS.textUpdates.items.properties.blockIds.items.type === 'STRING' &&
+    'captionBlockId' in RS.imageUpdates.items.properties && !('caption' in RS.imageUpdates.items.properties) && 'blockIds' in RS.additionalPages.items.properties &&
+    !('body' in RS.additionalPages.items.properties) && !('heading' in RS.additionalPages.items.properties) && 'titleBlockId' in RS && !('documentTitle' in RS) &&
+    RS.infographicUpdates === AI.SCHEMAS['auto-flow-data'].properties.infographicUpdates, Object.keys(RS));
+  var textAsked = AI.PROMPTS['auto-flow-data']({ rawData: 'Some words.', blocks: req.blocks, preserveExactText: false, pagesSchema: [] });
+  check('8.3c when ETB2B AI may rewrite, the words are sent and written back, on a route with room for them; the editor sends a pass of about 3,000 words',
+    textAsked.opts && textAsked.opts.route === 'books-auto-flow-text' && !textAsked.schema && /Content \(flow ALL of this\)/.test(textAsked.prompt) && E.TEXT_PASS_WORDS === 3000 &&
+    E.firstPass(paragraph(9, 3500) + '\n\n' + paragraph(10, 400), E.TEXT_PASS_WORDS).restWords > 0);
+  var LLM_SRC = require('fs').readFileSync(path.join(__dirname, 'llm.js'), 'utf8');
+  check('8.3d the model profiles: by reference a small answer (8,000 tokens), rewriting 16,000; both 200 s, in plain mode',
+    /'books-auto-flow': \{ model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 8000, plain: true \}/.test(LLM_SRC) &&
+    /'books-auto-flow-text': \{ model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 16000, plain: true \}/.test(LLM_SRC));
+  var bad = AI.flowBlocks([{ id: 'b1', kind: 'heading', text: 'A' }, { id: 'b1', text: 'again' }, { id: 'x2', text: 'no' }, { id: 'b0', text: 'no' }, { id: 'b3', kind: 'poem', text: 'kept as body' }, { id: 'b4', text: '   ' }]);
+  var many = [];
+  for (var i = 1; i <= AI.MAX_FLOW_BLOCKS + 1; i++) many.push({ id: 'b' + i, text: 'w' });
+  check('8.3e the server checks the blocks: ids b1, b2… each once, a known kind (else body), no empty block; too many blocks or too much text is 413 "flow it in parts"; none is 400',
+    bad.blocks.map(function (b) { return b.id + ':' + b.kind; }).join() === 'b1:heading,b3:body' &&
+    AI.PROMPTS['auto-flow-data']({ blocks: many, pagesSchema: [] }).status === 413 && /in parts/.test(AI.PROMPTS['auto-flow-data']({ blocks: many, pagesSchema: [] }).error) &&
+    AI.PROMPTS['auto-flow-data']({ blocks: [{ id: 'b1', text: new Array(AI.MAX_FLOW_CHARS + 2).join('a') }], pagesSchema: [] }).status === 413 &&
+    AI.PROMPTS['auto-flow-data']({ blocks: [], pagesSchema: [] }).status === 400, bad);
+
+  /* 8.4 the server's clean */
+  var sb = [1, 2, 3, 4, 5, 6, 7].map(function (n) { return { id: 'b' + n, kind: 'body', words: 2, text: 'Block ' + n }; });
+  var sch = [{ pageId: 'p1', textFrames: [{ elementId: 't1' }, { elementId: 't2' }], imageFrames: [{ elementId: 'i1' }], infographicFrames: [] },
+    { pageId: 'p2', textFrames: [{ elementId: 't3' }], imageFrames: [{ elementId: 'i2' }], infographicFrames: [] }];
+  var cl = AI.CLEAN['auto-flow-data']({ titleBlockId: 'b1', subtitleBlockId: 'b99', summary: 'Placed.',
+    textUpdates: [{ pageId: 'p2', elementId: 't3', blockIds: ['b3', 'b4'] }, { pageId: 'p1', elementId: 't1', blockIds: ['b1'] },
+      { pageId: 'p1', elementId: 't2', blockIds: ['b3', 'b2', 'b2', 'b77', 'x', null] }, { pageId: 'p1', elementId: 'made-up', blockIds: ['b5'] },
+      { pageId: 'p1', elementId: 'i1', blockIds: ['b5'] }, { pageId: 'p1', elementId: 't1', blockIds: ['b6'] }, { pageId: 'p2', elementId: 't3', blockIds: ['b9'] }],
+    imageUpdates: [{ pageId: 'p1', elementId: 'i1', placeholderTitle: 'T', suggestedPhotoBrief: 'B', captionBlockId: 'b2' }, { pageId: 'p2', elementId: 'i2', placeholderTitle: 'T2', suggestedPhotoBrief: 'B2', captionBlockId: 'b5' }],
+    infographicUpdates: [], additionalPages: [{ label: 'More', blockIds: ['b4', 'b5', 'b7'] }, { label: 'Nothing new', blockIds: ['b1', 'b2'] }] },
+    { blocks: sb, preserveExactText: true, pagesSchema: sch });
+  var claims = [];
+  cl.textUpdates.forEach(function (u) { claims.push.apply(claims, u.blockIds); });
+  cl.imageUpdates.forEach(function (u) { if (u.captionBlockId) claims.push(u.captionBlockId); });
+  cl.additionalPages.forEach(function (p) { claims.push.apply(claims, p.blockIds); });
+  check('8.4 the server keeps only frames the request listed and blocks it sent, each block in ONE place: the first in reading order (page 1\'s frames before page 2\'s, whatever order the answer gave), a frame\'s blocks in the order of the text, two entries for one frame as one; a caption or new page whose blocks are taken is dropped',
+    cl.mode === 'blocks' && JSON.stringify(cl.textUpdates) === JSON.stringify([{ pageId: 'p1', elementId: 't1', blockIds: ['b1', 'b6'] }, { pageId: 'p1', elementId: 't2', blockIds: ['b2', 'b3'] }, { pageId: 'p2', elementId: 't3', blockIds: ['b4'] }]) &&
+    !('captionBlockId' in cl.imageUpdates[0]) && cl.imageUpdates[1].captionBlockId === 'b5' && JSON.stringify(cl.additionalPages.map(function (p) { return [p.label, p.blockIds]; })) === JSON.stringify([['More', ['b7']]]) &&
+    cl.titleBlockId === 'b1' && !('subtitleBlockId' in cl) && claims.length === new Set(claims).size && claims.length === 7, cl);
+  var none = AI.CLEAN['auto-flow-data']({ summary: 'x', textUpdates: [{ pageId: 'p1', elementId: 't1', blockIds: ['b99'] }], imageUpdates: [], infographicUpdates: [], additionalPages: [] },
+    { blocks: sb, preserveExactText: true, pagesSchema: sch });
+  check('8.4b an answer that places none of the blocks is a failed call, said as one (never an empty plan)', none.code === 'ai-empty' && none.retryable === true && /placed none of your text/.test(none.error), none);
+
+  /* 8.5–8.6 a stubbed answer through the server's clean and applyAutoFlowPlanToProject, on the QA's Legacy Monograph */
+  var MS = ['A Legacy in Colour', 'Foreword', paragraph(11, 90), paragraph(12, 70), 'Chapter One: The Founding Years', paragraph(13, 120), paragraph(14, 80),
+    'Above: the first workshop by the river, 1952.', '“We built things slowly, so they would last.”', 'Chapter Two: Growth', paragraph(15, 110), paragraph(16, 95),
+    'Chapter Three: Today', paragraph(17, 100), paragraph(18, 60), 'A note left out by the answer, which must come back as not placed.'].join('\n\n');
+  var fb = E.flowBlocksOf(MS);
+  var bookB = legacyBook(), phB = E.collectPlaceholderTexts(bookB, LEGACY_TEMPLATES), P = bookB.pages;
+  var id = function (k) { return fb[k - 1].id; };
+  var foreword = P[4], archive = P[8], essayB = P[7];
+  var stub = {
+    titleBlockId: id(1), summary: 'The foreword and the first chapter go into the book\'s pages; chapters two and three on new pages.',
+    textUpdates: [
+      { pageId: foreword.id, elementId: first(foreword, isText('heading')).id, blockIds: [id(2)] },
+      { pageId: foreword.id, elementId: first(foreword, isText('body')).id, blockIds: [id(3), id(4)] },
+      { pageId: essayB.id, elementId: first(essayB, isText('heading')).id, blockIds: [id(5)] },
+      { pageId: essayB.id, elementId: first(essayB, isText('body')).id, blockIds: [id(6), id(7)] },
+      { pageId: essayB.id, elementId: first(essayB, function (e) { return e.type === 'header' && /Era/.test(e.name); }).id, blockIds: [id(16)] },   // a running head: never
+      { pageId: 'made-up', elementId: 'made-up', blockIds: [id(16)] },
+    ],
+    imageUpdates: [{ pageId: archive.id, elementId: first(archive, function (e) { return e.type === 'image'; }).id, placeholderTitle: 'The first workshop', suggestedPhotoBrief: 'The workshop by the river in 1952', captionBlockId: id(8) },
+      { pageId: P[0].id, elementId: first(P[0], function (e) { return e.type === 'image'; }).id, placeholderTitle: 'Cover', suggestedPhotoBrief: 'The river at dawn' }],
+    infographicUpdates: [],
+    additionalPages: [{ label: 'Growth', blockIds: [id(10), id(11), id(12)] }, { label: 'Today', blockIds: [id(13), id(14), id(15)] }],
+  };
+  var reqB = { blocks: E.blocksForRequest(fb), preserveExactText: true, autoExtendPages: true, projectTitle: bookB.name, pagesSchema: E.schemaWithinBudget(E.extractLayoutSchemaForAutoFlow(bookB, { placeholders: phB })).pages };
+  var plan = AI.CLEAN['auto-flow-data'](stub, reqB);
+  var seqId = function () { var k = 0; return function (p) { return 'R' + p + '_' + (++k); }; };
+  var opts = { blocks: fb, imageMode: 'keep_photos', updateDocumentTitle: true, placeholders: phB, fit: fakeFit, newId: seqId() };
+  var res = E.planAutoFlow(bookB, plan, opts);
+  var applied = E.applyAutoFlowPlanToProject(bookB, plan, Object.assign({}, opts, { newId: seqId() }));
+  /* every paragraph of every frame and running head in the book */
+  var paras = [];
+  applied.pages.forEach(function (p) { p.elements.forEach(function (e) { if (e.type === 'text' || e.type === 'header') paras.push.apply(paras, String(e.text || '').split('\n\n')); }); });
+  var counts = fb.map(function (b) { return paras.filter(function (x) { return x === b.text; }).length; });
+  var notRef = [fb[0], fb[8], fb[15]];   // the title (the book's name, on no page), the quote, and the note left out
+  check('8.5 a stubbed answer end to end (the server\'s clean, then applyAutoFlowPlanToProject): every block placed is in the book exactly once and word for word; the running head named is never written; the book is named from the title block',
+    JSON.stringify(applied) === JSON.stringify(res.project) && fb.every(function (b, k) { return counts[k] === (notRef.indexOf(b) !== -1 ? 0 : 1); }) &&
+    first(applied.pages[7], function (e) { return e.type === 'header' && /Era/.test(e.name); }).text === first(essayB, function (e) { return e.type === 'header' && /Era/.test(e.name); }).text &&
+    applied.name === 'A Legacy in Colour' && first(applied.pages[8], isText('caption')).text === fb[7].text && res.captionsPlaced === 1, { counts: counts, name: applied.name });
+  var np = applied.contentSections.filter(function (x) { return /^Not placed by Auto-Flow/.test(x.title); })[0];
+  check('8.6 the words not placed are exactly the blocks not placed (the title block names the book but is on no page), kept in the manuscript as one section, with nothing counted as "differing here and there"',
+    res.wordsNotPlaced === notRef[0].words + notRef[1].words + notRef[2].words && res.notPlacedText === notRef.map(function (b) { return b.text; }).join('\n\n') && np && np.body === res.notPlacedText &&
+    res.smallDifferences === 0 && res.wordsGiven === fb.reduce(function (a, b) { return a + b.words; }, 0) && /words not placed, kept in the manuscript/.test(res.summary), { n: res.wordsNotPlaced, t: res.notPlacedText });
+  var at = E.insertionIndex(bookB.pages), newOnes = applied.pages.slice(at, at + res.pagesAdded);
+  var heads = newOnes.map(function (p) { return (first(p, isText('heading')) || {}).text; });
+  check('8.6b …new pages by blocks: the heading block opens its page in the heading frame, the body blocks fill the body frames; before the closing page and the back cover; a Content editor\'s flow is content only',
+    res.pagesAdded === 2 && heads[0] === 'Chapter Two: Growth' && heads[1] === 'Chapter Three: Today' && applied.pages[at + 2].label === 'The next chapter' && applied.pages[applied.pages.length - 1].role === 'back_cover' &&
+    rules.designChanges(bookB, E.planAutoFlow(bookB, plan, Object.assign({}, opts, { keepFrameNames: true, newId: seqId() })).project).length === 0, heads);
+
+  /* 8.7 a 12,000-word pass: the request and the answer stay small */
+  var big = [], words = 0, s0 = 100;
+  while (words < 13500) {
+    if (big.length % 9 === 0) big.push('Chapter ' + (big.length / 9 + 1));
+    var len = 40 + ((s0 * 37) % 181);
+    big.push(paragraph(s0++, len));
+    words += len;
+  }
+  var bigBlocks = E.flowBlocksOf(big.join('\n\n')), pass = E.blocksPass(bigBlocks);
+  var bigReq = { blocks: E.blocksForRequest(pass.blocks), preserveExactText: true, autoExtendPages: true, projectTitle: 'Legacy', pagesSchema: reqB.pagesSchema };
+  var bigJson = JSON.stringify(bigReq), chars = pass.blocks.reduce(function (a, b) { return a + b.text.length; }, 0);
+  var bigAsked = AI.PROMPTS['auto-flow-data'](bigReq);
+  /* a full answer for it: every text frame of the book a few blocks, the rest on new pages of 5 blocks, a 15-word brief for every photo */
+  var k = 0, ans = { titleBlockId: 'b1', summary: 'The text goes through the book in order and on new pages.', textUpdates: [], imageUpdates: [], infographicUpdates: [], additionalPages: [] };
+  reqB.pagesSchema.forEach(function (pg) {
+    pg.textFrames.forEach(function (f) { ans.textUpdates.push({ pageId: pg.pageId, elementId: f.elementId, blockIds: pass.blocks.slice(k, k + 2).map(function (b) { return b.id; }) }); k += 2; });
+    pg.imageFrames.forEach(function (f) { ans.imageUpdates.push({ pageId: pg.pageId, elementId: f.elementId, placeholderTitle: 'The dyers at the river', suggestedPhotoBrief: 'Dyers laying indigo cloth out on the river stones in the morning light, seen from above.' }); });
+  });
+  for (; k < pass.blocks.length; k += 5) ans.additionalPages.push({ label: 'Chapter page', blockIds: pass.blocks.slice(k, k + 5).map(function (b) { return b.id; }) });
+  var ansChars = JSON.stringify(ans).length, ansTokens = Math.ceil(ansChars / 3);
+  var MAX_AI_REQUEST = 30 * 1024 * 1024;
+  check('8.7 a pass of 12,000 words (ended with a whole paragraph): its request is well within the limits (the text under the 150,000 characters one Auto-Flow takes, the whole request under the 30 MB the server reads), and a full answer by reference is about ' + ansTokens + ' tokens, under the 8,000 the route allows',
+    pass.words <= 12000 && pass.words > 11000 && pass.rest.length > 0 && !pass.rest[0].cont && chars <= AI.MAX_FLOW_CHARS && bigJson.length < MAX_AI_REQUEST && bigJson.length < 400000 &&
+    !bigAsked.error && bigAsked.prompt.length < AI.MAX_FLOW_CHARS + AI.MAX_FLOW_SCHEMA_CHARS + 60000 && pass.blocks.length < AI.MAX_FLOW_BLOCKS && ansTokens < 8000,
+    { words: pass.words, blocks: pass.blocks.length, chars: chars, request: bigJson.length, prompt: bigAsked.prompt && bigAsked.prompt.length, answerChars: ansChars, answerTokens: ansTokens });
+  var small = E.blocksPass(E.flowBlocksOf(MS));
+  check('8.7b …a short text goes whole in one pass', small.rest.length === 0 && small.blocks.length === fb.length);
+
+  /* 8.8 a time-out said plainly, with what to do */
+  check('8.8 a time-out says plainly that nothing changed and to flow fewer words at a time (the editor and the server say the same)',
+    E.autoFlowErrorText({ status: 504, code: 'ai-timeout', message: 'This took too long and was stopped - nothing was changed. Try again.' }, 'x') === E.AUTO_FLOW_TIMEOUT_TEXT &&
+    E.autoFlowErrorText({ status: 504, code: '', message: 'Something went wrong on the server. Please try again.' }, 'x') === E.AUTO_FLOW_TIMEOUT_TEXT &&
+    /^ETB2B AI took too long to place this much text, and nothing in the book was changed\. Flow fewer words at a time/.test(E.AUTO_FLOW_TIMEOUT_TEXT) &&
+    E.autoFlowErrorText({ status: 502, code: 'ai-unavailable', message: 'ETB2B AI could not answer just now.' }, 'x') === 'ETB2B AI could not answer just now.' &&
+    AI.FLOW_TIMEOUT === E.AUTO_FLOW_TIMEOUT_TEXT);
+})();
+
+/* the server's own call (lib/books-ai.js run) with the model stood in for: the schema and route it asks with, a time-out */
+async function serverRunChecks() {
+  var llm = require('./llm'), real = llm.callJson, seen = [];
+  var BOOKS_AI = require('./books-ai');
+  var req = { blocks: [{ id: 'b1', kind: 'body', words: 2, text: 'Two words' }], preserveExactText: true, autoExtendPages: false, projectTitle: 'T',
+    pagesSchema: [{ pageId: 'p1', textFrames: [{ elementId: 't1' }], imageFrames: [], infographicFrames: [] }] };
+  try {
+    llm.callJson = function (prompt, schema, opts) { seen.push({ schema: schema, route: opts.route }); return Promise.resolve({ code: 'ai-timeout', error: 'This took too long and was stopped - nothing was changed. Try again.', status: 504, retryable: true, timeoutMs: 200000 }); };
+    var t = await BOOKS_AI.run('auto-flow-data', req, {});
+    llm.callJson = function (prompt, schema, opts) { seen.push({ schema: schema, route: opts.route }); return Promise.resolve({ parsed: { summary: 'ok', textUpdates: [{ pageId: 'p1', elementId: 't1', blockIds: ['b1', 'b1', 'b2'] }], imageUpdates: [], infographicUpdates: [], additionalPages: [] } }); };
+    var ok = await BOOKS_AI.run('auto-flow-data', req, {});
+    var tx = await BOOKS_AI.run('auto-flow-data', { rawData: 'Some words', preserveExactText: false, pagesSchema: [] }, {});
+    check('8.9 the server asks by reference with the block schema on books-auto-flow, and when ETB2B AI may rewrite with the words schema on books-auto-flow-text; a time-out comes back 504 saying to flow fewer words',
+      seen[0].schema === AI.FLOW_BY_REFERENCE_SCHEMA && seen[0].route === 'books-auto-flow' && t.status === 504 && t.json.error === AI.FLOW_TIMEOUT && t.json.code === 'ai-timeout' &&
+      ok.status === 200 && ok.json.mode === 'blocks' && JSON.stringify(ok.json.textUpdates) === JSON.stringify([{ pageId: 'p1', elementId: 't1', blockIds: ['b1'] }]) &&
+      seen[2].schema === AI.SCHEMAS['auto-flow-data'] && seen[2].route === 'books-auto-flow-text' && tx.status === 200 && !tx.json.mode, { seen: seen.map(function (x) { return x.route; }), t: t, ok: ok.json });
+  } finally { llm.callJson = real; }
+}
+
+/* ---------- 9 the pour only into the book's body (B1), the QA's steps on the Artist Monograph ---------- */
+(function pourBody() {
+  var book = makeBook(), ph = E.collectPlaceholderTexts(book, TEMPLATES), pages = book.pages;
+  var secs = [{ kind: 'heading', body: 'Kamala Iyer: Rivers of Colour' }, { kind: 'heading', body: 'Introduction' }];
+  for (var c = 1; c <= 6; c++) {
+    secs.push({ kind: 'heading', body: 'Chapter ' + c + ': A chapter of her life' });
+    for (var j = 0; j < 4; j++) secs.push({ kind: 'body', body: paragraph(c * 10 + j, 70 + j * 9) });
+    if (c % 2) secs.push({ kind: 'caption', body: 'Plate ' + c + ' — A painting of the river, ' + (1960 + c) + '.' });
+    else secs.push({ kind: 'subheading', body: 'Working method' });
+  }
+  secs.push({ kind: 'heading', body: 'Chapter 7: Late work' });
+  for (var j2 = 0; j2 < 3; j2++) secs.push({ kind: 'body', body: paragraph(90 + j2, 60) });
+  secs.push({ kind: 'body', body: paragraph(99, 60) });
+  book.contentSections = secs.map(function (x, i) { return { id: 'm' + i, title: x.kind === 'body' ? 'Section ' + (i + 1) : x.body, kind: x.kind, body: x.body, orderIndex: i }; });
+  var ids43 = book.contentSections.map(function (x) { return x.id; });
+  var body = pages.map(function (p, i) { return E.isBodyPage(pages, i); });
+  check('9.1 the Artist Monograph\'s body: pages 5–16; not the cover, copyright, title or contents page, nor "List of works" and the back cover; the pour\'s default start is the first body page (page 5), not page 2',
+    ids43.length === 43 && body.map(function (b, i) { return b ? i + 1 : 0; }).filter(Boolean).join() === '5,6,7,8,9,10,11,12,13,14,15,16' && body.indexOf(true) === 4, body);
+  var stop = E.planPour(book, { sectionIds: ids43, startPageId: pages[1].id, fit: fakeFit, placeholders: ph, addPagesFrom: null });
+  var lastPage = pages.filter(function (p) { return p.id === stop.lastExistingPageId; })[0] || pages[1];
+  var layouts = E.pageLayoutChoices(book, lastPage);
+  var needed = Array.from(new Set(stop.leftovers.map(function (l) { return E.groupOfSection(l.kind); })));
+  var chosen = E.suggestedLayout(book, layouts, needed);
+  check('9.2 the layout offered for the added pages is the plain text page ("A — Text page"), not "C — Section opener" (QA\'s default)', chosen === 'master:tpl_premium_artist_monograph_m_text' && needed.indexOf('caption') !== -1, { chosen: chosen, needed: needed });
+  var n = 0;
+  var plan = E.planPour(book, { sectionIds: ids43, startPageId: pages[1].id, fit: fakeFit, placeholders: ph, addPagesFrom: chosen, newId: function (p) { return 'Q' + p + '_' + (++n); } });
+  var out = plan.project;
+  var sameText = function (i) { var a = pages[i], b = out.pages.filter(function (p) { return p.id === a.id; })[0]; return b && a.elements.every(function (e, k) { return e.text === b.elements[k].text; }); };
+  check('9.3 QA\'s pour from page 2: the title page\'s Subtitle, the contents entries, "List of works" and the back cover\'s title, text, barcode note and publisher keep their words; the copyright page\'s colophon is never a frame for it',
+    [1, 2, 3, 16, 17].every(sameText) && plan.nonBodyPagesWritten.length === 0 && plan.sectionsPlaced > 30, { placed: plan.sectionsPlaced, kept: [1, 2, 3, 16, 17].map(sameText) });
+  var ids = out.pages.map(function (p) { return p.id; }), added = out.pages.filter(function (p) { return /^Qpg_/.test(p.id); });
+  check('9.4 …the pages it adds go before "List of works" and the back cover (QA: 10 pages after the back cover), in pairs, from the text page, with no sample words',
+    added.length > 0 && added.length % 2 === 0 && out.pages[out.pages.length - 1].id === pages[17].id && out.pages[out.pages.length - 2].id === pages[16].id &&
+    added.every(function (p) { return p.masterPageId === 'tpl_premium_artist_monograph_m_text' && p.role === 'two_column'; }) && ids.indexOf(added[0].id) <= 16, ids.slice(14).map(function (x) { return x.slice(-12); }));
+  var hdr = function (p) { var h = first(p, function (e) { return e.type === 'header'; }); return h && h.text; };
+  var before = out.pages[ids.indexOf(added[0].id) - 1];
+  check('9.5 …their running heads say what the page before them says, not the text page\'s sample; by the shared rules a Content editor may apply it',
+    added.every(function (p) { return hdr(p) === hdr(before) || !hdr(before); }) && rules.designChanges(book, plan.project).length === 0, { added: hdr(added[0]), before: hdr(before), why: rules.designChanges(book, plan.project) });
+})();
+
+/* ---------- 10 captions only beside their photo (B4) ---------- */
+(function captions() {
+  var book = legacyBook(), ph = E.collectPlaceholderTexts(book, LEGACY_TEMPLATES), P = book.pages;
+  var photo = function (p) { return first(p, function (e) { return e.type === 'image'; }); };
+  var plan = { summary: 's', textUpdates: [], infographicUpdates: [], additionalPages: [], imageUpdates: [
+    { pageId: P[0].id, elementId: photo(P[0]).id, placeholderTitle: 'Cover', suggestedPhotoBrief: 'b', caption: 'A caption for the cover photograph.' },
+    { pageId: P[3].id, elementId: photo(P[3]).id, placeholderTitle: 'Contents', suggestedPhotoBrief: 'b', caption: 'A caption for the contents photograph.' },
+    { pageId: P[11].id, elementId: photo(P[11]).id, placeholderTitle: 'Corridor', suggestedPhotoBrief: 'b', caption: 'The corridor of the new building, 1971.' },
+  ] };
+  var r = E.planAutoFlow(book, plan, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });
+  var kind = first(r.project.pages[0], function (e) { return e.name === 'Kind of book'; }), nums = first(r.project.pages[3], function (e) { return e.name === 'Contents page numbers'; });
+  check('10.1 QA: captions for the cover and contents photos no longer replace the cover\'s "Kind of book" or the contents page\'s page numbers; the corridor\'s goes into the caption frame below it',
+    kind.text === first(P[0], function (e) { return e.name === 'Kind of book'; }).text && nums.text === first(P[3], function (e) { return e.name === 'Contents page numbers'; }).text &&
+    first(r.project.pages[11], isText('caption')).text === 'The corridor of the new building, 1971.' && r.captionsPlaced === 1 && r.captionsNotPlaced === 2, { kind: kind.text, nums: nums.text });
+  var typed = legacyBook();
+  first(typed.pages[11], isText('caption')).text = 'A caption someone wrote.';
+  var r2 = E.planAutoFlow(typed, { summary: 's', textUpdates: [], infographicUpdates: [], additionalPages: [], imageUpdates: [plan.imageUpdates[2]] }, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });
+  var far = legacyBook(), cap = first(far.pages[11], isText('caption'));
+  cap.yMm = photo(far.pages[11]).yMm + photo(far.pages[11]).heightMm + 30;
+  var r3 = E.planAutoFlow(far, { summary: 's', textUpdates: [], infographicUpdates: [], additionalPages: [], imageUpdates: [plan.imageUpdates[2]] }, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });
+  var above = legacyBook(), capA = first(above.pages[11], isText('caption'));
+  capA.yMm = 10; capA.heightMm = 20;
+  var r4 = E.planAutoFlow(above, { summary: 's', textUpdates: [], infographicUpdates: [], additionalPages: [], imageUpdates: [plan.imageUpdates[2]] }, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });
+  check('10.2 …never a caption frame holding someone\'s words, one 30 mm away, or one above the photo: the caption is counted as not placed',
+    first(r2.project.pages[11], isText('caption')).text === 'A caption someone wrote.' && r2.captionsNotPlaced === 1 && r3.captionsNotPlaced === 1 && r4.captionsNotPlaced === 1 &&
+    first(r3.project.pages[11], isText('caption')).text === cap.text && first(r4.project.pages[11], isText('caption')).text === capA.text);
+})();
+
+/* ---------- 11 new pages from plain body pages, their running heads (B8) ---------- */
+(function newPages() {
+  var book = legacyBook(), ph = E.collectPlaceholderTexts(book, LEGACY_TEMPLATES);
+  var protos = E.bodyPagePrototypes(book);
+  check('11.1 the Legacy Monograph\'s new pages are copies of its essay pages only, never a chapter opener, the Foreword or the Milestones timeline (QA: 2 of 5 overflows were on such copies)',
+    protos.map(function (p) { return p.label; }).join() === 'Essay,Essay with photograph' && protos.every(function (p) { return ['chapter_opener', 'foreword', 'timeline', 'image_gallery'].indexOf(p.role) === -1; }), protos.map(function (p) { return p.label; }));
+  var r = E.planAutoFlow(book, { summary: 's', textUpdates: [], imageUpdates: [], infographicUpdates: [], additionalPages: [
+    { label: 'Six', heading: 'Chapter Six: Friends and Contemporaries', body: paragraph(61, 120) }, { label: 'Six more', heading: '', body: paragraph(62, 90) }] },
+    { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, fit: fakeFit, newId: ids });
+  var at = E.insertionIndex(book.pages), added = r.project.pages.slice(at, at + r.pagesAdded);
+  var era = function (p) { var e = first(p, function (x) { return x.type === 'header' && x.name === 'Era label'; }); return e && e.text; };
+  check('11.2 a new page\'s running heads say the chapter it is in (the page before it, "Chapter three: Today"), not the copied page\'s "Chapter one: The founding years"',
+    added.length === 2 && added.every(function (p) { return era(p) === 'Chapter three: Today'; }) && era(book.pages[7]) !== 'Chapter three: Today', added.map(era));
+  var MODAL = require('fs').readFileSync(path.join(APP, 'src', 'components', 'AiAutoFlowModal.tsx'), 'utf8');
+  check('11.3 the preview\'s line about photo frames on new pages reads right for one and for many', !/on them wait for photos/.test(MODAL) &&
+    /One photo frame on them is waiting for a photo \(it says which photo it needs\)\./.test(MODAL) && /photo frames on them are waiting for photos \(each says which photo it needs\)\./.test(MODAL));
+})();
+
+/* ---------- 13 Markdown list markers (B5), chart units (B6), the continue notice (B7), the modal's wiring ---------- */
+(function smallFixes() {
+  check('13.1 Markdown list markers ("- ", "* ", "+ ") at the start of a line are taken off; "•" and numbered lists in the text stay; a minus sign stays',
+    AI.plainWords('Materials\n- Ground pigments from the river\n* Indigo\n  + Lime\n• Kept bullet\n1. Kept number\n-5 degrees at dawn') === 'Materials\nGround pigments from the river\nIndigo\nLime\n• Kept bullet\n1. Kept number\n-5 degrees at dawn' &&
+    AI.CLEAN['auto-flow-data']({ textUpdates: [{ pageId: 'p', elementId: 'e', text: '- Ground pigments mixed by hand' }], imageUpdates: [], infographicUpdates: [], additionalPages: [] }, {}).textUpdates[0].text === 'Ground pigments mixed by hand');
+  var tsv = E.parseChartTable('Year\tExhibitions\tNote\n1982\t3\tLondon\n1986\t5\tBombay and Delhi\n1990\t2\t');
+  check('13.2 QA: under Year / Exhibitions / Note, "London" is a note, not the unit (it was drawn "3London")', tsv.header && tsv.items.length === 3 && tsv.items[0].value === 3 &&
+    tsv.items[0].unit === '' && tsv.items[0].description === 'London' && tsv.items[1].description === 'Bombay and Delhi', tsv);
+  var unitCol = E.parseChartTable('Region\tCapacity\tUnit\nWest\t12\tGW peak\nSouth\t9\tGW peak');
+  var bare = E.parseChartTable('Solar,74,%\nWind,26,%');
+  var mixed = E.parseChartTable('Solar,74,%\nWind,26,Coastal');
+  check('13.3 a column is a unit when its header says so ("Unit") or every cell is a short unit ("%", "kg", "₹ cr"); a column with one note in it is notes',
+    unitCol.items[0].unit === 'GW peak' && bare.items.every(function (it) { return it.unit === '%' && !it.description; }) &&
+    mixed.items[0].unit === '' && mixed.items[0].description === '%' && mixed.items[1].description === 'Coastal' &&
+    E.isUnitToken('₹ cr') && E.isUnitToken('km/h') && E.isUnitToken('kg') && E.isUnitToken('yrs') && !E.isUnitToken('London') && !E.isUnitToken('Bombay and Delhi'), { unitCol: unitCol.items, mixed: mixed.items });
+  var APPX = require('fs').readFileSync(path.join(APP, 'src', 'App.tsx'), 'utf8'), RIGHT = require('fs').readFileSync(path.join(APP, 'src', 'components', 'RightPropertiesPanel.tsx'), 'utf8');
+  var book = makeBook();
+  var p = book.pages[5], el = first(p, isText('body'));
+  el.text = new Array(301).join('word ').trim();
+  var split = function (e) { var r0 = fakeFit(e, e.text); return { fittingText: r0.fittingText, continuationText: r0.rest }; };
+  var cr = E.continueOnNextPage(book, p.id, el.id, { split: split, placeholders: E.collectPlaceholderTexts(book, TEMPLATES) });
+  check('13.4 "Continue on the next page": the editor goes to the page with the frame selected and says what happened in its own notice (which goes after 6 s); the panel only says why nothing was done',
+    /setSelectedElementIds\(r\.elementId \? \[r\.elementId\] : \[\]\);\n\s*setNotice\(\{ kind: 'info', text: r\.message \}\);/.test(APPX) && /if \(r && !r\.ok\) say\('warn', r\.message\);/.test(RIGHT) &&
+    /^The rest \(\d+ words\) now continues on page 7, in "/.test(cr.message), cr.message);
+  var MODAL = require('fs').readFileSync(path.join(APP, 'src', 'components', 'AiAutoFlowModal.tsx'), 'utf8');
+  check('13.5 the Auto-Flow box: "Keep my exact words" sends the blocks of one pass and keeps them for the preview; unticked, about 3,000 words of text; a time-out said plainly; a Word file\'s kinds kept',
+    /blocks: blocksForRequest\(blockPass\.blocks\),\n\s*preserveExactText: true,/.test(MODAL) && /setSent\(\{ mode: 'blocks', blocks: blockPass\.blocks, rest: textOfBlocks\(blockPass\.rest\) \}\);/.test(MODAL) &&
+    /\.\.\.\(sent\.mode === 'blocks' \? \{ blocks: sent\.blocks \} : \{ sourceText: sent\.text \}\),/.test(MODAL) && /firstPass\(rawData, TEXT_PASS_WORDS\)/.test(MODAL) &&
+    /setError\(autoFlowErrorText\(err, /.test(MODAL) && /kinds\.set\(kindKey\(sec\.body\), sec\.kind as BlockKind\)/.test(MODAL) && />Keep my exact words</.test(MODAL));
+  /* a PDF set with first-line indents, as pdf.js gives it (x and y, an empty end-of-line item before each line) */
+  function ipg(lines) {
+    var out = [];
+    lines.forEach(function (l) { out.push({ str: '', y: l[0], x: l[1], height: 0, hasEOL: true }); out.push({ str: l[2], y: l[0], x: l[1], height: 10, hasEOL: false }); });
+    return out;
+  }
+  var FULL = 'a line of the paragraph set full across the measure.';
+  var ind = E.pdfItemsToText([
+    ipg([[760, 64, 'The first paragraph opens with an indent and goes'], [746, 50, 'on across two more lines that are both full lines and'], [732, 50, FULL]]),
+    ipg([[760, 50, 'This sentence goes on from the page before, at the margin.'], [746, 64, 'A new paragraph opens with its indent here and it'], [732, 50, 'ends on this line, a full line set across the measure.']]),
+    ipg([[760, 50, 'A Heading Alone'], [730, 64, 'And the paragraph after it, indented, carries on'], [716, 50, 'to its end.']]),
+  ]);
+  check('13.7 a PDF set with first-line indents: a page that opens at the margin goes on with the paragraph before, even after a full stop at a full line; an indented line opens a paragraph; a short line standing alone at the top of a page is not joined',
+    ind === 'The first paragraph opens with an indent and goes on across two more lines that are both full lines and ' + FULL + ' This sentence goes on from the page before, at the margin.\n\n' +
+    'A new paragraph opens with its indent here and it ends on this line, a full line set across the measure.\n\nA Heading Alone\n\nAnd the paragraph after it, indented, carries on to its end.', ind);
+  var small = MODAL.match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g) || [];
+  check('13.6 the Auto-Flow and Pour boxes\' words are 11 px or more', small.length === 0 && !(require('fs').readFileSync(path.join(APP, 'src', 'components', 'PourManuscriptModal.tsx'), 'utf8').match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g)), small);
+})();
+
+/* ---------- 12 a PDF read with the real PDF.js (B2) ---------- */
+async function realPdfChecks() {
+  var fs = require('fs'), os = require('os');
+  var tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'books-dataflow-pdf-'));
+  var quiet = { log: console.log, warn: console.warn };
+  try {
+    var winR = {};
+    require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'pdf-reader.js'), 'utf8'), { window: winR, Promise: Promise, Object: Object, Error: Error, Uint8Array: Uint8Array });
+    fs.copyFileSync(path.join(ROOT, winR.RevampPdf.LIB.slice(1)), path.join(tmp, 'pdf.mjs'));
+    fs.copyFileSync(path.join(ROOT, winR.RevampPdf.WORKER.slice(1)), path.join(tmp, 'pdf.worker.mjs'));
+    console.log = console.warn = function () {};
+    var lib = await import(require('url').pathToFileURL(path.join(tmp, 'pdf.mjs')).href);
+    lib.GlobalWorkerOptions.workerSrc = require('url').pathToFileURL(path.join(tmp, 'pdf.worker.mjs')).href;
+    var PDFLib = require(path.join(APP, 'node_modules', 'pdf-lib'));
+    var doc = await PDFLib.PDFDocument.create(), font = await doc.embedFont(PDFLib.StandardFonts.TimesRoman);
+    /* 14 paragraphs, set like a book: 10.5 pt on 14 pt, a first-line indent, a space and no indent after a section break
+       (before paragraphs 1, 6 and 11); a running head and a page number on every page */
+    var PARAS = [];
+    for (var i = 0; i < 14; i++) PARAS.push(paragraph(200 + i, 45 + (i * 17) % 40));
+    var SIZE = 10.5, LEAD = 14, LEFT = 50, WIDTH = 310, TOP = 540, FOOT = 70, page = null, y = 0, pageNo = 0, crossings = [];
+    function newPage() {
+      page = doc.addPage([420, 595]); pageNo += 1; y = TOP;
+      page.drawText('RIVERS OF COLOUR', { x: 160, y: 565, size: 8, font: font });
+      page.drawText(String(pageNo), { x: 207, y: 35, size: 8, font: font });
+    }
+    newPage();
+    PARAS.forEach(function (p, k) {
+      var flush = k === 0 || k === 5 || k === 10;
+      if (flush && k > 0) y -= LEAD;   // the space of a section break
+      var words = p.split(' '), line = '', firstLine = true, lastPut = '';
+      function put(text) {
+        if (y < FOOT) { if (!firstLine) crossings.push(lastPut); newPage(); }
+        lastPut = text;
+        page.drawText(text, { x: LEFT + (firstLine && !flush ? 14 : 0), y: y, size: SIZE, font: font });
+        y -= LEAD; firstLine = false;
+      }
+      words.forEach(function (w) {
+        var tryLine = line ? line + ' ' + w : w, room = WIDTH - (firstLine && !flush ? 14 : 0);
+        if (font.widthOfTextAtSize(tryLine, SIZE) > room && line) { put(line); line = w; } else line = tryLine;
+      });
+      if (line) put(line);
+    });
+    var bytes = await doc.save();
+    var pdf = await lib.getDocument({ data: new Uint8Array(bytes), disableFontFace: true, isEvalSupported: false }).promise;
+    var pages = [], empties = 0;
+    for (var n = 1; n <= pdf.numPages; n++) {
+      var c = await (await pdf.getPage(n)).getTextContent();
+      empties += c.items.filter(function (it) { return it.str === '' && it.hasEOL; }).length;
+      pages.push(c.items.map(function (it) { return { str: it.str || '', y: it.transform ? it.transform[5] : null, x: it.transform ? it.transform[4] : null, height: it.height || 0, hasEOL: !!it.hasEOL }; }));
+    }
+    await pdf.destroy();
+    console.log = quiet.log; console.warn = quiet.warn;
+    var text = E.pdfItemsToText(pages), got = text.split('\n\n');
+    var secs = API.splitManuscript(text, 'QA Manuscript.pdf');
+    check('12.1 a 3-page PDF of 14 paragraphs read with the real PDF.js (which puts an empty end-of-line item between every two lines): 14 paragraphs, word for word, a paragraph over each page break whole (QA: 65 sections)',
+      pdf.numPages === 3 && empties > 40 && crossings.length === 2 && got.length === 14 && got.every(function (g, k) { return g === PARAS[k]; }),
+      { pages: pdf.numPages, empties: empties, crossings: crossings, paras: got.length, first: got.map(function (g) { return g.slice(0, 30); }) });
+    check('12.2 …no line taken for a heading, the running head and the page numbers left out', secs.length === 14 && secs.every(function (x) { return x.kind === 'body'; }) &&
+      text.indexOf('RIVERS OF COLOUR') === -1 && !/(^|\n)\d+(\n|$)/.test(text), secs.map(function (x) { return x.kind; }));
+    var noX = pages.map(function (pg) { return pg.map(function (it) { return { str: it.str, y: it.y, height: it.height, hasEOL: it.hasEOL }; }); });
+    var gapsOnly = E.pdfItemsToText(noX).split('\n\n');
+    check('12.3 …and without the items\' x (an older reader), the empty items still never cut a paragraph: only the section breaks\' space does (3 parts)', gapsOnly.length === 3, gapsOnly.length);
+  } catch (err) {
+    console.log = quiet.log; console.warn = quiet.warn;
+    check('12 the real PDF.js checks ran', false, String(err && err.stack || err));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+(async function laterChecks() {
+  try { await serverRunChecks(); } catch (err) { check('8.9 the server checks ran', false, String(err && err.stack || err)); }
+  try { await realPdfChecks(); } catch (err) { check('12 the real PDF.js checks ran', false, String(err && err.stack || err)); }
+  done();
+})();
+
+var pending = 2;
 function done() {
   if (--pending) return;
   process.stdout.write('books-dataflow: ' + passed + ' passed, ' + failed + ' failed\n');

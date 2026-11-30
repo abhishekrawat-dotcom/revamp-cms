@@ -415,8 +415,12 @@ export async function generateAiInfographic(payload: {
   };
 }
 
+/** Auto-Flow's plan. By reference ("Keep my exact words": `blocks` sent, autoFlowEngine.blocksForRequest) the answer
+    names blocks by id and the editor puts their words in (planAutoFlow with the same blocks); otherwise `rawData` is
+    sent and the answer carries the words. */
 export async function requestAiAutoFlowPlan(payload: {
-  rawData: string;
+  blocks?: ReturnType<typeof import('../engines/autoFlowEngine').blocksForRequest>;
+  rawData?: string;
   preserveExactText: boolean;
   autoExtendPages: boolean;
   projectTitle: string;
@@ -424,14 +428,26 @@ export async function requestAiAutoFlowPlan(payload: {
 }): Promise<import('../engines/autoFlowEngine').AutoFlowPlan> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data: any = await apiSend('POST', '/ai/auto-flow-data', payload);
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  if (data.mode === 'blocks') {
+    return {
+      titleBlockId: data.titleBlockId ? String(data.titleBlockId) : undefined,
+      subtitleBlockId: data.subtitleBlockId ? String(data.subtitleBlockId) : undefined,
+      summary: String(data.summary || ''),
+      textUpdates: list(data.textUpdates),
+      imageUpdates: list(data.imageUpdates),
+      infographicUpdates: list(data.infographicUpdates),
+      additionalPages: list(data.additionalPages),
+    };
+  }
   return {
     documentTitle: String(data.documentTitle || payload.projectTitle),
     documentSubtitle: data.documentSubtitle ? String(data.documentSubtitle) : undefined,
     summary: String(data.summary || 'Content mapped across layout frames.'),
-    textUpdates: Array.isArray(data.textUpdates) ? data.textUpdates : [],
-    imageUpdates: Array.isArray(data.imageUpdates) ? data.imageUpdates : [],
-    infographicUpdates: Array.isArray(data.infographicUpdates) ? data.infographicUpdates : [],
-    additionalPages: Array.isArray(data.additionalPages) ? data.additionalPages : [],
+    textUpdates: list(data.textUpdates),
+    imageUpdates: list(data.imageUpdates),
+    infographicUpdates: list(data.infographicUpdates),
+    additionalPages: list(data.additionalPages),
   };
 }
 

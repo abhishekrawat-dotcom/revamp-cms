@@ -921,10 +921,11 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
   };
 
   /* both roles, one change: the words that do not fit go on into an empty text frame of the same kind on the next page,
-     or onto a new page laid out like this one (two in a book of facing pages, so later pages keep their side) */
+     or onto a new page laid out like this one (two in a book of facing pages, so later pages keep their side). Done, the
+     editor goes to that page and says so in its notice; here only why nothing was done */
   const continueOnNextPage = () => {
     const r = onContinueOverflowToNextPage(activePage.id, el.id);
-    if (r) say(r.ok ? 'ok' : 'warn', r.message);
+    if (r && !r.ok) say('warn', r.message);
   };
 
   const fixBtn = 'py-1 px-2 text-left text-[11px] bg-[#3B2522] hover:bg-[#4B2E2A] text-[#F5E6E3] rounded cursor-pointer';
