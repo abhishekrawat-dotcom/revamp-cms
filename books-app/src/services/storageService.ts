@@ -13,6 +13,7 @@ import type {
   UserFontCollection,
 } from '../types/bookstudio';
 import { apiGet, apiSend, apiUpload, pdfText } from './api';
+import { normalisePrefs, type LibrarySavedTemplate, type TemplatePrefs } from '../engines/templateLibrary';
 
 /** the revision of each book as this tab last loaded or saved it */
 const REVS = new Map<string, number>();
@@ -199,13 +200,36 @@ export async function saveProjectVersion(version: ProjectVersion): Promise<Proje
   return data.version;
 }
 
-export async function loadCustomTemplates(): Promise<CustomSavedTemplate[]> {
-  const data = await apiGet<{ templates: CustomSavedTemplate[] }>('/templates');
+/** The team's saved templates, newest first, each with who kept it and who changed it last. */
+export async function loadCustomTemplates(): Promise<LibrarySavedTemplate[]> {
+  const data = await apiGet<{ templates: LibrarySavedTemplate[] }>('/templates');
   return Array.isArray(data.templates) ? data.templates : [];
 }
 
-export async function saveCustomTemplate(template: CustomSavedTemplate): Promise<void> {
-  await apiSend('PUT', '/template', { template });
+/** Keeps a template (a Designer's: the server refuses anyone else); the answer is the template as kept, with who and when. */
+export async function saveCustomTemplate(template: CustomSavedTemplate): Promise<LibrarySavedTemplate> {
+  const data = await apiSend<{ template?: LibrarySavedTemplate }>('PUT', '/template', { template });
+  return data && data.template && data.template.id === template.id ? { ...template, ...data.template } : template;
+}
+
+/** Deletes a saved template for the whole team (a Designer's only). */
+export async function deleteCustomTemplate(templateId: string): Promise<void> {
+  await apiSend('DELETE', '/template?id=' + encodeURIComponent(templateId));
+}
+
+/** This person's favourite templates and the last 8 they used (GET /prefs, each person's own). */
+export async function loadTemplatePrefs(): Promise<TemplatePrefs> {
+  return normalisePrefs(await apiGet('/prefs'));
+}
+
+/** Replaces this person's favourites; the answer is what the server now holds. */
+export async function saveTemplateFavourites(favourites: string[]): Promise<TemplatePrefs> {
+  return normalisePrefs(await apiSend('PUT', '/prefs', { favourites }));
+}
+
+/** A template was just used: it goes first in this person's Recently used (the server keeps 8). */
+export async function recordTemplateUse(templateId: string): Promise<TemplatePrefs> {
+  return normalisePrefs(await apiSend('PUT', '/prefs', { used: templateId }));
 }
 
 export async function loadFontCollections(): Promise<UserFontCollection[]> {

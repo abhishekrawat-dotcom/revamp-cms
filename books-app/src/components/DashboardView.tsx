@@ -21,6 +21,11 @@ import type { BookSummary } from '../types/bookstudio';
 import { formatMeasurement } from '../engines/dimensionEngine';
 import { BUILTIN_BOOK_TEMPLATES } from '../data/bookTemplates';
 import { PREMIUM_BOOK_TEMPLATES } from '../data/premiumTemplates';
+import { groupByCategory } from '../engines/templateLibrary';
+
+/* the premium templates by the library's four groups, in the brief's order: "5 Luxury & Premium Editorial" … */
+const PREMIUM_GROUPS = groupByCategory(PREMIUM_BOOK_TEMPLATES);
+const BASIC_COUNT = BUILTIN_BOOK_TEMPLATES.length - PREMIUM_BOOK_TEMPLATES.length;
 import { mountAccountMenu, type SignedInUser } from '../services/api';
 
 interface DashboardViewProps {
@@ -148,9 +153,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <main className="flex-1 max-w-7xl w-full mx-auto px-6 py-8 space-y-10">
         {/* Creation Pathways: a Designer's (a Content editor is told so in one line) */}
         {role !== null && !canDesign && (
-          <section className="p-4 bg-[#18181B] border border-white/[0.08] rounded-md flex items-center gap-3">
+          <section className="p-4 bg-[#18181B] border border-white/[0.08] rounded-md flex flex-wrap items-center gap-3">
             <Lock className="w-4 h-4 text-[#C6A26B] shrink-0" />
             <p className="text-sm text-[#D7D4CC]">Only Designers can start a new book.</p>
+            <button
+              onClick={onOpenBookTemplates}
+              className="ml-auto px-3 py-1.5 text-xs text-[#E6CFA5] bg-[#26231D] hover:bg-[#322D24] border border-[#C6A26B]/30 rounded flex items-center gap-1.5 cursor-pointer"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-[#C6A26B]" />
+              <span>Look through the templates</span>
+            </button>
           </section>
         )}
         {role !== null && canDesign && (
@@ -199,13 +211,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Unlimited Books & Reports
                 </div>
                 <p className="text-xs text-[#98958D] leading-relaxed">
-                  {PREMIUM_BOOK_TEMPLATES.length} premium editorial books, each with its own layouts and master pages, and{' '}
-                  {BUILTIN_BOOK_TEMPLATES.length - PREMIUM_BOOK_TEMPLATES.length} curated Book & Executive Report templates, plus
-                  infinite procedural variations and on-demand AI publication generation.
+                  {PREMIUM_BOOK_TEMPLATES.length} premium templates, each with its own layouts and master pages:
+                </p>
+                <ul className="text-xs text-[#B8B5AD] leading-relaxed" aria-label="Premium templates by group">
+                  {PREMIUM_GROUPS.map((g) => (
+                    <li key={g.category}>
+                      <span className="font-mono-tabular text-[#E6CFA5]">{g.items.length}</span> {g.category}
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-[#98958D] leading-relaxed">
+                  Plus your team's saved templates, {BASIC_COUNT} basic layouts and AI-made designs.
                 </p>
               </div>
               <div className="text-[11px] text-[#D7D4CC] group-hover:text-white">
-                Explore Unlimited Templates →
+                Open the template library →
               </div>
             </button>
 

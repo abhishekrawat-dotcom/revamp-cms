@@ -3,25 +3,26 @@ import {
   BarChart3,
   BookmarkPlus,
   BookOpen,
-  ChevronLeft,
+  ChevronDown,
   ChevronRight,
+  Clock,
   FileSpreadsheet,
   Heart,
   Infinity as InfinityIcon,
   Layers,
   Loader2,
+  Lock,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
+  Star,
   X,
 } from 'lucide-react';
 import type {
-  BookElement,
   BookPage,
   BookProject,
   BookTemplate,
-  BookTemplateCategory,
   CustomSavedTemplate,
   InfographicCategory,
   InfographicData,
@@ -29,14 +30,35 @@ import type {
 } from '../types/bookstudio';
 import { BUILTIN_BOOK_TEMPLATES } from '../data/bookTemplates';
 import { BUILTIN_INFOGRAPHIC_TEMPLATES } from '../data/infographicTemplates';
-import {
-  PREMIUM_BOOK_TEMPLATES,
-  PREMIUM_CATEGORY,
-  PREMIUM_TEMPLATE_DETAILS,
-  isPremiumTemplateId,
-} from '../data/premiumTemplates';
+import { PREMIUM_BOOK_TEMPLATES, PREMIUM_TEMPLATE_DETAILS, isPremiumTemplateId } from '../data/premiumTemplates';
 import { loadGoogleFont } from '../engines/fontEngine';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
+import {
+  BASIC_LAYOUTS_LINE,
+  LIBRARY_GROUPS,
+  MY_TEMPLATES_CATEGORY,
+  NO_FILTERS,
+  PAGE_COUNT_FILTERS,
+  categoryChoices,
+  entryOfSaved,
+  entryOfTemplate,
+  filterEntries,
+  filtersActive,
+  groupByCategory,
+  orderByRecent,
+  orientationOf,
+  previewSpreads,
+  savedPreview,
+  savedTemplateUse,
+  shapeOptions,
+  sizeLabel,
+  topTags,
+  type LibraryEntry,
+  type LibraryFilters,
+  type LibrarySavedTemplate,
+  type PageCountFilter,
+  type ShapeFilter,
+} from '../engines/templateLibrary';
 import {
   generateUnlimitedInfographicBatch,
   generateUnlimitedPublicationBatch,
@@ -46,31 +68,58 @@ import {
   generateAiInfographic,
   generateAiPublicationTemplate,
 } from '../services/aiService';
+import { PagePreview, TemplateShowcase } from './PagePreview';
+import { TemplatePreview, type TemplatePreviewAction, type TemplatePreviewProps } from './TemplatePreview';
+import { MyTemplatesSection, savedByLine } from './MyTemplatesSection';
+
+export { PagePreview, TemplateShowcase } from './PagePreview';
+
+/* The template library (Books Phase 5, the owner's brief, 30 Nov 2026). The books tab shows:
+     1. Recently used: the last 8 templates this person used (each person's own, on the server).
+     2. The 20 premium templates in the brief's four groups, in its order, each with a Premium mark, its cover and two
+        spreads, page count, size and shape, master pages, typefaces and a line on what it is.
+     3. My Templates: the team's saved books, spreads and pages (engines/templateLibrary.ts, MyTemplatesSection).
+     4. Basic layouts: the 32 older templates, collapsed, said plainly to be one layout in different colours and fonts.
+   Search (name, tags, description), filters (category, shape and size, page count), tag chips and favourites (a star,
+   each person's own) narrow all of them. "Preview" opens every page or spread (TemplatePreview) with "Use this
+   template". A Content editor may look through all of it; only a Designer uses, inserts, saves or changes templates
+   (the server refuses the rest: PUT/DELETE template are a Designer's). The infographics and AI tabs are a Designer's. */
+
+type LibraryTab = 'books' | 'infographics' | 'my_templates' | 'ai';
 
 interface TemplateLibraryModalProps {
-  initialTab?: 'books' | 'infographics' | 'my_templates' | 'ai';
+  initialTab?: LibraryTab;
   currentProject?: BookProject | null;
-  customTemplates: CustomSavedTemplate[];
+  /** a real book is open (not the studio's hidden sample): saved pages can go into it */
+  bookOpen: boolean;
+  /** the page open on the canvas (1-based): inserted pages go in after it */
+  currentPageNumber: number;
+  /** false for a Content editor: the library is read-only */
+  canDesign: boolean;
+  customTemplates: LibrarySavedTemplate[];
+  /** this person's starred templates and the last 8 they used (GET /api/books/prefs) */
+  favourites: string[];
+  recent: string[];
+  onToggleFavourite: (id: string) => void;
   onClose: () => void;
   onCreateBookFromTemplate: (templateId: string) => void;
   onCreateBookFromTemplateObject: (tpl: BookTemplate) => void;
-  onInsertBookPageLayout?: (page: BookPage) => void;
+  /** the pages shown in a library template's preview go in after the current page */
+  onInsertTemplatePages?: (pages: BookPage[], from: { widthMm: number; heightMm: number; templateId: string }) => void;
   onInsertInfographic: (template: InfographicTemplate) => void;
+  /** a saved frame or infographic onto the page */
   onInsertCustomTemplate?: (tpl: CustomSavedTemplate) => void;
+  /** a saved page or spread, after the current page */
+  onInsertSavedPages?: (tpl: LibrarySavedTemplate) => void;
+  /** a new book from a saved book */
+  onUseSavedBook?: (tpl: LibrarySavedTemplate) => void;
+  onRenameSavedTemplate?: (tpl: LibrarySavedTemplate, title: string) => Promise<void>;
+  onChangeSavedCategory?: (tpl: LibrarySavedTemplate, category: string) => Promise<void>;
+  onDuplicateSavedTemplate?: (tpl: LibrarySavedTemplate) => Promise<void>;
+  onDeleteSavedTemplate?: (tpl: LibrarySavedTemplate) => Promise<void>;
   onSaveCustomBookTemplate?: (tpl: BookTemplate) => void;
   onSaveCustomInfographicData?: (data: InfographicData) => void;
 }
-
-const BOOK_CATEGORIES: Array<'All' | BookTemplateCategory> = [
-  'All',
-  PREMIUM_CATEGORY,
-  'Reports & Research',
-  'Consulting & ESG',
-  'Luxury & Premium Editorial',
-  'Architecture & Interior Design',
-  'Corporate & Institutional',
-  'Art, Culture & Heritage',
-];
 
 const INFOGRAPHIC_CATEGORIES: Array<'All' | InfographicCategory> = [
   'All',
@@ -111,235 +160,66 @@ const INFOGRAPHIC_VARIANT_CHOICES = [
   { value: 'world_map_data', label: 'Global World Data Map' },
 ];
 
-/* ---------- page previews ---------- */
+const READ_ONLY_LINE = 'Only Designers can use or change templates.';
 
-const PT_TO_MM = 25.4 / 72;
+/* a library template's pages are built once, when its preview opens */
+type PreviewState = { from: 'library'; tpl: BookTemplate; pages: BookPage[] } | { from: 'saved'; t: LibrarySavedTemplate };
 
-/** an infographic's SVG, sized to fill its frame */
-function fittedInfographicSvg(el: BookElement): string {
-  if (!el.infographic) return '';
-  return renderInfographicToSvgString(el.infographic, Math.round(el.widthMm * 3.2), Math.round(el.heightMm * 3.2)).replace(
-    /^<svg([^>]*?) width="[\d.]+" height="[\d.]+"/,
-    '<svg$1 width="100%" height="100%" preserveAspectRatio="xMidYMid meet"'
-  );
+function fontsOf(tpl: BookTemplate): string[] {
+  const t = tpl.designSystem.typography;
+  return Array.from(new Set([t.displayFont, t.headingFont, t.bodyFont, t.captionFont, t.quoteFont, t.numericalFont].filter(Boolean)));
 }
 
-function PreviewElement({ el, pxPerMm, pageNumber }: { el: BookElement; pxPerMm: number; pageNumber: number }) {
-  const box: React.CSSProperties = {
-    position: 'absolute',
-    left: el.xMm * pxPerMm,
-    top: el.yMm * pxPerMm,
-    width: el.widthMm * pxPerMm,
-    height: el.heightMm * pxPerMm,
-    opacity: el.opacity ?? 1,
-    transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
-    overflow: 'hidden',
-  };
-  if (el.type === 'image') {
-    const im = el.image;
-    if (!im?.src) {
-      /* an empty frame: the tint behind it shows, as it prints; its name only when the page is large enough to read */
-      return (
-        <div style={{ ...box, outline: '1px dashed rgba(0,0,0,0.18)', outlineOffset: -1 }}>
-          {pxPerMm >= 1.2 && (
-            <div className="w-full h-full flex items-center justify-center px-2 text-center text-[11px] leading-snug text-black/45">
-              {el.name}
-            </div>
-          )}
-        </div>
-      );
-    }
-    const filter = [
-      im.brightness !== undefined && im.brightness !== 100 ? `brightness(${im.brightness}%)` : '',
-      im.contrast !== undefined && im.contrast !== 100 ? `contrast(${im.contrast}%)` : '',
-      im.grayscale ? `grayscale(${im.grayscale}%)` : '',
-      im.sepia ? `sepia(${im.sepia}%)` : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
-    return (
-      <div style={{ ...box, borderRadius: (im.borderRadiusMm || 0) * pxPerMm }}>
-        <img
-          src={im.src}
-          alt={im.alt || el.name}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          draggable={false}
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: im.fit || 'cover',
-            objectPosition: `${im.focalX ?? 50}% ${im.focalY ?? 50}%`,
-            transform: `scale(${im.zoom || 1})`,
-            filter: filter || undefined,
-          }}
-        />
-      </div>
-    );
-  }
-  if ((el.type === 'shape' || el.type === 'line' || el.type === 'decorative') && el.shape) {
-    const sh = el.shape;
-    if (el.type === 'line' || sh.shapeKind === 'rule') {
-      return (
-        <div style={{ ...box, display: 'flex', alignItems: 'center' }}>
-          <div
-            style={{
-              width: '100%',
-              borderTopWidth: Math.max(0.5, (sh.strokeWidthMm || 0.4) * pxPerMm),
-              borderTopStyle: sh.dashStyle || 'solid',
-              borderTopColor: sh.stroke || '#C6A26B',
-            }}
-          />
-        </div>
-      );
-    }
-    return (
-      <div
-        style={{
-          ...box,
-          backgroundColor: sh.fill || 'transparent',
-          borderWidth: sh.strokeWidthMm > 0 ? sh.strokeWidthMm * pxPerMm : 0,
-          borderStyle: sh.dashStyle || 'solid',
-          borderColor: sh.stroke || 'transparent',
-          borderRadius: sh.shapeKind === 'ellipse' ? '9999px' : (sh.cornerRadiusMm || 0) * pxPerMm,
-        }}
-      />
-    );
-  }
-  if (el.type === 'infographic' && el.infographic) {
-    return <div style={box} dangerouslySetInnerHTML={{ __html: fittedInfographicSvg(el) }} />;
-  }
-  if (el.textStyle && (el.type === 'text' || el.type === 'header' || el.type === 'footer' || el.type === 'pageNumber' || el.type === 'logo')) {
-    const ts = el.textStyle;
-    return (
-      <div
-        style={{
-          ...box,
-          display: 'flex',
-          flexDirection: 'column',
-          padding: (ts.insetMm || 0) * pxPerMm,
-          justifyContent: ts.verticalAlign === 'middle' ? 'center' : ts.verticalAlign === 'bottom' ? 'flex-end' : 'flex-start',
-        }}
-      >
-        <div
-          style={{
-            fontFamily: `"${ts.fontFamily}", serif`,
-            fontSize: ts.fontSizePt * PT_TO_MM * pxPerMm,
-            fontWeight: ts.fontWeight,
-            fontStyle: ts.fontStyle || 'normal',
-            color: ts.color,
-            lineHeight: ts.lineHeight,
-            letterSpacing: `${ts.letterSpacingEm}em`,
-            textAlign: ts.textAlign,
-            textTransform: ts.textTransform || 'none',
-            columnCount: ts.columns || 1,
-            columnGap: (ts.columnGapMm || 5) * pxPerMm,
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {el.type === 'pageNumber'
-            ? (el.text || '{{page}}').replace('{{page}}', String(pageNumber).padStart(2, '0'))
-            : el.text || ''}
-        </div>
-      </div>
-    );
-  }
-  return null;
+function fontsOfPages(pages: BookPage[]): string[] {
+  const out = new Set<string>();
+  pages.forEach((p) => p.elements.forEach((el) => el.textStyle?.fontFamily && out.add(el.textStyle.fontFamily)));
+  return [...out];
 }
 
-/** one page drawn as the editor's preview draws it: photos with their crop, text with its styles, live charts */
-export const PagePreview = React.memo(function PagePreview({
-  page,
-  widthMm,
-  heightMm,
-  pxPerMm,
-  pageNumber,
-}: {
-  page: BookPage;
-  widthMm: number;
-  heightMm: number;
-  pxPerMm: number;
-  pageNumber: number;
-}) {
-  return (
-    <div
-      style={{
-        position: 'relative',
-        width: widthMm * pxPerMm,
-        height: heightMm * pxPerMm,
-        backgroundColor: page.backgroundColor,
-        overflow: 'hidden',
-        flexShrink: 0,
-      }}
-    >
-      {[...page.elements]
-        .filter((e) => !e.hidden)
-        .sort((a, b) => a.zIndex - b.zIndex)
-        .map((el) => (
-          <PreviewElement key={el.id} el={el} pxPerMm={pxPerMm} pageNumber={pageNumber} />
-        ))}
-    </div>
-  );
-});
-
-/** the cover and a few spreads of a template, side by side, scaled to fit the given box */
-export function TemplateShowcase({
-  template,
-  pages,
-  showcase,
-  maxHeightPx,
-  maxWidthPx,
-}: {
-  template: BookTemplate;
-  pages: BookPage[];
-  showcase: number[][];
-  maxHeightPx: number;
-  maxWidthPx: number;
-}) {
-  const { widthMm: W, heightMm: H } = template.dimensions;
-  const groups = showcase.map((g) => g.filter((i) => pages[i]));
-  const gapPx = 12;
-  const totalMm = groups.reduce((s, g) => s + g.length * W, 0);
-  const pxPerMm = Math.min(maxHeightPx / H, (maxWidthPx - gapPx * Math.max(0, groups.length - 1)) / Math.max(1, totalMm));
-  return (
-    <div className="flex items-end" style={{ gap: gapPx }}>
-      {groups.map((g) => (
-        <div key={g.join('-')} className="flex shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
-          {g.map((i) => (
-            <PagePreview key={pages[i].id} page={pages[i]} widthMm={W} heightMm={H} pxPerMm={pxPerMm} pageNumber={i + 1} />
-          ))}
-        </div>
-      ))}
-    </div>
-  );
+function andWords(words: string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
 export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
   initialTab = 'books',
   currentProject,
+  bookOpen,
+  currentPageNumber,
+  canDesign,
   customTemplates,
+  favourites,
+  recent,
+  onToggleFavourite,
   onClose,
   onCreateBookFromTemplate,
   onCreateBookFromTemplateObject,
-  onInsertBookPageLayout,
+  onInsertTemplatePages,
   onInsertInfographic,
   onInsertCustomTemplate,
+  onInsertSavedPages,
+  onUseSavedBook,
+  onRenameSavedTemplate,
+  onChangeSavedCategory,
+  onDuplicateSavedTemplate,
+  onDeleteSavedTemplate,
   onSaveCustomBookTemplate,
   onSaveCustomInfographicData,
 }) => {
-  const [tab, setTab] = useState<'books' | 'infographics' | 'my_templates' | 'ai'>(initialTab);
+  /* a Content editor looks through the books and My Templates; the infographics and AI tabs add to the design */
+  const [tab, setTab] = useState<LibraryTab>(canDesign || initialTab === 'my_templates' ? initialTab : 'books');
   const [search, setSearch] = useState('');
-  const [docKindFilter, setDocKindFilter] = useState<'all' | 'book' | 'report'>('all');
-  const [bookCat, setBookCat] = useState<'All' | BookTemplateCategory>('All');
-  const [infoCat, setInfoCat] = useState<'All' | InfographicCategory>('All');
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('bs_fav_templates') || '[]');
-    } catch {
-      return [];
-    }
-  });
+  const [category, setCategory] = useState<string>('All');
+  const [shape, setShape] = useState<ShapeFilter>('all');
+  const [pageFilter, setPageFilter] = useState<PageCountFilter>('any');
+  const [tagChips, setTagChips] = useState<string[]>([]);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [showBasic, setShowBasic] = useState(false);
+  const [infoCat, setInfoCat] = useState<'All' | InfographicCategory>('All');
+  const [preview, setPreview] = useState<PreviewState | null>(null);
+
+  /* favourites are each person's own, kept on the server; the infographics tab uses the same list */
+  const favorites = favourites;
+  const toggleFav = onToggleFavourite;
 
   // Endless Procedural Generator Pools (Unlimited Books, Reports & Infographics)
   const [pubBatchCount, setPubBatchCount] = useState(1);
@@ -361,20 +241,10 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
     return all;
   }, [infBatchCount]);
 
-  const allPublicationTemplates = useMemo(
-    () => [...BUILTIN_BOOK_TEMPLATES, ...generatedPublications],
-    [generatedPublications]
-  );
-
   const allInfographicTemplates = useMemo(
     () => [...BUILTIN_INFOGRAPHIC_TEMPLATES, ...generatedInfographics],
     [generatedInfographics]
   );
-
-  // Interactive Multi-Page Book/Report Preview State
-  const [previewBook, setPreviewBook] = useState<BookTemplate | null>(null);
-  const [previewPages, setPreviewPages] = useState<BookPage[]>([]);
-  const [previewPageIdx, setPreviewPageIdx] = useState(0);
 
   // AI Unlimited Generator & Recommender State
   const [aiMode, setAiMode] = useState<'publication' | 'infographic' | 'recommend'>('publication');
@@ -415,42 +285,96 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
     infographicRecommendations: Array<{ templateId: string; reason: string }>;
   } | null>(null);
 
-  const toggleFav = (id: string) => {
-    setFavorites((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
-      try {
-        localStorage.setItem('bs_fav_templates', JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
+  /* ---------- what the books tab lists ---------- */
 
-  const filteredAllBooks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allPublicationTemplates.filter((t) => {
-      const kind = t.documentKind || 'book';
-      if (docKindFilter !== 'all' && kind !== docKindFilter) return false;
-      if (bookCat !== 'All' && t.category !== bookCat) return false;
-      if (onlyFavorites && !favorites.includes(t.id)) return false;
-      if (!q) return true;
-      return (
-        t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.category.toLowerCase().includes(q) ||
-        t.tags.some((tg) => tg.toLowerCase().includes(q))
-      );
-    });
-  }, [allPublicationTemplates, docKindFilter, search, bookCat, onlyFavorites, favorites]);
-
-  /* the Premium Editorial books get their own section, first; the grid holds the rest */
-  const filteredPremium = useMemo(() => filteredAllBooks.filter((t) => isPremiumTemplateId(t.id)), [filteredAllBooks]);
-  const filteredBooks = useMemo(() => filteredAllBooks.filter((t) => !isPremiumTemplateId(t.id)), [filteredAllBooks]);
+  /* each premium template's pages, built once: the cards' showcases and the full preview draw them */
   const premiumPages = useMemo(
     () => Object.fromEntries(PREMIUM_BOOK_TEMPLATES.map((t) => [t.id, t.buildPages()])) as Record<string, BookPage[]>,
     []
   );
+  const premiumEntries = useMemo(
+    () =>
+      PREMIUM_BOOK_TEMPLATES.map((t) =>
+        entryOfTemplate(t, 'premium', PREMIUM_TEMPLATE_DETAILS[t.id]?.pageCount ?? premiumPages[t.id]?.length ?? 0, PREMIUM_TEMPLATE_DETAILS[t.id]?.tagline || '')
+      ),
+    [premiumPages]
+  );
+  const basicTemplates = useMemo(() => BUILTIN_BOOK_TEMPLATES.filter((t) => !isPremiumTemplateId(t.id)), []);
+  const basicAndGenerated = useMemo(() => [...basicTemplates, ...generatedPublications], [basicTemplates, generatedPublications]);
+  const basicEntries = useMemo(
+    () => basicAndGenerated.map((t) => entryOfTemplate(t, 'basic', t.buildPages().length)),
+    [basicAndGenerated]
+  );
+  /* My Templates here: the saved books, spreads and pages (a saved frame or infographic is on the My Templates tab) */
+  const savedPairs = useMemo(
+    () =>
+      customTemplates
+        .map((t) => ({ t, e: entryOfSaved(t) }))
+        .filter((x): x is { t: LibrarySavedTemplate; e: LibraryEntry } => !!x.e),
+    [customTemplates]
+  );
+  const savedFrames = useMemo(
+    () => customTemplates.filter((t) => t.templateKind === 'component' || t.templateKind === 'infographic'),
+    [customTemplates]
+  );
+  const templateById = useMemo(() => {
+    const m = new Map<string, BookTemplate>();
+    [...BUILTIN_BOOK_TEMPLATES, ...generatedPublications].forEach((t) => m.set(t.id, t));
+    return m;
+  }, [generatedPublications]);
+  const savedById = useMemo(() => new Map(savedPairs.map((x) => [x.t.id, x.t])), [savedPairs]);
+
+  const filters: LibraryFilters = useMemo(
+    () => ({ search, category, shape, pages: pageFilter, tags: tagChips, onlyFavourites: onlyFavorites }),
+    [search, category, shape, pageFilter, tagChips, onlyFavorites]
+  );
+  const narrowed = filtersActive(filters);
+
+  const premiumShown = useMemo(() => {
+    const ids = new Set(filterEntries(premiumEntries, filters, favourites).map((e) => e.id));
+    return PREMIUM_BOOK_TEMPLATES.filter((t) => ids.has(t.id));
+  }, [premiumEntries, filters, favourites]);
+  const premiumGroups = useMemo(() => groupByCategory(premiumShown), [premiumShown]);
+  const savedShown = useMemo(() => {
+    const ids = new Set(filterEntries(savedPairs.map((x) => x.e), filters, favourites).map((e) => e.id));
+    return savedPairs.filter((x) => ids.has(x.t.id)).map((x) => x.t);
+  }, [savedPairs, filters, favourites]);
+  const basicShown = useMemo(() => {
+    const ids = new Set(filterEntries(basicEntries, filters, favourites).map((e) => e.id));
+    return basicAndGenerated.filter((t) => ids.has(t.id));
+  }, [basicEntries, basicAndGenerated, filters, favourites]);
+
+  const categoryOptions = useMemo(() => {
+    const out: string[] = ['All', ...LIBRARY_GROUPS, MY_TEMPLATES_CATEGORY];
+    [...savedPairs.map((x) => x.e.category), ...basicEntries.map((e) => e.category)].forEach((c) => {
+      if (c && !out.includes(c)) out.push(c);
+    });
+    return out;
+  }, [savedPairs, basicEntries]);
+  const shapeChoices = useMemo(() => shapeOptions([...premiumEntries, ...savedPairs.map((x) => x.e)]), [premiumEntries, savedPairs]);
+  const tagChoices = useMemo(() => topTags([...premiumEntries, ...savedPairs.map((x) => x.e)], 16), [premiumEntries, savedPairs]);
+  const saveCategories = useMemo(() => categoryChoices(customTemplates), [customTemplates]);
+
+  /* the last 8 this person used, newest first (one no longer in the library is left out) */
+  const recentItems = useMemo(() => {
+    const items: Array<{ id: string; tpl?: BookTemplate; saved?: LibrarySavedTemplate }> = [];
+    recent.forEach((id) => {
+      const tpl = templateById.get(id);
+      const saved = savedById.get(id);
+      if (tpl) items.push({ id, tpl });
+      else if (saved) items.push({ id, saved });
+    });
+    return orderByRecent(items, recent);
+  }, [recent, templateById, savedById]);
+
+  const clearFilters = () => {
+    setSearch(NO_FILTERS.search);
+    setCategory(NO_FILTERS.category);
+    setShape(NO_FILTERS.shape);
+    setPageFilter(NO_FILTERS.pages);
+    setTagChips([]);
+    setOnlyFavorites(false);
+  };
 
   /* the fonts the previews are set in, loaded as the editor loads them */
   useEffect(() => {
@@ -474,18 +398,11 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
     });
   }, [allInfographicTemplates, search, infoCat, onlyFavorites, favorites]);
 
-  const openBookPreview = (tpl: BookTemplate) => {
-    setPreviewBook(tpl);
-    setPreviewPages(tpl.buildPages());
-    setPreviewPageIdx(0);
-    setTab('books');
-    const t = tpl.designSystem.typography;
-    new Set([t.displayFont, t.headingFont, t.bodyFont, t.captionFont, t.quoteFont, t.numericalFont]).forEach(
-      (f) => void loadGoogleFont(f)
-    );
-  };
+  const openBookPreview = (tpl: BookTemplate) => setPreview({ from: 'library', tpl, pages: premiumPages[tpl.id] || tpl.buildPages() });
+  const openSavedPreview = (t: LibrarySavedTemplate) => setPreview({ from: 'saved', t });
 
   const handleUsePublicationTemplate = (tpl: BookTemplate) => {
+    if (!canDesign) return;
     const isBuiltin = BUILTIN_BOOK_TEMPLATES.some((b) => b.id === tpl.id);
     if (isBuiltin) {
       onCreateBookFromTemplate(tpl.id);
@@ -493,6 +410,90 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
       onCreateBookFromTemplateObject(tpl);
     }
   };
+
+  const insertAfter = bookOpen ? `after page ${currentPageNumber}` : null;
+  const notOpenReason = 'Open a book first: the pages go in after the page you are on.';
+
+  /* ---------- the full preview ---------- */
+
+  const previewProps = ((): TemplatePreviewProps | null => {
+    if (!preview) return null;
+    if (preview.from === 'library') {
+      const tpl = preview.tpl;
+      const pages = preview.pages;
+      const d = PREMIUM_TEMPLATE_DETAILS[tpl.id];
+      const premium = isPremiumTemplateId(tpl.id);
+      const builtin = BUILTIN_BOOK_TEMPLATES.some((b) => b.id === tpl.id);
+      const { widthMm: W, heightMm: H } = tpl.dimensions;
+      const secondary: TemplatePreviewAction[] = [];
+      if (canDesign && onInsertTemplatePages) {
+        secondary.push({
+          label: insertAfter ? `Insert the pages shown ${insertAfter}` : 'Insert the pages shown',
+          disabledReason: insertAfter ? undefined : notOpenReason,
+          onClick: (shown) => onInsertTemplatePages(shown.map((i) => pages[i]), { widthMm: W, heightMm: H, templateId: tpl.id }),
+        });
+      }
+      if (canDesign && !builtin && onSaveCustomBookTemplate) {
+        secondary.push({ label: 'Save to My Templates', onClick: () => onSaveCustomBookTemplate(tpl) });
+      }
+      return {
+        title: tpl.name,
+        premium,
+        details: [
+          String(tpl.category),
+          `${pages.length} pages`,
+          `${sizeLabel(W, H)}, ${orientationOf(W, H)}`,
+          d ? `${d.masterCount} master pages` : '',
+          `Set in ${andWords(fontsOf(tpl))}`,
+        ],
+        note: d ? d.signature : tpl.description,
+        pages,
+        widthMm: W,
+        heightMm: H,
+        spreads: previewSpreads(pages.length, 'book'),
+        fonts: fontsOf(tpl),
+        isFavourite: favourites.includes(tpl.id),
+        onToggleFavourite: () => onToggleFavourite(tpl.id),
+        primary: canDesign ? { label: 'Use this template', onClick: () => handleUsePublicationTemplate(tpl) } : null,
+        secondary,
+        readOnlyNote: canDesign ? undefined : 'Only Designers can start a book from a template',
+        onClose: () => setPreview(null),
+      };
+    }
+    const t = preview.t;
+    const view = savedPreview(t);
+    if (!view) return null;
+    const use = savedTemplateUse(t);
+    const kind = use === 'pages' ? (t.templateKind === 'spread' ? 'spread' : 'page') : 'book';
+    return {
+      title: t.title,
+      details: [
+        t.category || MY_TEMPLATES_CATEGORY,
+        kind === 'book' ? `A book of ${view.pages.length} pages` : kind === 'spread' ? 'A spread' : 'A page',
+        `${sizeLabel(view.widthMm, view.heightMm)}, ${orientationOf(view.widthMm, view.heightMm)}`,
+        savedByLine(t),
+      ],
+      note: t.description,
+      pages: view.pages,
+      widthMm: view.widthMm,
+      heightMm: view.heightMm,
+      spreads: previewSpreads(view.pages.length, kind),
+      fonts: fontsOfPages(view.pages),
+      isFavourite: favourites.includes(t.id),
+      onToggleFavourite: () => onToggleFavourite(t.id),
+      primary: !canDesign
+        ? null
+        : use === 'pages'
+          ? {
+              label: insertAfter ? `Insert ${insertAfter}` : 'Insert',
+              disabledReason: insertAfter ? undefined : notOpenReason,
+              onClick: () => onInsertSavedPages && onInsertSavedPages(t),
+            }
+          : { label: 'Use this template', onClick: () => onUseSavedBook && onUseSavedBook(t) },
+      readOnlyNote: canDesign ? undefined : READ_ONLY_LINE,
+      onClose: () => setPreview(null),
+    };
+  })();
 
   const handleRunAiPublication = async () => {
     setAiPubLoading(true);
@@ -565,50 +566,151 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
     }
   };
 
+  const tabs = (
+    [
+      ['books', BookOpen, 'Books & Reports', true],
+      ['infographics', BarChart3, `Infographics (${allInfographicTemplates.length}+)`, canDesign],
+      ['ai', Sparkles, 'AI generator', canDesign],
+      ['my_templates', Layers, `My Templates (${customTemplates.length})`, true],
+    ] as const
+  ).filter((t) => t[3]);
+
+  /* ---------- a premium card ---------- */
+  const premiumCard = (tpl: BookTemplate) => {
+    const d = PREMIUM_TEMPLATE_DETAILS[tpl.id];
+    const isFav = favourites.includes(tpl.id);
+    const W = tpl.dimensions.widthMm;
+    const H = tpl.dimensions.heightMm;
+    return (
+      <div
+        key={tpl.id}
+        className="bg-[#141417] border border-[#C6A26B]/30 hover:border-[#C6A26B]/70 rounded-md overflow-hidden flex flex-col lg:flex-row"
+      >
+        <div className="lg:w-80 shrink-0 p-4 flex flex-col justify-between gap-3 border-b lg:border-b-0 lg:border-r border-white/[0.06]">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="px-1.5 py-0.5 rounded-sm border border-[#C6A26B]/60 text-[11px] font-medium text-[#E6CFA5]">
+                Premium
+              </span>
+              <button
+                onClick={() => onToggleFavourite(tpl.id)}
+                aria-pressed={isFav}
+                aria-label={isFav ? `Remove ${tpl.name} from your favourites` : `Add ${tpl.name} to your favourites`}
+                className="ml-auto p-1 rounded text-[#98958D] hover:text-[#C6A26B] cursor-pointer"
+              >
+                <Star className="w-3.5 h-3.5" fill={isFav ? '#C6A26B' : 'none'} color={isFav ? '#C6A26B' : 'currentColor'} />
+              </button>
+            </div>
+            <div className="text-sm font-semibold text-[#F4F1EA]">{tpl.name}</div>
+            <p className="text-[11px] text-[#B8B5AD] leading-relaxed">{d?.tagline || tpl.description}</p>
+            {d?.tagline && <p className="text-[11px] text-[#98958D] leading-relaxed line-clamp-3">{tpl.description}</p>}
+            <p className="text-[11px] text-[#98958D] font-mono-tabular">
+              {d?.pageCount ?? ''} pages, {tpl.dimensions.widthMm} × {tpl.dimensions.heightMm} mm, {orientationOf(W, H)}
+              {d ? `, ${d.masterCount} master pages` : ''}
+            </p>
+            {d && <p className="text-[11px] text-[#98958D]">Set in {andWords(d.fonts)}</p>}
+            {tpl.tags.filter((t) => t !== 'premium').length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {tpl.tags
+                  .filter((t) => t !== 'premium')
+                  .slice(0, 5)
+                  .map((t) => (
+                    <span key={t} className="px-1.5 py-0.5 text-[11px] bg-[#1F1F24] text-[#A19E95] rounded">
+                      {t}
+                    </span>
+                  ))}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => openBookPreview(tpl)}
+              className="flex-1 py-1.5 text-[11px] bg-[#232329] hover:bg-[#2F2F37] text-[#ECEAE4] rounded cursor-pointer"
+            >
+              Preview
+            </button>
+            {canDesign && (
+              <button
+                onClick={() => handleUsePublicationTemplate(tpl)}
+                className="flex-1 py-1.5 text-[11px] bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] font-medium rounded cursor-pointer"
+              >
+                Use this template
+              </button>
+            )}
+          </div>
+        </div>
+        <button
+          onClick={() => openBookPreview(tpl)}
+          aria-label={`Preview the pages of ${tpl.name}`}
+          className="flex-1 min-w-0 p-4 bg-[#0E0E10] overflow-x-auto flex items-center cursor-pointer"
+        >
+          <TemplateShowcase
+            template={tpl}
+            pages={premiumPages[tpl.id] || []}
+            showcase={d?.showcase || [[0]]}
+            maxHeightPx={150}
+            maxWidthPx={720}
+          />
+        </button>
+      </div>
+    );
+  };
+
+  const savedSection = (list: LibrarySavedTemplate[], emptyText: string) => (
+    <MyTemplatesSection
+      templates={list}
+      canDesign={canDesign}
+      categories={saveCategories}
+      favourites={favourites}
+      onToggleFavourite={onToggleFavourite}
+      insertAfter={insertAfter}
+      bookSize={bookOpen && currentProject ? { widthMm: currentProject.dimensions.widthMm, heightMm: currentProject.dimensions.heightMm } : null}
+      onPreview={openSavedPreview}
+      onInsert={(t) => onInsertSavedPages && onInsertSavedPages(t)}
+      onUse={(t) => onUseSavedBook && onUseSavedBook(t)}
+      onRename={(t, title) => (onRenameSavedTemplate ? onRenameSavedTemplate(t, title) : Promise.resolve())}
+      onChangeCategory={(t, c) => (onChangeSavedCategory ? onChangeSavedCategory(t, c) : Promise.resolve())}
+      onDuplicate={(t) => (onDuplicateSavedTemplate ? onDuplicateSavedTemplate(t) : Promise.resolve())}
+      onDelete={(t) => (onDeleteSavedTemplate ? onDeleteSavedTemplate(t) : Promise.resolve())}
+      emptyText={emptyText}
+    />
+  );
+
+  const nothingShown = narrowed && premiumShown.length === 0 && savedShown.length === 0 && basicShown.length === 0;
+
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
       <div className="w-full max-w-6xl h-[89vh] bg-[#18181B] border border-white/[0.1] rounded-lg flex flex-col overflow-hidden shadow-2xl">
         {/* Top Header */}
         <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-lg font-medium text-[#F4F1EA]">
-              Unlimited Books, Reports & Vector Infographics Studio
-            </h2>
+            <h2 className="font-display text-lg font-medium text-[#F4F1EA]">Template Library</h2>
             <p className="text-[11px] text-[#98958D]">
-              {allPublicationTemplates.length}+ Books & Reports Loaded (Infinite Variations) ·{' '}
-              {allInfographicTemplates.length}+ Live Editable Vector Infographics · On-Demand AI Architect
+              {PREMIUM_BOOK_TEMPLATES.length} premium templates in {groupByCategory(PREMIUM_BOOK_TEMPLATES).length} groups ·{' '}
+              {savedPairs.length} saved by your team · {basicTemplates.length} basic layouts
+              {canDesign ? ` · ${allInfographicTemplates.length}+ infographics` : ''}
             </p>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 text-[#98958D] hover:text-white rounded cursor-pointer"
-          >
+          <button onClick={onClose} aria-label="Close the template library" className="p-1.5 text-[#98958D] hover:text-white rounded cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tab & Search Bar */}
         <div className="px-6 py-2.5 border-b border-white/[0.08] bg-[#141417] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 flex-wrap">
-            {(
-              [
-                ['books', BookOpen, `Books & Reports (${allPublicationTemplates.length}+)`],
-                ['infographics', BarChart3, `Infographics (${allInfographicTemplates.length}+)`],
-                ['ai', Sparkles, 'AI Unlimited Generator'],
-                ['my_templates', Layers, `My Templates (${customTemplates.length})`],
-              ] as const
-            ).map(([id, Icon, label]) => (
+          <div className="flex items-center gap-1 flex-wrap" role="tablist">
+            {tabs.map(([id, Icon, label]) => (
               <button
                 key={id}
+                role="tab"
+                aria-selected={tab === id}
                 onClick={() => {
                   setTab(id);
-                  setPreviewBook(null);
+                  setPreview(null);
                 }}
                 className={`px-3 py-1.5 text-xs rounded flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                  tab === id
-                    ? 'bg-[#28282F] text-[#ECEAE4] font-medium'
-                    : 'text-[#98958D] hover:text-[#ECEAE4]'
+                  tab === id ? 'bg-[#28282F] text-[#ECEAE4] font-medium' : 'text-[#98958D] hover:text-[#ECEAE4]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 text-[#C6A26B]" />
@@ -621,23 +723,23 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setOnlyFavorites((v) => !v)}
+                aria-pressed={onlyFavorites}
                 className={`px-2.5 py-1.5 text-xs rounded border flex items-center gap-1 cursor-pointer ${
-                  onlyFavorites
-                    ? 'bg-[#2A2620] border-[#C6A26B] text-[#E6CFA5]'
-                    : 'border-white/[0.08] text-[#98958D] hover:text-white'
+                  onlyFavorites ? 'bg-[#2A2620] border-[#C6A26B] text-[#E6CFA5]' : 'border-white/[0.08] text-[#98958D] hover:text-white'
                 }`}
               >
-                <Heart className="w-3 h-3" />
-                <span>Favourites</span>
+                <Star className="w-3 h-3" fill={onlyFavorites ? '#C6A26B' : 'none'} />
+                <span>Favourites{favourites.length ? ` (${favourites.length})` : ''}</span>
               </button>
-              <div className="relative w-56">
+              <div className="relative w-64">
                 <Search className="w-3.5 h-3.5 text-[#7F7C75] absolute left-2.5 top-2" />
                 <input
-                  type="text"
+                  type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search books, reports, charts..."
-                  className="w-full bg-[#121214] border border-white/[0.08] rounded pl-8 pr-3 py-1 text-xs text-[#ECEAE4] placeholder-[#73706A] focus:outline-none focus:border-[#C6A26B]/60"
+                  aria-label="Search templates by name, tag or description"
+                  placeholder={tab === 'infographics' ? 'Search infographics…' : 'Search by name, tag or description…'}
+                  className="w-full bg-[#121214] border border-white/[0.08] rounded pl-8 pr-3 py-1 text-xs text-[#ECEAE4] placeholder-[#8F8C84] focus:outline-none focus:border-[#C6A26B]/60"
                 />
               </div>
             </div>
@@ -646,346 +748,286 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
 
         {/* Main Content Area */}
         <div className="flex-1 overflow-y-auto p-6">
-          {/* BOOKS & REPORTS TAB */}
-          {tab === 'books' && !previewBook && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1 bg-[#121214] border border-white/[0.08] rounded p-0.5 text-xs">
-                  {(
-                    [
-                      ['all', 'All Publications'],
-                      ['book', 'Books & Monographs'],
-                      ['report', 'Executive & Research Reports'],
-                    ] as const
-                  ).map(([kind, label]) => (
-                    <button
-                      key={kind}
-                      onClick={() => setDocKindFilter(kind)}
-                      className={`px-2.5 py-1 rounded cursor-pointer whitespace-nowrap ${
-                        docKindFilter === kind
-                          ? 'bg-[#C6A26B] text-[#121214] font-medium'
-                          : 'text-[#A19E95] hover:text-white'
-                      }`}
+          {/* BOOKS & REPORTS TAB: recently used, the premium groups, My Templates, basic layouts */}
+          {tab === 'books' && (
+            <div className="space-y-6">
+              {!canDesign && (
+                <p className="px-3 py-2 bg-[#1B1A17] border border-[#C6A26B]/30 rounded text-xs text-[#E6CFA5] flex items-center gap-2">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>You can look through every template and preview it. Only Designers can start a book from one, or add its pages to a book.</span>
+                </p>
+              )}
+
+              {/* filters */}
+              <div className="space-y-2.5" aria-label="Filters">
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#98958D]">Category</span>
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1.5 text-xs text-[#ECEAE4]"
                     >
-                      {label}
+                      {categoryOptions.map((c) => (
+                        <option key={c} value={c}>
+                          {c === 'All' ? 'All categories' : c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#98958D]">Shape and size</span>
+                    <select
+                      value={shape}
+                      onChange={(e) => setShape(e.target.value as ShapeFilter)}
+                      className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1.5 text-xs text-[#ECEAE4]"
+                    >
+                      {shapeChoices.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[#98958D]">Pages</span>
+                    <select
+                      value={pageFilter}
+                      onChange={(e) => setPageFilter(e.target.value as PageCountFilter)}
+                      className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1.5 text-xs text-[#ECEAE4]"
+                    >
+                      {PAGE_COUNT_FILTERS.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {narrowed && (
+                    <button onClick={clearFilters} className="px-2.5 py-1.5 text-xs text-[#C6A26B] hover:text-[#E6CFA5] rounded cursor-pointer">
+                      Clear filters
                     </button>
-                  ))}
+                  )}
+                  {canDesign && (
+                    <button
+                      onClick={() => setTab('ai')}
+                      className="ml-auto px-3 py-1.5 text-xs bg-[#26231D] hover:bg-[#332E24] border border-[#C6A26B]/40 text-[#E6CFA5] rounded flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[#C6A26B]" />
+                      <span>Make a book design with AI</span>
+                    </button>
+                  )}
                 </div>
-
-                <button
-                  onClick={() => setTab('ai')}
-                  className="px-3 py-1.5 text-xs bg-[#26231D] hover:bg-[#332E24] border border-[#C6A26B]/40 text-[#E6CFA5] rounded flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#C6A26B]" />
-                  <span>Generate Custom Book / Report with AI</span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {BOOK_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    onClick={() => setBookCat(cat)}
-                    className={`px-3 py-1 text-xs rounded cursor-pointer ${
-                      bookCat === cat
-                        ? 'bg-[#2C2C34] text-[#F4F1EA] border border-[#C6A26B]/50 font-medium'
-                        : 'bg-[#1F1F24] text-[#A19E95] hover:text-white'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              {filteredPremium.length > 0 && (
-                <section aria-label="Premium Editorial templates" className="space-y-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="text-sm font-semibold text-[#F4F1EA]">Premium Editorial</h3>
-                    <p className="text-[11px] text-[#98958D]">
-                      Complete books, each with its own page size, grid, typefaces and master pages
-                    </p>
-                  </div>
-                  <div className="space-y-3">
-                    {filteredPremium.map((tpl) => {
-                      const d = PREMIUM_TEMPLATE_DETAILS[tpl.id];
-                      const isFav = favorites.includes(tpl.id);
+                {tagChoices.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Tags">
+                    {tagChoices.map((t) => {
+                      const on = tagChips.includes(t);
                       return (
-                        <div
-                          key={tpl.id}
-                          className="bg-[#141417] border border-[#C6A26B]/30 hover:border-[#C6A26B]/70 rounded-md overflow-hidden flex flex-col lg:flex-row"
+                        <button
+                          key={t}
+                          onClick={() => setTagChips((list) => (on ? list.filter((x) => x !== t) : [...list, t]))}
+                          aria-pressed={on}
+                          className={`px-2.5 py-1 text-[11px] rounded-full cursor-pointer ${
+                            on ? 'bg-[#C6A26B] text-[#121214] font-medium' : 'bg-[#1F1F24] text-[#A19E95] hover:text-white'
+                          }`}
                         >
-                          <div className="lg:w-72 shrink-0 p-4 flex flex-col justify-between gap-3 border-b lg:border-b-0 lg:border-r border-white/[0.06]">
-                            <div className="space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <span className="px-1.5 py-0.5 rounded-sm border border-[#C6A26B]/60 text-[11px] font-medium text-[#E6CFA5]">
-                                  Premium
-                                </span>
-                                <button
-                                  onClick={() => toggleFav(tpl.id)}
-                                  aria-label={isFav ? 'Remove from favourites' : 'Add to favourites'}
-                                  className="ml-auto p-1 rounded text-[#98958D] hover:text-[#C6A26B] cursor-pointer"
-                                >
-                                  <Heart className="w-3.5 h-3.5" fill={isFav ? '#C6A26B' : 'none'} color={isFav ? '#C6A26B' : 'currentColor'} />
-                                </button>
-                              </div>
-                              <div className="text-sm font-semibold text-[#F4F1EA]">{tpl.name}</div>
-                              <p className="text-[11px] text-[#B8B5AD] leading-relaxed">{d?.tagline || tpl.description}</p>
-                              <p className="text-[11px] text-[#98958D] font-mono-tabular">
-                                {d?.pageCount ?? ''} pages, {tpl.dimensions.widthMm} × {tpl.dimensions.heightMm} mm
-                                {d ? `, ${d.masterCount} master pages` : ''}
-                              </p>
-                              {d && <p className="text-[11px] text-[#98958D]">Set in {d.fonts.join(' and ')}</p>}
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                onClick={() => openBookPreview(tpl)}
-                                className="flex-1 py-1.5 text-[11px] bg-[#232329] hover:bg-[#2F2F37] text-[#ECEAE4] rounded cursor-pointer"
-                              >
-                                Preview Pages
-                              </button>
-                              <button
-                                onClick={() => handleUsePublicationTemplate(tpl)}
-                                className="flex-1 py-1.5 text-[11px] bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] font-medium rounded cursor-pointer"
-                              >
-                                Use Template
-                              </button>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => openBookPreview(tpl)}
-                            aria-label={`Preview the pages of ${tpl.name}`}
-                            className="flex-1 min-w-0 p-4 bg-[#0E0E10] overflow-x-auto flex items-center cursor-pointer"
-                          >
-                            <TemplateShowcase
-                              template={tpl}
-                              pages={premiumPages[tpl.id] || []}
-                              showcase={d?.showcase || [[0]]}
-                              maxHeightPx={150}
-                              maxWidthPx={760}
-                            />
-                          </button>
-                        </div>
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Recently used */}
+              {!narrowed && recentItems.length > 0 && (
+                <section aria-label="Recently used templates" className="space-y-2">
+                  <h3 className="text-sm font-semibold text-[#F4F1EA] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#C6A26B]" />
+                    <span>Recently used</span>
+                  </h3>
+                  <div className="flex gap-3 overflow-x-auto pb-1">
+                    {recentItems.map((it) => {
+                      const tpl = it.tpl;
+                      const view = tpl
+                        ? { pages: premiumPages[tpl.id] || null, widthMm: tpl.dimensions.widthMm, heightMm: tpl.dimensions.heightMm }
+                        : it.saved
+                          ? savedPreview(it.saved)
+                          : null;
+                      const first = view?.pages ? view.pages[0] : null;
+                      const name = tpl ? tpl.name : it.saved?.title || '';
+                      const where = tpl ? (isPremiumTemplateId(tpl.id) ? 'Premium' : 'Basic layout') : MY_TEMPLATES_CATEGORY;
+                      return (
+                        <button
+                          key={it.id}
+                          onClick={() => (tpl ? openBookPreview(tpl) : it.saved && openSavedPreview(it.saved))}
+                          className="shrink-0 w-40 p-2 bg-[#141417] border border-white/[0.08] hover:border-[#C6A26B]/50 rounded-md flex flex-col gap-1.5 text-left cursor-pointer"
+                        >
+                          <span className="h-24 flex items-center justify-center bg-[#0E0E10] rounded-sm overflow-hidden pointer-events-none">
+                            {first && view ? (
+                              <PagePreview page={first} widthMm={view.widthMm} heightMm={view.heightMm} pxPerMm={88 / view.heightMm} pageNumber={1} />
+                            ) : tpl ? (
+                              <img src={tpl.coverImage} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                            ) : null}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#ECEAE4] line-clamp-2">{name}</span>
+                          <span className="text-[11px] text-[#98958D]">{where}</span>
+                        </button>
                       );
                     })}
                   </div>
                 </section>
               )}
 
-              {filteredBooks.length > 0 && filteredPremium.length > 0 && (
-                <h3 className="pt-2 text-sm font-semibold text-[#F4F1EA]">More templates</h3>
-              )}
+              {/* The premium templates, in the brief's four groups */}
+              {premiumGroups.map((g) => (
+                <section key={g.category} aria-label={`${g.category} templates`} className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-white/[0.06] pb-1.5">
+                    <h3 className="text-sm font-semibold text-[#F4F1EA]">{g.category}</h3>
+                    <p className="text-[11px] text-[#98958D]">
+                      {g.items.length} premium template{g.items.length === 1 ? '' : 's'}, each with its own page size, grid, typefaces and master pages
+                    </p>
+                  </div>
+                  <div className="space-y-3">{g.items.map((tpl) => premiumCard(tpl))}</div>
+                </section>
+              ))}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {filteredBooks.map((tpl) => {
-                  const isFav = favorites.includes(tpl.id);
-                  const kind = tpl.documentKind === 'report' ? 'Report' : 'Book';
-                  return (
-                    <div
-                      key={tpl.id}
-                      className="bg-[#141417] border border-white/[0.08] hover:border-[#C6A26B]/50 rounded-md overflow-hidden flex flex-col"
-                    >
-                      <div
-                        onClick={() => openBookPreview(tpl)}
-                        className="h-40 relative overflow-hidden cursor-pointer group"
-                        style={{ backgroundColor: tpl.designSystem.colors.paper }}
-                      >
-                        <img
-                          src={tpl.coverImage}
-                          alt={tpl.name}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 to-transparent" />
-                        <div className="absolute top-2 left-2 px-1.5 py-0.5 bg-black/70 text-[11px] font-mono-tabular uppercase tracking-wider text-[#E6CFA5] rounded">
-                          {kind}
+              {/* My Templates: the team's saved books, spreads and pages */}
+              <section aria-label="My Templates" className="space-y-3">
+                <div className="flex items-baseline justify-between gap-3 border-b border-white/[0.06] pb-1.5">
+                  <h3 className="text-sm font-semibold text-[#F4F1EA]">My Templates</h3>
+                  <p className="text-[11px] text-[#98958D]">Books, spreads and pages your team saved. Each stays separate from the book it came from.</p>
+                </div>
+                {savedSection(
+                  savedShown,
+                  narrowed
+                    ? 'None of your team\'s templates match.'
+                    : 'No saved templates yet. A Designer can save any page, spread or whole book: Layout › Save Page, Spread or Book as Template.'
+                )}
+              </section>
+
+              {/* Basic layouts: collapsed */}
+              <section aria-label="Basic layouts" className="space-y-3">
+                <button
+                  onClick={() => setShowBasic((v) => !v)}
+                  aria-expanded={showBasic}
+                  className="w-full flex items-center gap-2 border-b border-white/[0.06] pb-1.5 text-left cursor-pointer"
+                >
+                  {showBasic ? <ChevronDown className="w-4 h-4 text-[#C6A26B]" /> : <ChevronRight className="w-4 h-4 text-[#C6A26B]" />}
+                  <span className="text-sm font-semibold text-[#F4F1EA]">
+                    Basic layouts ({narrowed ? `${basicShown.length} match` : `${basicTemplates.length}${generatedPublications.length ? ` + ${generatedPublications.length} generated` : ''}`})
+                  </span>
+                  <span className="text-[11px] text-[#98958D]">{BASIC_LAYOUTS_LINE}</span>
+                </button>
+
+                {showBasic && (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                      {basicShown.map((tpl) => {
+                        const isFav = favourites.includes(tpl.id);
+                        const kind = tpl.documentKind === 'report' ? 'Report' : 'Book';
+                        return (
+                          <div
+                            key={tpl.id}
+                            className="bg-[#141417] border border-white/[0.08] hover:border-[#C6A26B]/50 rounded-md overflow-hidden flex flex-col"
+                          >
+                            <div
+                              onClick={() => openBookPreview(tpl)}
+                              className="h-40 relative overflow-hidden cursor-pointer group"
+                              style={{ backgroundColor: tpl.designSystem.colors.paper }}
+                            >
+                              <img
+                                src={tpl.coverImage}
+                                alt={tpl.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover opacity-85 group-hover:scale-105 transition-transform duration-300"
+                              />
+                              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 to-transparent" />
+                              <div className="absolute top-2 left-2 px-1.5 py-0.5 bg-black/70 text-[11px] font-mono-tabular uppercase tracking-wider text-[#E6CFA5] rounded">
+                                {kind}
+                              </div>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleFavourite(tpl.id);
+                                }}
+                                aria-pressed={isFav}
+                                aria-label={isFav ? `Remove ${tpl.name} from your favourites` : `Add ${tpl.name} to your favourites`}
+                                className="absolute top-2 right-2 p-1.5 bg-black/55 rounded text-white hover:text-[#C6A26B] cursor-pointer"
+                              >
+                                <Star className="w-3.5 h-3.5" fill={isFav ? '#C6A26B' : 'none'} color={isFav ? '#C6A26B' : 'currentColor'} />
+                              </button>
+                              <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] text-[#ECEAE4]">
+                                <span className="truncate">{tpl.designSystem.typography.displayFont}</span>
+                                <span className="font-mono-tabular shrink-0">
+                                  {tpl.dimensions.widthMm}×{tpl.dimensions.heightMm}mm
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="text-xs font-semibold text-[#F4F1EA]">{tpl.name}</div>
+                                <div className="text-[11px] text-[#C6A26B]">{tpl.category}</div>
+                                <p className="text-[11px] text-[#98958D] line-clamp-2 leading-relaxed">{tpl.description}</p>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 pt-2 border-t border-white/[0.06]">
+                                <button
+                                  onClick={() => openBookPreview(tpl)}
+                                  className="flex-1 py-1.5 text-[11px] bg-[#232329] hover:bg-[#2F2F37] text-[#ECEAE4] rounded cursor-pointer"
+                                >
+                                  Preview
+                                </button>
+                                {canDesign && (
+                                  <button
+                                    onClick={() => handleUsePublicationTemplate(tpl)}
+                                    className="flex-1 py-1.5 text-[11px] bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] font-medium rounded cursor-pointer"
+                                  >
+                                    Use this template
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* more variations of the same layout */}
+                    {canDesign && (
+                      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 bg-[#141417] border border-white/[0.08] rounded-md">
+                        <div className="flex items-center gap-3">
+                          <InfinityIcon className="w-5 h-5 text-[#C6A26B] shrink-0" />
+                          <div>
+                            <div className="text-xs font-semibold text-[#F4F1EA]">More colour and font variations</div>
+                            <div className="text-[11px] text-[#98958D]">
+                              {generatedPublications.length} variations of the same basic layout are shown above. Make 12 more in other palettes, typefaces
+                              and page sizes.
+                            </div>
+                          </div>
                         </div>
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleFav(tpl.id);
-                          }}
-                          className="absolute top-2 right-2 p-1.5 bg-black/55 rounded text-white hover:text-[#C6A26B] cursor-pointer"
+                          onClick={() => setPubBatchCount((c) => c + 1)}
+                          className="px-4 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
                         >
-                          <Heart
-                            className="w-3.5 h-3.5"
-                            fill={isFav ? '#C6A26B' : 'none'}
-                            color={isFav ? '#C6A26B' : 'currentColor'}
-                          />
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Make 12 more variations</span>
                         </button>
-                        <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] text-[#ECEAE4]">
-                          <span className="truncate">{tpl.designSystem.typography.displayFont}</span>
-                          <span className="font-mono-tabular shrink-0">
-                            {tpl.dimensions.widthMm}×{tpl.dimensions.heightMm}mm
-                          </span>
-                        </div>
                       </div>
-
-                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="text-xs font-semibold text-[#F4F1EA]">{tpl.name}</div>
-                          <div className="text-[11px] text-[#C6A26B]">{tpl.category}</div>
-                          <p className="text-[11px] text-[#98958D] line-clamp-2 leading-relaxed">
-                            {tpl.description}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 pt-2 border-t border-white/[0.06]">
-                          <button
-                            onClick={() => openBookPreview(tpl)}
-                            className="flex-1 py-1.5 text-[11px] bg-[#232329] hover:bg-[#2F2F37] text-[#ECEAE4] rounded cursor-pointer"
-                          >
-                            Preview Pages
-                          </button>
-                          <button
-                            onClick={() => handleUsePublicationTemplate(tpl)}
-                            className="flex-1 py-1.5 text-[11px] bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] font-medium rounded cursor-pointer"
-                          >
-                            Use Template
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Endless Procedural Generator Bar */}
-              <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 p-4 bg-[#141417] border border-white/[0.08] rounded-md">
-                <div className="flex items-center gap-3">
-                  <InfinityIcon className="w-5 h-5 text-[#C6A26B] shrink-0" />
-                  <div>
-                    <div className="text-xs font-semibold text-[#F4F1EA]">
-                      Unlimited Procedural Book & Report Engine
-                    </div>
-                    <div className="text-[11px] text-[#98958D]">
-                      Showing {allPublicationTemplates.length} unique multi-page layouts ({PREMIUM_BOOK_TEMPLATES.length} premium,{' '}
-                      {BUILTIN_BOOK_TEMPLATES.length - PREMIUM_BOOK_TEMPLATES.length} curated and {generatedPublications.length} procedural
-                      variations). Generate endless fresh grids, palettes, and report structures.
-                    </div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setPubBatchCount((c) => c + 1)}
-                  className="px-4 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Generate 12 More Variations</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* INTERACTIVE MULTI-PAGE TEMPLATE PREVIEWER */}
-          {tab === 'books' && previewBook && previewPages[previewPageIdx] && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => setPreviewBook(null)}
-                    className="px-2.5 py-1 text-xs bg-[#24242A] hover:bg-[#303038] text-[#ECEAE4] rounded cursor-pointer"
-                  >
-                    ← Back to Library
-                  </button>
-                  <div>
-                    <h3 className="text-sm font-semibold text-[#F4F1EA]">{previewBook.name}</h3>
-                    <div className="text-[11px] text-[#98958D] font-mono-tabular">
-                      {previewBook.category} · {previewBook.dimensions.widthMm}×
-                      {previewBook.dimensions.heightMm}mm · {previewPages.length} pages
-                      {PREMIUM_TEMPLATE_DETAILS[previewBook.id]
-                        ? ` · ${PREMIUM_TEMPLATE_DETAILS[previewBook.id].masterCount} master pages`
-                        : ''}{' '}
-                      · Display: {previewBook.designSystem.typography.displayFont} · Body:{' '}
-                      {previewBook.designSystem.typography.bodyFont}
-                    </div>
-                    {PREMIUM_TEMPLATE_DETAILS[previewBook.id] && (
-                      <div className="text-[11px] text-[#B8B5AD]">{PREMIUM_TEMPLATE_DETAILS[previewBook.id].signature}</div>
                     )}
-                  </div>
-                </div>
+                  </>
+                )}
+              </section>
 
-                <div className="flex items-center gap-2">
-                  {onSaveCustomBookTemplate && (
-                    <button
-                      onClick={() => {
-                        onSaveCustomBookTemplate(previewBook);
-                        setSavedNotice(`Saved "${previewBook.name}" to My Templates.`);
-                      }}
-                      className="px-3 py-1.5 text-xs bg-[#232329] hover:bg-[#2F2F37] text-[#ECEAE4] rounded flex items-center gap-1 cursor-pointer"
-                    >
-                      <BookmarkPlus className="w-3.5 h-3.5 text-[#C6A26B]" />
-                      <span>Save Template</span>
-                    </button>
-                  )}
-                  {onInsertBookPageLayout && currentProject && (
-                    <button
-                      onClick={() => {
-                        onInsertBookPageLayout(structuredClone(previewPages[previewPageIdx]));
-                        onClose();
-                      }}
-                      className="px-3 py-1.5 text-xs bg-[#26262C] hover:bg-[#33333C] text-[#ECEAE4] rounded cursor-pointer"
-                    >
-                      Insert Page Into Active Document
-                    </button>
-                  )}
-                  <button
-                    onClick={() => handleUsePublicationTemplate(previewBook)}
-                    className="px-4 py-1.5 text-xs bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] font-medium rounded cursor-pointer"
-                  >
-                    Open Full Editable Document
+              {nothingShown && (
+                <div className="py-10 text-center space-y-2">
+                  <p className="text-xs text-[#A19E95]">No templates match these filters.</p>
+                  <button onClick={clearFilters} className="px-3 py-1.5 text-xs bg-[#232329] hover:bg-[#2F2F37] text-[#ECEAE4] rounded cursor-pointer">
+                    Clear filters
                   </button>
                 </div>
-              </div>
-
-              {savedNotice && <div className="text-xs text-[#8AA678]">{savedNotice}</div>}
-
-              {/* Page Stepper */}
-              <div className="flex flex-col items-center gap-4">
-                <div className="flex items-center gap-4">
-                  <button
-                    disabled={previewPageIdx === 0}
-                    onClick={() => setPreviewPageIdx((i) => Math.max(0, i - 1))}
-                    className="p-2 bg-[#232329] hover:bg-[#2E2E36] disabled:opacity-30 rounded cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  <div className="shadow-2xl border border-white/15">
-                    <PagePreview
-                      page={previewPages[previewPageIdx]}
-                      widthMm={previewBook.dimensions.widthMm}
-                      heightMm={previewBook.dimensions.heightMm}
-                      pxPerMm={Math.min(1.45, 460 / previewBook.dimensions.heightMm)}
-                      pageNumber={previewPageIdx + 1}
-                    />
-                  </div>
-
-                  <button
-                    disabled={previewPageIdx >= previewPages.length - 1}
-                    onClick={() =>
-                      setPreviewPageIdx((i) => Math.min(previewPages.length - 1, i + 1))
-                    }
-                    className="p-2 bg-[#232329] hover:bg-[#2E2E36] disabled:opacity-30 rounded cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
-                  {previewPages.map((p, idx) => (
-                    <button
-                      key={p.id}
-                      onClick={() => setPreviewPageIdx(idx)}
-                      className={`px-2.5 py-1 text-[11px] rounded cursor-pointer ${
-                        idx === previewPageIdx
-                          ? 'bg-[#C6A26B] text-[#121214] font-medium'
-                          : 'bg-[#222228] text-[#A19E95] hover:text-white'
-                      }`}
-                    >
-                      {idx + 1}. {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -1097,6 +1139,7 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
               </div>
             </div>
           )}
+
 
           {/* AI UNLIMITED GENERATOR & RECOMMENDER TAB */}
           {tab === 'ai' && (
@@ -1540,49 +1583,56 @@ export const TemplateLibraryModal: React.FC<TemplateLibraryModalProps> = ({
             </div>
           )}
 
-          {/* MY SAVED TEMPLATES TAB */}
+
+          {/* MY TEMPLATES TAB: the saved books, spreads and pages, then saved frames and infographics */}
           {tab === 'my_templates' && (
-            <div className="space-y-4">
-              {customTemplates.length === 0 ? (
-                <div className="py-16 text-center bg-[#141417] border border-white/[0.06] rounded-md space-y-2">
-                  <Layers className="w-6 h-6 text-[#7F7C75] mx-auto" />
-                  <p className="text-xs text-[#98958D]">
-                    No saved custom templates yet. Save any AI-generated book/report, edited infographic, or selected canvas component to reuse it across projects.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {customTemplates.map((ct) => (
-                    <div
-                      key={ct.id}
-                      className="p-4 bg-[#141417] border border-white/[0.08] rounded-md flex flex-col justify-between gap-3"
-                    >
-                      <div className="space-y-1">
-                        <div className="text-[11px] uppercase tracking-wider text-[#C6A26B]">
-                          {ct.templateKind} · {ct.collectionName}
+            <div className="space-y-6">
+              {savedSection(
+                savedShown,
+                narrowed
+                  ? 'None of your team\'s templates match.'
+                  : 'No saved books, spreads or pages yet. A Designer can save any page, spread or whole book: Layout › Save Page, Spread or Book as Template.'
+              )}
+
+              {savedFrames.length > 0 && (
+                <section aria-label="Saved frames and infographics" className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-3 border-b border-white/[0.06] pb-1.5">
+                    <h3 className="text-sm font-semibold text-[#F4F1EA]">Frames and infographics</h3>
+                    <p className="text-[11px] text-[#98958D]">Single frames saved from a page; they also wait in the left rail's Elements tab.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {savedFrames.map((ct) => (
+                      <div key={ct.id} className="p-4 bg-[#141417] border border-white/[0.08] rounded-md flex flex-col justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="text-[11px] uppercase tracking-wider text-[#C6A26B]">
+                            {ct.templateKind === 'infographic' ? 'Infographic' : 'Frame'} · {ct.category || ct.collectionName}
+                          </div>
+                          <div className="text-xs font-semibold text-[#F4F1EA]">{ct.title}</div>
+                          <p className="text-[11px] text-[#98958D]">{ct.description}</p>
+                          {savedByLine(ct) && <p className="text-[11px] text-[#8F8C84]">{savedByLine(ct)}</p>}
                         </div>
-                        <div className="text-xs font-semibold text-[#F4F1EA]">{ct.title}</div>
-                        <p className="text-[11px] text-[#98958D]">{ct.description}</p>
+                        {canDesign && onInsertCustomTemplate && (
+                          <button
+                            onClick={() => {
+                              onInsertCustomTemplate(ct);
+                              onClose();
+                            }}
+                            className="w-full py-1.5 text-[11px] bg-[#26262C] hover:bg-[#32323B] text-[#ECEAE4] rounded cursor-pointer"
+                          >
+                            Put it on the current page
+                          </button>
+                        )}
                       </div>
-                      {onInsertCustomTemplate && (
-                        <button
-                          onClick={() => {
-                            onInsertCustomTemplate(ct);
-                            onClose();
-                          }}
-                          className="w-full py-1.5 text-[11px] bg-[#26262C] hover:bg-[#32323B] text-[#ECEAE4] rounded cursor-pointer"
-                        >
-                          {ct.templateKind === 'book' ? 'Open as Editable Document' : 'Insert Into Active Page'}
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </section>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {previewProps && <TemplatePreview {...previewProps} />}
     </div>
   );
 };

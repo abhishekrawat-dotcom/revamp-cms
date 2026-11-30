@@ -13,6 +13,11 @@
 // as the print-ready PDF's gate, progress with Cancel, the summary; page and spread images drawn from textEngine's
 // layout; the word counts drawer, the pour's one-word template words, the "Also here" chips and the fitted zoom.
 // The gate's own logic is tested in functions/lib/books-export.test.js.
+// Phase 5 (the template library, section 7): "Save Page / Spread / Book as Template" in the Layout menu and the page
+// navigator, a Designer's only; the dialog (name, category, description, tags, the 900 KB check); inserting a saved page
+// or spread as one undoable change, a new book from a saved book; rename, category, copy and delete, each confirmed;
+// the library read-only for a Content editor; the full preview; favourites and Recently used on the server. The
+// library's own logic is tested in functions/lib/books-library.test.js.
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
 var passed = 0, failed = 0;
@@ -90,7 +95,7 @@ check('4.5 …the inspector keeps words, photo, crop and infographic data but no
   /const items = allMenus\[key\]\.items\.filter\(\(it\) => canDesign \|\| !it\.design\);/.test(BAR) && (BAR.match(/design: true/g) || []).length >= 16 &&
   /Content editor/.test(BAR) && /CONTENT_EDITOR_TIP/.test(BAR) &&
   ['upload_template', 'typography', 'dimensions', 'design_system'].every(function (m) { return new RegExp("\\{activeModal === '" + m + "' && canDesign && \\(").test(APPX); }) &&
-  /\(activeModal === 'templates' \|\| activeModal === 'infographics'\) && canDesign && \(/.test(APPX) &&
+  /\(activeModal === 'templates' \|\| \(activeModal === 'infographics' && canDesign\)\) && \(/.test(APPX) &&
   /\{canRestoreVersion && \(/.test(HIST) && /canRestoreVersion=\{canDesign\}/.test(APPX) && !/onUpdateProject/.test(EXPM) &&
   /if \(!canDesign\) \{\n\s*onSelectElements\(page\.id, \[el\.id\]\);\n\s*return;/.test(CANVAS) && /isSelected && canDesign && !el\.locked/.test(CANVAS));
 check('4.6 designer-only actions are said plainly instead of tried (new book, copy, archive, delete, templates)',
@@ -265,6 +270,87 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
   })();
   var small6 = [EXPM6, ED6, BAR6].join('\n').match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g) || [];
   check('6.15 the export dialog\'s, the drawer\'s and the top bar\'s words are 11 px or more, and never a bare "ET"', small6.length === 0 && !/\bET\b/.test(EXPM6 + GATE + PRE6), small6);
+})();
+
+/* ---------- 7 Phase 5: the template library, and saving pages, spreads and books as templates ---------- */
+(function () {
+  var C7 = function (f) { return read(path.join(APP, 'src', 'components', f)); };
+  var LIB = C7('TemplateLibraryModal.tsx'), PREV = C7('TemplatePreview.tsx'), DLG = C7('SaveTemplateDialog.tsx'), MINE = C7('MyTemplatesSection.tsx'),
+    PP = C7('PagePreview.tsx'), BAR7 = C7('InDesignControlBar.tsx'), NAV7 = C7('BottomPageNavigator.tsx'), DASH7 = C7('DashboardView.tsx');
+  var ENG = read(path.join(APP, 'src', 'engines', 'templateLibrary.ts')), STORE7 = read(path.join(APP, 'src', 'services', 'storageService.ts'));
+  var layoutMenu = BAR7.slice(BAR7.indexOf("layout: {"), BAR7.indexOf("type: {"));
+  check('7.1 the Layout menu: Save Page, Spread and Book as Template, a Designer\'s (design: true, so a Content editor is not offered them); the spread only when the page has a facing page',
+    /\{ label: 'Save Page as Template\.\.\.', design: true, action: \(\) => onSaveAsTemplate\('page'\) \}/.test(layoutMenu) &&
+    /\{ label: 'Save Spread as Template\.\.\.', disabled: !canSaveSpread, design: true, action: \(\) => onSaveAsTemplate\('spread'\) \}/.test(layoutMenu) &&
+    /\{ label: 'Save Book as Template\.\.\.', design: true, action: \(\) => onSaveAsTemplate\('book'\) \}/.test(layoutMenu) &&
+    /canSaveSpread=\{canSaveSpread\}\n\s*onSaveAsTemplate=\{openSaveAsTemplate\}/.test(APPX));
+  check('7.2 …the page navigator has the same, for Designers only, in a small menu (page, spread, the whole book)',
+    /\{canDesign && onSaveAsTemplate && \(/.test(NAV7) && /role="menu"/.test(NAV7) && /\['page', 'This page', true\]/.test(NAV7) &&
+    /\['spread', canSaveSpread \? 'This spread \(2 pages\)'/.test(NAV7) && /\['book', 'The whole book', true\]/.test(NAV7) &&
+    /canDesign=\{canDesign\}\n\s*canSaveSpread=\{canSaveSpread\}\n\s*onSaveAsTemplate=\{openSaveAsTemplate\}/.test(APPX));
+  check('7.3 saving: Designers only (said plainly, and the dialog is never drawn for anyone else); the page(s) as they are or the whole book; checked against 900 KB before it is sent; kept through PUT /template',
+    /const openSaveAsTemplate = \(kind: SavedKind\) => \{\n\s*if \(!requireBook\('save it as a template'\)\) return;\n\s*if \(!requireDesigner\('Only Designers can save templates\.'\)\) return;/.test(APPX) &&
+    /\{saveTemplateKind && saveTemplateInfo && canDesign && \(/.test(APPX) &&
+    /const payload = kind === 'book' \? bookPayload\(activeProject\) : pagesPayload\(activeProject, ids\);/.test(APPX) && /const check = sizeCheck\(kind, payload\);/.test(APPX) &&
+    /sizeProblem=\{saveTemplateInfo\.check\.ok \? null : saveTemplateInfo\.check\.message\}/.test(APPX) &&
+    /onSaveSpreadInstead=\{saveTemplateKind === 'book' && canSaveSpread \? \(\) => setSaveTemplateKind\('spread'\) : undefined\}/.test(APPX) &&
+    /if \(!saveTemplateInfo\.check\.ok\) return saveTemplateInfo\.check\.message;/.test(APPX) && /const saved = await saveCustomTemplate\(record\);/.test(APPX) &&
+    /apiSend<\{ template\?: LibrarySavedTemplate \}>\('PUT', '\/template', \{ template \}\)/.test(STORE7));
+  check('7.4 the dialog asks for a name, a category (the four groups, My Templates, the team\'s own, or a new one typed in), a description and tags; Save is off while it is too large',
+    /<span className="text-\[11px\] text-\[#A19E95\]">Name<\/span>/.test(DLG) && /<option value=\{NEW_CATEGORY\}>A new category…<\/option>/.test(DLG) &&
+    /Description<\/span>/.test(DLG) && /Tags \(separate them with commas\)/.test(DLG) && /tags: parseTags\(tags\)/.test(DLG) &&
+    /disabled=\{busy \|\| !!sizeProblem \|\| !!missing\}/.test(DLG) && /Save the spread on the canvas instead/.test(DLG) &&
+    /categories=\{categoryChoices\(customTemplates\)\}/.test(APPX) && /Save its spreads as templates instead\./.test(ENG));
+  check('7.5 inserting a saved page or spread: a Designer\'s, after the current page, new ids (templateLibrary.pagesForInsert), one change Undo takes back; a page from another size is said',
+    /if \(!requireDesigner\('Only Designers can use templates\.'\)\) return;/.test(APPX) &&
+    /const \{ pages, detached \} = pagesForInsert\(saved, activeProject, \{ newId: makeId, chapterId: activePage\.chapterId \}\);/.test(APPX) &&
+    /commitProjectUpdate\(\(proj\) => insertPagesAfter\(proj, activePage\.id, pages\)\);/.test(APPX) && /Undo takes \$\{one \? 'it' : 'them'\} out again\./.test(APPX) &&
+    /if \(!sameSize\(from, activeProject\.dimensions\)\)/.test(APPX) && /page\.id = opts\.newId\('pg'\);/.test(ENG) && /const copy = \{ \.\.\.el, id: opts\.newId\('el'\) \};/.test(ENG));
+  check('7.6 "Use" on a saved book starts a complete new book from it (Designers only); one the AI generator saved before still opens',
+    /const newProj = bookFromTemplate\(ct\.payload\.book as SavedBook, \{/.test(APPX) && /if \(use === 'legacy-book'\) \{/.test(APPX) &&
+    /const handleUseSavedBook = async \(ct: LibrarySavedTemplate\) => \{\n\s*if \(!requireDesigner\('Only Designers can start a new book\.'\)\) return;/.test(APPX) &&
+    /await persistProjectNow\(newProj\);\n\s*\};\n\n\s*\/\* rename and change category/.test(APPX));
+  check('7.7 rename, change category, duplicate and delete: each asks first (delete says it can\'t be undone), Designers only, through PUT and DELETE /template',
+    /type Pending = \{ id: string; action: 'rename' \| 'category' \| 'duplicate' \| 'delete' \};/.test(MINE) && /This can't be undone\./.test(MINE) &&
+    /Make a copy of “\{t\.title\}” in My Templates\?/.test(MINE) && /\{canDesign && p === null && \(/.test(MINE) && /\{canDesign && p !== null && \(/.test(MINE) &&
+    /onRenameSavedTemplate=\{\(ct, title\) => resaveTemplate\(ct, \{ title \}\)\}/.test(APPX) && /onChangeSavedCategory=\{\(ct, category\) => resaveTemplate\(ct, \{ category \}\)\}/.test(APPX) &&
+    /await deleteCustomTemplate\(ct\.id\);/.test(APPX) && /apiSend\('DELETE', '\/template\?id=' \+ encodeURIComponent\(templateId\)\)/.test(STORE7) &&
+    /duplicateRecord\(ct, newTemplateId\(ct\.templateKind\)/.test(APPX) && ['change templates', 'copy templates', 'delete templates'].every(function (w) { return APPX.indexOf("throw new Error('Only Designers can " + w + ".')") !== -1; }));
+  check('7.8 who saved each template, and when, is on its card and in its preview', /export function savedByLine\(t: LibrarySavedTemplate\): string/.test(MINE) &&
+    /<p className="text-\[11px\] text-\[#8F8C84\]">\{savedByLine\(t\)\}<\/p>/.test(MINE) && /savedByLine\(t\),/.test(LIB) && /personName\(t\.createdBy\)/.test(MINE));
+  check('7.9 a Content editor: the library opens read-only (Window › Template Library, and from the dashboard), with the line that only Designers can use or change templates; no Use, Insert, Save or changes; no infographics or AI tabs',
+    /\{ label: 'Template Library\.\.\.', action: \(\) => onOpenModal\('templates'\) \}/.test(BAR7) && !/^\s*templates: 'Only a Designer/m.test(APPX) &&
+    /canDesign=\{canDesign\}\n\s*customTemplates=\{customTemplates\}/.test(APPX) && /const READ_ONLY_LINE = 'Only Designers can use or change templates\.';/.test(LIB) &&
+    /Only Designers can use or change templates\. You can look through them and preview them here\./.test(MINE) &&
+    /\['infographics', BarChart3, `Infographics \(\$\{allInfographicTemplates\.length\}\+\)`, canDesign\]/.test(LIB) && /\['ai', Sparkles, 'AI generator', canDesign\]/.test(LIB) &&
+    (LIB.match(/\{canDesign && \(\n\s*<button\n\s*onClick=\{\(\) => handleUsePublicationTemplate\(tpl\)\}/g) || []).length === 2 &&
+    /primary: canDesign \? \{ label: 'Use this template'/.test(LIB) && /primary: !canDesign\n\s*\? null/.test(LIB) &&
+    /Look through the templates/.test(DASH7) && /onClick=\{onOpenBookTemplates\}/.test(DASH7));
+  check('7.10 the library: Recently used, then the premium templates in the four groups, then My Templates, then Basic layouts, collapsed, with the plain line',
+    /aria-label="Recently used templates"/.test(LIB) && /const premiumGroups = useMemo\(\(\) => groupByCategory\(premiumShown\), \[premiumShown\]\);/.test(LIB) &&
+    /aria-label=\{`\$\{g\.category\} templates`\}/.test(LIB) && /<section aria-label="My Templates"/.test(LIB) && /const \[showBasic, setShowBasic\] = useState\(false\);/.test(LIB) &&
+    /aria-expanded=\{showBasic\}/.test(LIB) && /\{BASIC_LAYOUTS_LINE\}/.test(LIB) &&
+    LIB.indexOf('aria-label="Recently used templates"') < LIB.indexOf('{premiumGroups.map') && LIB.indexOf('{premiumGroups.map') < LIB.indexOf('<section aria-label="My Templates"') &&
+    LIB.indexOf('<section aria-label="My Templates"') < LIB.indexOf('<section aria-label="Basic layouts"'));
+  check('7.11 …each premium card: the Premium mark, cover and spreads, pages, size and shape, master pages, typefaces, the line and tags; search, the three filters, tag chips and the star',
+    />\s*Premium\s*</.test(LIB) && /<TemplateShowcase/.test(LIB) && /\{d\?\.pageCount \?\? ''\} pages, \{tpl\.dimensions\.widthMm\} × \{tpl\.dimensions\.heightMm\} mm, \{orientationOf\(W, H\)\}/.test(LIB) &&
+    /d\.masterCount\} master pages/.test(LIB) && /Set in \{andWords\(d\.fonts\)\}/.test(LIB) && /d\?\.tagline/.test(LIB) &&
+    /aria-label="Search templates by name, tag or description"/.test(LIB) && /Shape and size<\/span>/.test(LIB) && /PAGE_COUNT_FILTERS\.map/.test(LIB) && /aria-label="Tags"/.test(LIB) &&
+    /<Star className="w-3\.5 h-3\.5" fill=\{isFav \? '#C6A26B' : 'none'\}/.test(LIB) && !/bs_fav_templates|localStorage/.test(LIB));
+  check('7.12 favourites and Recently used are each person\'s own, on the server (GET/PUT /prefs); a template used is noted when a book is started or pages are inserted',
+    /normalisePrefs\(await apiGet\('\/prefs'\)\)/.test(STORE7) && /apiSend\('PUT', '\/prefs', \{ favourites \}\)/.test(STORE7) && /apiSend\('PUT', '\/prefs', \{ used: templateId \}\)/.test(STORE7) &&
+    /loadTemplatePrefs\(\)\.then\(/.test(APPX) && (APPX.match(/noteTemplateUsed\((templateId|tpl\.id|ct\.id)\);/g) || []).length >= 5 &&
+    /favourites=\{templatePrefs\.favourites\}\n\s*recent=\{templatePrefs\.recent\}\n\s*onToggleFavourite=\{handleToggleFavourite\}/.test(APPX));
+  check('7.13 the full preview: every page or spread, drawn with the same page preview as the cards, previous and next (and the arrow keys), all spreads to jump to, and its action',
+    /import \{ SpreadPreview \} from '\.\/PagePreview';/.test(PREV) && /<PagePreview key=\{p\.id\}/.test(PP) && /export function TemplateShowcase/.test(PP) &&
+    /aria-label="Previous pages"/.test(PREV) && /aria-label="Next pages"/.test(PREV) && /e\.key === 'ArrowRight'/.test(PREV) && /e\.key === 'ArrowLeft'/.test(PREV) &&
+    /\{groups\.map\(\(g, gi\) => \(/.test(PREV) && /onClick=\{\(\) => primary\.onClick\(group\)\}/.test(PREV) && /\{previewProps && <TemplatePreview \{\.\.\.previewProps\} \/>\}/.test(LIB) &&
+    /spreads: previewSpreads\(pages\.length, 'book'\)/.test(LIB) && /Back to the library/.test(PREV));
+  check('7.14 the dashboard card says how many premium templates there are, by group', /const PREMIUM_GROUPS = groupByCategory\(PREMIUM_BOOK_TEMPLATES\);/.test(DASH7) &&
+    /\{PREMIUM_GROUPS\.map\(\(g\) => \(/.test(DASH7) && /\{g\.items\.length\}<\/span> \{g\.category\}/.test(DASH7));
+  var words7 = [LIB, PREV, DLG, MINE, PP, NAV7, DASH7, BAR7].join('\n');
+  var small7 = words7.match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g) || [];
+  check('7.15 the library\'s, the preview\'s and the dialog\'s words are 11 px or more, and never a bare "ET"', small7.length === 0 && !/\bET\b/.test([LIB, PREV, DLG, MINE, ENG].join('\n')), small7);
 })();
 
 /* ---------- 3 the sample photos ---------- */

@@ -90,6 +90,10 @@ export interface InDesignControlBarProps {
       /** the word counts beside the canvas (not a modal) */
       | 'editorial'
   ) => void;
+  /** the page on the canvas has a facing page (the cover and a last page alone don't): "Save Spread as Template" */
+  canSaveSpread: boolean;
+  /** "Save Page / Spread / Book as Template" (Designers only, Books Phase 5) */
+  onSaveAsTemplate: (kind: 'page' | 'spread' | 'book') => void;
 }
 
 type MenuKey = 'file' | 'edit' | 'layout' | 'type' | 'object' | 'view' | 'window';
@@ -151,6 +155,8 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   onAlignElements,
   onUpdateElement,
   onOpenModal,
+  canSaveSpread,
+  onSaveAsTemplate,
 }) => {
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
@@ -211,6 +217,10 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
         { label: 'Add Single Page', action: onAddPage },
         { label: 'Insert Facing Spread (2 Pages)', action: onInsertSpread },
         { label: '', divider: true, design: true },
+        { label: 'Save Page as Template...', design: true, action: () => onSaveAsTemplate('page') },
+        { label: 'Save Spread as Template...', disabled: !canSaveSpread, design: true, action: () => onSaveAsTemplate('spread') },
+        { label: 'Save Book as Template...', design: true, action: () => onSaveAsTemplate('book') },
+        { label: '', divider: true, design: true },
         { label: 'Margins, Columns & Bleed Setup...', design: true, action: () => onOpenModal('dimensions') },
         { label: 'Global Design System & Brand Styles...', design: true, action: () => onOpenModal('design_system') },
       ],
@@ -258,7 +268,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
       label: 'Window',
       items: [
         { label: 'Toggle Left Studio Rail (Pages / Layers / Assets)', action: onToggleLeftSidebar },
-        { label: 'Unlimited Books & Reports Library...', design: true, action: () => onOpenModal('templates') },
+        { label: 'Template Library...', action: () => onOpenModal('templates') },
         { label: 'Unlimited Infographics Studio...', design: true, action: () => onOpenModal('infographics') },
         { label: 'AI Editorial Assistant Drawer...', action: () => onOpenModal('ai_assistant') },
       ],
@@ -273,7 +283,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   });
 
   return (
-    <header className="shrink-0 bg-[#18181B] border-b border-white/[0.08] select-none z-30">
+    <header className="shrink-0 bg-[#18181B] border-b border-white/[0.08] select-none z-[45]">
       {/* TIER 1: Classic Adobe InDesign Application Menu Bar */}
       <div
         ref={menuBarRef}

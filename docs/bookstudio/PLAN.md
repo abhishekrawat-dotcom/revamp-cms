@@ -284,3 +284,46 @@ Each phase is released and tested on its own.
   - Load the PDF code only when exporting (`app.js` is 2.5 MB, about 850 KB gzipped).
   - Set fonts' optical size explicitly in the canvas and the measure.
   - Chrome breaks "2019-2020" after the hyphen, which `piecesOf` does not.
+
+## Phase 5: what was built (30 Nov 2026, branch books-phase5)
+
+- **20 distinct premium templates** in the brief's four groups. Each has its own size, grid, font pairing, palette and one memorable move, 16–18 pages and 4–5 master pages. The shared test checks that no two share a size, pairing, palette or grid. Every text frame fits with the real fonts (checked in Chrome).
+  - **Luxury & Premium Editorial** (`data/templates/luxury.ts`):
+    - Luxury Lifestyle: capsule windows
+    - Corporate Coffee Table: a cobalt horizon line
+    - Minimal Editorial: small photos, one bleed
+    - Brand Anniversary: a champagne keyline
+    - Fashion & Photography: huge cerise look numbers
+  - **Architecture & Interior Design:**
+    - Architecture & Place (Phase 3)
+    - Rooms & Materials: material swatch rails
+    - The Residences: an architect's title block on every page
+    - District Plan: atlas grid squares
+    - Ground Works: one ±0.00 level line
+  - **Corporate & Institutional:**
+    - Awards Annual, Leadership Conversations, Legacy Monograph and Impact Report (Phase 3)
+    - Anniversary Volume: claret era seals
+  - **Art, Culture & Heritage** (`data/templates/heritage.ts`):
+    - Artist Monograph: a picture rail
+    - Living Heritage: a natural-dye colour card, with Devanagari-ready labels
+    - Destination Journeys: a route line
+    - Exhibition Catalogue: petrol-blue plinths
+    - Documentary History: archive colour and scale strips
+  - **Shared kit:** `data/templates/kit.ts` holds the frame helpers, sample photos and spec type; `premiumTemplates.ts` lists the groups.
+  - **Photos:** subjects the 10 sample photos don't cover (fashion, artworks, objects, documents, maps, people) use labelled, tinted placeholder frames. The craftsman photo is only ever cropped to the vessels.
+- **Template library** (`TemplateLibraryModal.tsx`, `engines/templateLibrary.ts`)
+  - The four groups in the brief's order, then My Templates, then the 32 basic layouts, collapsed.
+  - Search, filters (category, shape and size, pages), tag chips.
+  - Favourites and Recently used (8), per person, through `GET/PUT /api/books/prefs`.
+  - A full-screen preview with prev/next, arrow keys and a spread strip.
+- **Save as template (Designers)**
+  - Page, spread or whole book (with masters, design system, size and print settings), with name, category (or a new one), description and tags. The 900 KB limit is checked.
+  - My Templates: Insert (a page or spread after the current page, one undo step), Use (a new book), rename, category, duplicate, delete, and "Saved by … on …".
+  - Content editors browse read-only.
+- **Tests:**
+  - `books-templates` (845)
+  - `books-templates-luxury` (132)
+  - `books-templates-place` (116)
+  - `books-templates-heritage` (203)
+  - `books-library` (59)
+  - `api-books` (280)

@@ -29,6 +29,10 @@
      GET    version?id=&versionId=          { version } with its snapshot
      GET    templates  · PUT template { template } · DELETE template?id=     the team's saved templates
      GET    font-collections · PUT font-collection { collection }         each person's own
+     GET    prefs                           { favourites: [templateId], recent: [templateId] } this person's starred
+                                            templates and the last 8 they used, newest first (Phase 5; both roles)
+     PUT    prefs           { favourites?, recent?, used? }   favourites / recent replace that list; used: a template
+                                            just used goes first in recent (kept to 8) -> the stored { favourites, recent }
      POST   asset           raw photo bytes (X-File-Name)   -> { asset }  JPG, PNG, WebP, TIFF up to 30 MB
      GET    asset/<id>/<display|print|thumb>                the photo, private, cached for a year (ids never change)
      POST   manuscript      raw file bytes (X-File-Name; X-Source-Format: pdf-text for a PDF read in the browser)
@@ -66,6 +70,8 @@
      bookTemplates/{id}             { templateKind, collectionName, category, title, description, tags, payload (JSON
                                     string), createdAt/By, updatedAt/By }
      bookFontCollections/{owner_id} { owner, id, name, fonts, presets (JSON string), updatedAt }
+     bookPrefs/{sha256(email) 16}   { owner, favourites [templateId] (up to 200), recent [templateId] (up to 8, newest
+                                    first), updatedAt } each person's own, like font collections
      bookAssets/{assetId}           { name, mimeType, widthPx, heightPx, sizeBytes, uploadedAt/By, objects: { original,
                                     print, display, thumb: { path, type } } } — files at books/assets/<assetId>/ (private) */
 'use strict';
@@ -86,6 +92,7 @@ var SECTIONS_PER_PART = 250, ASSETS_PER_PART = 400;
 var MAX_ASSET_BYTES = 30 * MB, MAX_MANUSCRIPT_BYTES = 20 * MB, MAX_IDML_BYTES = 30 * MB, MAX_AI_REQUEST = 30 * MB;
 var MAX_VERSION_BYTES = 24 * MB, MAX_TEMPLATE_BYTES = 900 * 1024;
 var BATCH_WRITES = 400, BATCH_BYTES = 8 * MB;
+var MAX_RECENT = 8, MAX_FAVOURITES = 200;
 var NOT_OPEN = 'You don\'t have access to Books. Ask an admin to give you the Designer or Content editor role in Settings › Access.';
 var PRESENCE_MS = 70 * 1000, LOG_FOLD_MS = 10 * 60 * 1000, TRASH_LIST = 100, LOG_LIST = 200, MAX_CHANGES_SENT = 500;
 var STATUS_LABELS = { draft: 'Draft', in_review: 'In review', print_ready: 'Print ready', archived: 'Archived' };
@@ -833,6 +840,40 @@ function handlePutFontCollection(req, res, ctx) {
   });
 }
 
+/* ---------- routes: favourites and recently used templates (Phase 5) ---------- */
+/* Each person's own (the owner's brief: favourites and recently used), kept like font collections: one record per
+   person, named by a hash of their email. Ids only: a template no longer in the library is left out where it is shown. */
+function prefsRef(fb, who) { return fb.db.collection(col('bookPrefs')).doc(ownerKey(who)); }
+function prefIds(list, max) {
+  var seen = {}, out = [];
+  (Array.isArray(list) ? list : []).forEach(function (x) { var s = String(x == null ? '' : x); if (ID_RE.test(s) && !seen[s]) { seen[s] = 1; out.push(s); } });
+  return out.slice(0, max);
+}
+function prefsOut(d) { return { favourites: prefIds(d && d.favourites, MAX_FAVOURITES), recent: prefIds(d && d.recent, MAX_RECENT) }; }
+function handleGetPrefs(req, res, ctx) {
+  prefsRef(ctx.fb, ctx.who).get().then(function (snap) { sendJson(res, 200, prefsOut(snap.exists ? snap.data() : null)); })
+    .catch(function (err) { failWith(res, 'prefs', err, 'Your favourite and recent templates could not be loaded. Please try again.'); });
+}
+function handlePutPrefs(req, res, ctx) {
+  readJson(req, res, 64 * 1024, 'That request is too large.', function (body) {
+    var hasFav = Array.isArray(body.favourites), hasRecent = Array.isArray(body.recent), used = body.used == null ? '' : String(body.used);
+    if (!hasFav && !hasRecent && !used) return sendJson(res, 400, { error: 'Send the favourites, the recent list, or the template just used.' });
+    if (used && !ID_RE.test(used)) return sendJson(res, 400, { error: 'That template id is not valid.' });
+    var ref = prefsRef(ctx.fb, ctx.who), now = new Date().toISOString();
+    ctx.fb.db.runTransaction(function (tx) {
+      return tx.get(ref).then(function (snap) {
+        var cur = prefsOut(snap.exists ? snap.data() : null);
+        var next = { owner: ctx.who, favourites: hasFav ? prefIds(body.favourites, MAX_FAVOURITES) : cur.favourites,
+          recent: hasRecent ? prefIds(body.recent, MAX_RECENT) : cur.recent, updatedAt: now };
+        if (used) next.recent = prefIds([used].concat(next.recent.filter(function (x) { return x !== used; })), MAX_RECENT);
+        tx.set(ref, next);
+        return next;
+      });
+    }).then(function (next) { sendJson(res, 200, prefsOut(next)); })
+      .catch(function (err) { failWith(res, 'prefs', err, 'Your favourite and recent templates could not be kept. Please try again.'); });
+  });
+}
+
 /* ---------- routes: photos ---------- */
 /* the photo's real kind from its first bytes (never the name or the header a browser sent) */
 function sniffPhoto(buf) {
@@ -1303,7 +1344,7 @@ var CONTENT_ROUTES = {
   'GET /api/books/versions': 1, 'POST /api/books/versions': 1, 'GET /api/books/version': 1,
   'GET /api/books/templates': 1, 'GET /api/books/font-collections': 1, 'PUT /api/books/font-collection': 1,
   'POST /api/books/asset': 1, 'GET /api/books/asset/*': 1, 'POST /api/books/manuscript': 1, 'GET /api/books/fonts': 1,
-  'GET /api/books/font-file': 1,
+  'GET /api/books/font-file': 1, 'GET /api/books/prefs': 1, 'PUT /api/books/prefs': 1,
   'POST /api/books/ai/editorial-assistant': 1, 'POST /api/books/ai/generate-infographic': 1, 'POST /api/books/ai/auto-flow-data': 1,
   'POST /api/books/ai/edit-text': 1,
   'POST /api/books/presence': 1, 'GET /api/books/trash': 1, 'POST /api/books/restore-page': 1, 'GET /api/books/log': 1
@@ -1335,6 +1376,8 @@ var ROUTES = {
   'DELETE /api/books/template': handleDeleteTemplate,
   'GET /api/books/font-collections': handleListFontCollections,
   'PUT /api/books/font-collection': handlePutFontCollection,
+  'GET /api/books/prefs': handleGetPrefs,
+  'PUT /api/books/prefs': handlePutPrefs,
   'POST /api/books/asset': handleUploadAsset,
   'POST /api/books/manuscript': handleManuscript,
   'POST /api/books/idml': handleIdml,
@@ -1389,6 +1432,6 @@ module.exports._test = { splitBook: splitBook, assemble: assemble, checkRev: che
   docxText: docxText, stripRtf: stripRtf, csvText: csvText, parseIdml: parseIdml, cmykHex: cmykHex, col: col, filePrefix: filePrefix, ROUTES: ROUTES, find: find,
   loadFonts: loadFonts, MAX_PART_BYTES: MAX_PART_BYTES, NOT_OPEN: NOT_OPEN, CONTENT_ROUTES: CONTENT_ROUTES, DESIGNER_ACTIONS: DESIGNER_ACTIONS,
   saveCounts: saveCounts, foldCounts: foldCounts, saveSentence: saveSentence, PART_CACHE: PART_CACHE, LOG_FOLD_MS: LOG_FOLD_MS, PRESENCE_MS: PRESENCE_MS,
-  FONT_FILE_MAX: FONT_FILE_MAX, FONT_CSS_UA: FONT_CSS_UA,
+  FONT_FILE_MAX: FONT_FILE_MAX, FONT_CSS_UA: FONT_CSS_UA, MAX_RECENT: MAX_RECENT, MAX_FAVOURITES: MAX_FAVOURITES, MAX_TEMPLATE_BYTES: MAX_TEMPLATE_BYTES,
   fontFileState: function () { return { files: FONT_FILES.size, bytes: FONT_MEM_BYTES, opsz: OPSZ_RANGES }; },
   resetFontFiles: function () { FONT_FILES.clear(); FONT_MEM_BYTES = 0; OPSZ_RANGES.clear(); FONT_FILE_WAITS.clear(); FONTS = { at: 0, body: null }; } };

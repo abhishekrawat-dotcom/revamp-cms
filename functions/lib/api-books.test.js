@@ -8,7 +8,8 @@
 // rate limits, models, the page, the menu link). Phase 2 (12–16): the Books role from Settings › Access (Designer,
 // Content editor, none) on every route; a Content editor's save refused whole, writing nothing, for any design change;
 // who is here; deleted pages kept and restored; the activity log and its 10-minute folding. Phase 3 (17): "Edit with AI"
-// on a text frame (edit-text) for both roles — what it is told, what is kept of its answer, refusals.
+// on a text frame (edit-text) for both roles — what it is told, what is kept of its answer, refusals. Phase 5 (19): each
+// person's favourite templates and the last 8 they used (GET/PUT prefs), for both roles; saved templates' who and when.
 // Firestore and Storage are in-memory; the AI is a stub. No network.
 'use strict';
 var fs = require('fs'), path = require('path'), zlib = require('zlib'), stream = require('stream');
@@ -852,6 +853,57 @@ function partsOf(id) { return Object.keys(DOCS).filter(function (k) { return k.i
     FETCHED.filter(function (f) { return /gstatic.*\/700\.ttf$/.test(f.url); }).length === 1, FETCHED.map(function (f) { return f.url; }));
   global.fetch = realFetch2;
   T.resetFontFiles();
+
+  /* ---------- 19 favourites and recently used templates (Phase 5) ---------- */
+  var crypto19 = require('crypto');
+  function prefsDoc(who) { return DOCS['bookPrefs/' + crypto19.createHash('sha256').update(who + '@timesinternet.in').digest('hex').slice(0, 16)]; }
+  var p0 = await call('GET', '/api/books/prefs', null, { token: DESIGNER });
+  check('19.1 someone who has starred and used nothing: empty lists', p0.status === 200 && JSON.stringify(p0.json) === '{"favourites":[],"recent":[]}', p0.json);
+  var pf = await call('PUT', '/api/books/prefs', { favourites: ['tpl_premium_awards_annual', 'tpl_premium_awards_annual', 'ctpl_spread_1', 'bad id!', 42] }, { token: DESIGNER });
+  check('19.2 favourites are kept: template ids only, each once', pf.status === 200 && JSON.stringify(pf.json.favourites) === '["tpl_premium_awards_annual","ctpl_spread_1","42"]' &&
+    pf.json.recent.length === 0 && prefsDoc(DESIGNER).owner === DESIGNER + '@timesinternet.in' && !!prefsDoc(DESIGNER).updatedAt, [pf.json, prefsDoc(DESIGNER)]);
+  for (var u = 1; u <= 10; u++) await call('PUT', '/api/books/prefs', { used: 'tpl_' + u }, { token: DESIGNER });
+  var pr = await call('GET', '/api/books/prefs', null, { token: DESIGNER });
+  check('19.3 Recently used: each template used goes first, the list kept to 8', pr.status === 200 && T.MAX_RECENT === 8 &&
+    JSON.stringify(pr.json.recent) === '["tpl_10","tpl_9","tpl_8","tpl_7","tpl_6","tpl_5","tpl_4","tpl_3"]', pr.json);
+  var again = await call('PUT', '/api/books/prefs', { used: 'tpl_6' }, { token: DESIGNER });
+  check('19.4 …one used again moves to the front, never listed twice', JSON.stringify(again.json.recent) === '["tpl_6","tpl_10","tpl_9","tpl_8","tpl_7","tpl_5","tpl_4","tpl_3"]', again.json);
+  check('19.5 …and using a template leaves the favourites as they were (each list changes only when it is sent)',
+    JSON.stringify(again.json.favourites) === '["tpl_premium_awards_annual","ctpl_spread_1","42"]', again.json);
+  var pf2 = await call('PUT', '/api/books/prefs', { favourites: ['ctpl_spread_1'] }, { token: DESIGNER });
+  check('19.6 …nor starring the recent list', pf2.status === 200 && JSON.stringify(pf2.json.favourites) === '["ctpl_spread_1"]' && pf2.json.recent[0] === 'tpl_6' && pf2.json.recent.length === 8, pf2.json);
+  var many = []; for (var m = 0; m < 260; m++) many.push('fav_' + m);
+  var pf3 = await call('PUT', '/api/books/prefs', { favourites: many, recent: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'] }, { token: DESIGNER });
+  check('19.7 favourites keep up to 200, recent up to 8, when a whole list is sent', pf3.status === 200 && pf3.json.favourites.length === 200 && T.MAX_FAVOURITES === 200 &&
+    pf3.json.favourites[0] === 'fav_0' && pf3.json.recent.length === 8 && pf3.json.recent[7] === 'h', [pf3.json.favourites.length, pf3.json.recent]);
+  var pc = await call('PUT', '/api/books/prefs', { favourites: ['tpl_premium_legacy_monograph'], used: 'tpl_premium_impact_report' }, { token: CONTENT });
+  var pcGet = await call('GET', '/api/books/prefs', null, { token: CONTENT });
+  check('19.8 a Content editor has favourites and Recently used of their own (both roles may use the route)', pc.status === 200 && pcGet.status === 200 &&
+    JSON.stringify(pcGet.json) === '{"favourites":["tpl_premium_legacy_monograph"],"recent":["tpl_premium_impact_report"]}' &&
+    T.CONTENT_ROUTES['GET /api/books/prefs'] === 1 && T.CONTENT_ROUTES['PUT /api/books/prefs'] === 1 && !T.DESIGNER_ACTIONS['PUT /api/books/prefs'], pcGet.json);
+  var pdAfter = await call('GET', '/api/books/prefs', null, { token: DESIGNER });
+  check('19.9 …and each person\'s own: the Designer\'s lists are not the Content editor\'s', pdAfter.json.favourites[0] === 'fav_0' && pdAfter.json.recent[0] === 'a' &&
+    prefsDoc(CONTENT).owner === CONTENT + '@timesinternet.in' && prefsDoc(CONTENT) !== prefsDoc(DESIGNER));
+  var empty = await call('PUT', '/api/books/prefs', {}, { token: DESIGNER }), badUsed = await call('PUT', '/api/books/prefs', { used: 'no spaces allowed' }, { token: DESIGNER });
+  check('19.10 nothing to change, or a template id that is not one: 400 with a sentence, nothing written', empty.status === 400 && /favourites, the recent list, or the template just used/.test(empty.json.error) &&
+    badUsed.status === 400 && badUsed.json.error === 'That template id is not valid.' && prefsDoc(DESIGNER).recent[0] === 'a', [empty.json, badUsed.json]);
+  var nbP = await call('GET', '/api/books/prefs', null, { token: NOBOOKS }), anon = await call('GET', '/api/books/prefs', null, { token: null });
+  check('19.11 someone without Books, or not signed in, gets nothing', nbP.status === 403 && nbP.json.code === 'no-books' && anon.status === 401, [nbP.status, anon.status]);
+  var storedPrefs = prefsDoc(DESIGNER);
+  storedPrefs.favourites = ['ok_id', '<script>', 'ok_id']; storedPrefs.recent = 'not a list';
+  var dirty = await call('GET', '/api/books/prefs', null, { token: DESIGNER });
+  check('19.12 what is read back is cleaned (ids only, each once, lists only)', JSON.stringify(dirty.json) === '{"favourites":["ok_id"],"recent":[]}', dirty.json);
+  /* saved templates: who kept one first and who changed it last (shown on every My Templates card) */
+  await call('PUT', '/api/books/template', { template: { id: 'ct_who', templateKind: 'spread', category: 'Corporate & Institutional', title: 'Opening spread', payload: { pages: [{ id: 'x', elements: [] }] } } }, { token: DESIGNER });
+  var renamed = await call('PUT', '/api/books/template', { template: { id: 'ct_who', templateKind: 'spread', category: 'Chapter openers', title: 'Opening spread v2', payload: { pages: [{ id: 'x', elements: [] }] } } });
+  var listed = (await call('GET', '/api/books/templates', null, { token: CONTENT })).json.templates.filter(function (t) { return t.id === 'ct_who'; })[0];
+  check('19.13 a renamed or recategorised template keeps who first saved it; the list says who changed it last, and a Content editor may read it',
+    renamed.status === 200 && renamed.json.template.createdBy === DESIGNER + '@timesinternet.in' && renamed.json.template.updatedBy === ADMIN + '@timesinternet.in' &&
+    !!listed && listed.title === 'Opening spread v2' && listed.category === 'Chapter openers' && listed.createdBy === DESIGNER + '@timesinternet.in' &&
+    listed.updatedBy === ADMIN + '@timesinternet.in' && listed.templateKind === 'spread' && listed.payload.pages.length === 1, [renamed.json, listed]);
+  var bigTpl = await call('PUT', '/api/books/template', { template: { id: 'ct_big', templateKind: 'book', title: 'Big', payload: { book: { s: new Array(901 * 1024).join('a') } } } }, { token: DESIGNER });
+  check('19.14 a template over 900 KB is refused (the editor says so before sending)', (bigTpl.status === 413) && !DOCS['bookTemplates/ct_big'] && T.MAX_TEMPLATE_BYTES === 900 * 1024, bigTpl.status);
+  await call('DELETE', '/api/books/template?id=ct_who', null, { token: DESIGNER });
 
   /* ---------- 11 wiring ---------- */
   var access = require('./access');

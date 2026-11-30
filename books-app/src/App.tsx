@@ -17,6 +17,7 @@ import type {
   UserFontCollection,
 } from './types/bookstudio';
 import {
+  deleteCustomTemplate,
   deleteProjectById,
   knownBase,
   loadBook,
@@ -25,10 +26,13 @@ import {
   loadFontCollections,
   loadLatest,
   loadMe,
+  loadTemplatePrefs,
+  recordTemplateUse,
   restoreDeletedPage,
   saveCustomTemplate,
   saveFontCollection,
   saveProject,
+  saveTemplateFavourites,
   sendPresence,
   setBookStatus,
   uploadImageAssets,
@@ -54,6 +58,7 @@ import {
 } from './data/sampleProject';
 import { EDITORIAL_PHOTOS } from './data/curatedAssets';
 import { BUILTIN_INFOGRAPHIC_TEMPLATES } from './data/infographicTemplates';
+import { BUILTIN_BOOK_TEMPLATES } from './data/bookTemplates';
 import { ensureProjectFontsLoaded } from './engines/fontEngine';
 import { getEffectivePageDimensions } from './engines/dimensionEngine';
 import {
@@ -73,6 +78,27 @@ import {
   alignAndDistributeElements,
   createProjectFromBookTemplateObject,
 } from './engines/unlimitedTemplateEngine';
+import {
+  bookFromTemplate,
+  bookPayload,
+  categoryChoices,
+  duplicateRecord,
+  newTemplateRecord,
+  pagesForInsert,
+  pagesPayload,
+  recordRecent,
+  sameSize,
+  savedTemplateUse,
+  sizeCheck,
+  sizeLabel,
+  spreadPageIds,
+  toggleFavourite,
+  MAX_TEMPLATE_BYTES,
+  type LibrarySavedTemplate,
+  type SavedBook,
+  type SavedKind,
+  type TemplatePrefs,
+} from './engines/templateLibrary';
 import { InDesignControlBar } from './components/InDesignControlBar';
 import { InDesignToolPalette } from './components/InDesignToolPalette';
 import { LeftSidebar, type ComponentDragKind } from './components/LeftSidebar';
@@ -93,6 +119,7 @@ import { AiAutoFlowModal } from './components/AiAutoFlowModal';
 import { MergeConflictsModal, type MergeDialogState } from './components/MergeConflictsModal';
 import { EditorialDashboard } from './components/EditorialDashboard';
 import { NewPageLayoutPicker } from './components/NewPageLayoutPicker';
+import { SaveTemplateDialog, type SaveTemplateForm } from './components/SaveTemplateDialog';
 
 type ActiveModal =
   | null
@@ -152,7 +179,8 @@ const DESIGN_MODALS: Partial<Record<NonNullable<ActiveModal>, string>> = {
   dimensions: 'Only a Designer can change the page size, margins and bleed.',
   design_system: 'Only a Designer can change the design system.',
   typography: 'Only a Designer can change fonts and text styles.',
-  templates: 'Only a Designer can start a book or add layouts from the template library.',
+  /* the template library ('templates') opens for a Content editor too, read-only: they look through the templates,
+     and only a Designer uses, inserts, saves or changes them (Books Phase 5) */
   infographics: 'Only a Designer can add a new infographic. You can change the data, labels and chart type of the ones on the page.',
 };
 
@@ -579,11 +607,30 @@ export default function App() {
   const [listError, setListError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /* A notice sits under the top bar and its menus (the bar is z-[45], InDesignControlBar.tsx, and a flex item with a
+     z-index is its own layer, so its menus are only as high as the bar) and under dialogs (z-50+): at z-40 it no longer
+     covers Window › Template Library after a save (browser QA 30 Nov 2026). A plain note goes by itself after 6 s; a
+     problem stays until it is dismissed. */
+  useEffect(() => {
+    if (!notice || notice.kind !== 'info') return;
+    const shown = notice;
+    const t = window.setTimeout(() => setNotice((n) => (n === shown ? null : n)), 6000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
   const [activePageId, setActivePageId] = useState<string>('');
   const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
   const [clipboardElements, setClipboardElements] = useState<BookElement[]>([]);
 
-  const [customTemplates, setCustomTemplates] = useState<CustomSavedTemplate[]>([]);
+  const [customTemplates, setCustomTemplates] = useState<LibrarySavedTemplate[]>([]);
+  /* this person's favourite templates and the last 8 they used (GET/PUT /api/books/prefs, each person's own) */
+  const [templatePrefs, setTemplatePrefs] = useState<TemplatePrefs>({ favourites: [], recent: [] });
+  const templatePrefsRef = useRef(templatePrefs);
+  templatePrefsRef.current = templatePrefs;
+  /* each answer from the server is applied only when no newer change of the same list was made meanwhile */
+  const favSeqRef = useRef(0);
+  const recentSeqRef = useRef(0);
+  /* "Save page / spread / book as template": the dialog's kind while it is open */
+  const [saveTemplateKind, setSaveTemplateKind] = useState<SavedKind | null>(null);
   const [fontCollection, setFontCollection] = useState<UserFontCollection>(DEFAULT_FONT_COLLECTION);
 
   // Workspace view states
@@ -647,6 +694,9 @@ export default function App() {
     [projects, activeProjectId]
   );
   const realBookOpen = activeProject.id !== PLACEHOLDER_ID;
+  useEffect(() => {
+    setNotice((n) => (n && n.kind === 'info' ? null : n));
+  }, [activeProject.id]);
 
   // the open book's id goes with its AI calls, so its AI use is counted against it
   useEffect(() => {
@@ -744,6 +794,17 @@ export default function App() {
     } catch (err) {
       setNotice({ kind: 'error', text: errorText(err, 'Your saved templates and fonts could not be loaded.') });
     }
+    /* favourites and recently used are a convenience: if they can't be read the library still works, with none shown */
+    const favSeq = favSeqRef.current;
+    const recentSeq = recentSeqRef.current;
+    loadTemplatePrefs().then(
+      (prefs) =>
+        setTemplatePrefs((p) => ({
+          favourites: favSeq === favSeqRef.current ? prefs.favourites : p.favourites,
+          recent: recentSeq === recentSeqRef.current ? prefs.recent : p.recent,
+        })),
+      () => {}
+    );
   }, []);
 
   // signed in (auth.js) -> this person's Books role -> the books; a person without Books sees why, and nothing else
@@ -1793,6 +1854,7 @@ export default function App() {
   // Open Any Procedural or AI-Generated Book/Report Template Directly
   const handleCreateBookFromTemplateObject = async (tpl: BookTemplate) => {
     if (!requireDesigner('Only Designers can start a new book.')) return;
+    noteTemplateUsed(tpl.id);
     const newProj = createProjectFromBookTemplateObject(tpl);
     setProjects((prev) => [newProj, ...prev]);
     setActiveProjectId(newProj.id);
@@ -1803,38 +1865,30 @@ export default function App() {
     await persistProjectNow(newProj);
   };
 
-  // Save Generated Book/Report Template to My Templates
+  // Save Generated Book/Report Template to My Templates: kept as a complete book (its pages, master pages, design
+  // system, size and print settings), like "Save Book as Template"
   const handleSaveCustomBookTemplate = async (tpl: BookTemplate) => {
     if (!requireDesigner('Only Designers can save templates.')) return;
-    const pages = tpl.buildPages();
-    const saved: CustomSavedTemplate = {
-      id: `ctpl_book_${Date.now()}`,
-      templateKind: 'book',
-      collectionName: tpl.documentKind === 'report' ? 'Saved Reports' : 'Saved Books',
-      category: tpl.category,
+    const payload = bookPayload(createProjectFromBookTemplateObject(tpl));
+    const check = sizeCheck('book', payload);
+    if (!check.ok) {
+      setNotice({ kind: 'error', text: check.message });
+      return;
+    }
+    const now = new Date().toISOString();
+    const record = newTemplateRecord({
+      id: newTemplateId('book'),
+      kind: 'book',
       title: tpl.name,
+      category: tpl.category,
       description: tpl.description,
       tags: tpl.tags,
-      payload: {
-        bookTemplate: {
-          id: tpl.id,
-          name: tpl.name,
-          category: tpl.category,
-          documentKind: tpl.documentKind || 'book',
-          description: tpl.description,
-          tags: tpl.tags,
-          coverImage: tpl.coverImage,
-          dimensions: tpl.dimensions,
-          designSystem: tpl.designSystem,
-          pages,
-        },
-      },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+      payload,
+      now,
+    });
     try {
-      await saveCustomTemplate(saved);
-      setCustomTemplates((prev) => [saved, ...prev]);
+      const saved = await saveCustomTemplate(record);
+      setCustomTemplates((prev) => [saved, ...prev.filter((t) => t.id !== saved.id)]);
     } catch (err) {
       setNotice({ kind: 'error', text: errorText(err, 'The template could not be saved.') });
     }
@@ -1858,6 +1912,196 @@ export default function App() {
       infographic: structuredClone(data),
     };
     await handleSaveCustomComponent(el);
+  };
+
+  /* ---------- the template library (Books Phase 5): favourites, recently used, saving and reusing templates ---------- */
+
+  /** a template the library lists (built in, premium or saved by the team): only these go in Recently used */
+  const isLibraryTemplate = (id: string) =>
+    BUILTIN_BOOK_TEMPLATES.some((t) => t.id === id) || customTemplates.some((t) => t.id === id);
+
+  /* a template just used goes first in this person's Recently used, here at once and on the server */
+  const noteTemplateUsed = (id: string) => {
+    if (!isLibraryTemplate(id)) return;
+    const seq = ++recentSeqRef.current;
+    setTemplatePrefs((p) => ({ ...p, recent: recordRecent(p.recent, id) }));
+    recordTemplateUse(id).then(
+      (prefs) => {
+        if (seq === recentSeqRef.current) setTemplatePrefs((p) => ({ ...p, recent: prefs.recent }));
+      },
+      () => {
+        /* kept in this tab; the server's list is brought up to date the next time a template is used */
+      }
+    );
+  };
+
+  /* the star: each person's own favourites, changed here at once and saved; put back if the save fails */
+  const handleToggleFavourite = (id: string) => {
+    const before = templatePrefsRef.current.favourites;
+    const next = toggleFavourite(before, id);
+    templatePrefsRef.current = { ...templatePrefsRef.current, favourites: next };
+    const seq = ++favSeqRef.current;
+    setTemplatePrefs((p) => ({ ...p, favourites: next }));
+    saveTemplateFavourites(next).then(
+      (prefs) => {
+        if (seq === favSeqRef.current) setTemplatePrefs((p) => ({ ...p, favourites: prefs.favourites }));
+      },
+      (err) => {
+        if (seq === favSeqRef.current) setTemplatePrefs((p) => ({ ...p, favourites: before }));
+        setNotice({ kind: 'error', text: errorText(err, 'Your favourites could not be saved.') });
+      }
+    );
+  };
+
+  const makeId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+  const newTemplateId = (kind: string) => makeId(`ctpl_${kind}`);
+
+  /* the spread the current page is in (the cover and a last page alone have no facing page) */
+  const spreadIdsHere = useMemo(() => spreadPageIds(activeProject.pages, activePage?.id || ''), [activeProject.pages, activePage?.id]);
+  const canSaveSpread = spreadIdsHere.length === 2;
+
+  /* "Save Page / Spread / Book as Template" (Layout menu and the page navigator): Designers only */
+  const openSaveAsTemplate = (kind: SavedKind) => {
+    if (!requireBook('save it as a template')) return;
+    if (!requireDesigner('Only Designers can save templates.')) return;
+    if (kind === 'spread' && !canSaveSpread) {
+      setNotice({ kind: 'info', text: 'This page has no facing page (the cover, or a last page on its own). Save it as a page instead.' });
+      return;
+    }
+    setSaveTemplateKind(kind);
+  };
+
+  /* what the dialog would keep: the page(s) as they are, or the whole book; its size against the 900 KB a template holds */
+  const saveTemplateInfo = useMemo(() => {
+    if (!saveTemplateKind || !activePage) return null;
+    const kind = saveTemplateKind;
+    const idx = activeProject.pages.findIndex((p) => p.id === activePage.id);
+    const ids = kind === 'spread' ? spreadIdsHere : [activePage.id];
+    const nums = ids.map((id) => activeProject.pages.findIndex((p) => p.id === id) + 1);
+    const payload = kind === 'book' ? bookPayload(activeProject) : pagesPayload(activeProject, ids);
+    const check = sizeCheck(kind, payload);
+    const name = activeProject.name;
+    const what =
+      kind === 'book'
+        ? `The whole book "${name}": ${activeProject.pages.length} pages, ${activeProject.masterPages.length} master pages, its design system, page size (${sizeLabel(activeProject.dimensions.widthMm, activeProject.dimensions.heightMm)}) and print settings`
+        : kind === 'spread'
+          ? `Pages ${nums[0]}–${nums[nums.length - 1]} of "${name}", as they are`
+          : `Page ${idx + 1} of "${name}", "${activePage.label}", as it is`;
+    const labels = activeProject.pages.filter((p) => ids.includes(p.id)).map((p) => p.label);
+    const defaultTitle = kind === 'book' ? name : kind === 'spread' ? labels.join(' and ') : activePage.label;
+    const kb = Math.max(1, Math.round(check.bytes / 1024));
+    return { payload, check, what, defaultTitle, sizeText: `About ${kb} KB of the ${Math.round(MAX_TEMPLATE_BYTES / 1024)} KB a template holds` };
+  }, [saveTemplateKind, activeProject, activePage, spreadIdsHere]);
+
+  const handleSaveAsTemplate = async (form: SaveTemplateForm): Promise<string | null> => {
+    const kind = saveTemplateKind;
+    if (!kind || !saveTemplateInfo) return 'There is nothing to save. Close this and try again.';
+    if (!canDesignRef.current) return 'Only Designers can save templates.';
+    if (!saveTemplateInfo.check.ok) return saveTemplateInfo.check.message;
+    const record = newTemplateRecord({
+      id: newTemplateId(kind),
+      kind,
+      title: form.title,
+      category: form.category,
+      description: form.description,
+      tags: form.tags,
+      payload: saveTemplateInfo.payload,
+      now: new Date().toISOString(),
+    });
+    try {
+      const saved = await saveCustomTemplate(record);
+      setCustomTemplates((prev) => [saved, ...prev.filter((t) => t.id !== saved.id)]);
+      setSaveTemplateKind(null);
+      setNotice({ kind: 'info', text: `Saved "${saved.title}" to My Templates. It is in the template library for the whole team.` });
+      return null;
+    } catch (err) {
+      return errorText(err, 'The template could not be saved. Please try again.');
+    }
+  };
+
+  /* Pages from a template go in after the current page, as one change Undo takes back: every page, frame and group
+     gets a new id; a master page link stays only where this book has that master page (templateLibrary.pagesForInsert) */
+  const insertTemplatePages = (saved: BookPage[], from: { widthMm: number; heightMm: number }, templateId: string) => {
+    if (!requireBook('add these pages to it')) return;
+    if (!requireDesigner('Only Designers can use templates.')) return;
+    const { pages, detached } = pagesForInsert(saved, activeProject, { newId: makeId, chapterId: activePage.chapterId });
+    if (!pages.length) return;
+    const after = activePageIndex + 1;
+    commitProjectUpdate((proj) => insertPagesAfter(proj, activePage.id, pages));
+    setActivePageId(pages[0].id);
+    setSelectedElementIds([]);
+    setActiveModal(null);
+    setView('studio');
+    noteTemplateUsed(templateId);
+    const one = pages.length === 1;
+    const said = [`${one ? 'The page went' : `${pages.length} pages went`} in after page ${after}. Undo takes ${one ? 'it' : 'them'} out again.`];
+    if (!sameSize(from, activeProject.dimensions))
+      said.push(
+        `${one ? 'It was' : 'They were'} made for ${sizeLabel(from.widthMm, from.heightMm)} pages and this book's are ${sizeLabel(activeProject.dimensions.widthMm, activeProject.dimensions.heightMm)}: check that the frames sit inside the page.`
+      );
+    if (detached) said.push(`${detached === 1 ? 'One page is' : `${detached} pages are`} not linked to a master page, because this book doesn't have it.`);
+    setNotice({ kind: 'info', text: said.join(' ') });
+  };
+
+  const handleInsertSavedPages = (ct: LibrarySavedTemplate) => {
+    if (savedTemplateUse(ct) !== 'pages') {
+      setNotice({ kind: 'error', text: 'This template could not be read. Ask the Designer who saved it to save it again.' });
+      return;
+    }
+    const pp = ct.payload as { pages: BookPage[]; pageSize?: { widthMm: number; heightMm: number } };
+    insertTemplatePages(pp.pages, pp.pageSize && pp.pageSize.widthMm > 0 ? pp.pageSize : activeProject.dimensions, ct.id);
+  };
+
+  /* "Use": a new book from a saved book, complete (its pages, master pages, design system, size and print settings) */
+  const handleUseSavedBook = async (ct: LibrarySavedTemplate) => {
+    if (!requireDesigner('Only Designers can start a new book.')) return;
+    const use = savedTemplateUse(ct);
+    if (use === 'legacy-book') {
+      /* saved by the AI generator before Phase 5: its pages and design, with the studio's own master pages */
+      const savedBook = ct.payload.bookTemplate as Omit<BookTemplate, 'buildPages'> & { pages: BookPage[] };
+      noteTemplateUsed(ct.id);
+      await handleCreateBookFromTemplateObject({ ...savedBook, buildPages: () => structuredClone(savedBook.pages || []) });
+      return;
+    }
+    if (use !== 'book') {
+      setNotice({ kind: 'error', text: 'This template could not be read. Ask the Designer who saved it to save it again.' });
+      return;
+    }
+    const newProj = bookFromTemplate(ct.payload.book as SavedBook, {
+      id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      now: new Date().toISOString(),
+      name: ct.title,
+    });
+    noteTemplateUsed(ct.id);
+    setProjects((prev) => [newProj, ...prev]);
+    setActiveProjectId(newProj.id);
+    setActivePageId(newProj.pages[0]?.id || '');
+    setSelectedElementIds([]);
+    setActiveModal(null);
+    setView('studio');
+    await persistProjectNow(newProj);
+  };
+
+  /* rename and change category: the template saved again under its own id (the server keeps who first saved it, and when) */
+  const resaveTemplate = async (ct: LibrarySavedTemplate, patch: Partial<Pick<CustomSavedTemplate, 'title' | 'category'>>) => {
+    if (!canDesignRef.current) throw new Error('Only Designers can change templates.');
+    const { createdBy, updatedBy, ...rest } = ct;
+    void createdBy;
+    void updatedBy;
+    const saved = await saveCustomTemplate({ ...rest, ...patch, updatedAt: new Date().toISOString() });
+    setCustomTemplates((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
+  };
+
+  const handleDuplicateSavedTemplate = async (ct: LibrarySavedTemplate) => {
+    if (!canDesignRef.current) throw new Error('Only Designers can copy templates.');
+    const saved = await saveCustomTemplate(duplicateRecord(ct, newTemplateId(ct.templateKind), new Date().toISOString()));
+    setCustomTemplates((prev) => [saved, ...prev.filter((t) => t.id !== saved.id)]);
+  };
+
+  const handleDeleteSavedTemplate = async (ct: LibrarySavedTemplate) => {
+    if (!canDesignRef.current) throw new Error('Only Designers can delete templates.');
+    await deleteCustomTemplate(ct.id);
+    setCustomTemplates((prev) => prev.filter((t) => t.id !== ct.id));
   };
 
   // Apply User-Approved AI Editorial Assistant Suggestions
@@ -2028,6 +2272,7 @@ export default function App() {
   // Dashboard Actions
   const handleCreateBookFromTemplate = async (templateId: string) => {
     if (!requireDesigner('Only Designers can start a new book.')) return;
+    noteTemplateUsed(templateId);
     const newProj = createProjectFromBookTemplate(templateId);
     setProjects((prev) => [newProj, ...prev]);
     setActiveProjectId(newProj.id);
@@ -2273,7 +2518,7 @@ export default function App() {
       {notice && (
         <div
           role={notice.kind === 'info' ? 'status' : 'alert'}
-          className={`fixed top-20 left-1/2 -translate-x-1/2 z-[60] max-w-[min(720px,calc(100vw-32px))] px-4 py-2.5 rounded-md shadow-2xl border text-xs flex items-center gap-3 ${
+          className={`fixed top-20 left-1/2 -translate-x-1/2 z-40 max-w-[min(720px,calc(100vw-32px))] px-4 py-2.5 rounded-md shadow-2xl border text-xs flex items-center gap-3 ${
             notice.kind === 'info'
               ? 'bg-[#1F1F24] border-white/[0.14] text-[#ECEAE4]'
               : 'bg-[#3A1F1A] border-[#E07A5F]/50 text-[#F7D6CB]'
@@ -2363,6 +2608,8 @@ export default function App() {
               onAlignElements={handleAlignElements}
               onUpdateElement={(pageId, elId, patch) => handleUpdateElement(pageId, elId, patch)}
               onOpenModal={openModal}
+              canSaveSpread={canSaveSpread}
+              onSaveAsTemplate={openSaveAsTemplate}
             />
           )}
 
@@ -2579,6 +2826,9 @@ export default function App() {
                 setHistoryTab('deleted');
                 setActiveModal('versions');
               }}
+              canDesign={canDesign}
+              canSaveSpread={canSaveSpread}
+              onSaveAsTemplate={openSaveAsTemplate}
             />
           )}
         </div>
@@ -2601,49 +2851,53 @@ export default function App() {
         />
       )}
 
-      {(activeModal === 'templates' || activeModal === 'infographics') && canDesign && (
+      {/* the template library: a Content editor looks through it read-only; the infographics are a Designer's */}
+      {(activeModal === 'templates' || (activeModal === 'infographics' && canDesign)) && (
         <TemplateLibraryModal
           initialTab={activeModal === 'infographics' ? 'infographics' : 'books'}
           currentProject={activeProject}
+          bookOpen={realBookOpen}
+          currentPageNumber={activePageIndex + 1}
+          canDesign={canDesign}
           customTemplates={customTemplates}
+          favourites={templatePrefs.favourites}
+          recent={templatePrefs.recent}
+          onToggleFavourite={handleToggleFavourite}
           onClose={() => setActiveModal(null)}
           onCreateBookFromTemplate={(tplId) => void handleCreateBookFromTemplate(tplId)}
           onCreateBookFromTemplateObject={(tpl) => void handleCreateBookFromTemplateObject(tpl)}
-          onInsertBookPageLayout={(page) => {
-            if (!requireBook('add this page to it')) return;
-            const newPage: BookPage = {
-              ...page,
-              id: `pg_ins_${Date.now()}`,
-              orderIndex: activeProject.pages.length,
-              elements: page.elements.map((e, i) => ({
-                ...e,
-                id: `el_ins_${Date.now()}_${i}`,
-              })),
-            };
-            commitProjectUpdate((proj) => ({ ...proj, pages: [...proj.pages, newPage] }));
-            setActivePageId(newPage.id);
-            setView('studio');
-          }}
+          onInsertTemplatePages={(pages, from) => insertTemplatePages(pages, from, from.templateId)}
           onInsertInfographic={handleInsertInfographic}
           onSaveCustomBookTemplate={(tpl) => void handleSaveCustomBookTemplate(tpl)}
           onSaveCustomInfographicData={(data) => void handleSaveCustomInfographicData(data)}
           onInsertCustomTemplate={(ct) => {
-            if (ct.templateKind === 'book' && ct.payload?.bookTemplate) {
-              const savedBook = ct.payload.bookTemplate as Omit<BookTemplate, 'buildPages'> & {
-                pages: BookPage[];
-              };
-              void handleCreateBookFromTemplateObject({
-                ...savedBook,
-                buildPages: () => structuredClone(savedBook.pages || []),
-              });
-              return;
-            }
-            if (ct.payload?.element) {
-              if (!requireBook('add this component to it')) return;
-              handleAddComponent('text_box', ct.payload.element as BookElement);
-              setView('studio');
-            }
+            if (!ct.payload?.element) return;
+            if (!requireBook('add this frame to it')) return;
+            handleAddComponent('text_box', ct.payload.element as BookElement);
+            setView('studio');
           }}
+          onInsertSavedPages={handleInsertSavedPages}
+          onUseSavedBook={(ct) => void handleUseSavedBook(ct)}
+          onRenameSavedTemplate={(ct, title) => resaveTemplate(ct, { title })}
+          onChangeSavedCategory={(ct, category) => resaveTemplate(ct, { category })}
+          onDuplicateSavedTemplate={handleDuplicateSavedTemplate}
+          onDeleteSavedTemplate={handleDeleteSavedTemplate}
+        />
+      )}
+
+      {/* "Save Page / Spread / Book as Template": Designers only (the server refuses anyone else) */}
+      {saveTemplateKind && saveTemplateInfo && canDesign && (
+        <SaveTemplateDialog
+          key={saveTemplateKind}
+          kind={saveTemplateKind}
+          what={saveTemplateInfo.what}
+          defaultTitle={saveTemplateInfo.defaultTitle}
+          categories={categoryChoices(customTemplates)}
+          sizeProblem={saveTemplateInfo.check.ok ? null : saveTemplateInfo.check.message}
+          sizeText={saveTemplateInfo.sizeText}
+          onSave={handleSaveAsTemplate}
+          onSaveSpreadInstead={saveTemplateKind === 'book' && canSaveSpread ? () => setSaveTemplateKind('spread') : undefined}
+          onClose={() => setSaveTemplateKind(null)}
         />
       )}
 

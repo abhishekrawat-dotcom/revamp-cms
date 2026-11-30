@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { BookPlus, Copy, FileX2, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BookmarkPlus, BookPlus, Copy, FileX2, Plus, Trash2 } from 'lucide-react';
 import type { BookPage, BookProject } from '../types/bookstudio';
 import { getEffectivePageDimensions } from '../engines/dimensionEngine';
 import { initialsOf } from '../services/people';
@@ -20,6 +20,12 @@ interface BottomPageNavigatorProps {
   othersHere: Array<{ email: string; name: string; pageId: string }>;
   /** opens Version history on its Deleted pages tab */
   onOpenDeletedPages: () => void;
+  /** false for a Content editor: "Save as template" is a Designer's */
+  canDesign?: boolean;
+  /** the page open has a facing page, so its spread can be saved */
+  canSaveSpread?: boolean;
+  /** "Save page / spread / book as template" (Books Phase 5) */
+  onSaveAsTemplate?: (kind: 'page' | 'spread' | 'book') => void;
 }
 
 export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
@@ -34,8 +40,29 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
   onReorderPages,
   othersHere,
   onOpenDeletedPages,
+  canDesign = false,
+  canSaveSpread = false,
+  onSaveAsTemplate,
 }) => {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  /* "Save as template": a small menu of page, spread or the whole book */
+  const [saveMenuOpen, setSaveMenuOpen] = useState(false);
+  const saveMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!saveMenuOpen) return;
+    const close = (e: MouseEvent) => {
+      if (saveMenuRef.current && !saveMenuRef.current.contains(e.target as Node)) setSaveMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSaveMenuOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [saveMenuOpen]);
   const othersByPage = useMemo(() => {
     const m: Record<string, Array<{ email: string; name: string }>> = {};
     othersHere.forEach((o) => {
@@ -115,6 +142,45 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
           >
             <FileX2 className="w-3 h-3" />
           </button>
+          {canDesign && onSaveAsTemplate && (
+            <div ref={saveMenuRef} className="relative">
+              <button
+                onClick={() => setSaveMenuOpen((o) => !o)}
+                title="Save this page, its spread or the whole book as a template"
+                aria-label="Save as template"
+                aria-haspopup="menu"
+                aria-expanded={saveMenuOpen}
+                className="p-1 bg-[#1E1E22] hover:bg-[#2A2A30] text-[#C8C5BC] rounded cursor-pointer"
+              >
+                <BookmarkPlus className="w-3 h-3" />
+              </button>
+              {saveMenuOpen && (
+                <div role="menu" className="absolute left-0 bottom-full mb-1 w-56 bg-[#1D1D22] border border-white/[0.12] rounded shadow-2xl py-1 z-50">
+                  <div className="px-3 py-1 text-[11px] text-[#8F8C84]">Save as template</div>
+                  {(
+                    [
+                      ['page', 'This page', true],
+                      ['spread', canSaveSpread ? 'This spread (2 pages)' : 'This spread (this page has no facing page)', canSaveSpread],
+                      ['book', 'The whole book', true],
+                    ] as const
+                  ).map(([kind, label, ok]) => (
+                    <button
+                      key={kind}
+                      role="menuitem"
+                      disabled={!ok}
+                      onClick={() => {
+                        setSaveMenuOpen(false);
+                        onSaveAsTemplate(kind);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-[11px] text-[#ECEAE4] hover:bg-[#C6A26B] hover:text-[#121214] disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[#ECEAE4] cursor-pointer"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

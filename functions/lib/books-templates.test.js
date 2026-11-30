@@ -79,21 +79,27 @@ function pageFromMaster(m, n) {
 }
 
 /* ---------- 1 the set ---------- */
-check('1.1 five premium templates', TEMPLATES.length === 5, TEMPLATES.map(function (t) { return t.name; }));
-check('1.2 all in the Premium Editorial category, the library\'s first category',
-  TEMPLATES.every(function (t) { return t.category === 'Premium Editorial'; }) && E.BOOK_TEMPLATE_CATEGORIES[0] === 'Premium Editorial');
+check('1.1 twenty premium templates (the owner\'s brief: 20 distinct books, in four groups)', TEMPLATES.length === 20, TEMPLATES.map(function (t) { return t.name; }));
+/* Phase 5 (the owner's brief): the library shows them in four groups; the five of Phase 3 are in theirs */
+var GROUPS = ['Luxury & Premium Editorial', 'Architecture & Interior Design', 'Corporate & Institutional', 'Art, Culture & Heritage'];
+var catOf = {}; TEMPLATES.forEach(function (t) { catOf[t.id] = t.category; });
+check('1.2 each in one of the library\'s four groups; Awards Annual, Leadership Conversations, Legacy Monograph and Impact Report in Corporate & Institutional, Architecture & Place in Architecture & Interior Design',
+  TEMPLATES.every(function (t) { return GROUPS.indexOf(t.category) !== -1; }) && catOf.tpl_premium_awards_annual === 'Corporate & Institutional' &&
+  catOf.tpl_premium_leadership_conversations === 'Corporate & Institutional' && catOf.tpl_premium_legacy_monograph === 'Corporate & Institutional' &&
+  catOf.tpl_premium_impact_report === 'Corporate & Institutional' && catOf.tpl_premium_architecture_place === 'Architecture & Interior Design' &&
+  E.BOOK_TEMPLATE_CATEGORIES[0] === 'Premium Editorial', TEMPLATES.map(function (t) { return [t.name, t.category]; }));
 var builtinIds = E.BUILTIN_BOOK_TEMPLATES.map(function (t) { return t.id; });
 check('1.3 registered with the built-in templates, after the 32 curated ones (whose order the editor relies on)',
   TEMPLATES.every(function (t) { return builtinIds.indexOf(t.id) >= 32; }) &&
-  E.BUILTIN_BOOK_TEMPLATES.slice(0, 32).every(function (t) { return t.category !== 'Premium Editorial'; }) && E.BUILTIN_BOOK_TEMPLATES.length === 37);
+  E.BUILTIN_BOOK_TEMPLATES.slice(0, 32).every(function (t) { return t.category !== 'Premium Editorial'; }) && E.BUILTIN_BOOK_TEMPLATES.length === 32 + TEMPLATES.length);
 var sizes = TEMPLATES.map(function (t) { return t.dimensions.widthMm + 'x' + t.dimensions.heightMm; });
-check('1.4 each has its own page size', new Set(sizes).size === 5, sizes);
+check('1.4 each has its own page size', new Set(sizes).size === TEMPLATES.length, sizes);
 var pairings = TEMPLATES.map(function (t) { var ty = t.designSystem.typography; return ty.displayFont + '+' + ty.bodyFont; });
-check('1.5 …its own Google Fonts pairing', new Set(pairings).size === 5, pairings);
+check('1.5 …its own Google Fonts pairing', new Set(pairings).size === TEMPLATES.length, pairings);
 var palettes = TEMPLATES.map(function (t) { return t.designSystem.colors.primaryAccent + t.designSystem.colors.paper; });
-check('1.6 …its own palette', new Set(palettes).size === 5, palettes);
+check('1.6 …its own palette', new Set(palettes).size === TEMPLATES.length, palettes);
 var grids = TEMPLATES.map(function (t) { var d = t.dimensions; return [d.margins.top, d.margins.bottom, d.margins.inner, d.margins.outer, d.columns, d.columnGapMm, d.baselineGridMm].join('/'); });
-check('1.7 …its own margins, grid and baseline', new Set(grids).size === 5, grids);
+check('1.7 …its own margins, grid and baseline', new Set(grids).size === TEMPLATES.length, grids);
 
 /* ---------- 2 each template ---------- */
 var CATALOG = {};
@@ -235,7 +241,7 @@ TEMPLATES.forEach(function (tpl) {
     var assetUrls = b.imageAssets.map(function (a) { return a.url; });
     var usedSrcs = [];
     b.pages.concat(b.masterPages).forEach(function (p) { p.elements.forEach(function (e) { if (e.type === 'image' && e.image.src) usedSrcs.push(e.image.src); }); });
-    check(N + ': a book made from it (' + how + ') has its pages, page size and design system', b.pages.length === pages.length && b.dimensions.widthMm === W && b.designSystem.typography.bodyFont === ds.typography.bodyFont && b.category === 'Premium Editorial');
+    check(N + ': a book made from it (' + how + ') has its pages, page size and design system', b.pages.length === pages.length && b.dimensions.widthMm === W && b.designSystem.typography.bodyFont === ds.typography.bodyFont && b.category === tpl.category);
     check(N + ': …its own master pages, which its pages link to', JSON.stringify(b.masterPages) === JSON.stringify(masters) && pageMasters.every(function (id) { return masterIds.indexOf(id) !== -1; }));
     check(N + ': …chapters its pages belong to', b.pages.every(function (p) { return !p.chapterId || chapterIds.indexOf(p.chapterId) !== -1; }) && chapterIds.length >= 3);
     check(N + ': …every photo it uses in its photo library, once', usedSrcs.every(function (s) { return assetUrls.indexOf(s) !== -1; }) && new Set(assetUrls).size === assetUrls.length, usedSrcs.filter(function (s) { return assetUrls.indexOf(s) === -1; }));
@@ -279,8 +285,9 @@ TEMPLATES.forEach(function (tpl) {
 /* ---------- 4 the library ---------- */
 (function () {
   var MODAL = fs.readFileSync(path.join(APP, 'src', 'components', 'TemplateLibraryModal.tsx'), 'utf8');
-  check('4.1 the library shows the Premium Editorial books first, marked Premium, with pages drawn from the template, the page count, size and a line on each',
-    /PREMIUM_CATEGORY,\n\s*'Reports & Research'/.test(MODAL) && /aria-label="Premium Editorial templates"/.test(MODAL) && />\s*Premium\s*</.test(MODAL) &&
+  check('4.1 the library shows the premium books in their groups (in the brief\'s order, before My Templates and the basic layouts), marked Premium, with pages drawn from the template, the page count, size and a line on each',
+    /groupByCategory\(premiumShown\)/.test(MODAL) && /aria-label=\{`\$\{g\.category\} templates`\}/.test(MODAL) && />\s*Premium\s*</.test(MODAL) &&
+    MODAL.indexOf('{premiumGroups.map') < MODAL.indexOf('<section aria-label="My Templates"') &&
     /<TemplateShowcase/.test(MODAL) && /\{d\?\.pageCount \?\? ''\} pages, \{tpl\.dimensions\.widthMm\} × \{tpl\.dimensions\.heightMm\} mm/.test(MODAL) && /d\?\.tagline/.test(MODAL));
   check('4.2 …and loads their fonts as the editor does', /loadGoogleFont\(f\)/.test(MODAL));
   var details = E.PREMIUM_TEMPLATE_DETAILS;
