@@ -4,6 +4,7 @@ import type { BookProject } from '../types/bookstudio';
 import { fitTextToFrame } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
 import {
+  addsPagesInPairs,
   collectPlaceholderTexts,
   groupOfSection,
   layoutKinds,
@@ -279,6 +280,22 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
                     {plan.alreadyPlaced.length} chosen section{plan.alreadyPlaced.length === 1 ? ' is' : 's are'} already on a page, so{' '}
                     {plan.alreadyPlaced.length === 1 ? 'it' : 'they'} will be in the book twice.
                   </span>
+                </p>
+              )}
+              {plan.subheadingsInBody > 0 && (
+                <p className="text-[11px] text-[#C8C5BC] flex gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0 text-[#A19E95]" />
+                  <span>
+                    {plan.subheadingsInBody} subheading{plan.subheadingsInBody === 1 ? ' is' : 's are'} set as a paragraph of the body text where{' '}
+                    {plan.subheadingsInBody === 1 ? 'it falls' : 'they fall'}: no free heading frame comes before the next body frame, and waiting for one would
+                    leave the body frames half empty.
+                  </span>
+                </p>
+              )}
+              {plan.pagesAdded > 1 && addsPagesInPairs(project) && (
+                <p className="text-[11px] text-[#C8C5BC] flex gap-1.5">
+                  <Info className="w-3.5 h-3.5 shrink-0 text-[#A19E95]" />
+                  <span>Pages are added two at a time, so every page after them stays on its left or right side.</span>
                 </p>
               )}
               {whenFull === 'stop' && plan.wordsLeftOver > 0 && layouts.length > 0 && (

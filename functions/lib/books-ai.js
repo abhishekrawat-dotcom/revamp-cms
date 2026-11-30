@@ -83,7 +83,7 @@ var SCHEMAS = {
   'auto-flow-data': O({
     documentTitle: S, documentSubtitle: S, summary: S,
     textUpdates: A(O({ pageId: S, elementId: S, text: S })),
-    imageUpdates: A(O({ pageId: S, elementId: S, placeholderTitle: S, suggestedPhotoBrief: S })),
+    imageUpdates: A(O({ pageId: S, elementId: S, placeholderTitle: S, suggestedPhotoBrief: S, caption: S }, ['pageId', 'elementId', 'placeholderTitle', 'suggestedPhotoBrief'])),
     infographicUpdates: A(O({ pageId: S, elementId: S, variant: S, title: S, subtitle: S, categoryLabel: S, sourceNote: S, items: A(ITEM) },
       ['pageId', 'elementId', 'variant', 'title', 'subtitle', 'items'])),
     additionalPages: A(O({ label: S, kicker: S, heading: S, body: S, quote: S, imagePlaceholderTitle: S, imagePlaceholderBrief: S,
@@ -99,6 +99,18 @@ var REF_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
    pages come as pictures (books-app/src/engines/referencePages.ts MAX_REFERENCE_PICTURES) */
 var MAX_REF_IMAGES = 16, MAX_REF_PDFS = 3, MAX_REF_BYTES = 24 * 1024 * 1024, MAX_REF_FILES = 24;
 var MAX_FLOW_CHARS = 150000;
+/* auto-flow-data: the book's frames as the editor sends them (engines/autoFlowEngine.ts), sent whole page by whole page
+   up to this many characters: a page cut in two would be broken JSON, and the frames after the cut unknown */
+var MAX_FLOW_SCHEMA_CHARS = 110000;
+function wholePages(pages, max) {
+  var out = [], used = 2;
+  for (var i = 0; i < pages.length; i++) {
+    var one = json(pages[i], max);
+    if (used + one.length + 1 > max) break;
+    out.push(pages[i]); used += one.length + 1;
+  }
+  return out;
+}
 /* edit-text: one frame's words (a long essay frame is well under this), and the answer kept to about as long again */
 var MAX_EDIT_CHARS = 20000, MAX_EDIT_ANSWER = 24000, MAX_EDIT_REQUEST = 1000;
 var EDIT_TASKS = ['shorten', 'grammar', 'clarify', 'custom'];
@@ -229,19 +241,23 @@ var PROMPTS = {
     if (!raw) return { status: 400, error: 'Paste or upload your content first.' };
     if (raw.length > MAX_FLOW_CHARS) return { status: 413, error: 'That is more text than one Auto-Flow can place (about ' + Math.round(MAX_FLOW_CHARS / 6000) + ',000 words). Flow it in parts.' };
     var verbatim = b.preserveExactText !== false, extend = b.autoExtendPages !== false;
+    var allPages = arr(b.pagesSchema, 400), pages = wholePages(allPages, MAX_FLOW_SCHEMA_CHARS);
     return { prompt: 'You are a book layout engine that flows content into an existing template.\n' +
       'The person has given ALL of their publication content ONCE below. Flow it into the EXACT existing page frames of their template WITHOUT changing the layout geometry, fonts or visual system.\n\nRULES:\n' +
       '1. ' + (verbatim
         ? 'VERBATIM ("AS IT IS"): keep the exact wording, sentences, headings, numbers and facts as written. Do NOT summarise, omit or paraphrase. Split paragraphs cleanly across the text frames and additional pages so 100% of the content flows intact.'
         : 'LIGHT EDITORIAL FLOW: keep all facts, numbers and the voice, smoothing headings, captions and transitions to fit the frames.') + '\n' +
       '2. MAP EXISTING FRAMES FIRST: return a "textUpdates" entry for every relevant existing text elementId in "pagesSchema" (cover title, subtitle, kicker, contents, chapter headings, body columns, pull quotes, captions). Respect each frame\'s approximate capacity ("approxWords").\n' +
-      '3. IMAGE FRAMES: for every existing image frame in "pagesSchema", return an "imageUpdates" entry with a short "placeholderTitle" (3–6 words) and a "suggestedPhotoBrief" for the photograph it needs. NEVER invent image URLs.\n' +
+      '3. IMAGE FRAMES: for every existing image frame in "pagesSchema", return an "imageUpdates" entry with a short "placeholderTitle" (3–6 words) and a "suggestedPhotoBrief" for the photograph it needs. NEVER invent image URLs. Give a "caption" only when the content itself has a caption for that photo, word for word; otherwise leave "caption" empty. Never write a caption yourself.\n' +
       '4. INFOGRAPHICS: for every existing infographic frame in "pagesSchema", return an "infographicUpdates" entry with its pageId and elementId, filled with numbers and labels taken from the content. Variant keys: "kpi_grid", "horizontal_bars", "vertical_bars", "donut_ring", "radial_gauges", "line_trend", "stat_highlights", "horizontal_timeline", "vertical_timeline", "process_steps", "two_col_comparison", "swot_matrix", "regional_bars", "strategy_pyramid", "value_chain", "esg_pillars", "impact_scorecard", "fact_sheet". ' + NO_INVENTED_FACTS + '\n' +
       '5. ' + (extend
         ? 'MORE PAGES WHEN NEEDED: if there is more content than fits the existing pages, put the rest into "additionalPages" (each laid out like the template\'s text pages) so nothing is lost. If the content has real figures and "pagesSchema" has no infographic frame, add one "additionalPages" entry with "isInfographicPage": true and a complete "infographic".'
         : 'FIT WITHIN EXISTING PAGES: place everything into the existing pages and return an empty "additionalPages".') + '\n' +
-      '6. Use only pageId and elementId values that appear in "pagesSchema".\n\n' +
-      'Document Title: ' + str(b.projectTitle || 'Untitled Publication', 200) + '\nTemplate Layout Schema:\n' + json(arr(b.pagesSchema, 400), 120000) + '\n\n' +
+      '6. Use only pageId and elementId values that appear in "pagesSchema". Running heads, page numbers, headers and footers are not in it: never write them.\n' +
+      '7. Plain text only in every text: no Markdown (no **, no #, no bullet symbols you add), no notes or explanations. Keep the paragraphs of the content, separated by one empty line.\n' +
+      '8. A frame marked "sample": true holds the template\'s sample words; replace them or leave the frame out. A frame with "hasWords": true already holds someone\'s words: leave it out unless the content clearly belongs there.\n' +
+      (pages.length < allPages.length ? '9. Only the first ' + pages.length + ' of the book\'s ' + allPages.length + ' pages are listed: fill those.\n' : '') + '\n' +
+      'Document Title: ' + str(b.projectTitle || 'Untitled Publication', 200) + '\nTemplate Layout Schema:\n' + json(pages, MAX_FLOW_SCHEMA_CHARS + 1000) + '\n\n' +
       'Content (flow ALL of this):\n"""\n' + raw + '\n"""' };
   },
   'edit-text': function (b) {
@@ -333,6 +349,18 @@ function cleanInfographic(g, fallbackVariant) {
 }
 function strList(v, max, each) { return arr(v, max).map(function (s) { return str(s, each || 300); }).filter(Boolean); }
 
+/* plain words from a model's text, shared by edit-text and auto-flow-data: control characters go, a code fence around
+   it, Markdown emphasis (**x**, __x__, *x*) and heading marks are taken off, spaces before a line end go, and runs of
+   empty lines become one */
+function plainWords(t) {
+  t = typeof t === 'string' ? t : '';
+  t = t.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  t = t.replace(/^\s*```[a-z]*\n?/i, '').replace(/\n?```\s*$/, '');
+  t = t.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1').replace(/^#{1,6}\s+/gm, '');
+  t = t.replace(/(^|[\s(“"‘'])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s).,;:!?”"’'])/gm, '$1$2');
+  return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 var CLEAN = {
   'analyze-template': function (r) {
     r = r || {}; var p = r.pageSize || {}, c = r.colourPalette || {}, t = r.typography || {}, g = r.gridSystem || {}, m = g.margins || {};
@@ -407,39 +435,43 @@ var CLEAN = {
   },
   'auto-flow-data': function (r, b) {
     r = r || {};
-    /* only the frames the request named: a model's made-up id must not reach the book */
-    var known = {};
+    /* only the frames the request named, each for its own kind (a text update only for a text frame the schema listed;
+       running heads, page numbers, headers and footers are never listed): a model's made-up id must not reach the book */
+    var known = { text: {}, image: {}, infographic: {} }, anyKnown = false;
     arr(b && b.pagesSchema, 400).forEach(function (pg) {
       pg = pg || {}; var pid = String(pg.pageId || '');
-      [].concat(arr(pg.textFrames, 400), arr(pg.imageFrames, 400), arr(pg.infographicFrames, 400))
-        .forEach(function (f) { f = f || {}; known[pid + '|' + String(f.elementId || '')] = true; });
+      [['text', pg.textFrames], ['image', pg.imageFrames], ['infographic', pg.infographicFrames]].forEach(function (k) {
+        arr(k[1], 400).forEach(function (f) { f = f || {}; known[k[0]][pid + '|' + String(f.elementId || '')] = true; anyKnown = true; });
+      });
     });
-    var anyKnown = Object.keys(known).length > 0;
-    function ok(x) { return !anyKnown || known[String(x.pageId) + '|' + String(x.elementId)]; }
+    function ok(kind) { return function (x) { return !anyKnown || known[kind][String(x.pageId) + '|' + String(x.elementId)]; }; }
     return {
-      documentTitle: str(r.documentTitle, 200), documentSubtitle: str(r.documentSubtitle, 300), summary: str(r.summary, 1200),
-      textUpdates: arr(r.textUpdates, 2000).map(function (u) { u = u || {}; return { pageId: str(u.pageId, 120), elementId: str(u.elementId, 120), text: str(u.text, 60000) }; }).filter(ok),
-      imageUpdates: arr(r.imageUpdates, 1000).map(function (u) { u = u || {}; return { pageId: str(u.pageId, 120), elementId: str(u.elementId, 120),
-        placeholderTitle: str(u.placeholderTitle, 120), suggestedPhotoBrief: str(u.suggestedPhotoBrief, 600) }; }).filter(ok),
-      infographicUpdates: arr(r.infographicUpdates, 200).map(function (u) { u = u || {}; return Object.assign({ pageId: str(u.pageId, 120), elementId: str(u.elementId, 120) }, cleanInfographic(u)); }).filter(ok),
+      documentTitle: plainWords(str(r.documentTitle, 200)), documentSubtitle: plainWords(str(r.documentSubtitle, 300)), summary: str(r.summary, 1200),
+      textUpdates: arr(r.textUpdates, 2000).map(function (u) { u = u || {}; return { pageId: str(u.pageId, 120), elementId: str(u.elementId, 120), text: plainWords(str(u.text, 60000)) }; }).filter(ok('text')),
+      imageUpdates: arr(r.imageUpdates, 1000).map(function (u) {
+        u = u || {};
+        var out = { pageId: str(u.pageId, 120), elementId: str(u.elementId, 120), placeholderTitle: plainWords(str(u.placeholderTitle, 120)), suggestedPhotoBrief: plainWords(str(u.suggestedPhotoBrief, 600)) };
+        var cap = plainWords(str(u.caption, 600));
+        if (cap) out.caption = cap;
+        return out;
+      }).filter(ok('image')),
+      infographicUpdates: arr(r.infographicUpdates, 200).map(function (u) { u = u || {}; return Object.assign({ pageId: str(u.pageId, 120), elementId: str(u.elementId, 120) }, cleanInfographic(u)); }).filter(ok('infographic')),
       additionalPages: arr(r.additionalPages, 300).map(function (p) {
         p = p || {};
-        var out = { label: str(p.label, 120), kicker: str(p.kicker, 160), heading: str(p.heading, 300), body: str(p.body, 60000), quote: str(p.quote, 600),
-          imagePlaceholderTitle: str(p.imagePlaceholderTitle, 120), imagePlaceholderBrief: str(p.imagePlaceholderBrief, 600), isInfographicPage: !!p.isInfographicPage };
+        var out = { label: plainWords(str(p.label, 120)), kicker: plainWords(str(p.kicker, 160)), heading: plainWords(str(p.heading, 300)), body: plainWords(str(p.body, 60000)),
+          quote: plainWords(str(p.quote, 600)), imagePlaceholderTitle: plainWords(str(p.imagePlaceholderTitle, 120)), imagePlaceholderBrief: plainWords(str(p.imagePlaceholderBrief, 600)),
+          isInfographicPage: !!p.isInfographicPage };
         if (p.infographic) out.infographic = cleanInfographic(p.infographic);
         return out;
-      })
+      }).filter(function (p) { return p.heading || p.body || p.quote || p.infographic; })
     };
   },
   /* plain words only: what a model wraps text in (a code fence, quotes around all of it, Markdown emphasis, a heading
      mark, a "Here is…" line) is taken off; control characters go; runs of empty lines become one; kept to a length */
   'edit-text': function (r) {
     var t = r && typeof r.text === 'string' ? r.text : '';
-    t = t.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
-    t = t.replace(/^\s*```[a-z]*\n?/i, '').replace(/\n?```\s*$/, '');
-    t = t.replace(/^\s*(?:here is|here's)[^\n]{0,80}:\s*\n/i, '');
-    t = t.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1').replace(/^#{1,6}\s+/gm, '');
-    t = t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    t = t.replace(/^\s*(?:```[a-z]*\n)?\s*(?:here is|here's)[^\n]{0,80}:\s*\n/i, function (m) { return /```/.test(m) ? '```\n' : ''; });
+    t = plainWords(t);
     var q = /^(["“”])([\s\S]*)(["“”])$/.exec(t);
     if (q && q[2].indexOf('\n\n') === -1 && !/["“”]/.test(q[2])) t = q[2].trim();
     if (t.length > MAX_EDIT_ANSWER) t = t.slice(0, MAX_EDIT_ANSWER).replace(/\s+\S*$/, '');
@@ -505,5 +537,5 @@ function run(name, body, ctx) {
 }
 
 module.exports = { run: run, NAMES: NAMES, ROUTE: ROUTE, NO_DATA_NOTE: NO_DATA_NOTE,
-  _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
+  _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, plainWords: plainWords, wholePages: wholePages, MAX_FLOW_SCHEMA_CHARS: MAX_FLOW_SCHEMA_CHARS, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
     MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES, MAX_REF_IMAGES: MAX_REF_IMAGES, MAX_REF_BYTES: MAX_REF_BYTES, MAX_REF_FILES: MAX_REF_FILES } };

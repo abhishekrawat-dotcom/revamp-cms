@@ -961,7 +961,20 @@ function decodeXml(s) {
     .replace(/&#x([0-9a-f]+);/gi, function (m, h) { return String.fromCodePoint(parseInt(h, 16)); })
     .replace(/&#(\d+);/g, function (m, d) { return String.fromCodePoint(+d); }).replace(/&amp;/g, '&');
 }
-/* a .docx: each paragraph (w:p) as a block of its own, its style kept to tell headings; -> { text, headings: Set } */
+/* a .docx: each paragraph (w:p) as a block of its own, its kind from its Word style (design team feedback, 30 Nov
+   2026): Title and Heading 1 -> heading; Subtitle and Heading 2 to 9 -> subheading; Caption -> caption; Quote and
+   Intense Quote -> quote; a list item (a numbered or bulleted paragraph) stays a paragraph of its own, and the items of
+   one list make one body section, an item a line; anything else -> body. -> { text, blocks: [{ text, kind }] } */
+function docxStyleKind(style, p) {
+  var st = String(style || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  var lvl = /^heading(\d)$/.exec(st) || /^berschrift(\d)$/.exec(st);
+  if (st === 'title' || (lvl && lvl[1] === '1')) return 'heading';
+  if (st === 'subtitle' || lvl) return 'subheading';
+  if (st === 'caption') return 'caption';
+  if (st === 'quote' || st === 'intensequote') return 'quote';
+  if (/<w:numPr\b/.test(p) || /^list(paragraph|bullet|number)/.test(st)) return 'list';
+  return 'body';
+}
 function docxText(buf) {
   var JSZip = require('jszip');
   return JSZip.loadAsync(buf).then(function (zip) {
@@ -969,18 +982,20 @@ function docxText(buf) {
     if (!f) throw httpErr(422, 'This Word file has no text in it that can be read. Save it again as .docx and try once more.', { code: 'unreadable' });
     return f.async('string');
   }).then(function (xml) {
-    var blocks = [], headings = new Set();
+    var blocks = [];
     (xml.match(/<w:p[\s>][\s\S]*?<\/w:p>/g) || []).forEach(function (p) {
       var style = (/<w:pStyle\s+w:val="([^"]+)"/.exec(p) || [])[1] || '';
       var text = p.replace(/<w:tab\b[^>]*\/>/g, '\t').replace(/<w:br\b[^>]*\/>/g, '\n')
         .replace(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g, function (m, t) { return '\u0001' + t + '\u0002'; });
       text = (text.match(/\u0001[\s\S]*?\u0002|[\t\n]/g) || []).map(function (s) { return s.charAt(0) === '\u0001' ? s.slice(1, -1) : (s === '\t' ? ' ' : '\n'); }).join('');
-      text = decodeXml(text).replace(/[  ]+/g, ' ').trim();
+      text = decodeXml(text).replace(/[ \u00a0]+/g, ' ').trim();
       if (!text) return;
-      if (/^(title|subtitle|heading\s?\d)/i.test(style.replace(/[^a-z0-9 ]/gi, ' ').trim())) headings.add(text);
-      blocks.push(text);
+      var kind = docxStyleKind(style, p), last = blocks[blocks.length - 1];
+      if (kind === 'list' && last && last.kind === 'list') { last.text += '\n' + text; return; }
+      blocks.push({ text: text, kind: kind });
     });
-    return { text: blocks.join('\n\n'), headings: headings };
+    blocks.forEach(function (b) { if (b.kind === 'list') b.kind = 'body'; });
+    return { text: blocks.map(function (b) { return b.text; }).join('\n\n'), blocks: blocks };
   });
 }
 /* RTF's words: groups that are not text (font and colour tables, styles, pictures, document info, any \* group) are
@@ -1021,13 +1036,48 @@ function csvText(text) {
   return String(text).split(/\r?\n/).filter(function (r) { return r.trim(); })
     .map(function (row) { return row.split(',').map(function (c) { return c.trim().replace(/^"|"$/g, ''); }).join(' — '); }).join('\n\n');
 }
-function splitManuscript(rawText, sourceTitle, headings) {
-  var stamp = Date.now();
-  return String(rawText || '').split(/\n{2,}/).map(function (b) { return b.trim(); }).filter(Boolean).map(function (block, idx) {
-    var quote = /^["“]/.test(block);
-    var heading = headings && headings.size ? headings.has(block) : (block.length < 75 && !/[.!?:;,]$/.test(block) && !quote);
-    return { id: 'sec_' + stamp + '_' + idx, title: heading ? block : idx === 0 ? String(sourceTitle || '').replace(/\.[^.]+$/, '') : 'Section ' + (idx + 1),
-      kind: heading ? 'heading' : quote ? 'quote' : 'body', body: block, orderIndex: idx };
+/* a block's kind when the file does not say (plain text, RTF, CSV, a PDF's text): a caption by its opening words
+   ("Plate 4", "Fig. 2", "Photo:", "Above:", "Courtesy", "©"); a short line without a full stop is a heading, or a
+   subheading when it comes between two paragraphs of body text (not a chapter's own line: "Chapter 3", "Part II", a line
+   in capitals); a block in quotation marks is a quote; the rest is body */
+var CAPTION_START = /^(?:fig(?:ure)?\.?\s*\d|plate\s+[\divxlc]+\b|photo(?:graph)?(?:\s+by)?\s*[:—–-]|image\s*[:—–-]|illustration\s*[:—–-]|map\s+\d|(?:above|below|left|right|opposite|overleaf|top|bottom|top left|top right)\s*[:—–,]|source\s*:|courtesy\b|credit\s*:|©)/i;
+var CHAPTER_LINE = /^(?:chapter|part|book|section|prologue|epilogue|introduction|foreword|preface|afterword|appendix|acknowledg)/i;
+function guessKind(block, prevKind, isFirst) {
+  if (CAPTION_START.test(block) && block.length < 400) return 'caption';
+  if (/^["“]/.test(block)) return 'quote';
+  var words = block.split(/\s+/).length;
+  var headingLike = block.length < 75 && words <= 12 && !/[.!?:;,]$/.test(block) && /\p{L}/u.test(block);
+  if (!headingLike) return 'body';
+  var caps = block === block.toUpperCase() && /\p{Lu}/u.test(block);
+  if (isFirst || CHAPTER_LINE.test(block) || caps) return 'heading';
+  return prevKind === 'body' ? 'subheading' : 'heading';
+}
+/* rawText -> manuscript sections; `blocks` ([{ text, kind }], a Word file's) says each block's kind, else it is guessed */
+function splitManuscript(rawText, sourceTitle, blocks) {
+  var stamp = Date.now(), list;
+  if (Array.isArray(blocks) && blocks.length) {
+    /* a Word file's own styles say which blocks are headings (never guessed); a body paragraph in quotation marks is a
+       quote, and one that opens like a caption is a caption */
+    list = blocks.map(function (b) {
+      var text = String(b.text || '').trim(), kind = b.kind;
+      if (kind === 'body' && text.indexOf('\n') === -1) kind = /^["“]/.test(text) ? 'quote' : CAPTION_START.test(text) && text.length < 400 ? 'caption' : 'body';
+      return { text: text, kind: kind };
+    }).filter(function (b) { return b.text; });
+  }
+  else {
+    var prev = '';
+    list = String(rawText || '').split(/\n{2,}/).map(function (b) { return b.trim(); }).filter(Boolean).map(function (block, idx) {
+      var kind = guessKind(block, prev, idx === 0);
+      prev = kind;
+      return { text: block, kind: kind };
+    });
+  }
+  var KINDS = ['heading', 'subheading', 'body', 'caption', 'quote'];
+  return list.map(function (b, idx) {
+    var kind = KINDS.indexOf(b.kind) !== -1 ? b.kind : 'body';
+    var titled = kind === 'heading' || kind === 'subheading';
+    return { id: 'sec_' + stamp + '_' + idx, title: titled ? b.text.slice(0, 120) : idx === 0 ? String(sourceTitle || '').replace(/\.[^.]+$/, '') : (kind === 'caption' ? 'Caption ' : kind === 'quote' ? 'Quote ' : 'Section ') + (idx + 1),
+      kind: kind, body: b.text, orderIndex: idx };
   });
 }
 function handleManuscript(req, res, ctx) {
@@ -1044,7 +1094,7 @@ function handleManuscript(req, res, ctx) {
     job.then(function (r) {
       var raw = String(r.text || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       if (!raw) throw httpErr(422, 'No text was found in this file.', { code: 'empty' });
-      sendJson(res, 200, { filename: name, rawText: raw, sections: splitManuscript(raw, name, r.headings), wordCount: raw.split(/\s+/).filter(Boolean).length });
+      sendJson(res, 200, { filename: name, rawText: raw, sections: splitManuscript(raw, name, r.blocks), wordCount: raw.split(/\s+/).filter(Boolean).length });
     }).catch(function (err) {
       if (err && !err.isPublic && /zip|central directory|end of data/i.test(String(err.message))) err = httpErr(422, 'This Word file could not be opened. Save it again as .docx and try once more.', { code: 'unreadable' });
       failWith(res, 'manuscript ' + name, err, 'The file could not be read. Please try again.');
@@ -1430,7 +1480,7 @@ function handle(req, res) {
 
 module.exports = { handle: handle, booksRole: booksRole };
 module.exports._test = { splitBook: splitBook, assemble: assemble, checkRev: checkRev, partId: partId, sniffPhoto: sniffPhoto, splitManuscript: splitManuscript,
-  docxText: docxText, stripRtf: stripRtf, csvText: csvText, parseIdml: parseIdml, cmykHex: cmykHex, col: col, filePrefix: filePrefix, ROUTES: ROUTES, find: find,
+  docxText: docxText, guessKind: guessKind, stripRtf: stripRtf, csvText: csvText, parseIdml: parseIdml, cmykHex: cmykHex, col: col, filePrefix: filePrefix, ROUTES: ROUTES, find: find,
   loadFonts: loadFonts, MAX_PART_BYTES: MAX_PART_BYTES, NOT_OPEN: NOT_OPEN, CONTENT_ROUTES: CONTENT_ROUTES, DESIGNER_ACTIONS: DESIGNER_ACTIONS,
   saveCounts: saveCounts, foldCounts: foldCounts, saveSentence: saveSentence, PART_CACHE: PART_CACHE, LOG_FOLD_MS: LOG_FOLD_MS, PRESENCE_MS: PRESENCE_MS,
   FONT_FILE_MAX: FONT_FILE_MAX, FONT_CSS_UA: FONT_CSS_UA, MAX_RECENT: MAX_RECENT, MAX_FAVOURITES: MAX_FAVOURITES, MAX_TEMPLATE_BYTES: MAX_TEMPLATE_BYTES,

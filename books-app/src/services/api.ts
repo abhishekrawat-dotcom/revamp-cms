@@ -3,6 +3,8 @@
 // expired one, and the "signed out" box when the session has ended. Errors come back as ApiError carrying the
 // server's own sentence, ready to show.
 
+import { pdfItemsToText, type PdfTextItem } from '../engines/manuscriptText';
+
 interface RevampAuthApi {
   authedFetch(url: string, opts?: RequestInit): Promise<Response>;
   currentUser(): { email?: string | null; displayName?: string | null; photoURL?: string | null } | null;
@@ -22,7 +24,7 @@ declare global {
 }
 export interface PdfDocument {
   numPages: number;
-  getPage(n: number): Promise<{ getTextContent(): Promise<{ items: Array<{ str?: string; hasEOL?: boolean; transform?: number[] }> }> }>;
+  getPage(n: number): Promise<{ getTextContent(): Promise<{ items: Array<{ str?: string; hasEOL?: boolean; transform?: number[]; height?: number }> }> }>;
   destroy?(): Promise<void>;
 }
 
@@ -141,37 +143,30 @@ export async function apiUpload<T = Record<string, unknown>>(path: string, file:
   return (await readAnswer(await send(path, { method: 'POST', body: file, headers }))) as T;
 }
 
-/** The words of a PDF, read in this browser with EventSphere's PDF reader (pdf-reader.js), one paragraph per block. */
+/** The words of a PDF, read in this browser with EventSphere's PDF reader (pdf-reader.js), one paragraph per block:
+    paragraphs from the page's own line spacing, running heads and page numbers left out, a paragraph that runs over a
+    page break kept whole (engines/manuscriptText.ts). */
 export async function pdfText(file: File): Promise<string> {
   if (!window.RevampPdf) throw new ApiError('The PDF reader is not loaded. Reload the page and try again.', 0, 'no-pdf', {});
   const doc = await window.RevampPdf.open(new Uint8Array(await file.arrayBuffer()));
-  const pages: string[] = [];
+  const pages: PdfTextItem[][] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
-      let text = '';
-      let lastY: number | null = null;
-      for (const item of content.items) {
-        const y = item.transform ? item.transform[5] : null;
-        // a jump down the page larger than a line starts a new paragraph
-        if (lastY !== null && y !== null && Math.abs(lastY - y) > 18) text += '\n\n';
-        else if (lastY !== null && y !== null && Math.abs(lastY - y) > 1) text += '\n';
-        text += item.str || '';
-        if (item.hasEOL) text += '\n';
-        if (y !== null) lastY = y;
-      }
-      pages.push(text);
+      pages.push(
+        content.items.map((item) => ({
+          str: item.str || '',
+          y: item.transform ? item.transform[5] : null,
+          height: item.height || (item.transform ? Math.abs(item.transform[3]) : 0),
+          hasEOL: !!item.hasEOL,
+        }))
+      );
     }
   } finally {
     if (doc.destroy) void doc.destroy();
   }
-  return pages
-    .join('\n\n')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/([^\n])\n(?!\n)/g, '$1 ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return pdfItemsToText(pages);
 }
 
 /** A picture made small enough for ETB2B AI to look at (the long side at most maxPx), as base64 JPEG. */

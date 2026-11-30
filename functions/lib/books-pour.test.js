@@ -139,9 +139,10 @@ var ALL = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
   var book = makeBook(), ph = P.collectPlaceholderTexts(book), n = 0;
   var plan = P.planPour(book, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: ph, addPagesFrom: 'master:mp1', newId: function (p) { return 'new_' + p + '_' + (++n); } });
   var out = plan.project;
-  check('2.1 with a layout chosen, the long section first fills the book\'s free frame, then reads on into pages added after the last page used (before the back cover)',
-    W(el(out, 'p3_body').text).join(' ') === words(40, 'd') && plan.pagesAdded === 1 && out.pages.length === 5 &&
-    out.pages[3].masterPageId === 'mp1' && out.pages[4].id === 'p4' && plan.addedAfterPageNumber === 3, out.pages.map(function (p) { return p.id; }));
+  check('2.1 with a layout chosen, the long section first fills the book\'s free frame, then reads on into pages added after the last page used (before the back cover), two at a time so every later page stays on its side (design team feedback, 30 Nov)',
+    W(el(out, 'p3_body').text).join(' ') === words(40, 'd') && plan.pagesAdded === 2 && out.pages.length === 6 &&
+    out.pages[3].masterPageId === 'mp1' && out.pages[4].masterPageId === 'mp1' && out.pages[5].id === 'p4' && plan.addedAfterPageNumber === 3 &&
+    out.pages[4].elements.every(function (e) { return e.type !== 'text' || e.text === ''; }) && out.pages[4].label === 'Page 5', out.pages.map(function (p) { return p.id + ' ' + p.label; }));
   var added = out.pages[3], body = added.elements.filter(function (e) { return e.textRole === 'body'; })[0];
   check('2.2 …where the rest of it and the next section share the new page\'s body frame', W(body.text).join(' ') === (words(20, 'd').replace(/d(\d+)/g, function (m, k) { return 'd' + (Number(k) + 40); }) + ' ' + words(10, 'e')) &&
     body.contentSectionId === 's7' && sec(out, 's8').assignedPageId === added.id, body.text);
@@ -149,12 +150,12 @@ var ALL = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
   check('2.3 an added page keeps every frame of its layout; a text frame the pour did not fill is left empty (no sample words print); its running head stays',
     added.elements.length === 3 && head.text === '' && hdr.text === 'THE BOOK' && added.label === 'Page 4' && added.chapterId === 'ch2');
   check('2.4 nothing left over, and the sentence says the page is added', plan.wordsLeftOver === 0 && plan.leftovers.length === 0 &&
-    plan.summary === '8 sections into 8 frames on pages 2–4; 1 page will be added; 0 words left over', plan.summary);
+    plan.summary === '8 sections into 8 frames on pages 2–4; 2 pages will be added; 0 words left over', plan.summary);
   var why = rules.designChanges(book, out);
   check('2.5 by the shared rules, a pour that adds pages from a master page is still content only (a Content editor may apply it)', why.length === 0, why);
   var copyPlan = P.planPour(book, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: ph, addPagesFrom: 'page:p3' });
   var why2 = rules.designChanges(book, copyPlan.project);
-  check('2.6 …and so is one that adds copies of a page', why2.length === 0 && copyPlan.pagesAdded === 1 && copyPlan.wordsLeftOver === 0 &&
+  check('2.6 …and so is one that adds copies of a page', why2.length === 0 && copyPlan.pagesAdded === 2 && copyPlan.wordsLeftOver === 0 &&
     copyPlan.project.pages[3].elements.filter(function (e) { return e.textRole === 'quote'; })[0].text === '', { why: why2, added: copyPlan.pagesAdded, left: copyPlan.leftovers });
   var tiny = makeBook();
   tiny.masterPages[0].elements[2].heightMm = 0;

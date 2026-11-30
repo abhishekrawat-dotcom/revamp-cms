@@ -52,6 +52,8 @@ check('2.6 no made-up source line under an infographic', !all.some(function (x) 
 var STORE = read(path.join(APP, 'src', 'services', 'storageService.ts'));
 check('2.7 a save names the revision it was based on, one save at a time per book', /apiSend<\{ rev: number \}>\('PUT', '\/book', \{ book: project, baseRev \}\)/.test(STORE) && /if \(running\) return running;/.test(STORE));
 var APPX = read(path.join(APP, 'src', 'App.tsx'));
+/* "Continue on the next page" (engines/flowTools.ts, design team feedback 30 Nov 2026) */
+var FLOWT = read(path.join(APP, 'src', 'engines', 'flowTools.ts'));
 check('2.8 the hidden sample book is never saved, never edited', /if \(proj\.id === PLACEHOLDER_ID\) return true;/.test(APPX) && /if \(!current \|\| current\.id === PLACEHOLDER_ID\) return prevList;/.test(APPX));
 var MERGE = read(path.join(APP, 'src', 'components', 'MergeConflictsModal.tsx'));
 check('2.9 a save refused as stale is merged, not just refused: the old "Reload the latest" banner is gone, "Keep mine as a copy" lives in the merge dialog',
@@ -136,7 +138,8 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
   check('4.12 by the shared rules, a text edit and a page made from a master (with its background) are content; a drag, and marking a master frame overridden, are design',
     rules.designChanges(book, edited).length === 0 && rules.designChanges(book, added).length === 0 &&
     rules.designChanges(book, dragged).length === 1 && rules.designChanges(book, marked).length === 1 &&
-    /elements: sourcePage\.elements\.filter\(keep\)\.map/.test(APPX) && /pagesCopy\.splice\(pIdx \+ 1, 0, nextPage\);/.test(APPX) && /const page = pageFromLayout\(activeProject, choiceId, \{/.test(APPX) &&
+    /\.filter\(\(e\) => e\.id === el\.id \|\| isFurniture\(e\)\)/.test(FLOWT) && /list\.splice\(idx \+ 1, 0, \.\.\.added\);/.test(FLOWT) &&
+    /continueOnNextPage\(proj, pageId, elementId,/.test(APPX) && /const page = pageFromLayout\(activeProject, choiceId, \{/.test(APPX) &&
     /commitProjectUpdate\(\(proj\) => insertPagesAfter\(proj, activePage\.id, made\)\)/.test(APPX) && /: \{ text: e\.target\.value \},/.test(CANVAS),
     { edited: rules.designChanges(book, edited), added: rules.designChanges(book, added), dragged: rules.designChanges(book, dragged), marked: rules.designChanges(book, marked) });
   var b2 = Object.assign({}, book, { updatedAt: '1' }), m2 = Object.assign({}, edited, { updatedAt: '2' }), t2 = Object.assign({}, book, { updatedAt: '3', name: 'Theirs' });
@@ -150,8 +153,9 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
   var copied = Object.assign({}, book, { pages: book.pages.concat([{ id: 'p3', orderIndex: 1, label: 'X', role: 'blank', masterPageId: 'mp1', backgroundColor: '#F7F5F0', elements: [] }]) });
   var paper = Object.assign({}, book, { pages: book.pages.concat([{ id: 'p4', orderIndex: 1, label: 'X', role: 'editorial_text', masterPageId: 'mp1', backgroundColor: '#FFFFFF', elements: [] }]) });
   check('4.14 new pages from Auto-Flow and from a continued overflow take a layout of the book (a page\'s or a master\'s settings), and a Content editor\'s Auto-Flow keeps frame names and is checked before it is applied',
-    /export function newPageLook\(/.test(MPE) && /export function pageLookFromPage\(/.test(MPE) && (AFE.match(/\.\.\.newPageLook\(project\),/g) || []).length === 2 &&
-    !/backgroundColor: ds\.colors\.paper/.test(AFE) && /keepFrameNames: !canDesign,/.test(AFM) && /const why = designChanges\(project, updated\);/.test(AFM) &&
+    /export function newPageLook\(/.test(MPE) && /export function pageLookFromPage\(/.test(MPE) && (AFE.match(/\.\.\.newPageLook\(project\),/g) || []).length === 1 &&
+    /pageFromLayout\(project, `page:\$\{prototype\.id\}`/.test(AFE) &&
+    !/backgroundColor: ds\.colors\.paper/.test(AFE) && /keepFrameNames: !canDesign,/.test(AFM) && /designChanges\(project, result\.project\)/.test(AFM) &&
     rules.designChanges(book, copied).length === 0 && rules.designChanges(book, paper).length === 1,
     { copied: rules.designChanges(book, copied), paper: rules.designChanges(book, paper) });
 })();

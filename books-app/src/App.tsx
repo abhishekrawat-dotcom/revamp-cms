@@ -73,7 +73,8 @@ import {
   splitOverflowTextForContinuation,
 } from './engines/textEngine';
 import { useFontsVersion } from './engines/textMeasure';
-import { editorialCounts, insertPagesAfter, pageFromLayout } from './engines/pourEngine';
+import { collectPlaceholderTexts, editorialCounts, insertPagesAfter, pageFromLayout } from './engines/pourEngine';
+import { continueOnNextPage, type ContinueResult } from './engines/flowTools';
 import {
   alignAndDistributeElements,
   createProjectFromBookTemplateObject,
@@ -1656,48 +1657,24 @@ export default function App() {
     }
   };
 
-  // Controlled Overflow Continuation onto Next Page
-  const handleContinueOverflowToNextPage = (pageId: string, elementId: string) => {
-    const pIdx = activeProject.pages.findIndex((p) => p.id === pageId);
-    if (pIdx < 0) return;
-    const sourcePage = activeProject.pages[pIdx];
-    const sourceEl = sourcePage.elements.find((e) => e.id === elementId);
-    if (!sourceEl || !sourceEl.textStyle) return;
-
-    const { fittingText, continuationText } = splitOverflowTextForContinuation(sourceEl);
-    if (!continuationText) return;
-
-    /* The rest goes on a new page right after this one, laid out like it: the same text frame in the same place, with
-       the page's running heads, page numbers and rules; its other frames are left out, so nothing is covered and no
-       empty photo frame is left behind. (It used to drop a page-high frame onto whatever the next page already held.)
-       A Content editor's continue fills an empty frame of the same kind on the next page instead (RightPropertiesPanel). */
-    const stamp = Date.now();
-    commitProjectUpdate((proj) => {
-      const pagesCopy = structuredClone(proj.pages);
-      const src = pagesCopy[pIdx];
-      src.elements = src.elements.map((e) =>
-        e.id === elementId ? { ...e, text: fittingText } : e
-      );
-      const keep = (e: BookElement) =>
-        e.id === elementId || e.type === 'header' || e.type === 'footer' || e.type === 'pageNumber' || e.type === 'shape' || e.type === 'line';
-      const nextPage: BookPage = {
-        ...structuredClone(sourcePage),
-        id: `pg_cont_${stamp}`,
-        label: `${sourcePage.label || 'Page'} (continued)`,
-        elements: sourcePage.elements.filter(keep).map((e, i) => ({
-          ...structuredClone(e),
-          id: e.id === elementId ? `el_cont_${stamp}` : `el_cont_${stamp}_${i}`,
-          name: e.id === elementId ? `${e.name} (continued)` : e.name,
-          ...(e.id === elementId ? { text: continuationText } : {}),
-        })),
-      };
-      pagesCopy.splice(pIdx + 1, 0, nextPage);
-      pagesCopy.forEach((p, i) => {
-        p.orderIndex = i;
-      });
-      return { ...proj, pages: pagesCopy };
-    });
-    setActivePageId(`pg_cont_${stamp}`);
+  /* "Continue on the next page" (both roles; design team feedback, 30 Nov 2026): the words that don't fit go on into the
+     next page's empty frame of the same kind, or onto a new page (two in a book of facing pages) laid out like this
+     one. One change: one Undo, one save (engines/flowTools.ts). Returns what happened, for the panel to say. */
+  const handleContinueOverflowToNextPage = (pageId: string, elementId: string): ContinueResult => {
+    const stamp = Date.now().toString(36);
+    /* the same ids each time it is worked out, so the page opened is the page made */
+    const ids = () => {
+      let k = 0;
+      return (prefix: string) => `${prefix}_cont_${stamp}_${++k}`;
+    };
+    const placeholders = collectPlaceholderTexts(activeProject, BUILTIN_BOOK_TEMPLATES);
+    const run = (proj: BookProject) =>
+      continueOnNextPage(proj, pageId, elementId, { split: splitOverflowTextForContinuation, placeholders, newId: ids() });
+    const r = run(activeProject);
+    if (!r.ok || !r.project) return r;
+    commitProjectUpdate((proj) => run(proj).project || proj);
+    if (r.pageId) setActivePageId(r.pageId);
+    return r;
   };
 
   // Insert Infographic from 52-Template Library
@@ -2678,7 +2655,7 @@ export default function App() {
                   commitProjectUpdate((proj) => ({
                     ...proj,
                     pages: proj.pages.map((p) =>
-                      p.id === pageId ? applyMasterToPage(p, master, false) : p
+                      p.id === pageId ? applyMasterToPage(p, master, false, { masters: proj.masterPages }) : p
                     ),
                   }));
                 }}
