@@ -98,7 +98,7 @@ async function main() {
   check('2.1 8 of 240 pages drawn, 1600 px on their long side', res.pageCount === 240 && res.pages.length === 8 &&
     drawn.every(function (d) { return d[1] === 1600; }) && JSON.stringify(drawn.map(function (d) { return d[0]; })) === JSON.stringify(R.pagesToSample(240, 8)), drawn);
   check('2.2 each page named with its number, a JPEG, and a thumbnail',
-    res.pages[0].name === 'Heritage Monograph, page 1 of 240' && res.pages[7].name === 'Heritage Monograph, page 240 of 240' &&
+    res.pages[0].name === 'Page 1 of 240, Heritage Monograph' && res.pages[7].name === 'Page 240 of 240, Heritage Monograph' &&
     res.pages.every(function (p) { return p.mimeType === 'image/jpeg' && p.base64.indexOf('UEFHRS0') === 0 && /^data:image\/jpeg;base64,/.test(p.previewUrl); }), res.pages.map(function (p) { return p.name; }));
   check('2.3 progress for each page, and every page and the document let go', progress[0] === '0/8' && progress[progress.length - 1] === '8/8' &&
     cleaned === 8 && destroyed === 1, { progress: progress, cleaned: cleaned, destroyed: destroyed });
@@ -225,7 +225,8 @@ async function main() {
   var MATCH = fs.readFileSync(path.join(APP, 'src', 'components', 'MatchReferenceModal.tsx'), 'utf8');
   check('6.1 no 20 MB limit left on a reference PDF', !/20 \* 1024 \* 1024/.test(BOX) && !/larger than 20 MB/.test(BOX));
   check('6.2 the box: 500 MB for any file, a large PDF read here as pages, a small one sent whole, at most 16 pictures',
-    /file\.size > MAX_REFERENCE_FILE_BYTES/.test(BOX) && /pdfPagesForAi\(file, want/.test(BOX) && /PDF_WHOLE_MAX_BYTES/.test(BOX) && /MAX_REFERENCE_PICTURES - picturesOf/.test(BOX) &&
+    /file\.size > MAX_REFERENCE_FILE_BYTES/.test(BOX) && /readReferencePdf\(file, \{\s*mayGoWhole: fitsWhole,\s*want: Math\.min\(PDF_PAGES_FOR_AI, room\)/.test(BOX) &&
+    /const fitsWhole = file\.size <= PDF_WHOLE_MAX_BYTES/.test(BOX) && /MAX_REFERENCE_PICTURES - picturesOf/.test(BOX) &&
     /Each file can be up to 500 MB/.test(BOX));
   check('6.3 while a file is read: the line says so, choosing and analysing wait',
     /role="status"/.test(BOX) && /disabled=\{!!upload\.reading\}/.test(BOX) && /disabled=\{analyzing \|\| !!upload\.reading\}/.test(BOX) && /!!upload\.reading/.test(MATCH) &&

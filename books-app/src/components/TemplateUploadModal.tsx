@@ -23,7 +23,7 @@ import type {
   TemplateAnalysisReport,
 } from '../types/bookstudio';
 import { analyzeUploadedTemplates } from '../services/aiService';
-import { errorText, imageForAi } from '../services/api';
+import { apiGet, errorText, imageForAi } from '../services/api';
 import { parseIdmlFile, uploadImageAssets, uploadManuscript } from '../services/storageService';
 import { createDefaultMasterPages } from '../data/sampleProject';
 import { CURATED_IMAGE_ASSETS, EDITORIAL_PHOTOS } from '../data/curatedAssets';
@@ -35,10 +35,23 @@ import {
   MAX_REFERENCE_PICTURES,
   PDF_PAGES_FOR_AI,
   PDF_WHOLE_MAX_BYTES,
-  pdfPagesForAi,
+  PDF_WHOLE_MAX_PAGES,
+  readReferencePdf,
+  referencePdfErrorCode,
   sizeMb,
   tooLargeText
 } from '../engines/referencePages';
+import {
+  applyMeasurements,
+  measurementForAi,
+  measurementSummary,
+  mmText,
+  pct,
+  type GoogleFamily,
+  type MeasuredMarks,
+  type PdfMeasurement,
+  type TypeRole,
+} from '../engines/pdfMeasure';
 
 interface TemplateUploadModalProps {
   onClose: () => void;
@@ -55,6 +68,8 @@ export interface UploadedRefFile {
   mimeType: string;
   base64: string;
   previewUrl?: string;
+  /** the PDF this came from (a PDF sent whole, or one of its pages), for its measurement */
+  sourceId?: string;
 }
 
 /** the report's typography, with the two sizes the review lets the Designer set beyond the AI's four */
@@ -82,6 +97,27 @@ export function loadReportFonts(report: TemplateAnalysisReport | null | undefine
   });
 }
 
+/* the whole Google Fonts list (GET /api/books/fonts), asked once, to tell a PDF's Google fonts from the rest; without
+   it (slow or unavailable) the editor's own list is used (readReferencePdf waits for it at most 3 s, while it reads) */
+let googleFontsAsked: Promise<GoogleFamily[] | null> | null = null;
+function googleFontList(): Promise<GoogleFamily[] | null> {
+  if (!googleFontsAsked) {
+    googleFontsAsked = apiGet<{ items?: Array<{ family?: string; category?: string }> }>('/fonts')
+      .then((r) => {
+        const items = (r?.items || []).filter((f) => f && typeof f.family === 'string').map((f) => ({ family: String(f.family), category: f.category }));
+        if (!items.length) googleFontsAsked = null;
+        return items.length ? items : null;
+      })
+      .catch(() => {
+        googleFontsAsked = null;
+        return null;
+      });
+  }
+  return googleFontsAsked;
+}
+
+let sourceSeq = 0;
+
 /** the reference pages a person has chosen (JPG, PNG, PDF, IDML) and the ETB2B AI analysis of them */
 export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) {
   const [templateFiles, setTemplateFiles] = useState<UploadedRefFile[]>([]);
@@ -90,6 +126,9 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
   const [analyzing, setAnalyzing] = useState(false);
   /** the file being read in the browser ("Reading X.pdf: page 3 of 8"), null when none */
   const [reading, setReading] = useState<string | null>(null);
+  /** what was measured from each PDF chosen (engines/pdfMeasure.ts), and what the last analysis took from it */
+  const [measurements, setMeasurements] = useState<Array<PdfMeasurement & { sourceId: string }>>([]);
+  const [measuredMarks, setMeasuredMarks] = useState<MeasuredMarks | null>(null);
   const previews = useRef<string[]>([]);
   /** the files chosen so far, for the size and picture count of the next choice */
   const filesRef = useRef<UploadedRefFile[]>([]);
@@ -111,6 +150,9 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
     setInddNotice(null);
 
     const nextRefs: UploadedRefFile[] = [];
+    const nextMeasured: Array<PdfMeasurement & { sourceId: string }> = [];
+    /* what this choice read, said together (a notice from an IDML in the same choice is kept) */
+    const addNotice = (text: string) => setInddNotice((prev) => (prev ? `${prev} ${text}` : text));
     const chosen = () => [...filesRef.current, ...nextRefs];
     const bytesOf = (list: UploadedRefFile[]) => list.reduce((n, f) => n + Math.floor((f.base64.length * 3) / 4), 0);
     const picturesOf = (list: UploadedRefFile[]) => list.filter((f) => f.mimeType.startsWith('image/')).length;
@@ -145,29 +187,48 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
 
       try {
         if (file.type === 'application/pdf' || ext === 'pdf') {
-          // a PDF that fits with what is already chosen goes whole; a larger one (up to 500 MB) is read here, and a few
-          // of its pages, spread across it, go to ETB2B AI as pictures (engines/referencePages.ts)
-          if (file.size <= PDF_WHOLE_MAX_BYTES && bytesOf(chosen()) + file.size <= PDF_WHOLE_MAX_BYTES) {
-            nextRefs.push({ name: file.name, mimeType: 'application/pdf', base64: await readFileAsBase64(file) });
-            continue;
-          }
+          // Every PDF is opened here and measured (its page size, fonts and colours: engines/pdfMeasure.ts). One that fits
+          // with what is already chosen and has at most PDF_WHOLE_MAX_PAGES pages goes whole; a longer or larger one (up
+          // to 500 MB) goes as a few of its pages, spread across it, drawn as pictures (engines/referencePages.ts).
+          const fitsWhole = file.size <= PDF_WHOLE_MAX_BYTES && bytesOf(chosen()) + file.size <= PDF_WHOLE_MAX_BYTES;
           const room = MAX_REFERENCE_PICTURES - picturesOf(chosen());
-          if (room <= 0) {
-            setErrorMsg(`ETB2B AI looks at up to ${MAX_REFERENCE_PICTURES} reference pages at once. Remove some to add ${file.name}.`);
-            continue;
-          }
-          const want = Math.min(PDF_PAGES_FOR_AI, room);
-          setReading(`Reading ${file.name} (${sizeMb(file.size)})…`);
+          const sourceId = `ref_${Date.now()}_${++sourceSeq}`;
+          const what = `${file.name} (${sizeMb(file.size)})`;
+          setReading(`Reading ${what}…`);
           try {
-            const read = await pdfPagesForAi(file, want, (done, total) =>
-              setReading(`Reading ${file.name} (${sizeMb(file.size)}): page ${Math.min(done + 1, total)} of the ${total} ETB2B AI will look at…`)
-            );
-            nextRefs.push(...read.pages);
-            setInddNotice(
-              read.pageCount > read.pages.length
-                ? `${file.name} has ${read.pageCount} pages. ETB2B AI will look at ${read.pages.length} of them, spread from the first page to the last.`
-                : `Read all ${read.pageCount} page${read.pageCount === 1 ? '' : 's'} of ${file.name}.`
-            );
+            let read: Awaited<ReturnType<typeof readReferencePdf>>;
+            try {
+              read = await readReferencePdf(file, {
+                mayGoWhole: fitsWhole,
+                want: Math.min(PDF_PAGES_FOR_AI, room),
+                googleFonts: googleFontList(),
+                onProgress: (done, total, stage) =>
+                  setReading(
+                    stage === 'measure'
+                      ? `Measuring ${what}: page ${Math.min(done + 1, total)} of the ${total} read for its size, fonts and colours…`
+                      : `Reading ${what}: page ${Math.min(done + 1, total)} of the ${total} ETB2B AI will look at…`
+                  ),
+              });
+            } catch (err) {
+              // a small PDF this browser cannot open still goes whole, as before, unmeasured (not one with a password)
+              const code = referencePdfErrorCode(err);
+              if (!fitsWhole || (code !== 'no-reader' && code !== 'unreadable')) throw err;
+              nextRefs.push({ name: file.name, mimeType: 'application/pdf', base64: await readFileAsBase64(file), sourceId });
+              addNotice(`${file.name} could not be measured in this browser; ETB2B AI will read the whole PDF and work out its size, fonts and colours from the pages.`);
+              continue;
+            }
+            if (read.mode === 'whole') {
+              nextRefs.push({ name: file.name, mimeType: 'application/pdf', base64: await readFileAsBase64(file), previewUrl: read.thumbnailUrl, sourceId });
+              addNotice(`Read ${file.name} (${read.pageCount} page${read.pageCount === 1 ? '' : 's'}); ETB2B AI will read the whole PDF. ${measurementSummary(read.measurement)}`);
+            } else {
+              nextRefs.push(...read.pages.map((p) => ({ ...p, sourceId })));
+              addNotice(
+                (read.pageCount > read.pages.length
+                  ? `${file.name} has ${read.pageCount} pages. ETB2B AI will look at ${read.pages.length} of them, spread from the first page to the last.`
+                  : `Read all ${read.pageCount} page${read.pageCount === 1 ? '' : 's'} of ${file.name}.`) + ` ${measurementSummary(read.measurement)}`
+              );
+            }
+            nextMeasured.push({ ...read.measurement, sourceId });
           } finally {
             setReading(null);
           }
@@ -194,9 +255,18 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
 
     filesRef.current = chosen();
     setTemplateFiles((prev) => [...prev, ...nextRefs]);
+    if (nextMeasured.length) setMeasurements((prev) => [...prev, ...nextMeasured]);
   };
 
-  const removeFile = (idx: number) => setTemplateFiles((prev) => prev.filter((_, i) => i !== idx));
+  /* a PDF's measurement goes with the last of its pages */
+  const removeFile = (idx: number) => {
+    const gone = templateFiles[idx];
+    const rest = templateFiles.filter((_, i) => i !== idx);
+    filesRef.current = rest;
+    setTemplateFiles(rest);
+    if (gone?.sourceId && !rest.some((f) => f.sourceId === gone.sourceId))
+      setMeasurements((prev) => prev.filter((m) => m.sourceId !== gone.sourceId));
+  };
 
   /** the ETB2B AI analysis of the chosen pages; null (with the reason shown) when it cannot run or fails */
   const runAnalysis = async (bookBrief: string): Promise<TemplateAnalysisReport | null> => {
@@ -215,9 +285,13 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
         files: templateFiles.map(({ name, mimeType, base64 }) => ({ name, mimeType, base64 })),
         idmlMetadata,
         bookBrief,
+        measured: measurements.map(measurementForAi),
       });
-      loadReportFonts(result);
-      return result;
+      // the measured page size and fonts are put in (ETB2B AI was told them too), and the review marks them
+      const { report, marks } = applyMeasurements(result, measurements);
+      setMeasuredMarks(marks);
+      loadReportFonts(report);
+      return report;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ETB2B AI could not read the reference design. Try again, or upload fewer pages.');
       return null;
@@ -226,7 +300,18 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
     }
   };
 
-  return { templateFiles, idmlMetadata, inddNotice, analyzing, reading, handleTemplateFilesSelect, removeFile, runAnalysis };
+  return {
+    templateFiles,
+    idmlMetadata,
+    inddNotice,
+    analyzing,
+    reading,
+    measurements,
+    measuredMarks,
+    handleTemplateFilesSelect,
+    removeFile,
+    runAnalysis,
+  };
 }
 
 export type ReferenceAnalysis = ReturnType<typeof useReferenceAnalysis>;
@@ -243,7 +328,8 @@ export const ReferenceUploadBox: React.FC<{ upload: ReferenceAnalysis; title?: s
     </div>
     <p className="text-[11px] text-[#98958D] leading-relaxed">
       Accepts JPG, JPEG, PNG, PDF spreads, or Adobe InDesign <span className="text-[#ECEAE4]">.IDML</span> packages (with guidance for .INDD export).
-      Each file can be up to 500 MB; a large PDF is read in your browser, and ETB2B AI looks at up to {PDF_PAGES_FOR_AI} of its pages.
+      Each file can be up to 500 MB. A PDF's page size, fonts and colours are measured from the file in your browser; a PDF of more than{' '}
+      {PDF_WHOLE_MAX_PAGES} pages, or a large one, is read as pages, and ETB2B AI looks at up to {PDF_PAGES_FOR_AI} of them.
     </p>
     <label
       className={`inline-flex items-center gap-2 px-3.5 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded ${
@@ -278,7 +364,11 @@ export const ReferenceUploadBox: React.FC<{ upload: ReferenceAnalysis; title?: s
         {upload.templateFiles.map((tf, idx) => (
           <div key={`${tf.name}_${idx}`} className="bg-[#1E1E22] border border-white/[0.08] rounded p-1.5 space-y-1 relative">
             {tf.previewUrl ? (
-              <img src={tf.previewUrl} alt={tf.name} className="w-full h-16 object-cover rounded-sm" />
+              <img
+                src={tf.previewUrl}
+                alt={tf.mimeType === 'application/pdf' ? `First page of ${tf.name}` : tf.name}
+                className={`w-full h-16 rounded-sm ${tf.mimeType === 'application/pdf' ? 'object-contain bg-[#121214]' : 'object-cover'}`}
+              />
             ) : (
               <div className="w-full h-16 bg-[#121214] rounded-sm flex items-center justify-center text-[11px] text-[#98958D]">PDF</div>
             )}
@@ -407,6 +497,19 @@ const NumField: React.FC<{
   );
 };
 
+/** "Measured from the PDF": a value read from the reference PDF itself, not guessed by ETB2B AI */
+export const MeasuredBadge: React.FC = () => (
+  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#C6A26B]/15 border border-[#C6A26B]/40 text-[11px] text-[#E6CFA5] whitespace-nowrap">
+    <Check className="w-3 h-3" aria-hidden="true" />
+    Measured from the PDF
+  </span>
+);
+
+function sameFont(a: string | undefined, b: string | undefined): boolean {
+  const k = (s: string | undefined) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return !!k(a) && k(a) === k(b);
+}
+
 /** one typography role, its sample set in the real Google font */
 const FontRoleRow: React.FC<{
   label: string;
@@ -415,7 +518,9 @@ const FontRoleRow: React.FC<{
   sample: string;
   onFamily: (f: string) => void;
   onSize: (n: number) => void;
-}> = ({ label, family, sizePt, sample, onFamily, onSize }) => {
+  /** the PDF's font this role was measured as, when the reference was a PDF */
+  measured?: { family: string; google: string; reason: string } | null;
+}> = ({ label, family, sizePt, sample, onFamily, onSize, measured }) => {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error' | 'empty'>('loading');
   useEffect(() => {
     const f = String(family || '').trim();
@@ -476,6 +581,16 @@ const FontRoleRow: React.FC<{
       >
         {sample}
       </div>
+      {measured && sameFont(family, measured.google) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#A19E95]" title={measured.reason}>
+          <MeasuredBadge />
+          <span>
+            {sameFont(measured.family, measured.google)
+              ? `${measured.family} is the font in the PDF.`
+              : `The PDF uses ${measured.family}; ${measured.google} is the nearest Google font.`}
+          </span>
+        </div>
+      )}
       {status === 'error' && (
         <div className="text-[11px] text-[#F5CFC7]">
           {family} was not found on Google Fonts. Check the spelling, or type another Google font.
@@ -570,11 +685,68 @@ const ListCard: React.FC<{ title: string; items: string[]; empty?: string }> = (
   </div>
 );
 
-/** the design system ETB2B AI found in the reference pages, every value editable before approval */
+/** the page size measured from a reference PDF: marked when the review has it, offered back when it has been changed */
+const MeasuredPageNote: React.FC<{
+  page: { widthMm: number; heightMm: number };
+  mp: NonNullable<MeasuredMarks['page']>;
+  onUse: (widthMm: number, heightMm: number) => void;
+}> = ({ page, mp, onUse }) => {
+  const w = Number(page.widthMm), h = Number(page.heightMm);
+  const near = (a: number, b: number) => Math.abs(a - b) <= 0.5;
+  const half = Math.round((mp.widthMm / 2) * 10) / 10;
+  const isWhole = near(w, mp.widthMm) && near(h, mp.heightMm);
+  const isHalf = mp.spreads === 'maybe' && near(w, half) && near(h, mp.heightMm);
+  const btn = 'px-2.5 py-1 bg-[#26262C] hover:bg-[#313139] text-[11px] text-[#ECEAE4] rounded cursor-pointer';
+  return (
+    <div className="p-2.5 bg-[#1B1A17] border border-[#C6A26B]/30 rounded space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        {isWhole || isHalf ? (
+          <>
+            <MeasuredBadge />
+            <span className="text-[11px] text-[#D7D4CC]">
+              {mmText(w)} × {mmText(h)} mm{isHalf ? ', one page of a spread' : ''}
+            </span>
+          </>
+        ) : (
+          <span className="text-[11px] text-[#E6CFA5]">
+            Measured from the PDF: {mmText(mp.widthMm)} × {mmText(mp.heightMm)} mm. The size here has been changed.
+          </span>
+        )}
+      </div>
+      <p className="text-[11px] text-[#98958D]">
+        {mp.fileName}: read {mp.boxNote}.
+      </p>
+      {mp.note && <p className="text-[11px] text-[#E6CFA5]">{mp.note}</p>}
+      {(!(isWhole || isHalf) || mp.spreads === 'maybe') && (
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          {!(isWhole || isHalf) && (
+            <button type="button" className={btn} onClick={() => onUse(mp.widthMm, mp.heightMm)}>
+              Use the measured size
+            </button>
+          )}
+          {mp.spreads === 'maybe' && !isHalf && (
+            <button type="button" className={btn} onClick={() => onUse(half, mp.heightMm)}>
+              Use half the width (one page of a spread)
+            </button>
+          )}
+          {mp.spreads === 'maybe' && isHalf && (
+            <button type="button" className={btn} onClick={() => onUse(mp.widthMm, mp.heightMm)}>
+              Use the whole width (single pages)
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** the design system ETB2B AI found in the reference pages, every value editable before approval; `measured`: what
+    was read from a reference PDF itself (engines/pdfMeasure.ts applyMeasurements), marked "Measured from the PDF" */
 export const DesignReportReview: React.FC<{
   report: TemplateAnalysisReport;
   onChange: (next: TemplateAnalysisReport) => void;
-}> = ({ report, onChange }) => {
+  measured?: MeasuredMarks | null;
+}> = ({ report, onChange, measured }) => {
   const palette = (report.colourPalette || {}) as TemplateAnalysisReport['colourPalette'];
   const typo = (report.typography || {}) as ReviewTypography;
   const grid = (report.gridSystem || {}) as TemplateAnalysisReport['gridSystem'];
@@ -603,6 +775,14 @@ export const DesignReportReview: React.FC<{
     else if (o === 'square') setPage({ widthMm: short, heightMm: short });
   };
   const orientation = inferOrientation(Number(page.widthMm) || 1, Number(page.heightMm) || 1);
+  const measuredColours = measured?.colours || [];
+  const missingColours = measuredColours.map((c) => c.hex).filter((hex) => !swatches.some((sw) => normaliseHex(sw) === hex));
+  const measuredParts = [
+    measured?.page ? 'the page size' : '',
+    measured?.fontList?.length ? 'the fonts' : '',
+    measuredColours.length ? 'the main colours' : '',
+  ].filter(Boolean);
+  const measuredLine = measuredParts.join(', ').replace(/, ([^,]*)$/, ' and $1');
 
   return (
     <div className="space-y-5">
@@ -612,6 +792,25 @@ export const DesignReportReview: React.FC<{
           <div className="text-xs font-medium text-[#C6A26B]">What ETB2B AI found</div>
           <p className="text-xs text-[#D7D4CC] leading-relaxed mt-1">{report.summary || 'No summary was given.'}</p>
         </div>
+        {measured && (
+          <div className="p-2.5 bg-[#1B1A17] border border-[#C6A26B]/30 rounded space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <MeasuredBadge />
+              <span className="text-[11px] text-[#D7D4CC]">
+                {measuredParts.length
+                  ? `${measuredLine.charAt(0).toUpperCase()}${measuredLine.slice(1)} ${measuredParts.length === 1 ? 'was' : 'were'} read from ${measured.files.join(', ')} itself; ETB2B AI was told to use ${measuredParts.length === 1 ? 'it' : 'them'}, not guess.`
+                  : `Nothing could be measured from ${measured.files.join(', ')}; ETB2B AI read the pages.`}
+              </span>
+            </div>
+            {measured.notes.length > 0 && (
+              <ul className="list-disc pl-4 text-[11px] text-[#98958D] space-y-0.5">
+                {measured.notes.map((n, i) => (
+                  <li key={`mn_${i}`}>{n}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <ListCard title="Page layouts" items={[...(report.pageLayoutCategories || []), ...(report.imagePlacementPatterns || [])]} />
           <ListCard
@@ -666,6 +865,31 @@ export const DesignReportReview: React.FC<{
               ))}
             </div>
           </div>
+          {measuredColours.length > 0 && (
+            <div className="pt-2 border-t border-white/[0.06] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[#D7D4CC] uppercase tracking-wide">Sampled from the PDF</span>
+                {missingColours.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPalette({ swatches: [...swatches, ...missingColours].slice(0, 10) })}
+                    className="inline-flex items-center gap-1 text-[11px] text-[#C6A26B] hover:text-[#E6CFA5] cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Add to the swatches
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-2">
+                {measuredColours.map((c) => (
+                  <span key={c.hex} className="inline-flex items-center gap-1.5" title={`${c.hex}: ${pct(c.share)} of the coloured area`}>
+                    <span className="w-4 h-4 rounded border border-white/20 shrink-0" style={{ backgroundColor: c.hex }} aria-hidden="true" />
+                    <span className="font-mono-tabular text-[11px] text-[#D7D4CC]">{c.hex}</span>
+                  </span>
+                ))}
+              </div>
+              <p className="text-[11px] text-[#98958D]">The main flat colours of the pages read, largest first: white paper is left out, and photographs can add colours.</p>
+            </div>
+          )}
         </div>
 
         {/* typography */}
@@ -681,14 +905,51 @@ export const DesignReportReview: React.FC<{
               sample={SAMPLES[row.font]}
               onFamily={(f) => setTypo({ [row.font]: f })}
               onSize={(n) => setTypo({ [row.size]: n })}
+              measured={measured?.fonts?.[row.font as TypeRole] || null}
             />
           ))}
+          {measured && measured.fontList.length > 0 && (
+            <div className="pt-3 mt-1 border-t border-white/[0.06] space-y-1.5">
+              <div className="text-[11px] font-semibold text-[#D7D4CC] uppercase tracking-wide">Fonts in the PDF</div>
+              <ul className="space-y-2">
+                {measured.fontList.slice(0, 8).map((f) => {
+                  // the PDF's own names, when they say more than the family
+                  const names = f.pdfNames.filter((n) => !sameFont(n, f.family));
+                  return (
+                  <li key={f.family} className="text-[11px] text-[#A19E95] leading-relaxed">
+                    <span className="text-[#ECEAE4]">{f.family}</span>
+                    {names.length > 0 && (
+                      <span className="text-[#8F8C84]">
+                        {' '}
+                        ({names.slice(0, 3).join(', ')}
+                        {names.length > 3 ? '…' : ''})
+                      </span>
+                    )}
+                    <span aria-hidden="true"> → </span>
+                    <span className="sr-only"> nearest Google font: </span>
+                    <span className="text-[#E6CFA5]">{f.google}</span>
+                    {f.uses.length > 0 && ` · ${f.uses.slice(0, 3).map((u) => mmText(u.sizePt)).join(', ')} pt`}
+                    {` · ${pct(f.share)} of the text`}
+                    <span className="block text-[#8F8C84]">{f.reason}</span>
+                  </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
 
       {/* page and grid */}
       <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-3">
         <div className="text-xs font-semibold text-[#ECEAE4]">Page size, margins and grid</div>
+        {measured?.page && (
+          <MeasuredPageNote
+            page={{ widthMm: Number(page.widthMm) || 0, heightMm: Number(page.heightMm) || 0 }}
+            mp={measured.page}
+            onUse={(widthMm, heightMm) => setPage({ widthMm, heightMm })}
+          />
+        )}
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-5 items-start">
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-2">
@@ -1405,7 +1666,7 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
               </div>
             </div>
           ) : (
-            report && <DesignReportReview report={report} onChange={setReport} />
+            report && <DesignReportReview report={report} onChange={setReport} measured={upload.measuredMarks} />
           )}
         </div>
 

@@ -365,7 +365,7 @@ export const MatchReferenceModal: React.FC<MatchReferenceModalProps> = ({ projec
                 </button>
                 {showValues && (
                   <div className="p-4 pt-0">
-                    <DesignReportReview report={rep} onChange={setReport} />
+                    <DesignReportReview report={rep} onChange={setReport} measured={fromBook ? null : upload.measuredMarks} />
                   </div>
                 )}
               </div>
