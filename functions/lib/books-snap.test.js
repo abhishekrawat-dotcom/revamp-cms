@@ -187,6 +187,7 @@ check('5.8 the comparison skips pages a change didn\'t touch (the same objects) 
 /* ---------- 6 source checks: the wiring ---------- */
 function src(rel) { return fs.readFileSync(path.join(APP, 'src', rel), 'utf8'); }
 var CANVAS = src('components/BookCanvas.tsx'), APPX = src('App.tsx'), BAR = src('components/InDesignControlBar.tsx');
+var EDITOR = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'books-app', 'src', 'components', 'TextFrameEditor.tsx'), 'utf8');
 var dragFn = CANVAS.slice(CANVAS.indexOf('  const startElementDrag = ('), CANVAS.indexOf('  const startResize = ('));
 var resizeFn = CANVAS.slice(CANVAS.indexOf('  const startResize = ('), CANVAS.indexOf('  const startRotate = ('));
 var rotateFn = CANVAS.slice(CANVAS.indexOf('  const startRotate = ('), CANVAS.indexOf('  const spreadSummary = useMemo('));
@@ -194,7 +195,8 @@ var drawFn = CANVAS.slice(CANVAS.indexOf('  const handlePageMouseDown = ('), CAN
 check('6.1 BookCanvas has the optional onGestureEnd prop, and ends every gesture with it: a drag, a crop pan, a resize, a turn, a drawn frame, a typing session (blur or Esc)',
   /onGestureEnd\?: \(\) => void;/.test(CANVAS) && (dragFn.match(/onGestureEnd\?\.\(\)/g) || []).length === 2 && /\(\) => onGestureEnd\?\.\(\)/.test(dragFn) &&
   /onGestureEnd\?\.\(\);/.test(resizeFn) && /\(\) => onGestureEnd\?\.\(\)/.test(rotateFn) && /onGestureEnd\?\.\(\);/.test(drawFn) &&
-  /onBlur=\{\(\) => \{\s*setEditingTextId\(null\);\s*\/\/ the typing session is one undo step\s*onGestureEnd\?\.\(\);/.test(CANVAS) && /if \(e\.key === 'Escape'\) e\.currentTarget\.blur\(\);/.test(CANVAS));
+  /* the typing session: the on-page editor (TextFrameEditor, design team feedback 30 Nov) ends it once, on blur or Esc */
+  /onGestureEnd=\{onGestureEnd\}/.test(CANVAS) && /cb\.current\.onGestureEnd\?\.\(\);/.test(EDITOR) && /if \(!dirtyRef\.current\) return;/.test(EDITOR));
 check('6.2 every on-canvas change during a gesture is unrecorded (false), so the gesture is one step', (dragFn.match(/, false\)/g) || []).length >= 2 && /onUpdateElement\(page\.id, el\.id, patch, false\);/.test(resizeFn) &&
   /\{ rotation: \(snapped \+ 360\) % 360 \}, false\)/.test(rotateFn));
 check('6.3 App keeps the gesture\'s base on the first unrecorded change and records one step at its end (nothing for no change); the canvas\'s updates are gestures',
