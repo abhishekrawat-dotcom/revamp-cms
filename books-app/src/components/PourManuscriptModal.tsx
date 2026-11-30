@@ -7,6 +7,8 @@ import {
   addsPagesInPairs,
   collectPlaceholderTexts,
   groupOfSection,
+  insertionIndex,
+  isBodyPage,
   layoutKinds,
   manuscriptOrder,
   pageLayoutChoices,
@@ -21,7 +23,11 @@ import { designChanges } from '../services/bookRules';
 
 /* "Pour manuscript into frames" (Books Phase 3, 27 Nov 2026; no AI): the chosen manuscript sections go into the book's
    own text frames in reading order, kinds matched, each frame filled only as far as its text fits with the real font.
-   No frame is moved, resized or restyled. A preview comes first; Apply is one change, undone with Undo. */
+   No frame is moved, resized or restyled. A preview comes first; Apply is one change, undone with Undo.
+   Only the book's body is poured into (design team QA, 30 Nov 2026: a pour from page 2 wrote into the title page, the
+   contents and the back cover, and added pages after the back cover): it starts on the first body page at or after the
+   page open, covers, title, copyright and contents pages, the back matter and the back cover are passed by, pages it
+   adds go before the back matter, and a start page chosen that is not the body is said in the preview. */
 
 interface PourManuscriptModalProps {
   project: BookProject;
@@ -49,12 +55,19 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
   const notPlacedIds = useMemo(() => sections.filter((s) => !where[s.id]?.placed && wordsIn(s.body) > 0).map((s) => s.id), [sections, where]);
 
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(notPlacedIds));
+  /* the pages that are the book's body (not covers, title, copyright, contents, back matter or back cover) */
+  const bodyAt = useMemo(() => {
+    const at = insertionIndex(project.pages);
+    return project.pages.map((_, i) => isBodyPage(project.pages, i, at));
+  }, [project.pages]);
+  /* the pour starts on the page open when it is the body, else on the first body page after it (else the book's first) */
   const defaultStart = useMemo(() => {
-    const idx = project.pages.findIndex((p) => p.id === activePageId);
-    // the front cover is rarely where a manuscript begins: from it, start on the next page
-    if ((idx <= 0 || project.pages[idx]?.role === 'front_cover') && project.pages.length > 1) return project.pages[Math.max(1, idx + 1)]?.id || project.pages[1].id;
-    return project.pages[idx]?.id || project.pages[0]?.id || '';
-  }, [project.pages, activePageId]);
+    const idx = Math.max(0, project.pages.findIndex((p) => p.id === activePageId));
+    let at = bodyAt.findIndex((b, i) => b && i >= idx);
+    if (at < 0) at = bodyAt.indexOf(true);
+    if (at < 0) at = Math.min(1, project.pages.length - 1);
+    return project.pages[at]?.id || '';
+  }, [project.pages, activePageId, bodyAt]);
   const [startPageId, setStartPageId] = useState(defaultStart);
   const [replace, setReplace] = useState(false);
   const [whenFull, setWhenFull] = useState<'stop' | 'add'>('stop');
@@ -122,8 +135,9 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
               <span>Pour manuscript into frames</span>
             </h2>
             <p className="text-xs text-[#A19E95] mt-1 max-w-3xl leading-relaxed">
-              Puts the sections you choose into the book's text frames in reading order: page by page, and on a page top to bottom, then
-              left to right. Headings go to heading or title frames, body text to body frames, quotes to quote frames and captions to
+              Puts the sections you choose into the body text pages' frames in reading order: page by page, and on a page top to bottom,
+              then left to right. Covers, the title, copyright and contents pages, the back matter and the back cover are left as they
+              are. Headings go to heading or title frames, body text to body frames, quotes to quote frames and captions to
               caption frames. Each frame takes only what fits; the rest goes on into the next frame of its kind. No frame is moved,
               resized or restyled. This is not AI.
             </p>
@@ -201,6 +215,7 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
                   {project.pages.map((p, i) => (
                     <option key={p.id} value={p.id}>
                       Page {i + 1} · {p.label}
+                      {bodyAt[i] ? '' : ' (not body text)'}
                     </option>
                   ))}
                 </select>
@@ -250,8 +265,9 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
                 </label>
                 {whenFull === 'add' && (
                   <p className="text-[11px] text-[#A19E95] leading-relaxed pl-6">
-                    The pages go in after the last page that gets words, each a copy of that layout with new frames. Text frames the
-                    pour does not fill on them are left empty.
+                    The pages go in after the last page that gets words (never after the back matter or the back cover), each a copy
+                    of that layout with new frames. Text frames the pour does not fill on them are left empty, and their running heads
+                    say the chapter they are in.
                   </p>
                 )}
               </fieldset>
@@ -263,6 +279,17 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
                 {ids.length === 0 ? 'Choose at least one section.' : plan.summary.charAt(0).toUpperCase() + plan.summary.slice(1) + '.'}
               </p>
 
+              {plan.nonBodyPagesWritten.length > 0 && (
+                <p role="alert" className="text-[11px] text-[#F2DDB3] flex gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {plan.nonBodyPagesWritten
+                      .map((p) => `Page ${p.pageNumber}${p.label ? ` (${p.label})` : ''}`)
+                      .join(', ')}{' '}
+                    is not body text, but the pour writes on it because it starts there. Start on a body page to leave it as it is.
+                  </span>
+                </p>
+              )}
               {plan.framesKeptWithWords > 0 && !replace && (
                 <p className="text-[11px] text-[#C8C5BC] flex gap-1.5">
                   <Info className="w-3.5 h-3.5 shrink-0 text-[#A19E95]" />

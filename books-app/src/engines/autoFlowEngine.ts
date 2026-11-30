@@ -1,17 +1,25 @@
 /* Auto-Flow Data (the toolbar's "Auto-Flow Data", both roles): ETB2B AI reads the person's text once and says which of
    the book's frames each part goes into (functions/lib/books-ai.js, step auto-flow-data); this file sends it the book's
    frames and applies its answer. Rebuilt after the design team's feedback (30 Nov 2026: "Data Flow is not working
-   properly"):
+   properly") and its browser QA:
+     - BY REFERENCE ("Keep my exact words", the default): the text is cut into numbered blocks (paragraphs, headings,
+       subheadings, captions and quotes: the manuscript import's own rules, engines/manuscriptText.ts; a paragraph over
+       LONG_PARAGRAPH_WORDS words in parts at sentence ends) and ETB2B AI answers only which blocks go where, by id. Each
+       frame's words are its blocks' own words, exactly, a paragraph break between two blocks. The answer is small and
+       fast (a 2,281-word flow that had ETB2B AI write every word back timed out at 200 s), and the words not placed
+       are exactly the blocks not placed. When ETB2B AI may tighten or rewrite, it writes the words, a pass of about
+       TEXT_PASS_WORDS words at a time;
      - photos: a photo the answer did not name is never touched; by default photos stay. "Clear the photos it names"
-       empties only those frames, the photo and its library link together;
+       empties only those frames, the photo and its library link together. A caption goes only into a free caption
+       frame beside its photo on the same page, never on a cover, title or contents page;
      - the manuscript: every frame Auto-Flow fills is linked to a manuscript section made from its words; the book's
        sections and chapters stay; the template's sample words never become manuscript;
      - new pages go before the back cover (and the back matter before it), two at a time in a book of facing pages, as
-       copies of the book's own body pages (never the cover, title, copyright or contents pages), taken in turn; every
-       text frame on them is filled or emptied, and they keep their master page links;
+       copies of the book's own plain body-text pages (never an opener, the foreword, a timeline, a chart page or a
+       gallery: pourEngine.plainBodyCapacity), with their master page links; every text frame on them is filled or
+       emptied, and their running heads say the chapter they are in (the pages before them), not their layout's;
      - running heads, headers, footers and page numbers are never sent and never written;
-     - the words placed are compared with the words given: what was not placed is reported and kept in the manuscript
-       as a "not placed" section; text frames whose words don't fit are measured with the real font before Apply.
+     - text frames whose words don't fit are measured with the real font before Apply.
    Pure: no network, no React. The editor passes the real-font fit (textEngine.fitTextToFrame) and the template's
    sample words (pourEngine.collectPlaceholderTexts); a test passes its own. */
 import type {
@@ -22,19 +30,27 @@ import type {
   InfographicData,
   InfographicItem,
   InfographicVisualVariant,
-  PageRole,
 } from '../types/bookstudio';
 import { getEffectivePageDimensions } from './dimensionEngine';
 import { newPageLook } from './masterPageEngine';
 import { frameCapacityWords } from './textEngine';
+import { manuscriptBlocks, type ManuscriptKind } from './manuscriptText';
 import {
+  BACK_MATTER_ROLES,
+  FURNITURE_FRAME_NAME,
+  NOT_BODY_ROLES,
+  SECTION_BREAK,
   addsPagesInPairs,
   groupOfFrame,
+  insertionIndex,
+  isBodyPage,
   isBookLabel,
   isPlaceholderText,
   pageFromLayout,
+  plainBodyCapacity,
   readingOrder,
   renumberPageLabels,
+  withRunningHeadsBefore,
   wordsIn,
   type FitFn,
 } from './pourEngine';
@@ -73,9 +89,12 @@ export interface AutoFlowPageSchema {
 
 /** the most of the book's frames one Auto-Flow sends, in characters (books-ai.js keeps whole pages up to the same) */
 export const SCHEMA_BUDGET = 110000;
-/** about the most words one Auto-Flow places: ETB2B AI writes every word back in its answer, and an answer is about
-    32,000 tokens at most (lib/llm.js books-auto-flow), frame ids and JSON included */
+/** about the most words one Auto-Flow places by reference ("Keep my exact words"): ETB2B AI reads them all and answers
+    block ids only (about 4,000 tokens for 12,000 words; lib/llm.js books-auto-flow allows 8,000) */
 export const ONE_PASS_WORDS = 12000;
+/** about the most words one Auto-Flow places when ETB2B AI may rewrite: it writes every word back, and a pass of more
+    than this is too slow (lib/llm.js books-auto-flow-text) */
+export const TEXT_PASS_WORDS = 3000;
 
 /** a text frame Auto-Flow may write: visible, a text frame, not a running head or page number */
 export function isFlowableText(el: BookElement): boolean {
@@ -163,6 +182,122 @@ export function firstPass(raw: string, maxWords = ONE_PASS_WORDS): { text: strin
   return { text, rest, words: wordsIn(text), restWords: wordsIn(rest) };
 }
 
+/* ---------- the text as numbered blocks (by reference) ---------- */
+
+export type BlockKind = ManuscriptKind;
+
+/** one block of the person's text, as ETB2B AI is sent it and the editor puts it in */
+export interface FlowBlock {
+  /** b1, b2… in the order of the text */
+  id: string;
+  kind: BlockKind;
+  words: number;
+  /** the words exactly as in the text (the whitespace around a paragraph aside) */
+  text: string;
+  /** goes on the paragraph of the block before it: a long paragraph cut at a sentence end */
+  cont?: boolean;
+  /** the whitespace between it and the block before it in the text (a cont block's) */
+  glue?: string;
+}
+
+/** a paragraph longer than this is sent in parts, cut at sentence ends, so it can run on from one frame to the next */
+export const LONG_PARAGRAPH_WORDS = 180;
+/** about how long each part is */
+export const PART_WORDS = 120;
+/** a part is never shorter than this at the end of a paragraph */
+const MIN_TAIL_WORDS = 30;
+
+/* a long paragraph in parts at sentence ends ("…end. Next…"), each with the whitespace before it; joined again with
+   that whitespace they are the paragraph exactly */
+function paragraphParts(text: string): Array<{ text: string; glue: string }> {
+  const parts: Array<{ text: string; glue: string }> = [];
+  const re = /[.!?…]["”’)\]]*([ \t\n]+)(?=\S)/gu;
+  let start = 0;
+  let glue = '';
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const wsStart = m.index + m[0].length - m[1].length;
+    const wsEnd = m.index + m[0].length;
+    if (wordsIn(text.slice(start, wsStart)) >= PART_WORDS && wordsIn(text.slice(wsEnd)) >= MIN_TAIL_WORDS) {
+      parts.push({ text: text.slice(start, wsStart), glue });
+      glue = text.slice(wsStart, wsEnd);
+      start = wsEnd;
+    }
+  }
+  parts.push({ text: text.slice(start), glue });
+  return parts;
+}
+
+/**
+ * The person's text as numbered blocks: its paragraphs with their kinds, as the manuscript import reads them
+ * (manuscriptText.manuscriptBlocks: headings, subheadings, captions and quotes marked; a kind a Word file gave, in
+ * `known`, wins), a paragraph over LONG_PARAGRAPH_WORDS words in parts at sentence ends.
+ */
+export function flowBlocksOf(raw: string, known?: Map<string, BlockKind>): FlowBlock[] {
+  const out: FlowBlock[] = [];
+  for (const b of manuscriptBlocks(raw, known)) {
+    const parts = wordsIn(b.text) > LONG_PARAGRAPH_WORDS ? paragraphParts(b.text) : [{ text: b.text, glue: '' }];
+    parts.forEach((p, k) => {
+      out.push({ id: `b${out.length + 1}`, kind: b.kind, words: wordsIn(p.text), text: p.text, ...(k > 0 ? { cont: true, glue: p.glue } : {}) });
+    });
+  }
+  return out;
+}
+
+function blockNo(id: string): number {
+  return Number(String(id).slice(1)) || 0;
+}
+
+/** the words of blocks (in the order of the text) as a frame holds them: a paragraph break between two paragraphs
+    (pourEngine.SECTION_BREAK, an empty line: textEngine's paragraphs), and the parts of one paragraph joined again with
+    the whitespace that was between them */
+export function textOfBlocks(list: FlowBlock[]): string {
+  let out = '';
+  list.forEach((b, i) => {
+    if (i === 0) {
+      out = b.text;
+      return;
+    }
+    const follows = !!b.cont && blockNo(b.id) === blockNo(list[i - 1].id) + 1;
+    out += (follows ? b.glue ?? ' ' : SECTION_BREAK) + b.text;
+  });
+  return out;
+}
+
+/** the blocks one Auto-Flow sends: all of them when they are short enough, else up to maxWords, ended with a whole
+    paragraph, and the rest, which stays in the manuscript as not placed */
+export function blocksPass(blocks: FlowBlock[], maxWords = ONE_PASS_WORDS): { blocks: FlowBlock[]; rest: FlowBlock[]; words: number; restWords: number } {
+  let n = 0;
+  let i = 0;
+  for (; i < blocks.length; i++) {
+    if (i > 0 && n + blocks[i].words > maxWords) break;
+    n += blocks[i].words;
+  }
+  /* never end a pass in the middle of a paragraph, unless the paragraph is all of it */
+  if (i < blocks.length && blocks[i].cont) {
+    let j = i - 1;
+    while (j > 0 && blocks[j].cont) j -= 1;
+    if (j > 0) i = j;
+  }
+  const sent = blocks.slice(0, i);
+  const rest = blocks.slice(i);
+  return { blocks: sent, rest, words: sent.reduce((a, b) => a + b.words, 0), restWords: rest.reduce((a, b) => a + b.words, 0) };
+}
+
+/** the blocks as the request carries them (books-ai.js flowBlocks checks them again) */
+export function blocksForRequest(blocks: FlowBlock[]): Array<{ id: string; kind: BlockKind; words: number; text: string; cont?: true }> {
+  return blocks.map((b) => ({ id: b.id, kind: b.kind, words: b.words, text: b.text, ...(b.cont ? { cont: true as const } : {}) }));
+}
+
+/** what an Auto-Flow that failed says: when it ran out of time, plainly what to do */
+export const AUTO_FLOW_TIMEOUT_TEXT =
+  'ETB2B AI took too long to place this much text, and nothing in the book was changed. Flow fewer words at a time: paste one or two chapters, apply them, then flow the next part.';
+export function autoFlowErrorText(err: unknown, fallback: string): string {
+  const e = (err || {}) as { status?: number; code?: string; message?: string };
+  if (e.code === 'ai-timeout' || e.status === 504) return AUTO_FLOW_TIMEOUT_TEXT;
+  return typeof e.message === 'string' && e.message ? e.message : fallback;
+}
+
 /* ---------- ETB2B AI's answer ---------- */
 
 export interface AutoFlowInfographicPayload {
@@ -181,11 +316,18 @@ export interface AutoFlowInfographicPayload {
   }>;
 }
 
+/**
+ * ETB2B AI's answer. By reference (ApplyAutoFlowOptions.blocks), a text frame, a photo's caption and a new page name the
+ * blocks that go there (blockIds, captionBlockId), and the title is a block (titleBlockId); otherwise they carry the
+ * words (text, caption, heading, body…).
+ */
 export interface AutoFlowPlan {
-  documentTitle: string;
+  documentTitle?: string;
   documentSubtitle?: string;
+  titleBlockId?: string;
+  subtitleBlockId?: string;
   summary: string;
-  textUpdates: Array<{ pageId: string; elementId: string; text: string }>;
+  textUpdates: Array<{ pageId: string; elementId: string; text?: string; blockIds?: string[] }>;
   imageUpdates: Array<{
     pageId: string;
     elementId: string;
@@ -193,14 +335,17 @@ export interface AutoFlowPlan {
     suggestedPhotoBrief: string;
     /** the photo's caption, word for word from the content (never written by ETB2B AI) */
     caption?: string;
+    captionBlockId?: string;
   }>;
   infographicUpdates: Array<AutoFlowInfographicPayload & { pageId: string; elementId: string }>;
   additionalPages: Array<{
     label: string;
     kicker?: string;
-    heading: string;
-    body: string;
+    heading?: string;
+    body?: string;
     quote?: string;
+    /** by reference: the page's blocks in the order of the text, its heading first */
+    blockIds?: string[];
     imagePlaceholderTitle?: string;
     imagePlaceholderBrief?: string;
     isInfographicPage?: boolean;
@@ -216,7 +361,10 @@ export interface ApplyAutoFlowOptions {
   updateDocumentTitle: boolean;
   /** a Content editor's flow: frames keep their names (a frame's name is part of the design) */
   keepFrameNames?: boolean;
-  /** the words sent to ETB2B AI: compared with the words placed */
+  /** by reference ("Keep my exact words"): the blocks sent. The plan names them by id; each frame's words are its
+      blocks' own words, exactly, and the words not placed are the blocks the flow did not place */
+  blocks?: FlowBlock[];
+  /** the words sent to ETB2B AI when it wrote them back: compared with the words placed */
   sourceText?: string;
   /** words given but not sent in this pass (more than one pass places): kept in the manuscript as not placed */
   unsentText?: string;
@@ -290,25 +438,29 @@ function joinPieces(a: string, b: string): string {
   if (!b) return a;
   return /[.!?:;"”’)\]]\s*$/.test(a) ? `${a}\n\n${b}` : `${a} ${b}`;
 }
-const NOT_A_BODY_PAGE = new Set<PageRole>(['front_cover', 'inside_front_cover', 'title_page', 'copyright', 'table_of_contents', 'back_cover']);
-const BACK_MATTER = new Set<PageRole>(['acknowledgements', 'closing_page']);
-
-/** where pages Auto-Flow adds go: before the back cover, and before the back matter (acknowledgements, a closing page)
-    just before it; with no back cover, before the back matter at the end; else at the end */
-export function insertionIndex(pages: Pick<BookPage, 'role'>[]): number {
-  let at = pages.findIndex((p) => p.role === 'back_cover');
-  if (at < 0) at = pages.length;
-  while (at > 1 && BACK_MATTER.has(pages[at - 1].role)) at -= 1;
-  return Math.max(Math.min(1, pages.length), at);
-}
-
-/** the book's pages a new text page may copy: body pages with a body-text frame (never the covers, title, copyright or
-    contents pages, nor the back matter), those without a chart first */
+/**
+ * The book's pages a new text page may copy: its plain body-text pages (pourEngine.plainBodyCapacity: never an opener,
+ * the foreword, a timeline, a chart page, a gallery, a quote page, nor a cover, title, copyright, contents or back matter
+ * page), those holding the most body text first, and only those holding at least 60% of the most (design team QA, 30 Nov
+ * 2026: copies of openers, the Foreword and the Milestones timeline overflowed). A book with none: its body pages with a
+ * body-text frame, those without a chart first.
+ */
 export function bodyPagePrototypes(project: BookProject): BookPage[] {
+  const at = insertionIndex(project.pages);
+  const plain = project.pages
+    .map((p, i) => ({ p, i, cap: isBodyPage(project.pages, i, at) ? plainBodyCapacity(p) : 0 }))
+    .filter((x) => x.cap > 0);
+  if (plain.length) {
+    const most = Math.max(...plain.map((x) => x.cap));
+    return plain
+      .filter((x) => x.cap >= most * 0.6)
+      .sort((a, b) => b.cap - a.cap || a.i - b.i)
+      .map((x) => x.p);
+  }
   const ok = project.pages.filter(
     (p) =>
-      !NOT_A_BODY_PAGE.has(p.role) &&
-      !BACK_MATTER.has(p.role) &&
+      !NOT_BODY_ROLES.has(p.role) &&
+      !BACK_MATTER_ROLES.has(p.role) &&
       p.role !== 'infographic' &&
       p.elements.some((e) => isFlowableText(e) && groupOfFrame(e) === 'body')
   );
@@ -317,7 +469,7 @@ export function bodyPagePrototypes(project: BookProject): BookPage[] {
 }
 
 function chartPagePrototype(project: BookProject): BookPage | undefined {
-  return project.pages.find((p) => !NOT_A_BODY_PAGE.has(p.role) && p.elements.some((e) => e.type === 'infographic' && !e.hidden));
+  return project.pages.find((p) => !NOT_BODY_ROLES.has(p.role) && p.elements.some((e) => e.type === 'infographic' && !e.hidden));
 }
 
 function buildStyledInfographicData(payload: AutoFlowInfographicPayload, project: BookProject, existing?: InfographicData): InfographicData {
@@ -369,18 +521,28 @@ function clearedPhoto(el: BookElement, brief: string): BookElement['image'] {
   };
 }
 
-/** the caption frame beside a photo frame on its page: the nearest caption frame within 25 mm that touches the photo's
-    column or row */
-function captionFrameNear(page: BookPage, photo: BookElement, taken: Set<string>): BookElement | null {
+/**
+ * The caption frame for a photo (design team QA, 30 Nov 2026: captions went into the cover's "Kind of book" and the
+ * contents page's page numbers): on the photo's own page, never a cover, title, copyright or contents page; a text frame
+ * whose role or name says caption, never the book's furniture (page numbers, publisher, credits); below the photo (or
+ * over its lower half) or beside it, within 25 mm; free (empty, or the template's sample words). The nearest.
+ */
+function captionFrameNear(page: BookPage, photo: BookElement, taken: Set<string>, placeholders?: Set<string>): BookElement | null {
+  if (NOT_BODY_ROLES.has(page.role)) return null;
+  const right = photo.xMm + photo.widthMm;
+  const bottom = photo.yMm + photo.heightMm;
   let best: BookElement | null = null;
   let bestGap = Infinity;
   for (const el of page.elements) {
-    if (!isFlowableText(el) || groupOfFrame(el) !== 'caption' || taken.has(el.id)) continue;
-    const overlapX = Math.min(el.xMm + el.widthMm, photo.xMm + photo.widthMm) - Math.max(el.xMm, photo.xMm);
-    const overlapY = Math.min(el.yMm + el.heightMm, photo.yMm + photo.heightMm) - Math.max(el.yMm, photo.yMm);
-    const gapY = Math.max(el.yMm - (photo.yMm + photo.heightMm), photo.yMm - (el.yMm + el.heightMm), 0);
-    const gapX = Math.max(el.xMm - (photo.xMm + photo.widthMm), photo.xMm - (el.xMm + el.widthMm), 0);
-    const gap = overlapX > 0 ? gapY : overlapY > 0 ? gapX : Infinity;
+    if (!isFlowableText(el) || taken.has(el.id)) continue;
+    if (el.textRole !== 'caption' && !/caption/i.test(el.name || '')) continue;
+    if (FURNITURE_FRAME_NAME.test(el.name || '')) continue;
+    if (wordsIn(el.text) > 0 && !isPlaceholderText(el.text, placeholders, el)) continue;
+    const overlapX = Math.min(el.xMm + el.widthMm, right) - Math.max(el.xMm, photo.xMm);
+    const overlapY = Math.min(el.yMm + el.heightMm, bottom) - Math.max(el.yMm, photo.yMm);
+    let gap = Infinity;
+    if (overlapX > 0 && el.yMm >= photo.yMm + photo.heightMm / 2) gap = Math.max(0, el.yMm - bottom);
+    else if (overlapY > 0 && (el.xMm >= right - 1 || el.xMm + el.widthMm <= photo.xMm + 1)) gap = Math.max(0, el.xMm - right, photo.xMm - (el.xMm + el.widthMm));
     if (gap <= 25 && gap < bestGap) {
       best = el;
       bestGap = gap;
@@ -471,6 +633,88 @@ function chartWords(g: InfographicData | AutoFlowInfographicPayload | undefined)
 
 /* ---------- a new page from the answer ---------- */
 
+/** words for a frame; by reference, with the blocks they are */
+interface Piece {
+  text: string;
+  blocks?: FlowBlock[];
+}
+function pieceOf(blocks: FlowBlock[]): Piece {
+  return { text: textOfBlocks(blocks), blocks };
+}
+function firstNo(p: Piece): number {
+  return p.blocks && p.blocks.length ? blockNo(p.blocks[0].id) : 0;
+}
+
+/** what one new page gets, by the kind of frame */
+interface PageContent {
+  label: string;
+  byRef: boolean;
+  heading: Piece | null;
+  kicker: Piece | null;
+  quote: Piece | null;
+  captions: Piece[];
+  /** the body text: one text, or (by reference) each block on its own, in the order of the text */
+  body: Piece[];
+  imagePlaceholderTitle?: string;
+  imagePlaceholderBrief?: string;
+  isInfographicPage?: boolean;
+  infographic?: AutoFlowInfographicPayload;
+}
+
+type PageSpec = AutoFlowPlan['additionalPages'][number];
+
+/** a new page's content from one entry of an answer that wrote the words */
+function contentOfSpec(spec: PageSpec): PageContent {
+  const heading = String(spec.heading || (spec.isInfographicPage ? spec.infographic?.title || '' : '')).trim();
+  const body = String(spec.body || '').trim();
+  return {
+    label: spec.label || heading || spec.infographic?.title || 'New page',
+    byRef: false,
+    heading: heading ? { text: heading } : null,
+    kicker: String(spec.kicker || '').trim() ? { text: String(spec.kicker).trim() } : null,
+    quote: String(spec.quote || '').trim() ? { text: String(spec.quote).trim() } : null,
+    captions: [],
+    body: body ? [{ text: body }] : [],
+    imagePlaceholderTitle: spec.imagePlaceholderTitle,
+    imagePlaceholderBrief: spec.imagePlaceholderBrief,
+    isInfographicPage: spec.isInfographicPage,
+    infographic: spec.infographic,
+  };
+}
+
+/** a new page's content from its blocks (by reference): a heading block that opens the page goes to its heading frame,
+    a subheading before the body to its kicker, its first quote to its quote frame, its captions to its caption frames;
+    the rest is its body text, in the order of the text */
+function contentOfBlocks(spec: PageSpec, blocks: FlowBlock[]): PageContent {
+  let heading: Piece | null = null;
+  let kicker: Piece | null = null;
+  let quote: Piece | null = null;
+  const captions: Piece[] = [];
+  const body: Piece[] = [];
+  for (const b of blocks) {
+    const opening = !body.length && !quote;
+    if (b.kind === 'heading' && !heading && opening && !b.cont) heading = pieceOf([b]);
+    else if (b.kind === 'subheading' && !kicker && opening && !b.cont) kicker = pieceOf([b]);
+    else if (b.kind === 'quote' && !quote && !b.cont && !blocks.some((x) => x.cont && blockNo(x.id) === blockNo(b.id) + 1)) quote = pieceOf([b]);
+    else if (b.kind === 'caption') captions.push(pieceOf([b]));
+    else body.push(pieceOf([b]));
+  }
+  const title = heading ? clip(heading.text, 80) : '';
+  return {
+    label: spec.label || title || spec.infographic?.title || 'New page',
+    byRef: true,
+    heading,
+    kicker,
+    quote,
+    captions,
+    body,
+    imagePlaceholderTitle: spec.imagePlaceholderTitle,
+    imagePlaceholderBrief: spec.imagePlaceholderBrief,
+    isInfographicPage: spec.isInfographicPage,
+    infographic: spec.infographic,
+  };
+}
+
 interface NewPageOut {
   page: BookPage;
   /** frames written on it */
@@ -478,6 +722,15 @@ interface NewPageOut {
   /** chart frames filled on it */
   charts: string[];
   briefs: number;
+  /** by reference: the blocks placed on it */
+  placed: Set<string>;
+}
+
+/** the body text a page puts in its body frames: heading, kicker and quote with no frame of their own go in it too (by
+    reference where they fall in the text; else the heading and kicker first, the quote last) */
+function bodyPiecesOf(content: PageContent, unframed: { lead: Piece[]; tail: Piece[] }): Piece[] {
+  const all = [...unframed.lead, ...content.body, ...unframed.tail];
+  return content.byRef ? all.sort((a, b) => firstNo(a) - firstNo(b)) : all;
 }
 
 /** a new page made from a copy of one of the book's pages (pourEngine.pageFromLayout: new ids, words and photos left
@@ -485,75 +738,111 @@ interface NewPageOut {
 function newPageFrom(
   project: BookProject,
   prototype: BookPage,
-  spec: AutoFlowPlan['additionalPages'][number] | null,
+  content: PageContent | null,
   opts: { chapterId?: string; label: string; fit?: FitFn; keepFrameNames?: boolean; newId: (p: string) => string }
 ): NewPageOut {
   const page = pageFromLayout(project, `page:${prototype.id}`, { label: opts.label, chapterId: opts.chapterId, newId: opts.newId })!;
   const written = new Set<string>();
+  const placed = new Set<string>();
   const charts: string[] = [];
   let briefs = 0;
-  if (!spec) return { page, written, charts, briefs };
-  const texts = new Map<string, string>();
+  if (!content) return { page, written, charts, briefs, placed };
+  const texts = new Map<string, Piece>();
   const frames = readingOrder(page.elements.filter(isFlowableText));
   const main =
     frames.find((f) => f.textRole === 'heading') || frames.find((f) => f.textRole === 'display') || frames.find((f) => groupOfFrame(f) === 'heading');
-  const kicker = frames.find((f) => f !== main && f.textRole === 'subheading');
-  const heading = spec.heading || (spec.isInfographicPage ? spec.infographic?.title || '' : '');
-  if (main && heading) texts.set(main.id, heading);
-  if (kicker && spec.kicker) texts.set(kicker.id, spec.kicker);
-  let body = String(spec.body || '').trim();
-  /* a layout with no heading frame: the heading opens the body text as its own paragraph (never dropped) */
-  if (heading && !main) body = body ? `${heading}\n\n${body}` : heading;
-  const quote = frames.find((f) => groupOfFrame(f) === 'quote');
-  if (spec.quote) {
-    if (quote) texts.set(quote.id, spec.quote);
-    else body = body ? `${body}\n\n${spec.quote}` : spec.quote;
+  const kickerFrame = frames.find((f) => f !== main && f.textRole === 'subheading');
+  const quoteFrame = frames.find((f) => groupOfFrame(f) === 'quote');
+  const captionFrames = frames.filter((f) => groupOfFrame(f) === 'caption' && !FURNITURE_FRAME_NAME.test(f.name || ''));
+  /* a heading, kicker or quote with no frame of its own opens (or closes) the body text as its own paragraph, never
+     dropped; a caption with no caption frame is not placed (it is not body text) */
+  const lead: Piece[] = [];
+  const tail: Piece[] = [];
+  if (content.heading) {
+    if (main) texts.set(main.id, content.heading);
+    else lead.push(content.heading);
   }
-  const bodies = frames.filter((f) => groupOfFrame(f) === 'body');
-  let rest = body;
-  bodies.forEach((f, i) => {
-    if (!rest) return;
-    if (i === bodies.length - 1 || !opts.fit) {
-      texts.set(f.id, rest);
-      rest = '';
-      return;
-    }
-    const r = opts.fit(f, rest);
-    const piece = r.fits ? rest : String(r.fittingText || '').trim();
-    if (!piece) return;
-    texts.set(f.id, piece);
-    rest = r.fits ? '' : String(r.rest || '').trim();
+  if (content.kicker) {
+    if (kickerFrame) texts.set(kickerFrame.id, content.kicker);
+    else lead.push(content.kicker);
+  }
+  if (content.quote) {
+    if (quoteFrame) texts.set(quoteFrame.id, content.quote);
+    else tail.push(content.quote);
+  }
+  content.captions.forEach((c, i) => {
+    if (captionFrames[i]) texts.set(captionFrames[i].id, c);
   });
+  const pieces = bodyPiecesOf(content, { lead, tail });
+  const bodies = frames.filter((f) => groupOfFrame(f) === 'body');
+  let leftover: Piece | null = null;
+  if (content.byRef) {
+    /* whole blocks into the body frames in turn, each frame as many as fit (at least one); the last takes the rest */
+    const blocks = pieces.flatMap((p) => p.blocks || []);
+    let k = 0;
+    bodies.forEach((f, i) => {
+      if (k >= blocks.length) return;
+      let take = 1;
+      if (i === bodies.length - 1 || !opts.fit) take = blocks.length - k;
+      else while (k + take < blocks.length && opts.fit(f, textOfBlocks(blocks.slice(k, k + take + 1))).fits) take += 1;
+      texts.set(f.id, pieceOf(blocks.slice(k, k + take)));
+      k += take;
+    });
+    if (k < blocks.length) leftover = pieceOf(blocks.slice(k));
+  } else {
+    /* the words split across the body frames where they stop fitting */
+    let rest = pieces
+      .map((p) => p.text)
+      .filter(Boolean)
+      .join(SECTION_BREAK);
+    bodies.forEach((f, i) => {
+      if (!rest) return;
+      if (i === bodies.length - 1 || !opts.fit) {
+        texts.set(f.id, { text: rest });
+        rest = '';
+        return;
+      }
+      const r = opts.fit(f, rest);
+      const piece = r.fits ? rest : String(r.fittingText || '').trim();
+      if (!piece) return;
+      texts.set(f.id, { text: piece });
+      rest = r.fits ? '' : String(r.rest || '').trim();
+    });
+    if (rest) leftover = { text: rest };
+  }
   const elements = page.elements.map((el) => {
-    if (texts.has(el.id)) {
+    const t = texts.get(el.id);
+    if (t) {
       written.add(el.id);
-      return { ...el, text: texts.get(el.id)! };
+      (t.blocks || []).forEach((b) => placed.add(b.id));
+      return { ...el, text: t.text };
     }
-    if (el.type === 'infographic' && el.infographic && spec.infographic && !charts.length) {
+    if (el.type === 'infographic' && el.infographic && content.infographic && !charts.length) {
       charts.push(el.id);
       return {
         ...el,
-        name: opts.keepFrameNames ? el.name : spec.infographic.title || el.name,
-        infographic: buildStyledInfographicData(spec.infographic, project, el.infographic),
+        name: opts.keepFrameNames ? el.name : content.infographic.title || el.name,
+        infographic: buildStyledInfographicData(content.infographic, project, el.infographic),
       };
     }
-    if (el.type === 'image' && el.image && !briefs && (spec.imagePlaceholderBrief || spec.imagePlaceholderTitle)) {
+    if (el.type === 'image' && el.image && !briefs && (content.imagePlaceholderBrief || content.imagePlaceholderTitle)) {
       briefs += 1;
       return {
         ...el,
-        name: opts.keepFrameNames ? el.name : spec.imagePlaceholderTitle || el.name,
-        image: { ...el.image, alt: spec.imagePlaceholderBrief || spec.imagePlaceholderTitle || el.image.alt },
+        name: opts.keepFrameNames ? el.name : content.imagePlaceholderTitle || el.name,
+        image: { ...el.image, alt: content.imagePlaceholderBrief || content.imagePlaceholderTitle || el.image.alt },
       };
     }
     return el;
   });
-  /* body text and no body frame on the layout: a Designer's flow adds one inside the margins (a Content editor's is
-     stopped by the design check, which says why) */
-  if (rest || (body && !bodies.length)) {
+  /* body text and no body frame left for it on the layout: a Designer's flow adds one inside the margins (a Content
+     editor's is stopped by the design check, which says why) */
+  if (leftover) {
     const ds = project.designSystem;
     const pDim = getEffectivePageDimensions(page, project.dimensions);
     const id = opts.newId('el');
     written.add(id);
+    (leftover.blocks || []).forEach((b) => placed.add(b.id));
     elements.push({
       id,
       name: 'Editorial Copy',
@@ -568,7 +857,7 @@ function newPageFrom(
       hidden: false,
       zIndex: elements.length + 2,
       textRole: 'body',
-      text: bodies.length ? rest : body,
+      text: leftover.text,
       textStyle: {
         fontFamily: ds.typography.bodyFont,
         fontSizePt: ds.typography.scale.bodyPt,
@@ -585,11 +874,11 @@ function newPageFrom(
       },
     });
   }
-  return { page: { ...page, elements }, written, charts, briefs };
+  return { page: { ...page, elements }, written, charts, briefs, placed };
 }
 
 /** a Designer's page when the book has no page to copy: a heading, a photo frame and body text inside the margins */
-function plainNewPage(project: BookProject, spec: AutoFlowPlan['additionalPages'][number], newId: (p: string) => string, label: string, chapterId?: string): NewPageOut {
+function plainNewPage(project: BookProject, content: PageContent, newId: (p: string) => string, label: string, chapterId?: string): NewPageOut {
   const ds = project.designSystem;
   const dim = project.dimensions;
   const m = dim.margins;
@@ -612,24 +901,29 @@ function plainNewPage(project: BookProject, spec: AutoFlowPlan['additionalPages'
     insetMm: 0,
   });
   const ids = { h: newId('el'), i: newId('el'), b: newId('el') };
+  const bodyPieces = bodyPiecesOf(content, { lead: content.kicker ? [content.kicker] : [], tail: content.quote ? [content.quote] : [] });
+  const bodyText = content.byRef ? textOfBlocks(bodyPieces.flatMap((p) => p.blocks || [])) : bodyPieces.map((p) => p.text).filter(Boolean).join(SECTION_BREAK);
+  const chart = content.isInfographicPage && content.infographic ? content.infographic : null;
   const page: BookPage = {
     id: newId('pg'),
     orderIndex: 0,
     label,
-    role: spec.isInfographicPage ? 'infographic' : 'editorial_text',
+    role: chart ? 'infographic' : 'editorial_text',
     ...(chapterId ? { chapterId } : {}),
     ...newPageLook(project),
     elements: [
-      { ...base, id: ids.h, name: 'Section Heading', type: 'text', xMm: m.inner, yMm: m.top + 6, widthMm: contentW, heightMm: 22, zIndex: 2, textRole: 'heading', text: spec.heading || spec.infographic?.title || '', textStyle: style(ds.typography.headingFont, ds.typography.scale.headingPt, 500, 1.15) },
-      spec.isInfographicPage && spec.infographic
-        ? { ...base, id: ids.i, name: spec.infographic.title || 'Chart', type: 'infographic', xMm: m.inner, yMm: m.top + 32, widthMm: contentW, heightMm: Math.min(138, H - m.top - m.bottom - 60), zIndex: 1, infographic: buildStyledInfographicData(spec.infographic, project) }
-        : { ...base, id: ids.i, name: spec.imagePlaceholderTitle || 'Photo', type: 'image', xMm: m.inner, yMm: m.top + 32, widthMm: contentW, heightMm: Math.round((H - m.top - m.bottom) * 0.36), zIndex: 1,
-            image: { src: '', alt: spec.imagePlaceholderBrief || spec.imagePlaceholderTitle || 'Empty image frame', fit: 'cover', zoom: 1, focalX: 50, focalY: 50, originalCrop: { zoom: 1, focalX: 50, focalY: 50, fit: 'cover' } } },
-      { ...base, id: ids.b, name: 'Editorial Body', type: 'text', xMm: m.inner, yMm: m.top + 38 + Math.round((H - m.top - m.bottom) * 0.36), widthMm: contentW, heightMm: Math.max(54, Math.round((H - m.top - m.bottom) * 0.44)), zIndex: 3, textRole: 'body', text: [spec.body, spec.quote].filter(Boolean).join('\n\n'), textStyle: style(ds.typography.bodyFont, ds.typography.scale.bodyPt, 400, 1.55) },
+      { ...base, id: ids.h, name: 'Section Heading', type: 'text', xMm: m.inner, yMm: m.top + 6, widthMm: contentW, heightMm: 22, zIndex: 2, textRole: 'heading', text: content.heading?.text || chart?.title || '', textStyle: style(ds.typography.headingFont, ds.typography.scale.headingPt, 500, 1.15) },
+      chart
+        ? { ...base, id: ids.i, name: chart.title || 'Chart', type: 'infographic', xMm: m.inner, yMm: m.top + 32, widthMm: contentW, heightMm: Math.min(138, H - m.top - m.bottom - 60), zIndex: 1, infographic: buildStyledInfographicData(chart, project) }
+        : { ...base, id: ids.i, name: content.imagePlaceholderTitle || 'Photo', type: 'image', xMm: m.inner, yMm: m.top + 32, widthMm: contentW, heightMm: Math.round((H - m.top - m.bottom) * 0.36), zIndex: 1,
+            image: { src: '', alt: content.imagePlaceholderBrief || content.imagePlaceholderTitle || 'Empty image frame', fit: 'cover', zoom: 1, focalX: 50, focalY: 50, originalCrop: { zoom: 1, focalX: 50, focalY: 50, fit: 'cover' } } },
+      { ...base, id: ids.b, name: 'Editorial Body', type: 'text', xMm: m.inner, yMm: m.top + 38 + Math.round((H - m.top - m.bottom) * 0.36), widthMm: contentW, heightMm: Math.max(54, Math.round((H - m.top - m.bottom) * 0.44)), zIndex: 3, textRole: 'body', text: bodyText, textStyle: style(ds.typography.bodyFont, ds.typography.scale.bodyPt, 400, 1.55) },
     ],
   };
   const written = new Set([ids.h, ids.b].filter((id) => !!page.elements.find((e) => e.id === id && wordsIn(e.text) > 0)));
-  return { page, written, charts: spec.isInfographicPage && spec.infographic ? [ids.i] : [], briefs: spec.isInfographicPage ? 0 : 1 };
+  const placed = new Set<string>();
+  if (content.byRef) [content.heading, ...bodyPieces].forEach((p) => (p?.blocks || []).forEach((b) => placed.add(b.id)));
+  return { page, written, charts: chart ? [ids.i] : [], briefs: chart ? 0 : 1, placed };
 }
 
 /* ---------- the flow ---------- */
@@ -646,14 +940,61 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
   const byKey = new Map<string, { page: BookPage; el: BookElement }>();
   project.pages.forEach((page) => page.elements.forEach((el) => byKey.set(`${page.id}::${el.id}`, { page, el })));
 
-  /* 1 the words for the book's own frames (two updates for one frame: both, in order) */
+  /* by reference: the blocks sent, each placed at most once (the server's answer is already so; checked again here) */
+  const byRef = Array.isArray(options.blocks);
+  const blockById = new Map((options.blocks || []).map((b) => [b.id, b]));
+  const blockAt = new Map((options.blocks || []).map((b, i) => [b.id, i]));
+  const claimed = new Set<string>();
+  const inTextOrder = (a: FlowBlock, b: FlowBlock) => (blockAt.get(a.id) ?? 0) - (blockAt.get(b.id) ?? 0);
+  const free = (ids: unknown): FlowBlock[] => {
+    const seen = new Set<string>();
+    const out: FlowBlock[] = [];
+    for (const v of Array.isArray(ids) ? ids : []) {
+      const id = String(v ?? '').trim();
+      const b = blockById.get(id);
+      if (b && !claimed.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(b);
+      }
+    }
+    return out.sort(inTextOrder);
+  };
+  const claim = (ids: unknown): FlowBlock[] => {
+    const out = free(ids);
+    out.forEach((b) => claimed.add(b.id));
+    return out;
+  };
+  const blockText = (id: unknown): string => {
+    const b = blockById.get(String(id ?? '').trim());
+    return b ? b.text : '';
+  };
+  /* the book's frames in reading order: page by page, and on a page as it is read */
+  const readAt = new Map<string, number>();
+  project.pages.forEach((page, pi) => readingOrder(page.elements).forEach((el, k) => readAt.set(`${page.id}::${el.id}`, pi * 100000 + k)));
+  const reading = <T extends { pageId: string; elementId: string }>(list: T[]): T[] =>
+    list
+      .map((u, k) => ({ u, k }))
+      .sort((a, b) => (readAt.get(`${a.u.pageId}::${a.u.elementId}`) ?? Infinity) - (readAt.get(`${b.u.pageId}::${b.u.elementId}`) ?? Infinity) || a.k - b.k)
+      .map((x) => x.u);
+
+  /* 1 the words for the book's own frames (two updates for one frame: both, in order). By reference a frame's words are
+     its blocks' own words, in the order of the text */
   const textFor = new Map<string, string>();
+  const blocksIn = new Map<string, FlowBlock[]>();
   let furnitureSkipped = 0;
-  for (const u of plan.textUpdates || []) {
+  for (const u of byRef ? reading(plan.textUpdates || []) : plan.textUpdates || []) {
     const hit = byKey.get(`${u.pageId}::${u.elementId}`);
     if (!hit) continue;
     if (!isFlowableText(hit.el)) {
       furnitureSkipped += 1;
+      continue;
+    }
+    if (byRef) {
+      const got = claim(u.blockIds);
+      if (!got.length) continue;
+      const list = [...(blocksIn.get(hit.el.id) || []), ...got].sort(inTextOrder);
+      blocksIn.set(hit.el.id, list);
+      textFor.set(hit.el.id, textOfBlocks(list));
       continue;
     }
     const t = String(u.text || '').trim();
@@ -662,20 +1003,25 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
     textFor.set(hit.el.id, prev ? `${prev}\n\n${t}` : t);
   }
 
-  /* 2 photos the answer named, and their captions into the caption frame beside them */
+  /* 2 photos the answer named, and their captions into the free caption frame beside them */
   const imageFor = new Map<string, AutoFlowPlan['imageUpdates'][number]>();
   let captionsPlaced = 0;
   let captionsNotPlaced = 0;
   const captionTaken = new Set<string>(textFor.keys());
-  for (const u of plan.imageUpdates || []) {
+  for (const u of byRef ? reading(plan.imageUpdates || []) : plan.imageUpdates || []) {
     const hit = byKey.get(`${u.pageId}::${u.elementId}`);
     if (!hit || hit.el.type !== 'image' || !hit.el.image) continue;
     imageFor.set(hit.el.id, u);
-    const caption = String(u.caption || '').trim();
+    const capBlocks = byRef ? free([u.captionBlockId]) : [];
+    const caption = byRef ? (capBlocks[0]?.text || '').trim() : String(u.caption || '').trim();
     if (!caption) continue;
-    const frame = captionFrameNear(hit.page, hit.el, captionTaken);
-    if (frame && (isPlaceholderText(frame.text, ph, frame) || !wordsIn(frame.text))) {
-      textFor.set(frame.id, caption);
+    const frame = captionFrameNear(hit.page, hit.el, captionTaken, ph);
+    if (frame) {
+      textFor.set(frame.id, byRef ? capBlocks[0].text : caption);
+      if (byRef) {
+        claim([capBlocks[0].id]);
+        blocksIn.set(frame.id, capBlocks);
+      }
       captionTaken.add(frame.id);
       captionsPlaced += 1;
     } else captionsNotPlaced += 1;
@@ -741,15 +1087,22 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
     return changed ? { ...page, elements } : page;
   });
 
-  /* 4 new pages: copies of the book's body pages, in turn, before the back cover, in pairs */
-  const specs = (plan.additionalPages || []).filter((s) => s && (wordsIn(s.heading) || wordsIn(s.body) || wordsIn(s.quote) || s.infographic));
+  /* 4 new pages: copies of the book's plain body pages, before the back cover, in pairs */
+  const contents: PageContent[] = [];
+  for (const spec of plan.additionalPages || []) {
+    if (!spec) continue;
+    if (byRef) {
+      const blocks = claim(spec.blockIds);
+      if (blocks.length || spec.infographic) contents.push(contentOfBlocks(spec, blocks));
+    } else if (wordsIn(spec.heading) || wordsIn(spec.body) || wordsIn(spec.quote) || spec.infographic) contents.push(contentOfSpec(spec));
+  }
   const at = insertionIndex(project.pages);
   const chapterId = at > 0 ? project.pages[at - 1]?.chapterId : undefined;
   const protos = bodyPagePrototypes(project);
   const chartProto = chartPagePrototype(project);
   const added: NewPageOut[] = [];
   let protoTurn = 0;
-  /* the book's body pages in turn, for variety; a page whose layout has a heading frame when the entry has a heading */
+  /* the book's plain body pages in turn, for variety; a page whose layout has a heading frame when the entry has one */
   const nextProto = (wantsHeading: boolean): BookPage | undefined => {
     if (!protos.length) return undefined;
     for (let k = 0; k < protos.length; k++) {
@@ -761,14 +1114,14 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
     }
     return protos[protoTurn++ % protos.length];
   };
-  specs.forEach((spec) => {
-    const label = spec.label || spec.heading || (spec.infographic?.title ?? '') || 'New page';
-    const proto = spec.isInfographicPage && spec.infographic ? chartProto || nextProto(!!spec.heading) : nextProto(!!spec.heading);
-    added.push(
-      proto
-        ? newPageFrom(project, proto, spec, { chapterId, label, fit: options.fit, keepFrameNames: options.keepFrameNames, newId })
-        : plainNewPage(project, spec, newId, label, chapterId)
-    );
+  contents.forEach((content) => {
+    const label = content.label;
+    const proto = content.isInfographicPage && content.infographic ? chartProto || nextProto(!!content.heading) : nextProto(!!content.heading);
+    const out = proto
+      ? newPageFrom(project, proto, content, { chapterId, label, fit: options.fit, keepFrameNames: options.keepFrameNames, newId })
+      : plainNewPage(project, content, newId, label, chapterId);
+    /* its running heads say the chapter it is in (the pages before it), not its layout's */
+    added.push({ ...out, page: withRunningHeadsBefore(project.pages, at, out.page) });
   });
   /* in a book of facing pages an odd count gets one more page: the last new page's running heads and page number only,
      so it is a quiet empty page (no empty photo frame to fill, no sample words) and every later page keeps its side */
@@ -778,7 +1131,7 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
     const quiet = last.elements
       .filter((e) => e.type === 'header' || e.type === 'footer' || e.type === 'pageNumber' || (e.type === 'text' && (e.textRole === 'running_head' || e.textRole === 'folio')))
       .map((e) => ({ ...e, id: newId('el') }));
-    added.push({ page: { ...last, id: newId('pg'), label: '', elements: quiet }, written: new Set<string>(), charts: [], briefs: 0 });
+    added.push({ page: { ...last, id: newId('pg'), label: '', elements: quiet }, written: new Set<string>(), charts: [], briefs: 0, placed: new Set<string>() });
     emptyPagesAdded = 1;
   }
   added.forEach((a) => {
@@ -860,7 +1213,7 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
     return still ? { ...s, assignedPageId: still.pageId, assignedElementId: still.elementId } : { ...s, assignedPageId: undefined, assignedElementId: undefined };
   });
 
-  /* 6 the words given and the words placed */
+  /* 6 the words given and the words placed. By reference exactly: the blocks on no page */
   const placedTexts: string[] = [];
   allPages.forEach((p) =>
     p.elements.forEach((el) => {
@@ -868,8 +1221,20 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
       if (el.type === 'infographic' && chartIds.has(el.id)) placedTexts.push(...chartWords(el.infographic));
     })
   );
-  const source = String(options.sourceText || '');
-  const cmp = source.trim() ? compareWords(source, placedTexts) : { notPlacedText: '', wordsNotPlaced: 0, smallDifferences: 0 };
+  let cmp: { notPlacedText: string; wordsNotPlaced: number; smallDifferences: number };
+  let wordsGivenHere: number;
+  if (byRef) {
+    const placedIds = new Set<string>();
+    blocksIn.forEach((list) => list.forEach((b) => placedIds.add(b.id)));
+    added.forEach((a) => a.placed.forEach((id) => placedIds.add(id)));
+    const missing = (options.blocks || []).filter((b) => !placedIds.has(b.id));
+    cmp = { notPlacedText: textOfBlocks(missing), wordsNotPlaced: missing.reduce((a, b) => a + b.words, 0), smallDifferences: 0 };
+    wordsGivenHere = (options.blocks || []).reduce((a, b) => a + b.words, 0);
+  } else {
+    const source = String(options.sourceText || '');
+    cmp = source.trim() ? compareWords(source, placedTexts) : { notPlacedText: '', wordsNotPlaced: 0, smallDifferences: 0 };
+    wordsGivenHere = wordsIn(source);
+  }
   const unsent = String(options.unsentText || '').trim();
   const notPlacedText = [cmp.notPlacedText, unsent].filter(Boolean).join('\n\n');
   const wordsNotPlaced = cmp.wordsNotPlaced + wordsIn(unsent);
@@ -882,14 +1247,17 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
       orderIndex: firstOrder + fresh.length,
     });
   }
-  const wordsGiven = wordsIn(source) + wordsIn(unsent);
+  const wordsGiven = wordsGivenHere + wordsIn(unsent);
+  const oneLine = (t: string | undefined) => String(t || '').replace(/\s+/g, ' ').trim();
+  const title = oneLine(byRef ? blockText(plan.titleBlockId) : plan.documentTitle);
+  const subtitle = oneLine(byRef ? blockText(plan.subtitleBlockId) : plan.documentSubtitle);
 
   next = {
     ...next,
     pages: allPages,
     contentSections: [...kept, ...fresh],
-    name: options.updateDocumentTitle && plan.documentTitle?.trim() ? plan.documentTitle.trim() : project.name,
-    subtitle: options.updateDocumentTitle && plan.documentSubtitle?.trim() ? plan.documentSubtitle.trim() : project.subtitle,
+    name: options.updateDocumentTitle && title ? title : project.name,
+    subtitle: options.updateDocumentTitle && subtitle ? subtitle : project.subtitle,
   };
 
   /* 7 text that does not fit, measured with the real font */

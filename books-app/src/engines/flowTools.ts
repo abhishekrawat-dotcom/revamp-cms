@@ -102,7 +102,7 @@ export function continueOnNextPage(
     return {
       ok: true,
       project: { ...project, pages },
-      message: `The rest (${plural(moved, 'word')}) now continues in "${frame.name || 'Text frame'}" on page ${idx + 2}.`,
+      message: `The rest (${plural(moved, 'word')}) now continues on page ${idx + 2}, in "${frame.name || 'Text frame'}".`,
       pageId: next.id,
       elementId: frame.id,
       pagesAdded: 0,
@@ -148,8 +148,8 @@ export function continueOnNextPage(
     ok: true,
     project: out,
     message: pairs
-      ? `The rest (${plural(moved, 'word')}) now continues on a new page after this one (page ${idx + 2}). A second page with the same frame, empty, comes with it so the pages after stay on their sides: continue again to fill it.`
-      : `The rest (${plural(moved, 'word')}) now continues on a new page after this one (page ${idx + 2}).`,
+      ? `The rest (${plural(moved, 'word')}) now continues on page ${idx + 2}, a new page after this one. A second page like it, empty, comes with it so the pages after stay on their sides: continue again to fill it.`
+      : `The rest (${plural(moved, 'word')}) now continues on page ${idx + 2}, a new page after this one.`,
     pageId: first.page.id,
     elementId: first.frameId,
     pagesAdded: added.length,
@@ -275,11 +275,34 @@ export function numberIn(cell: string): { value: number; unit: string } | null {
   return { value, unit };
 }
 
+/* the words a unit is made of: per cent, money and its scales, measures, time, energy, counts (a note such as "London"
+   is not one) */
+const UNIT_WORDS = new Set([
+  '%', '‰', 'pct', 'percent', 'pts', 'pt', 'bps', 'x', '×',
+  '₹', '$', '€', '£', '¥', 'rs', 'rs.', 'inr', 'usd', 'eur', 'gbp', 'cr', 'crore', 'crores', 'lakh', 'lakhs', 'lac', 'k', 'thousand', 'mn', 'million', 'bn', 'billion', 'tn', 'trillion',
+  'mg', 'g', 'kg', 't', 'tonnes', 'tons', 'mm', 'cm', 'm', 'km', 'mi', 'ft', 'sq', 'sqft', 'sqm', 'm²', 'km²', 'ha', 'acre', 'acres', 'ml', 'l', 'kl', 'litres', 'liters',
+  's', 'sec', 'min', 'mins', 'h', 'hr', 'hrs', 'hours', 'days', 'weeks', 'months', 'mos', 'yr', 'yrs', 'years',
+  'w', 'kw', 'mw', 'gw', 'kwh', 'mwh', 'gwh', 'twh', 'v', 'kv', '°c', '°f',
+  'units', 'nos', 'pcs',
+]);
+
+/** is a cell a short unit on its own ("%", "kg", "₹ cr", "MWh", "km/h", "yrs") */
+export function isUnitToken(cell: string): boolean {
+  const t = String(cell || '').trim();
+  if (!t || t.length > 12) return false;
+  return t
+    .split(/[\s/]+/)
+    .filter(Boolean)
+    .every((w) => UNIT_WORDS.has(w.toLowerCase()));
+}
+
 /**
  * Rows of a pasted table as a chart's data: label, value (its unit taken from the value: "74%"), then either a second
- * value, a unit or a year/step, and a note. Tab-separated when the text has tabs (a spreadsheet's copy), else CSV with
- * commas or semicolons. A first row without a number in its second column is the header. Rows without a number are
- * left out and counted.
+ * value, a year/step, a unit or a note, and a note. Tab-separated when the text has tabs (a spreadsheet's copy), else CSV
+ * with commas or semicolons. A first row without a number in its second column is the header. Rows without a number are
+ * left out and counted. The third column is a unit only when its header says so (unit, units, measure) or every cell in
+ * it is a short unit ("%", "kg", "₹ cr"); otherwise it is a note (design team QA, 30 Nov 2026: "1982, 3, London" under
+ * Year / Exhibitions / Note was drawn "3London").
  */
 export function parseChartTable(text: string, idPrefix = 'it'): ChartTable {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim());
@@ -288,6 +311,14 @@ export function parseChartTable(text: string, idPrefix = 'it'): ChartTable {
   const rows = lines.map((l) => cells(l, sep));
   let header: string[] | null = null;
   if (rows.length > 1 && rows[0].length > 1 && !numberIn(rows[0][1])) header = rows.shift()!;
+  const isYearOrStep = (c: string) => /^(19|20)\d\d$|^(q[1-4]|step|phase|fy)\b/i.test(c.trim());
+  const isSecond = (c: string) => !!numberIn(c) && !/^(19|20)\d\d$/.test(c.trim());
+  /* the third column's words (not a second value, not a year or step): a unit column, or notes */
+  const thirdWords = rows
+    .filter((r) => r[0] && r.length > 1 && numberIn(r[1]) && r[2] && r[2].trim())
+    .map((r) => r[2].trim())
+    .filter((c) => !isSecond(c) && !isYearOrStep(c));
+  const unitColumn = /\b(units?|measure|measurement|uom)\b/i.test(header?.[2] || '') || (thirdWords.length > 0 && thirdWords.every(isUnitToken));
   let skipped = 0;
   const items: InfographicItem[] = [];
   rows.forEach((r) => {
@@ -298,13 +329,12 @@ export function parseChartTable(text: string, idPrefix = 'it'): ChartTable {
       return;
     }
     const item: InfographicItem = { id: `${idPrefix}_${Date.now().toString(36)}_${items.length + 1}`, label, value: v.value, unit: v.unit };
-    const third = r[2];
+    const third = (r[2] || '').trim();
     if (third) {
-      const n3 = numberIn(third);
-      if (n3 && !/^(19|20)\d\d$/.test(third.trim())) item.secondaryValue = n3.value;
-      else if (/^(19|20)\d\d$|^(q[1-4]|step|phase|fy)\b/i.test(third.trim())) item.yearOrStep = third.trim();
-      else if (third.trim().length <= 6 && !v.unit) item.unit = third.trim();
-      else item.description = third.trim();
+      if (isSecond(third)) item.secondaryValue = numberIn(third)!.value;
+      else if (isYearOrStep(third)) item.yearOrStep = third;
+      else if (unitColumn && third.length <= 12 && (!v.unit || v.unit.toLowerCase() === third.toLowerCase())) item.unit = third;
+      else item.description = third;
     }
     if (r[3]) item.description = [item.description, r[3].trim()].filter(Boolean).join(' — ');
     items.push(item);

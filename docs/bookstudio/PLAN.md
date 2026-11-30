@@ -427,21 +427,23 @@ The design team (InDesign users) asked for "Smart Snap" and "Canvas zoom and scr
 
 ## Design team feedback (30 Nov): Data Flow
 
-"Data Flow is not working properly." Fixed on branch `fb-dataflow`.
+"Data Flow is not working properly." Fixed on branch `fb-dataflow`; the browser QA's eight findings fixed on branch `fb-dataflow2` (see "Browser QA" at the end of this section).
 
 - **Auto-Flow Data** (toolbar, both roles; `AiAutoFlowModal.tsx`, `engines/autoFlowEngine.ts`, AI step `auto-flow-data`)
-  - **Photos:** by default no photo changes (it used to blank every photo, covers included). "Take out the photos it names" empties only the frames ETB2B AI named, the photo and its library link together. A caption is placed only when the text itself has one, into the caption frame beside the photo.
+  - **By reference ("Keep my exact words", the default):** the text goes as numbered blocks (`blocks: [{ id: 'b1', kind, words, text }]`: paragraphs, with headings, subheadings, captions and quotes marked by the manuscript import's own rules; a paragraph over 180 words in parts at sentence ends, marked `cont`). ETB2B AI answers block ids only (`textUpdates: [{ pageId, elementId, blockIds }]`, a photo's `captionBlockId`, a new page's `blockIds`, `titleBlockId`) and never writes the words; the editor puts each block's own words in, exactly. Unticked, ETB2B AI may tighten or rewrite and writes the words back, about 3,000 words a pass.
+  - **Photos:** by default no photo changes (it used to blank every photo, covers included). "Take out the photos it names" empties only the frames ETB2B AI named, the photo and its library link together. A caption is placed only when the text itself has one, into a free caption frame beside the photo on the same page (never a cover, title or contents page).
   - **Manuscript:** the book's sections and chapters stay. Each frame Auto-Flow fills is linked to a section made from its words, in its page's chapter. Body text that runs on across frames is one section. Sample words and running heads never become manuscript.
   - **New pages:**
     - go before the back cover and the back matter before it, two at a time in a book of facing pages;
-    - are copies of the book's own body pages, taken in turn (never the covers, title, copyright, contents or back matter), with their master links;
+    - are copies of the book's own plain body-text pages, the one holding most body text first (never an opener, the foreword, a timeline, a chart page, a gallery, the covers, title, copyright, contents or back matter), with their master links;
+    - their running heads say the chapter they are in (the page before them), not the copied page's;
     - have every text frame filled or emptied. A heading with no heading frame opens the body text.
     - An odd count gets a quiet extra page (running head and page number only).
   - **Never sent or written:** running heads, headers, footers and page numbers.
-  - **Markdown:** taken off by the server, with the cleaner edit-text uses (`plainWords`).
-  - **What is sent:** the book's frames as whole pages up to 110,000 characters, never cut into broken JSON, and the model is told when pages were left out. One pass takes about 12,000 words, cut at a paragraph end; the preview says so first.
+  - **Markdown:** taken off by the server, with the cleaner edit-text uses (`plainWords`): emphasis, heading marks and "- ", "* ", "+ " list markers ("•" and numbered lists in the text stay).
+  - **What is sent:** the book's frames as whole pages up to 110,000 characters, never cut into broken JSON, and the model is told when pages were left out. One pass takes about 12,000 words by reference (ended with a whole paragraph), about 3,000 when ETB2B AI may rewrite; the preview says so first.
   - **The preview, before Apply:**
-    - the words given compared with the words placed ("N words not placed", kept as a "Not placed by Auto-Flow" section);
+    - the words given compared with the words placed ("N words not placed", kept as a "Not placed by Auto-Flow" section); by reference exactly the blocks not placed;
     - every changed text frame measured with the real fonts, overflows listed;
     - photos, new pages and charts.
   - **Apply:** one undoable change, and a Content editor's flow is checked by the shared rules first. Upload takes Word, RTF and PDF through the manuscript import, as well as text.
@@ -451,29 +453,41 @@ The design team (InDesign users) asked for "Smart Snap" and "Canvas zoom and scr
   - A frame taken off a page is not put back by a master edit.
   - Blank books' unlinked copies are matched by id.
 - **Pour manuscript** (`engines/pourEngine.ts`)
+  - Only the book's body is poured into: the start page, then the body pages after it. Covers, the title, copyright and contents pages, the back matter and the back cover are passed by, and so are running heads, page numbers and barcode, publisher and credit frames.
   - Heading and body frames it passes over lose their sample words.
   - A subheading takes the next free heading frame only when no free body frame comes first; otherwise it is set as its own paragraph in the body text.
-  - Pages are added two at a time, after the facing page of a left-hand page, and "Page N" labels are renumbered.
-- **Continue on the next page** (`engines/flowTools.ts`): one change (one Undo, one save) for both roles.
+  - Pages are added two at a time, after the facing page of a left-hand page but never after the back matter or the back cover, and "Page N" labels are renumbered. The layout offered for them is the plain text page holding most body text, never an opener, timeline or chart page.
+- **Continue on the next page** (`engines/flowTools.ts`): one change (one Undo, one save) for both roles. The editor goes to that page with the frame selected and says "The rest (N words) now continues on page X…" in its notice.
   - The rest goes into the next page's empty frame of the same kind.
   - Otherwise a pair of pages goes in: the same frame with the rest, then an empty one, which the next continue fills.
 - **Manuscript import**
   - **Word:** Title and Heading 1 → heading, Heading 2 and below → subheading, Caption → caption, list items one per line.
   - **Plain text:** captions guessed by their opening words ("Plate 4", "Fig. 2"); a short line between body paragraphs → subheading.
-  - **PDF** (`engines/manuscriptText.ts`): paragraphs from the page's own line spacing; repeated running heads and page numbers dropped; a sentence over a page break joined.
+  - **PDF** (`engines/manuscriptText.ts`): paragraphs from the page's own line spacing and first-line indents (PDF.js's empty end-of-line items are never lines); repeated running heads and page numbers dropped; a paragraph over a page break joined.
+  - The kinds and the paragraph cutting are one copy for the server and the editor: `functions/lib/book-manuscript.js` (counted in `books-app/source-hash.cjs`).
 - **Put into a frame on this page:** the page open on the canvas by default, never a running head or page number, and a question before anyone's words are replaced, with a warning when the words don't fit.
 - **Chart data** (`ChartDataRows.tsx`)
   - A note when a chart type draws fewer rows than it has (gauges and SWOT 4, maps 5, pillars 3).
   - Labels cut with "…".
-  - Paste a table copied from a spreadsheet, or CSV.
+  - Paste a table copied from a spreadsheet, or CSV. The third column is a unit only when its header says so (unit, units, measure) or every cell is a short unit ("%", "kg", "₹ cr"); otherwise a note.
   - Each row is one change, saved when the row is left.
 - **Tests:**
-  - `books-dataflow` (62, new: a real template book with fixed AI plans)
-  - `books-pour` (59, pairs)
+  - `books-dataflow` (100: a real template book with fixed AI plans; the browser QA's fixes on the QA's own books)
+  - `books-pour` (66, pairs; only the body)
   - `books-text` (68)
   - `books-build` (70)
-  - `api-books` (291)
+  - `api-books` (291), `llm` (156)
   - the full suite: only `books-build` 1.1 fails until `books/` is rebuilt
+- **Browser QA (30 Nov), branch `fb-dataflow2`:**
+  - **B3 (high), Auto-Flow timed out:** 2,281 words into an 18-page Legacy Monograph, `ai-timeout` at 200 s with ETB2B AI writing every word back. Now by reference (above): the server (`books-ai.js` `flowByReferencePrompt`, `cleanByReference`) keeps only block ids it was sent and frames it listed, each block in one place (the first in reading order), a frame's blocks in the order of the text. `lib/llm.js`: `books-auto-flow` 8,000 output tokens (by reference), `books-auto-flow-text` 16,000 (rewriting); both 200 s, plain mode. Measured on the Legacy Monograph (`books-dataflow` 8.7 checks it stays under 8,000): a full answer for 12,000 words (125 blocks) is about 3,600 tokens where writing the words back was about 28,000; for 2,300 words (24 blocks) about 1,600 where it was about 6,300. The request for 12,000 words is about 108,000 characters (the text and the frames), far inside the server's 30 MB and 150,000-character text limits. A time-out says: "ETB2B AI took too long to place this much text, and nothing in the book was changed. Flow fewer words at a time…".
+  - **B1 (high), the pour wrote non-body pages and added pages after the back cover:** fixed as above (`isBodyPage`, `insertionIndex` shared with Auto-Flow, `isPourableFrame`, `suggestedLayout`). The preview warns when the start page chosen is not body text; the start offered is the first body page.
+  - **B2 (high), a PDF came in one line per paragraph:** fixed as above; tested with the real PDF.js on a 3-page pdf-lib PDF of 14 paragraphs.
+  - **B4 (medium), captions in the wrong frames:** as above.
+  - **B5 (low), a Markdown bullet survived:** list markers taken off.
+  - **B6 (low), a note became a chart unit:** as above.
+  - **B7 (low), the "Continue on the next page" message was never seen:** as above.
+  - **B8 (low), new pages from openers and timelines, wrong running heads:** as above; "1 photo frame on them wait for photos" reads "One photo frame on them is waiting for a photo".
+  - **Known gaps:** a new page's own design (an era marker drawn at the copied page's place on the timeline) stays the copied page's; the running head's words follow the chapter. The "Not placed" text is one section (its headings re-read as headings when it is flowed or imported again).
 
 ## Design team feedback (30 Nov): placeholders, layers, text editor
 

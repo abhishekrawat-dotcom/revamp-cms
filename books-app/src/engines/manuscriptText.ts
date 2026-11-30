@@ -1,15 +1,29 @@
-/* A PDF's words as a manuscript (design team feedback, 30 Nov 2026): services/api.ts pdfText reads each page's text
-   items with EventSphere's PDF reader and passes them here. Pure, so a test can bundle it alone.
-     - lines are the items at one height; a paragraph starts where the gap to the next line is clearly larger than the
-       page's usual line spacing (its median gap), not at a fixed 18 pt, so loosely set text is not cut at every line;
+/* A manuscript's words (design team feedback, 30 Nov 2026).
+
+   A PDF's words: services/api.ts pdfText reads each page's text items with EventSphere's PDF reader and passes them
+   here. Pure, so a test can bundle it alone.
+     - lines are the items at one height. An empty or blank item is never a line and never counts for a gap: PDF.js puts
+       one ({ str: '', hasEOL: true }) at the next line's height between every two lines, and reading it as an empty
+       line made every line a paragraph of its own (browser QA, 30 Nov 2026: a 3-page PDF of 14 paragraphs came in as 65
+       sections, many lines taken for headings);
+     - a paragraph starts only where the gap to the line before is clearly larger than the page's usual line spacing
+       (its median gap), or where a line is indented (a first-line indent, the lines around it back at the margin), not
+       at a fixed 18 pt, so loosely set text is not cut at every line;
      - running heads and page numbers (the same words at the top or bottom of page after page, the number aside) are
        left out;
-     - a paragraph that runs over a page break is joined again when its last line does not end a sentence. */
+     - a paragraph that runs over a page break is joined again when the next page's first line is not indented and the
+       last line does not end a sentence (or, in a text whose paragraphs open with an indent, the last line is full).
+
+   A text's paragraphs and their kinds (manuscriptBlocks): the manuscript import's own rules, from the one copy the
+   server uses (functions/lib/book-manuscript.js), so Auto-Flow and the import read a text the same way. */
+import manuscript from '../../../functions/lib/book-manuscript.js';
 
 export interface PdfTextItem {
   str: string;
   /** the item's baseline, from the bottom of the page (pdf.js transform[5]) */
   y: number | null;
+  /** where the item starts, from the left of the page (pdf.js transform[4]) */
+  x?: number | null;
   /** the text's height (pdf.js height, or transform[3]) */
   height?: number;
   hasEOL?: boolean;
@@ -18,9 +32,13 @@ export interface PdfTextItem {
 interface Line {
   text: string;
   y: number | null;
+  /** the line's left edge (its leftmost item) */
+  x: number | null;
   h: number;
-  /** an empty line came before it */
-  afterBlank: boolean;
+}
+
+function finite(v: unknown): v is number {
+  return typeof v === 'number' && isFinite(v);
 }
 
 function linesOf(items: PdfTextItem[]): Line[] {
@@ -29,32 +47,32 @@ function linesOf(items: PdfTextItem[]): Line[] {
   let eol = false;
   for (const it of items) {
     const s = String(it.str || '');
-    const y = typeof it.y === 'number' && isFinite(it.y) ? it.y : null;
+    const y = finite(it.y) ? it.y : null;
+    const x = finite(it.x) ? it.x : null;
     const h = Math.abs(Number(it.height) || 0);
-    const sameLine = !!cur && !eol && (y === null || cur.y === null || Math.abs(cur.y - y) <= Math.max(1, (h || cur.h || 10) * 0.3));
+    const near = (l: Line) => Math.abs((l.y as number) - (y as number)) <= Math.max(1, (h || l.h || 10) * 0.3);
+    /* the same line: by height when both are known, else until an item says its line ended */
+    const sameLine = !!cur && (y !== null && cur.y !== null ? near(cur) : !eol);
+    if (!s.trim()) {
+      /* an empty or blank item only says where a line ends or a space falls: a space between two words of this line
+         is kept; nothing else of it counts */
+      if (s && cur && sameLine && !/\s$/.test(cur.text)) cur.text += ' ';
+      if (it.hasEOL) eol = true;
+      continue;
+    }
     if (!sameLine) {
       if (cur) raw.push(cur);
-      cur = { text: '', y, h, afterBlank: false };
+      cur = { text: '', y, x, h };
     }
-    cur!.text += s;
-    if (h > cur!.h) cur!.h = h;
-    if (cur!.y === null && y !== null) cur!.y = y;
+    const line = cur as Line;
+    line.text += s;
+    if (h > line.h) line.h = h;
+    if (line.y === null && y !== null) line.y = y;
+    if (x !== null && (line.x === null || x < line.x)) line.x = x;
     eol = !!it.hasEOL;
   }
   if (cur) raw.push(cur);
-  /* an empty line between two lines of words is a paragraph break */
-  const out: Line[] = [];
-  let blank = false;
-  for (const l of raw) {
-    const text = l.text.replace(/[ \t\u00a0]+/g, ' ').trim();
-    if (!text) {
-      blank = out.length > 0;
-      continue;
-    }
-    out.push({ ...l, text, afterBlank: blank });
-    blank = false;
-  }
-  return out;
+  return raw.map((l) => ({ ...l, text: l.text.replace(/[ \t ]+/g, ' ').trim() })).filter((l) => l.text);
 }
 
 /** a running head or a page number's words, the numbers aside */
@@ -71,6 +89,27 @@ function median(v: number[]): number {
 }
 
 const ENDS_SENTENCE = /[.!?:;"”’)\]…]$/;
+
+/**
+ * Is line i a paragraph's indented first line: it starts between 0.8 and 6 of the type's heights right of the column's
+ * margin (the leftmost line near it in its column), and it does not go on from a line at the same indent that left its
+ * sentence open (the lines of an indented block quote).
+ */
+function indentedAt(lines: Line[], i: number): boolean {
+  const l = lines[i];
+  if (l.x === null) return false;
+  const em = l.h || 10;
+  let margin = l.x;
+  for (let k = Math.max(0, i - 4); k <= Math.min(lines.length - 1, i + 4); k++) {
+    const o = lines[k];
+    if (o.x !== null && Math.abs(o.x - l.x) < em * 8 && o.x < margin) margin = o.x;
+  }
+  const d = l.x - margin;
+  if (d < em * 0.8 || d > em * 6) return false;
+  const prev = lines[i - 1];
+  if (prev && prev.x !== null && Math.abs(prev.x - l.x) < em * 0.3 && !ENDS_SENTENCE.test(prev.text)) return false;
+  return true;
+}
 
 /** the text of a PDF's pages: paragraphs separated by an empty line */
 export function pdfItemsToText(pages: PdfTextItem[][]): string {
@@ -98,7 +137,7 @@ export function pdfItemsToText(pages: PdfTextItem[][]): string {
   };
 
   /* paragraphs on each page */
-  const pageParas: Array<{ paras: string[][]; lastLine: string; typicalLen: number }> = pageLines.map((all) => {
+  const pageParas: Array<{ paras: string[][]; lastLine: string; typicalLen: number; startsIndented: boolean; indents: number }> = pageLines.map((all) => {
     const lines = all.filter((l, i) => !isFurniture(l, i, all));
     const gaps: number[] = [];
     for (let i = 1; i < lines.length; i++) {
@@ -113,29 +152,49 @@ export function pdfItemsToText(pages: PdfTextItem[][]): string {
     let usual = g0 ? median(gaps.filter((g) => g <= g0 * 1.3)) : h * 1.2;
     if (usual > h * 2.4) usual = h * 1.25;
     const paras: string[][] = [];
+    let indents = 0;
     lines.forEach((l, i) => {
       const prev = lines[i - 1];
-      let breakHere = i === 0 || l.afterBlank;
+      let breakHere = i === 0;
       if (!breakHere && prev && prev.y !== null && l.y !== null) {
         const gap = Math.abs(prev.y - l.y);
         if (gap > usual * 1.4 + 0.5 || l.y > prev.y + usual * 0.5) breakHere = true; // a clear gap, or a new column
+      }
+      if (!breakHere && indentedAt(lines, i)) {
+        breakHere = true;
+        indents += 1;
       }
       if (breakHere) paras.push([l.text]);
       else paras[paras.length - 1].push(l.text);
     });
     const lens = lines.map((l) => l.text.length);
-    return { paras, lastLine: lines.length ? lines[lines.length - 1].text : '', typicalLen: median(lens) };
+    return {
+      paras,
+      lastLine: lines.length ? lines[lines.length - 1].text : '',
+      typicalLen: median(lens),
+      startsIndented: lines.length > 1 && indentedAt(lines, 0),
+      indents,
+    };
   });
+  /* a text whose paragraphs open with an indent: a page that opens with a line at the margin goes on with the paragraph
+     before, even after a full stop at the foot of the page (unless that line stands alone, short, as a heading does) */
+  const byIndent = pageParas.some((pg) => pg.indents > 0);
+  /* how long a full line is, across the whole text */
+  const fullLine = median(pageLines.flat().map((l) => l.text.length));
 
-  /* across page breaks: a paragraph whose last line does not end a sentence goes on */
+  /* across page breaks: a paragraph whose last line does not end a sentence goes on, unless the next page opens with an
+     indented line (a new paragraph) */
   const out: string[][] = [];
   pageParas.forEach((pg, pi) => {
     pg.paras.forEach((p, k) => {
       const prevPage = pageParas[pi - 1];
-      if (k === 0 && pi > 0 && out.length && prevPage && prevPage.lastLine) {
+      if (k === 0 && pi > 0 && out.length && prevPage && prevPage.lastLine && !pg.startsIndented) {
         const last = prevPage.lastLine;
         const first = p[0] || '';
-        const runsOn = !ENDS_SENTENCE.test(last) && (/^[a-z]/.test(first) || last.length >= prevPage.typicalLen * 0.6);
+        const standsAlone = p.length === 1 && first.length < fullLine * 0.7 && !ENDS_SENTENCE.test(first);
+        const runsOn =
+          (!ENDS_SENTENCE.test(last) && (/^[a-z]/.test(first) || last.length >= prevPage.typicalLen * 0.6)) ||
+          (byIndent && !standsAlone && last.length >= fullLine * 0.85);
         if (runsOn) {
           out[out.length - 1].push(...p);
           return;
@@ -156,4 +215,42 @@ export function pdfItemsToText(pages: PdfTextItem[][]): string {
     .map((p) => p.replace(/\s+/g, ' ').trim())
     .filter(Boolean)
     .join('\n\n');
+}
+
+/* ---------- a text's paragraphs and their kinds ---------- */
+
+export type ManuscriptKind = 'heading' | 'subheading' | 'body' | 'caption' | 'quote';
+
+export interface ManuscriptBlock {
+  /** the paragraph's words exactly as in the text (only the whitespace around it left out) */
+  text: string;
+  kind: ManuscriptKind;
+}
+
+interface ManuscriptRules {
+  KINDS: ManuscriptKind[];
+  paragraphsOf(text: string): string[];
+  guessKind(block: string, prevKind: string, isFirst: boolean): ManuscriptKind;
+  styledKind(text: string, kind: string): ManuscriptKind;
+}
+const M = manuscript as unknown as ManuscriptRules;
+
+/** the key a paragraph's kind is kept under (its words, whitespace aside) */
+export function kindKey(text: string): string {
+  return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A text's paragraphs with their kinds, as the manuscript import reads them (lib/book-manuscript.js): cut at empty
+ * lines (a block whose lines are paragraphs themselves at each line); a kind a file gave (a Word file's styles, in
+ * `known` by kindKey) wins over a guess from the words.
+ */
+export function manuscriptBlocks(raw: string, known?: Map<string, ManuscriptKind>): ManuscriptBlock[] {
+  let prev = '';
+  return M.paragraphsOf(raw).map((text, i) => {
+    const given = known?.get(kindKey(text));
+    const kind = given ? M.styledKind(text, given) : M.guessKind(text, prev, i === 0);
+    prev = kind;
+    return { text, kind };
+  });
 }

@@ -1036,22 +1036,10 @@ function csvText(text) {
   return String(text).split(/\r?\n/).filter(function (r) { return r.trim(); })
     .map(function (row) { return row.split(',').map(function (c) { return c.trim().replace(/^"|"$/g, ''); }).join(' — '); }).join('\n\n');
 }
-/* a block's kind when the file does not say (plain text, RTF, CSV, a PDF's text): a caption by its opening words
-   ("Plate 4", "Fig. 2", "Photo:", "Above:", "Courtesy", "©"); a short line without a full stop is a heading, or a
-   subheading when it comes between two paragraphs of body text (not a chapter's own line: "Chapter 3", "Part II", a line
-   in capitals); a block in quotation marks is a quote; the rest is body */
-var CAPTION_START = /^(?:fig(?:ure)?\.?\s*\d|plate\s+[\divxlc]+\b|photo(?:graph)?(?:\s+by)?\s*[:—–-]|image\s*[:—–-]|illustration\s*[:—–-]|map\s+\d|(?:above|below|left|right|opposite|overleaf|top|bottom|top left|top right)\s*[:—–,]|source\s*:|courtesy\b|credit\s*:|©)/i;
-var CHAPTER_LINE = /^(?:chapter|part|book|section|prologue|epilogue|introduction|foreword|preface|afterword|appendix|acknowledg)/i;
-function guessKind(block, prevKind, isFirst) {
-  if (CAPTION_START.test(block) && block.length < 400) return 'caption';
-  if (/^["“]/.test(block)) return 'quote';
-  var words = block.split(/\s+/).length;
-  var headingLike = block.length < 75 && words <= 12 && !/[.!?:;,]$/.test(block) && /\p{L}/u.test(block);
-  if (!headingLike) return 'body';
-  var caps = block === block.toUpperCase() && /\p{Lu}/u.test(block);
-  if (isFirst || CHAPTER_LINE.test(block) || caps) return 'heading';
-  return prevKind === 'body' ? 'subheading' : 'heading';
-}
+/* a block's kind when the file does not say (plain text, RTF, CSV, a PDF's text), and how the text is cut into
+   paragraphs: lib/book-manuscript.js, shared with the editor (Auto-Flow's numbered blocks) */
+var MS = require('./book-manuscript');
+var guessKind = MS.guessKind;
 /* rawText -> manuscript sections; `blocks` ([{ text, kind }], a Word file's) says each block's kind, else it is guessed */
 function splitManuscript(rawText, sourceTitle, blocks) {
   var stamp = Date.now(), list;
@@ -1059,22 +1047,20 @@ function splitManuscript(rawText, sourceTitle, blocks) {
     /* a Word file's own styles say which blocks are headings (never guessed); a body paragraph in quotation marks is a
        quote, and one that opens like a caption is a caption */
     list = blocks.map(function (b) {
-      var text = String(b.text || '').trim(), kind = b.kind;
-      if (kind === 'body' && text.indexOf('\n') === -1) kind = /^["“]/.test(text) ? 'quote' : CAPTION_START.test(text) && text.length < 400 ? 'caption' : 'body';
-      return { text: text, kind: kind };
+      var text = String(b.text || '').trim();
+      return { text: text, kind: MS.styledKind(text, b.kind) };
     }).filter(function (b) { return b.text; });
   }
   else {
     var prev = '';
-    list = String(rawText || '').split(/\n{2,}/).map(function (b) { return b.trim(); }).filter(Boolean).map(function (block, idx) {
+    list = MS.paragraphsOf(rawText).map(function (block, idx) {
       var kind = guessKind(block, prev, idx === 0);
       prev = kind;
       return { text: block, kind: kind };
     });
   }
-  var KINDS = ['heading', 'subheading', 'body', 'caption', 'quote'];
   return list.map(function (b, idx) {
-    var kind = KINDS.indexOf(b.kind) !== -1 ? b.kind : 'body';
+    var kind = MS.KINDS.indexOf(b.kind) !== -1 ? b.kind : 'body';
     var titled = kind === 'heading' || kind === 'subheading';
     return { id: 'sec_' + stamp + '_' + idx, title: titled ? b.text.slice(0, 120) : idx === 0 ? String(sourceTitle || '').replace(/\.[^.]+$/, '') : (kind === 'caption' ? 'Caption ' : kind === 'quote' ? 'Quote ' : 'Section ') + (idx + 1),
       kind: kind, body: b.text, orderIndex: idx };

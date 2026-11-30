@@ -293,11 +293,33 @@ export function layoutKinds(project: BookProject, choiceId: string): Set<FrameGr
   return new Set((page ? page.elements.map(groupOfFrame) : []).filter(Boolean) as FrameGroup[]);
 }
 
-/** the layout to offer first for the pages a pour adds: one with every kind of frame still needed, else one with body
-    frames, else one with any text frame, else the first */
+/**
+ * The layout to offer first for the pages a pour adds (design team QA, 30 Nov 2026: it offered "Master: C — Section
+ * opener"). When body text or headings are left over: a plain body-text layout, the one that holds the most body text
+ * (plainBodyCapacity; one with every kind still needed first among equals, a master page before a copy), never an
+ * opener, a timeline or a chart page. When only quotes or captions are left over: one with every kind needed. Else one
+ * with body frames, else one with any text frame, else the first.
+ */
 export function suggestedLayout(project: BookProject, choices: PageLayoutChoice[], needed: FrameGroup[]): string {
-  const kinds = choices.map((c) => ({ id: c.id, k: layoutKinds(project, c.id) }));
-  const all = kinds.find((x) => needed.length > 0 && needed.every((g) => x.k.has(g)));
+  const kinds = choices.map((c, i) => {
+    const page = pageFromLayout(project, c.id, { newId: () => 'probe' });
+    return {
+      id: c.id,
+      i,
+      master: c.kind === 'master',
+      k: new Set((page ? page.elements.map(groupOfFrame) : []).filter(Boolean) as FrameGroup[]),
+      cap: page ? plainBodyCapacity(page) : 0,
+    };
+  });
+  const hasAll = (x: (typeof kinds)[number]) => needed.length > 0 && needed.every((g) => x.k.has(g));
+  const wantsBody = needed.length === 0 || needed.includes('body') || needed.includes('heading');
+  if (wantsBody) {
+    const plain = kinds
+      .filter((x) => x.cap > 0)
+      .sort((a, b) => b.cap - a.cap || Number(hasAll(b)) - Number(hasAll(a)) || Number(b.master) - Number(a.master) || a.i - b.i);
+    if (plain.length) return plain[0].id;
+  }
+  const all = kinds.find(hasAll);
   const body = kinds.find((x) => x.k.has('body'));
   const any = kinds.find((x) => x.k.size > 0);
   return (all || body || any || kinds[0] || { id: '' }).id;
@@ -479,6 +501,9 @@ export interface PourPlan {
   /** subheadings set as their own paragraph in the body text, because no free heading frame came before the next free
       body frame (see planPour) */
   subheadingsInBody: number;
+  /** pages that are not the book's body (a cover, the title, copyright or contents page, the back matter) the pour
+      writes on: only ever the page it was told to start on */
+  nonBodyPagesWritten: Array<{ pageNumber: number; label: string }>;
   summary: string;
 }
 
@@ -529,6 +554,122 @@ export function spreadEndIndex(pages: Pick<BookPage, 'role'>[], idx: number, pai
   return idx + 1 < pages.length && pages[idx + 1].role !== 'back_cover' ? idx + 1 : idx;
 }
 
+/* ---------- the book's body: where a pour writes, where new pages go, what they are made from ---------- */
+
+/** pages that are never the book's body: the covers, the title, copyright and contents pages */
+export const NOT_BODY_ROLES: ReadonlySet<PageRole> = new Set<PageRole>([
+  'front_cover',
+  'inside_front_cover',
+  'title_page',
+  'copyright',
+  'table_of_contents',
+  'back_cover',
+]);
+/** the pages that close a book, before its back cover */
+export const BACK_MATTER_ROLES: ReadonlySet<PageRole> = new Set<PageRole>(['acknowledgements', 'closing_page']);
+/** front matter a template may give another type: said by the page's label */
+const NOT_BODY_LABEL = /\b(half[- ]?title|colophon|imprint|inside (front|back) cover|endpapers?)\b/i;
+/** back matter a template may give another type ("Index of plates" as a gallery page): said by the page's label */
+const BACK_MATTER_LABEL =
+  /\b(index|colophon|credits|acknowledg\w*|bibliography|glossary|references|sources|(end)?notes|inside back cover|list of (works|plates|illustrations)|about the (authors?|artists?|photographers?))\b/i;
+/** a text frame that belongs to the book's furniture, whatever its kind: never poured into, never a photo's caption */
+export const FURNITURE_FRAME_NAME = /\b(barcode|isbn|publisher|imprint|credits?|copyright|colophon|page numbers?|folio|running head)\b/i;
+
+function isBackMatter(p: Pick<BookPage, 'role' | 'label'>): boolean {
+  return BACK_MATTER_ROLES.has(p.role) || BACK_MATTER_LABEL.test(p.label || '');
+}
+
+/** where pages a flow adds go (Auto-Flow and the pour alike): before the back cover, and before the back matter
+    (acknowledgements, a closing page, an index, credits, a list of works) just before it; with no back cover, before
+    the back matter at the end; else at the end */
+export function insertionIndex(pages: Array<Pick<BookPage, 'role'> & { label?: string }>): number {
+  let at = pages.findIndex((p) => p.role === 'back_cover');
+  if (at < 0) at = pages.length;
+  while (at > 1 && isBackMatter(pages[at - 1] as Pick<BookPage, 'role' | 'label'>)) at -= 1;
+  return Math.max(Math.min(1, pages.length), at);
+}
+
+/** is page `idx` part of the book's body: not a cover, title, copyright or contents page (nor one labelled as front
+    matter), and before the back matter and the back cover */
+export function isBodyPage(pages: Array<Pick<BookPage, 'role'> & { label?: string }>, idx: number, at = insertionIndex(pages)): boolean {
+  const p = pages[idx];
+  return !!p && idx < at && !NOT_BODY_ROLES.has(p.role) && !NOT_BODY_LABEL.test(p.label || '');
+}
+
+/** may a pour write in this frame: a text frame of a kind it fills, not the book's furniture */
+export function isPourableFrame(el: BookElement): boolean {
+  return groupOfFrame(el) !== null && !FURNITURE_FRAME_NAME.test(el.name || '');
+}
+
+/** layouts that are not plain body text: openers, dividers, one-off front matter, timelines, charts, galleries, full-bleed
+    photos, quote pages, and every page that is not the body */
+const NOT_PLAIN_ROLES = new Set<PageRole>([
+  ...NOT_BODY_ROLES,
+  ...BACK_MATTER_ROLES,
+  'chapter_opener',
+  'section_divider',
+  'foreword',
+  'introduction',
+  'timeline',
+  'infographic',
+  'image_gallery',
+  'full_bleed_image',
+  'quote_page',
+  'blank',
+]);
+
+/**
+ * How much body text a layout holds when it is a plain body-text layout, else 0: the area (mm²) of its largest body
+ * frame. Never an opener, a divider, a foreword, a timeline, a chart page, a gallery, a full-bleed photo or a quote page
+ * (by its type), nor a layout with a chart on it. New pages a flow adds are made from these (design team QA, 30 Nov
+ * 2026: the pour chose "Master: C — Section opener" and Auto-Flow copied chapter openers, the Foreword and the
+ * Milestones timeline).
+ */
+export function plainBodyCapacity(layout: { role?: string; label?: string; elements: BookElement[] }): number {
+  if (!layout || NOT_PLAIN_ROLES.has(layout.role as PageRole) || NOT_BODY_LABEL.test(layout.label || '')) return 0;
+  if (layout.elements.some((e) => e.type === 'infographic' && !e.hidden)) return 0;
+  let best = 0;
+  for (const e of layout.elements) {
+    if (isPourableFrame(e) && groupOfFrame(e) === 'body') best = Math.max(best, Math.max(0, e.widthMm) * Math.max(0, e.heightMm));
+  }
+  return Math.round(best);
+}
+
+function isRunningHead(e: BookElement): boolean {
+  if (e.type === 'pageNumber' || e.textRole === 'folio') return false;
+  return e.type === 'header' || e.type === 'footer' || (e.type === 'text' && e.textRole === 'running_head');
+}
+
+/**
+ * A new page put in before pages[at], its running heads saying what the running heads of the pages before it say (the
+ * chapter it is in), not what its layout's say: each matched by its master frame, else by its name, on the nearest
+ * page before that has it (in the same chapter first). One with no match keeps its words. Page numbers are left alone.
+ */
+export function withRunningHeadsBefore(pages: BookPage[], at: number, page: BookPage): BookPage {
+  const heads = page.elements.filter(isRunningHead);
+  if (!heads.length) return page;
+  const same = (a: BookElement, b: BookElement) =>
+    (!!a.masterElementId && a.masterElementId === b.masterElementId) || (!!a.name && normText(a.name) === normText(b.name));
+  const find = (el: BookElement, sameChapter: boolean): BookElement | null => {
+    for (let k = Math.min(at, pages.length) - 1; k >= 0; k--) {
+      const p = pages[k];
+      if (sameChapter && (p.chapterId || '') !== (page.chapterId || '')) continue;
+      const hit = p.elements.find((e) => isRunningHead(e) && same(el, e));
+      if (hit) return hit;
+    }
+    return null;
+  };
+  let changed = false;
+  const elements = page.elements.map((el) => {
+    if (!isRunningHead(el)) return el;
+    const src = find(el, !!page.chapterId) || find(el, false);
+    if (!src || src.text === el.text) return el;
+    changed = true;
+    return { ...el, text: src.text };
+  });
+  return changed ? { ...page, elements } : page;
+}
+
 /** pages labelled "Page N" by the editor keep saying their own number after pages are put in before them */
 export function renumberPageLabels(before: BookProject, after: BookProject, newIds: Set<string>): BookProject {
   const was = new Map(before.pages.map((p, i) => [p.id, i]));
@@ -552,7 +693,11 @@ export function renumberPageLabels(before: BookProject, after: BookProject, newI
 /**
  * Plans pouring manuscript sections into the book's text frames, without changing any frame's place, size or style.
  *
- * Order: frames are read in page order from the start page, and on a page top to bottom, then left to right.
+ * Order: frames are read in page order from the start page, and on a page top to bottom, then left to right. Only the
+ * book's body is poured into (isBodyPage): the start page, then the body pages after it; covers, the title, copyright
+ * and contents pages, the back matter and the back cover are passed by (design team QA, 30 Nov 2026), and so are
+ * running heads, page numbers and barcode, publisher and credit frames (isPourableFrame). A start page that is not the
+ * body is written only because the pour was told to start there, and the plan says so (nonBodyPagesWritten).
  * Kinds: a heading goes to a heading, title or subheading frame; body text and interviews to body frames; a quote to a
  * quote frame; a caption to a caption frame.
  * Headings and body text keep strict reading order (a section never goes into a frame read before the previous one);
@@ -567,8 +712,9 @@ export function renumberPageLabels(before: BookProject, after: BookProject, newI
  * Each frame is filled only as far as `fit` says fits; the rest goes on into the next frame of its kind.
  * Frames that already have words are left alone unless `replaceExisting`; empty frames and template words count as free.
  * When the frames run out, either pages from the chosen layout are added after the last page that has received words
- * (after its facing page when it is a left-hand page, so a spread is not split) and the text reads on there, or the pour
- * stops. Pages are added two at a time in a book of facing pages, so every later page stays on its side; a page the
+ * (after its facing page when it is a left-hand page, so a spread is not split; never after the back matter or the back
+ * cover: insertionIndex) and the text reads on there, or the pour stops. Their running heads say the chapter they are
+ * in (withRunningHeadsBefore). Pages are added two at a time in a book of facing pages, so every later page stays on its side; a page the
  * pour added is labelled "Page N", and pages already labelled with their number are renumbered. A section is placed whole or not at all; when heading or body text
  * cannot be placed, everything after it is kept back too, so nothing is placed out of order; what was not placed is
  * listed with its words and why. A manuscript section's own text is never changed.
@@ -593,11 +739,16 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
   const alreadyPlaced = items.filter((it) => where[it.section.id]?.placed).map((it) => it.section.id);
   const groupsWanted = new Set(items.map((it) => it.group));
 
-  /* the existing frames, in reading order from the start page */
+  /* the existing frames, in reading order from the start page: the start page, then the body pages after it (never a
+     cover, title, copyright or contents page, nor the back matter and back cover: design team QA, 30 Nov 2026), and
+     never a running head, page number, barcode, publisher or credit frame */
+  const at = insertionIndex(pages);
+  const startIsBody = isBodyPage(pages, startIdx, at);
   let framesKeptWithWords = 0;
   const seq: Slot[] = [];
   for (let i = startIdx; i < pages.length; i++) {
-    for (const el of readingOrder(pages[i].elements.filter((e) => groupOfFrame(e) !== null))) {
+    if (i !== startIdx && !isBodyPage(pages, i, at)) continue;
+    for (const el of readingOrder(pages[i].elements.filter(isPourableFrame))) {
       const group = groupOfFrame(el)!;
       const usable = replace || (!isBookLabel(el, pages[i]) && isPlaceholderText(el.text, options.placeholders, el));
       if (!usable && groupsWanted.has(group)) framesKeptWithWords += 1;
@@ -630,8 +781,12 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
       return null;
     }
     if (insertAfterIdx === null) {
+      /* after the last page that has received words (and its facing page), never past the body: before the back matter
+         and the back cover (Auto-Flow's insertionIndex), or, for a pour started there, before the back cover */
       const m = lastUsedIdx();
-      insertAfterIdx = spreadEndIndex(pages, m >= 0 ? m : startIdx, pairs);
+      const back = pages.findIndex((p) => p.role === 'back_cover');
+      const limit = startIdx < at ? at - 1 : (back >= 0 ? back : pages.length) - 1;
+      insertAfterIdx = Math.max(0, Math.min(spreadEndIndex(pages, m >= 0 ? m : startIdx, pairs), limit));
     }
     const made: BookPage[] = [];
     for (let k = 0; k < step; k++) {
@@ -643,7 +798,7 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
     for (const page of made) {
       newPages.push(page);
       const pageIdx = pages.length + newPages.length - 1;
-      for (const el of readingOrder(page.elements.filter((e) => groupOfFrame(e) !== null))) {
+      for (const el of readingOrder(page.elements.filter(isPourableFrame))) {
         added.push({ pageIdx, isNew: true, el, group: groupOfFrame(el)!, pos: seq.length + added.length, usable: true, text: null });
       }
     }
@@ -813,14 +968,17 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
     if (p.elements.some((el) => textFor.has(el.id))) keepCount = i + 1;
   });
   if (pairs && keepCount % 2 === 1 && keepCount < newPages.length) keepCount += 1;
-  const keptNew = newPages
-    .slice(0, keepCount)
-    .map((p) => ({
-      ...p,
-      elements: p.elements.map((el) => (textFor.has(el.id) ? applyTo(el) : groupOfFrame(el) ? { ...el, text: '' } : el)),
-    }));
   const afterIdx = insertAfterIdx ?? startIdx;
   const afterPage = pages[afterIdx];
+  /* their running heads say the chapter they are in (the pages before them), not their layout's */
+  const keptNew = newPages
+    .slice(0, keepCount)
+    .map((p) =>
+      withRunningHeadsBefore(pages, afterIdx + 1, {
+        ...p,
+        elements: p.elements.map((el) => (textFor.has(el.id) ? applyTo(el) : groupOfFrame(el) ? { ...el, text: '' } : el)),
+      })
+    );
   let poured: BookProject = { ...project, pages: pages.map((p) => ({ ...p, elements: p.elements.map(applyTo) })) };
   const newIds = new Set(keptNew.map((p) => p.id));
   if (keptNew.length) poured = renumberPageLabels(project, insertPagesAfter(poured, afterPage ? afterPage.id : null, keptNew), newIds);
@@ -894,6 +1052,10 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
     })(),
     framesCleared: cleared.size,
     subheadingsInBody: placements.filter((p) => p.inBody).length,
+    nonBodyPagesWritten:
+      !startIsBody && seq.some((s) => !s.isNew && s.pageIdx === startIdx && (s.text !== null || cleared.has(s.el.id)))
+        ? [{ pageNumber: startIdx + 1, label: pages[startIdx].label || '' }]
+        : [],
     summary: '',
   };
   plan.summary = pourSummary(plan);

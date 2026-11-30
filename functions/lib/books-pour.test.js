@@ -122,7 +122,7 @@ var ALL = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
     sec(out, 's2').assignedElementId === 'p2_bodyL' && sec(out, 's3').assignedElementId === 'p2_bodyL' && sec(out, 's3').assignedPageId === 'p2' &&
     sec(out, 's5').assignedPageId === 'p3' && !sec(out, 's7').assignedPageId && !sec(out, 's8').assignedPageId);
   check('1.11 the preview sentence', plan.summary === '6 sections into 6 frames on pages 2–3; no pages added; 70 words left over', plan.summary);
-  check('1.12 the frames that already have words are counted for the preview', plan.framesKeptWithWords === 2, plan.framesKeptWithWords);
+  check('1.12 the frames that already have words are counted for the preview (the back cover\'s blurb is not: the back cover is never poured into)', plan.framesKeptWithWords === 1, plan.framesKeptWithWords);
   var why = rules.designChanges(book, out);
   check('1.13 by the shared rules the pour is content only: no frame moved, resized or restyled', why.length === 0, why);
   /* every word is on a page or left over: the flow frames in reading order hold the placed sections' words in order */
@@ -309,6 +309,65 @@ var ALL = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
     sample.indexOf('p3_head') !== -1 && sample.indexOf('p3_kicker') !== -1 && sample.indexOf('toc_head') === -1 &&
     sample.indexOf('p4_blurb') === -1 && sample.indexOf('p2_kicker') === -1, sample);
   check('7.10 by the shared rules the pour is still content only', rules.designChanges(book, all.project).length === 0, rules.designChanges(book, all.project));
+})();
+
+/* ---------- 8 only the book's body (design team QA, 30 Nov 2026: a pour from page 2 wrote the title page, the contents and the back cover, and added pages after it) ---------- */
+(function () {
+  function bodyBook() {
+    var b = makeBook();
+    var tpl = function (id, role, label, els) { return { id: id, orderIndex: 0, label: label, role: role, backgroundColor: '#FFFFFF', elements: els }; };
+    b.pages = [
+      b.pages[0],
+      tpl('cp', 'copyright', 'Copyright', [frame('cp_note', 'caption', 20, 200, 20, '')]),
+      tpl('tp', 'title_page', 'Title page', [frame('tp_title', 'display', 20, 40, 6, ''), frame('tp_sub', 'subheading', 20, 60, 6, '')]),
+      tpl('toc', 'table_of_contents', 'Contents', [frame('toc_entries', 'body', 20, 40, 60, '')]),
+      b.pages[1], b.pages[2],
+      tpl('ack', 'closing_page', 'List of works', [frame('ack_body', 'body', 20, 40, 60, '')]),
+      tpl('bc', 'back_cover', 'Back cover', [frame('bc_title', 'heading', 20, 20, 6, ''), frame('bc_blurb', 'body', 20, 40, 40, ''),
+        frame('bc_barcode', 'caption', 20, 200, 6, '', { name: 'Barcode note' }), frame('bc_pub', 'caption', 20, 210, 6, '', { name: 'Publisher' })]),
+    ];
+    b.pages.forEach(function (p, i) { p.orderIndex = i; });
+    return b;
+  }
+  var book = bodyBook(), ph = P.collectPlaceholderTexts(book), n = 0;
+  var roles = book.pages.map(function (p, i) { return P.isBodyPage(book.pages, i) ? 'body' : p.role; });
+  check('8.1 the body: not the covers, copyright, title or contents pages, nor the back matter before the back cover; new pages go before the back matter',
+    roles.join() === 'front_cover,copyright,title_page,table_of_contents,body,body,closing_page,back_cover' && P.insertionIndex(book.pages) === 6, roles);
+  var long = P.planPour(book, { sectionIds: ALL, startPageId: 'tp', fit: fakeFit, placeholders: ph, addPagesFrom: 'master:mp1', newId: function (p) { return 'b_' + p + '_' + (++n); } });
+  var out = long.project, untouched = ['cp_note', 'toc_entries', 'ack_body', 'bc_title', 'bc_blurb', 'bc_barcode', 'bc_pub'];
+  check('8.2 a pour told to start on the title page writes it, and the plan says so; it never writes the contents, the back matter or the back cover (it wrote all three in QA)',
+    el(out, 'tp_title').text === 'Chapter One' && untouched.every(function (id) { return el(out, id).text === ''; }) && el(out, 'p2_bodyL').text.indexOf('a1') === 0 &&
+    long.nonBodyPagesWritten.length === 1 && long.nonBodyPagesWritten[0].pageNumber === 3 && long.nonBodyPagesWritten[0].label === 'Title page',
+    { texts: untouched.map(function (id) { return id + '=' + el(out, id).text.slice(0, 12); }), warn: long.nonBodyPagesWritten });
+  var ids = out.pages.map(function (p) { return p.id; });
+  check('8.3 …and the pages it adds go in before the back matter and the back cover, never after them',
+    long.pagesAdded === 2 && ids.slice(-2).join() === 'ack,bc' && ids.indexOf('p3') === 5 && /^b_pg_/.test(ids[6]) && /^b_pg_/.test(ids[7]), ids);
+  var fromBody = P.planPour(book, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: ph });
+  check('8.4 a pour from a body page writes no page that is not the body, and has nothing to say about it', fromBody.nonBodyPagesWritten.length === 0 &&
+    untouched.every(function (id) { return el(fromBody.project, id).text === ''; }));
+  var furn = makeBook();
+  furn.pages[1].elements.push(frame('p2_pub', 'caption', 120, 5, 10, '', { name: 'Publisher' }), frame('p2_isbn', 'body', 120, 60, 40, '', { name: 'ISBN and barcode' }));
+  furn.pages[1].elements = furn.pages[1].elements.filter(function (e) { return e.id !== 'p2_cap'; });
+  var fp = P.planPour(furn, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: P.collectPlaceholderTexts(furn) });
+  check('8.5 never a publisher, barcode or credit frame, whatever its kind: the caption waits for a caption frame, the body text for a body frame',
+    el(fp.project, 'p2_pub').text === '' && el(fp.project, 'p2_isbn').text === '' && P.isPourableFrame(el(furn, 'p2_bodyL')) && !P.isPourableFrame(el(furn, 'p2_pub')),
+    fp.placements.map(function (x) { return x.sectionId + ':' + x.pieces.map(function (q) { return q.elementId; }).join('+'); }));
+  /* the layout offered for added pages: the plain body-text layout with the most body text, never an opener */
+  var lay = makeBook();
+  lay.masterPages.push({ id: 'mpo', name: 'C — Section opener', role: 'chapter_opener', description: '', backgroundColor: '#FFFFFF', elements: [
+    frame('o_head', 'heading', 20, 20, 6, 'Opener'), frame('o_body', 'body', 20, 40, 120, 'Opener intro'), frame('o_cap', 'caption', 20, 200, 10, 'Caption')] });
+  var offered = P.pageLayoutChoices(lay, lay.pages[2]);
+  var probe = function (id) { return P.pageFromLayout(lay, id, { newId: function () { return 'x'; } }); };
+  check('8.6 the layout first offered for a pour\'s added pages is plain body text, never the section opener, though the opener has every kind still needed',
+    P.suggestedLayout(lay, offered, ['heading', 'body', 'caption']) === 'master:mp1' && P.plainBodyCapacity(probe('master:mpo')) === 0 &&
+    P.plainBodyCapacity(probe('master:mp1')) === 80 * 50, offered.map(function (o) { return o.id; }));
+  /* running heads of added pages: the chapter they are in */
+  var rh = makeBook();
+  rh.pages[2].elements.push({ id: 'p3_hdr', name: 'Running Header', type: 'header', xMm: 18, yMm: 8, widthMm: 160, heightMm: 6, rotation: 0, opacity: 1, locked: false, hidden: false, zIndex: 8,
+    textRole: 'running_head', text: 'CHAPTER TWO', textStyle: style, masterElementId: 'm_hdr' });
+  var rp = P.planPour(rh, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: P.collectPlaceholderTexts(rh), addPagesFrom: 'master:mp1' });
+  var addedHdr = rp.project.pages[3].elements.filter(function (e) { return e.type === 'header'; })[0];
+  check('8.7 an added page\'s running head says the chapter it is in (the page before it), not its layout\'s sample ("THE BOOK")', rp.pagesAdded === 2 && addedHdr.text === 'CHAPTER TWO', addedHdr && addedHdr.text);
 })();
 
 process.stdout.write('books-pour: ' + passed + ' passed, ' + failed + ' failed (' + fitCalls + ' fits measured)\n');

@@ -99,15 +99,19 @@ var PROFILES = {
   'photo-find': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 70000, maxOutputTokens: 6000, prefer: 'gemini' },
   'people-about': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 45000, maxOutputTokens: 3000 },
   /* Books (lib/books-ai.js): reading a reference book's pages into its design system, a page's suggestions, a template
-     blueprint and an infographic on Sonnet; font pairings and template picks from a list on Haiku; a whole manuscript
-     poured into the book's frames is a long answer with a large schema, so it starts in plain mode */
+     blueprint and an infographic on Sonnet; font pairings and template picks from a list on Haiku. Auto-Flow (a
+     manuscript placed into the book's frames) starts in plain mode (a large schema, no thinking): by reference
+     (books-auto-flow, "Keep my exact words") ETB2B AI answers block ids only, a small answer (about 2,000 tokens for
+     2,300 words, 4,000 for 12,000); when it may rewrite (books-auto-flow-text) it writes the words of a pass of about
+     3,000 words back. A QA flow of 2,281 words written back timed out at 200 s (30 Nov 2026). */
   'books-analyze': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 150000, maxOutputTokens: 10000 },
   'books-typography': { model: CLAUDE_HAIKU, effort: 'low', timeoutMs: 45000, maxOutputTokens: 4000 },
   'books-assistant': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 75000, maxOutputTokens: 6000 },
   'books-recommend': { model: CLAUDE_HAIKU, effort: 'low', timeoutMs: 45000, maxOutputTokens: 3000 },
   'books-publication': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 170000, maxOutputTokens: 16000 },
   'books-infographic': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 75000, maxOutputTokens: 4000 },
-  'books-auto-flow': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 32000, plain: true },
+  'books-auto-flow': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 8000, plain: true },
+  'books-auto-flow-text': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 16000, plain: true },
   /* one text frame's words shortened, corrected, made clearer or changed as asked (Phase 3's "Edit with AI") */
   'books-edit-text': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 60000, maxOutputTokens: 6000 },
   /* up to 3 other arrangements of one page's frames, positions and sizes only (Phase 6's layout suggestions) */

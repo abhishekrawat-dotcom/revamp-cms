@@ -5,7 +5,9 @@
    edit-text: one text frame's words shortened, corrected, made clearer or changed as the person asks ("Edit with AI"
    in the Properties panel), returned as a suggestion the person applies or discards. Phase 6 adds suggest-layouts (a
    Designer's): up to 3 other arrangements of the same frames on one page, positions and sizes only, which the editor
-   checks (engines/layoutSuggest.ts) and applies only on the Designer's yes.
+   checks (engines/layoutSuggest.ts) and applies only on the Designer's yes. auto-flow-data places the person's text BY
+   REFERENCE when "Keep my exact words" is on (byReference): numbered blocks in, block ids out, never the words (design
+   team QA, 30 Nov 2026); when ETB2B AI may rewrite, it writes the words back as before.
 
      run(name, body, ctx) -> Promise<{ status, json }>   name: one of NAMES; ctx: { user, bookId, onUsage }
      NAMES, ROUTE (each step's lib/llm.js PROFILES entry), _test: { PROMPTS, SCHEMAS, CLEAN }
@@ -92,6 +94,14 @@ var SCHEMAS = {
   'edit-text': O({ text: S }),
   'suggest-layouts': O({ suggestions: A(O({ title: S, rationale: S, frames: A(O({ id: S, xMm: N, yMm: N, widthMm: N, heightMm: N })) })) })
 };
+/* auto-flow-data by reference (see byReference): block ids, never the person's words */
+var FLOW_BY_REFERENCE_SCHEMA = O({
+  titleBlockId: S, subtitleBlockId: S, summary: S,
+  textUpdates: A(O({ pageId: S, elementId: S, blockIds: A(S) })),
+  imageUpdates: A(O({ pageId: S, elementId: S, placeholderTitle: S, suggestedPhotoBrief: S, captionBlockId: S }, ['pageId', 'elementId', 'placeholderTitle', 'suggestedPhotoBrief'])),
+  infographicUpdates: SCHEMAS['auto-flow-data'].properties.infographicUpdates,
+  additionalPages: A(O({ label: S, blockIds: A(S), imagePlaceholderTitle: S, imagePlaceholderBrief: S, isInfographicPage: B, infographic: INFOGRAPHIC }, ['label', 'blockIds']))
+}, ['summary', 'textUpdates', 'imageUpdates', 'infographicUpdates', 'additionalPages']);
 
 /* ---------- what each step is asked (request body -> { prompt, opts } or { error }) ---------- */
 var REF_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -174,6 +184,169 @@ function wholePages(pages, max) {
 var MAX_EDIT_CHARS = 20000, MAX_EDIT_ANSWER = 24000, MAX_EDIT_REQUEST = 1000;
 var EDIT_TASKS = ['shorten', 'grammar', 'clarify', 'custom'];
 function wordCount(t) { t = String(t || '').trim(); return t ? t.split(/\s+/).length : 0; }
+
+/* auto-flow-data BY REFERENCE (design team QA, 30 Nov 2026: a 2,281-word flow timed out after 200 s while ETB2B AI
+   wrote every word back). With "Keep my exact words" on, the editor numbers the person's text in blocks (paragraphs,
+   headings, subheadings, captions and quotes, engines/autoFlowEngine.ts flowBlocksOf) and sends them; ETB2B AI answers
+   only which blocks go where, by id, and the editor puts each block's own words in, exactly. The answer is small and
+   fast, a word is never changed, and the words not placed are exactly the blocks not used. Up to MAX_FLOW_CHARS of
+   text in up to MAX_FLOW_BLOCKS blocks (one pass of about 12,000 words is about 75,000 characters in 200 blocks). */
+var MAX_FLOW_BLOCKS = 3000, FLOW_BLOCK_KINDS = ['heading', 'subheading', 'body', 'caption', 'quote'], FLOW_BLOCK_ID = /^b[1-9]\d{0,5}$/;
+var FLOW_TOO_LONG = 'That is more text than one Auto-Flow can place (about ' + Math.round(MAX_FLOW_CHARS / 6000) + ',000 words). Flow it in parts.';
+function byReference(b) { return !!b && Array.isArray(b.blocks) && b.preserveExactText !== false; }
+/* the blocks as sent, checked: ids b1, b2… each once, a known kind, words that are not empty; never cut (the editor
+   holds the same words and puts them in) -> { blocks } or { status, error } */
+function flowBlocks(list) {
+  if (!Array.isArray(list)) return { blocks: [] };
+  if (list.length > MAX_FLOW_BLOCKS) return { status: 413, error: FLOW_TOO_LONG };
+  var seen = {}, out = [], chars = 0;
+  list.forEach(function (x) {
+    x = x || {};
+    var id = String(x.id == null ? '' : x.id).trim(), text = typeof x.text === 'string' ? x.text.replace(/\r\n?/g, '\n') : '';
+    if (!FLOW_BLOCK_ID.test(id) || seen[id] || !text.trim()) return;
+    seen[id] = 1;
+    chars += text.length;
+    var blk = { id: id, kind: FLOW_BLOCK_KINDS.indexOf(x.kind) !== -1 ? x.kind : 'body', words: wordCount(text), text: text };
+    if (x.cont === true) blk.cont = true;
+    out.push(blk);
+  });
+  if (chars > MAX_FLOW_CHARS) return { status: 413, error: FLOW_TOO_LONG };
+  return { blocks: out };
+}
+/* what an Auto-Flow that ran out of time says: plain, and what to do */
+var FLOW_TIMEOUT = 'ETB2B AI took too long to place this much text, and nothing in the book was changed. Flow fewer words at a time: ' +
+  'paste one or two chapters, apply them, then flow the next part.';
+/* the rules both ways of flowing share */
+var FLOW_INFOGRAPHIC_RULE = 'INFOGRAPHICS: for every existing infographic frame in "pagesSchema", return an "infographicUpdates" entry with its pageId and elementId, ' +
+  'filled with numbers and labels taken from the content. Variant keys: "kpi_grid", "horizontal_bars", "vertical_bars", "donut_ring", "radial_gauges", "line_trend", ' +
+  '"stat_highlights", "horizontal_timeline", "vertical_timeline", "process_steps", "two_col_comparison", "swot_matrix", "regional_bars", "strategy_pyramid", ' +
+  '"value_chain", "esg_pillars", "impact_scorecard", "fact_sheet". ' + NO_INVENTED_FACTS;
+var FLOW_SAMPLE_RULE = 'A frame marked "sample": true holds the template\'s sample words; replace them or leave the frame out. A frame with "hasWords": true ' +
+  'already holds someone\'s words: leave it out unless the content clearly belongs there.';
+
+/* the prompt by reference: the frames, then the blocks one per line (JSON, so a block's own line breaks and quotation
+   marks are kept and can never end the list) */
+function flowByReferencePrompt(b) {
+  var fb = flowBlocks(b.blocks);
+  if (fb.error) return { status: fb.status, error: fb.error };
+  if (!fb.blocks.length) return { status: 400, error: 'Paste or upload your content first.' };
+  var extend = b.autoExtendPages !== false;
+  var allPages = arr(b.pagesSchema, 400), pages = wholePages(allPages, MAX_FLOW_SCHEMA_CHARS);
+  var lines = fb.blocks.map(function (x) {
+    var o = { id: x.id, kind: x.kind, words: x.words, text: x.text };
+    if (x.cont) o.cont = true;
+    return JSON.stringify(o);
+  });
+  return { schema: FLOW_BY_REFERENCE_SCHEMA, prompt: 'You are a book layout engine that places content into an existing template.\n' +
+    'The person has given ALL of their publication content ONCE below, as numbered blocks: paragraphs, headings, subheadings, captions and quotes. ' +
+    'Place the blocks into the EXACT existing page frames of their template WITHOUT changing the layout geometry, fonts or visual system.\n\n' +
+    'PLACE BY REFERENCE: you never write, copy, shorten or change the person\'s words. You answer with block ids only ("blockIds": ["b3", "b4"]); ' +
+    'the editor puts each block\'s exact words into the frame you name.\n\nRULES:\n' +
+    '1. KEEP THE ORDER: fill the frames in reading order (page by page as listed, and on a page in the order its frames are listed), and give each frame its blocks in the order of the text. ' +
+    'Each block goes to ONE place only: one text frame, one photo\'s caption or one new page. Never use a block twice.\n' +
+    '2. KINDS: "heading" blocks go into heading frames (textRole "display", "heading" or "subheading"; a chapter title into the page\'s main heading frame). ' +
+    '"subheading" blocks go into a subheading frame, or into a body frame as their own paragraph when no free subheading frame comes before the next body frame. ' +
+    '"body" blocks go into body frames; "quote" blocks into quote frames (or a body frame); "caption" blocks into the caption frame beside their photo, or as that photo\'s "captionBlockId". ' +
+    'A block with "cont": true goes on the paragraph of the block before it: put it in the same frame or the next body frame.\n' +
+    '3. FIT: the "words" of the blocks in one frame should add up to about the frame\'s "approxWords", never far more. Whole blocks only.\n' +
+    '4. MAP EXISTING FRAMES FIRST: return a "textUpdates" entry ({ pageId, elementId, blockIds }) for every relevant existing text frame in "pagesSchema" (cover title, subtitle, chapter headings, body columns, pull quotes, captions).\n' +
+    '5. IMAGE FRAMES: for every existing image frame in "pagesSchema", return an "imageUpdates" entry with a short "placeholderTitle" (3–6 words) and a "suggestedPhotoBrief" ' +
+    '(one short sentence, at most 15 words) for the photograph it needs. NEVER invent image URLs. Give a "captionBlockId" only when a caption block describes that photo; otherwise leave it out. Never write a caption yourself.\n' +
+    '6. ' + FLOW_INFOGRAPHIC_RULE + '\n' +
+    '7. ' + (extend
+      ? 'MORE PAGES WHEN NEEDED: blocks that do not fit the existing frames go into "additionalPages", each { "label": a short name for the page (never printed), ' +
+        '"blockIds": its blocks in order, a heading block first } and laid out like the template\'s text pages, so nothing is lost. If the content has real figures and ' +
+        '"pagesSchema" has no infographic frame, add one "additionalPages" entry with "isInfographicPage": true and a complete "infographic".'
+      : 'FIT WITHIN EXISTING PAGES: place what fits into the existing pages and return an empty "additionalPages"; blocks left out are kept for the person.') + '\n' +
+    '8. Use only pageId and elementId values that appear in "pagesSchema". Running heads, page numbers, headers and footers are not in it: never write them.\n' +
+    '9. ' + FLOW_SAMPLE_RULE + '\n' +
+    '10. "titleBlockId" and "subtitleBlockId": the blocks that are the publication\'s title and subtitle, when the text has them. "summary": one plain sentence on what went where.\n' +
+    (pages.length < allPages.length ? '11. Only the first ' + pages.length + ' of the book\'s ' + allPages.length + ' pages are listed: fill those.\n' : '') + '\n' +
+    'Document Title: ' + str(b.projectTitle || 'Untitled Publication', 200) + '\nTemplate Layout Schema:\n' + json(pages, MAX_FLOW_SCHEMA_CHARS + 1000) + '\n\n' +
+    'Blocks (place ALL of them; one per line):\n' + lines.join('\n') };
+}
+
+/* ETB2B AI's answer by reference, kept to what the request sent: a frame the request listed (each kind for its own
+   frames), block ids the request sent, each block in ONE place. Claims are taken in reading order (the frames as the
+   schema lists them, page by page), then the photos' captions, then the new pages in their order; a frame's blocks are
+   put in the order of the text. A frame or new page left with no block (and no chart) is dropped. */
+function cleanByReference(r, b) {
+  r = r || {};
+  var blocks = flowBlocks(b && b.blocks).blocks || [], at = {};
+  blocks.forEach(function (x, i) { at[x.id] = i; });
+  var known = { text: {}, image: {}, infographic: {} }, anyKnown = false, order = {}, n = 0;
+  arr(b && b.pagesSchema, 400).forEach(function (pg) {
+    pg = pg || {}; var pid = String(pg.pageId || '');
+    [['text', pg.textFrames], ['image', pg.imageFrames], ['infographic', pg.infographicFrames]].forEach(function (k) {
+      arr(k[1], 400).forEach(function (f) {
+        f = f || {};
+        var key = pid + '|' + String(f.elementId || '');
+        known[k[0]][key] = true; anyKnown = true;
+        if (!Object.prototype.hasOwnProperty.call(order, key)) order[key] = n++;
+      });
+    });
+  });
+  function ok(kind) { return function (x) { return !anyKnown || known[kind][String(x.pageId) + '|' + String(x.elementId)]; }; }
+  function rank(x) { var k = String(x.pageId) + '|' + String(x.elementId); return Object.prototype.hasOwnProperty.call(order, k) ? order[k] : n; }
+  var used = {};
+  /* the ids a place may have: sent, not used yet, each once, in the order of the text */
+  function take(list) {
+    var mine = {}, out = [];
+    arr(list, 1000).forEach(function (v) {
+      var id = String(v == null ? '' : v).trim();
+      if (Object.prototype.hasOwnProperty.call(at, id) && !used[id] && !mine[id]) { mine[id] = 1; out.push(id); }
+    });
+    out.sort(function (a, c) { return at[a] - at[c]; });
+    out.forEach(function (id) { used[id] = 1; });
+    return out;
+  }
+  function oneId(v) { var id = String(v == null ? '' : v).trim(); return Object.prototype.hasOwnProperty.call(at, id) ? id : ''; }
+  /* text frames: two entries for one frame are one; in reading order */
+  var frames = [], byKey = {};
+  arr(r.textUpdates, 2000).forEach(function (u) {
+    u = u || {};
+    var x = { pageId: str(u.pageId, 120), elementId: str(u.elementId, 120), ids: arr(u.blockIds, 1000) };
+    if (!ok('text')(x)) return;
+    var key = x.pageId + '|' + x.elementId;
+    if (byKey[key]) { byKey[key].ids = byKey[key].ids.concat(x.ids); return; }
+    byKey[key] = x;
+    frames.push(x);
+  });
+  var textUpdates = frames.map(function (x, i) { return { x: x, i: i }; })
+    .sort(function (a, c) { return rank(a.x) - rank(c.x) || a.i - c.i; })
+    .map(function (e) { return { pageId: e.x.pageId, elementId: e.x.elementId, blockIds: take(e.x.ids) }; })
+    .filter(function (u) { return u.blockIds.length; });
+  var imageUpdates = arr(r.imageUpdates, 1000).map(function (u) {
+    u = u || {};
+    return { pageId: str(u.pageId, 120), elementId: str(u.elementId, 120), placeholderTitle: plainWords(str(u.placeholderTitle, 120)),
+      suggestedPhotoBrief: plainWords(str(u.suggestedPhotoBrief, 600)), cap: u.captionBlockId };
+  }).filter(ok('image')).map(function (u, i) { return { u: u, i: i }; })
+    .sort(function (a, c) { return rank(a.u) - rank(c.u) || a.i - c.i; })
+    .map(function (e) {
+      var u = e.u, cap = take([u.cap])[0];
+      var out = { pageId: u.pageId, elementId: u.elementId, placeholderTitle: u.placeholderTitle, suggestedPhotoBrief: u.suggestedPhotoBrief };
+      if (cap) out.captionBlockId = cap;
+      return out;
+    });
+  var additionalPages = arr(r.additionalPages, 300).map(function (p) {
+    p = p || {};
+    var out = { label: plainWords(str(p.label, 120)), blockIds: take(p.blockIds), imagePlaceholderTitle: plainWords(str(p.imagePlaceholderTitle, 120)),
+      imagePlaceholderBrief: plainWords(str(p.imagePlaceholderBrief, 600)), isInfographicPage: !!p.isInfographicPage };
+    if (p.infographic) out.infographic = cleanInfographic(p.infographic);
+    return out;
+  }).filter(function (p) { return p.blockIds.length || p.infographic; });
+  var out = { mode: 'blocks', summary: str(r.summary, 1200), textUpdates: textUpdates, imageUpdates: imageUpdates,
+    infographicUpdates: arr(r.infographicUpdates, 200).map(function (u) { u = u || {}; return Object.assign({ pageId: str(u.pageId, 120), elementId: str(u.elementId, 120) }, cleanInfographic(u)); }).filter(ok('infographic')),
+    additionalPages: additionalPages };
+  var t = oneId(r.titleBlockId), st = oneId(r.subtitleBlockId);
+  if (t) out.titleBlockId = t;
+  if (st && st !== t) out.subtitleBlockId = st;
+  /* an answer that places no block and fills no chart is a failed call, said as one */
+  if (!Object.keys(used).length && !out.infographicUpdates.length && !additionalPages.length) {
+    return { error: 'ETB2B AI placed none of your text. Please try again.', code: 'ai-empty', retryable: true };
+  }
+  return out;
+}
 
 /* suggest-layouts: the page as the editor sends it (engines/layoutSuggest.ts pageForAi), read once for the prompt and
    again for the answer: its size, bleed, margins as they fall on this page (left and right), columns, and its frames */
@@ -298,25 +471,28 @@ var PROMPTS = {
       'Give 4 to 6 data items with numeric values, units, an optional yearOrStep and short descriptions. Take every number from the data given. ' + NO_INVENTED_FACTS };
   },
   'auto-flow-data': function (b) {
+    if (byReference(b)) return flowByReferencePrompt(b);
     var raw = str(b.rawData, MAX_FLOW_CHARS + 1).trim();
     if (!raw) return { status: 400, error: 'Paste or upload your content first.' };
-    if (raw.length > MAX_FLOW_CHARS) return { status: 413, error: 'That is more text than one Auto-Flow can place (about ' + Math.round(MAX_FLOW_CHARS / 6000) + ',000 words). Flow it in parts.' };
+    if (raw.length > MAX_FLOW_CHARS) return { status: 413, error: FLOW_TOO_LONG };
     var verbatim = b.preserveExactText !== false, extend = b.autoExtendPages !== false;
     var allPages = arr(b.pagesSchema, 400), pages = wholePages(allPages, MAX_FLOW_SCHEMA_CHARS);
-    return { prompt: 'You are a book layout engine that flows content into an existing template.\n' +
+    /* the words written back: a pass the editor keeps to about 3,000 words (engines/autoFlowEngine.ts TEXT_PASS_WORDS),
+       on a route with room for them */
+    return { opts: { route: 'books-auto-flow-text' }, prompt: 'You are a book layout engine that flows content into an existing template.\n' +
       'The person has given ALL of their publication content ONCE below. Flow it into the EXACT existing page frames of their template WITHOUT changing the layout geometry, fonts or visual system.\n\nRULES:\n' +
       '1. ' + (verbatim
         ? 'VERBATIM ("AS IT IS"): keep the exact wording, sentences, headings, numbers and facts as written. Do NOT summarise, omit or paraphrase. Split paragraphs cleanly across the text frames and additional pages so 100% of the content flows intact.'
         : 'LIGHT EDITORIAL FLOW: keep all facts, numbers and the voice, smoothing headings, captions and transitions to fit the frames.') + '\n' +
       '2. MAP EXISTING FRAMES FIRST: return a "textUpdates" entry for every relevant existing text elementId in "pagesSchema" (cover title, subtitle, kicker, contents, chapter headings, body columns, pull quotes, captions). Respect each frame\'s approximate capacity ("approxWords").\n' +
       '3. IMAGE FRAMES: for every existing image frame in "pagesSchema", return an "imageUpdates" entry with a short "placeholderTitle" (3–6 words) and a "suggestedPhotoBrief" for the photograph it needs. NEVER invent image URLs. Give a "caption" only when the content itself has a caption for that photo, word for word; otherwise leave "caption" empty. Never write a caption yourself.\n' +
-      '4. INFOGRAPHICS: for every existing infographic frame in "pagesSchema", return an "infographicUpdates" entry with its pageId and elementId, filled with numbers and labels taken from the content. Variant keys: "kpi_grid", "horizontal_bars", "vertical_bars", "donut_ring", "radial_gauges", "line_trend", "stat_highlights", "horizontal_timeline", "vertical_timeline", "process_steps", "two_col_comparison", "swot_matrix", "regional_bars", "strategy_pyramid", "value_chain", "esg_pillars", "impact_scorecard", "fact_sheet". ' + NO_INVENTED_FACTS + '\n' +
+      '4. ' + FLOW_INFOGRAPHIC_RULE + '\n' +
       '5. ' + (extend
         ? 'MORE PAGES WHEN NEEDED: if there is more content than fits the existing pages, put the rest into "additionalPages" (each laid out like the template\'s text pages) so nothing is lost. If the content has real figures and "pagesSchema" has no infographic frame, add one "additionalPages" entry with "isInfographicPage": true and a complete "infographic".'
         : 'FIT WITHIN EXISTING PAGES: place everything into the existing pages and return an empty "additionalPages".') + '\n' +
       '6. Use only pageId and elementId values that appear in "pagesSchema". Running heads, page numbers, headers and footers are not in it: never write them.\n' +
       '7. Plain text only in every text: no Markdown (no **, no #, no bullet symbols you add), no notes or explanations. Keep the paragraphs of the content, separated by one empty line.\n' +
-      '8. A frame marked "sample": true holds the template\'s sample words; replace them or leave the frame out. A frame with "hasWords": true already holds someone\'s words: leave it out unless the content clearly belongs there.\n' +
+      '8. ' + FLOW_SAMPLE_RULE + '\n' +
       (pages.length < allPages.length ? '9. Only the first ' + pages.length + ' of the book\'s ' + allPages.length + ' pages are listed: fill those.\n' : '') + '\n' +
       'Document Title: ' + str(b.projectTitle || 'Untitled Publication', 200) + '\nTemplate Layout Schema:\n' + json(pages, MAX_FLOW_SCHEMA_CHARS + 1000) + '\n\n' +
       'Content (flow ALL of this):\n"""\n' + raw + '\n"""' };
@@ -411,12 +587,14 @@ function cleanInfographic(g, fallbackVariant) {
 function strList(v, max, each) { return arr(v, max).map(function (s) { return str(s, each || 300); }).filter(Boolean); }
 
 /* plain words from a model's text, shared by edit-text and auto-flow-data: control characters go, a code fence around
-   it, Markdown emphasis (**x**, __x__, *x*) and heading marks are taken off, spaces before a line end go, and runs of
-   empty lines become one */
+   it, Markdown emphasis (**x**, __x__, *x*), heading marks and list markers ("- ", "* ", "+ " at the start of a line)
+   are taken off, spaces before a line end go, and runs of empty lines become one. A list in the person's own text keeps
+   its "•" and its numbers */
 function plainWords(t) {
   t = typeof t === 'string' ? t : '';
   t = t.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
   t = t.replace(/^\s*```[a-z]*\n?/i, '').replace(/\n?```\s*$/, '');
+  t = t.replace(/^[ \t]*[-*+][ \t]+(?=\S)/gm, '');
   t = t.replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1').replace(/^#{1,6}\s+/gm, '');
   t = t.replace(/(^|[\s(“"‘'])\*(?=\S)([^*\n]*?\S)\*(?=$|[\s).,;:!?”"’'])/gm, '$1$2');
   return t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -495,6 +673,7 @@ var CLEAN = {
     return g;
   },
   'auto-flow-data': function (r, b) {
+    if (byReference(b)) return cleanByReference(r, b);
     r = r || {};
     /* only the frames the request named, each for its own kind (a text update only for a text frame the schema listed;
        running heads, page numbers, headers and footers are never listed): a model's made-up id must not reach the book */
@@ -579,10 +758,10 @@ function run(name, body, ctx) {
   var llm = require('./llm');
   var opts = Object.assign({ route: ROUTE[name], user: ctx && ctx.user, eventId: '' }, asked.opts || {});
   if (ctx && typeof ctx.onUsage === 'function') opts.onUsage = ctx.onUsage;
-  return llm.callJson(asked.prompt, SCHEMAS[name], opts).then(function (r) {
+  return llm.callJson(asked.prompt, asked.schema || SCHEMAS[name], opts).then(function (r) {
     if (!r || r.code) {
       var f = r || { error: 'ETB2B AI could not answer just now. Please try again.', code: 'ai-unavailable', status: 502, retryable: true };
-      var out = { error: f.error, code: f.code, retryable: !!f.retryable };
+      var out = { error: name === 'auto-flow-data' && f.code === 'ai-timeout' ? FLOW_TIMEOUT : f.error, code: f.code, retryable: !!f.retryable };
       if (f.timeoutMs) out.timeoutMs = f.timeoutMs;
       return { status: f.status || 502, json: out };
     }
@@ -598,5 +777,6 @@ function run(name, body, ctx) {
 }
 
 module.exports = { run: run, NAMES: NAMES, ROUTE: ROUTE, NO_DATA_NOTE: NO_DATA_NOTE,
-  _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, plainWords: plainWords, wholePages: wholePages, MAX_FLOW_SCHEMA_CHARS: MAX_FLOW_SCHEMA_CHARS, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
+  _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, plainWords: plainWords, wholePages: wholePages, MAX_FLOW_SCHEMA_CHARS: MAX_FLOW_SCHEMA_CHARS,
+    MAX_FLOW_CHARS: MAX_FLOW_CHARS, MAX_FLOW_BLOCKS: MAX_FLOW_BLOCKS, FLOW_BY_REFERENCE_SCHEMA: FLOW_BY_REFERENCE_SCHEMA, FLOW_TIMEOUT: FLOW_TIMEOUT, flowBlocks: flowBlocks, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
     MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES, MAX_REF_IMAGES: MAX_REF_IMAGES, MAX_REF_BYTES: MAX_REF_BYTES, MAX_REF_FILES: MAX_REF_FILES, measuredFacts: measuredFacts } };
