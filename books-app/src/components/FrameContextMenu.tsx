@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ArrangeAction } from '../engines/layerOrder';
 import { ARRANGE_ITEMS } from '../engines/layerOrder';
+import { shortcutLabel } from '../engines/keyLabels';
 
 /* The menu a right-click on a frame opens (design team feedback, 30 Nov 2026: "each element can be overlap and reorder
    of the layers"): type its words, Arrange (front, forward, backward, back), and the frame's own actions (duplicate,
@@ -143,7 +144,8 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
             className="w-full px-3 py-1.5 text-left text-[11px] text-[#ECEAE4] hover:bg-[#C6A26B] hover:text-[#121214] focus-visible:bg-[#C6A26B] focus-visible:text-[#121214] focus:outline-none disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#ECEAE4] flex items-center justify-between gap-2 cursor-pointer disabled:cursor-default"
           >
             <span>{row.label}</span>
-            {row.shortcut && <span className="font-mono-tabular text-[11px] opacity-60">{row.shortcut}</span>}
+            {/* ⇧⌘] on a Mac, Shift+Ctrl+] elsewhere (engines/keyLabels) */}
+            {row.shortcut && <span className="font-mono-tabular text-[11px] opacity-60">{shortcutLabel(row.shortcut)}</span>}
           </button>
         )
       )}

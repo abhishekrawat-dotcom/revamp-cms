@@ -17,7 +17,8 @@ import type { BookElement } from '../types/bookstudio';
 
 export type ArrangeAction = 'front' | 'forward' | 'backward' | 'back';
 
-/** the Object menu's and the right-click menu's names and keys (Cmd on a Mac, Ctrl elsewhere) */
+/** the Object menu's and the right-click menu's names and keys, written the Windows way (shown ⇧⌘] on a Mac by
+    engines/keyLabels shortcutLabel) */
 export const ARRANGE_ITEMS: Array<{ action: ArrangeAction; label: string; shortcut: string }> = [
   { action: 'front', label: 'Bring to Front', shortcut: 'Shift+Ctrl+]' },
   { action: 'forward', label: 'Bring Forward', shortcut: 'Ctrl+]' },
@@ -155,4 +156,79 @@ export function arrangeShortcutOf(e: {
   if (e.code === 'BracketRight' || e.key === ']' || e.key === '}') return e.shiftKey ? 'front' : 'forward';
   if (e.code === 'BracketLeft' || e.key === '[' || e.key === '{') return e.shiftKey ? 'back' : 'backward';
   return null;
+}
+
+/**
+ * An Arrange key pressed anywhere in the editor (App.tsx's window listener): the command on the selected frames
+ * (`arrange`), but never while typing (a text box, a list, the words on the page). Either way the browser never gets
+ * Cmd/Ctrl + [ or ] (its Back and Forward: QA, 30 Nov 2026, in a Properties box they went Back). True when the key was
+ * an Arrange key.
+ */
+export function handleArrangeKey(
+  e: Parameters<typeof arrangeShortcutOf>[0] & { target: EventTarget | null; preventDefault(): void },
+  arrange: (action: ArrangeAction) => void
+): boolean {
+  const action = arrangeShortcutOf(e);
+  if (!action) return false;
+  e.preventDefault();
+  const t = e.target as { isContentEditable?: boolean; tagName?: string } | null;
+  if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return true;
+  arrange(action);
+  return true;
+}
+
+/* ---------- groups (QA, 30 Nov 2026: ungrouping one member left its partner as a group of one) ----------
+   A group is two frames or more: whatever leaves one frame alone in its group (an ungroup, a delete, a new group taking
+   some of its frames, a copy of one member) leaves that frame ungrouped. */
+
+/** the frames with every group of one dropped (null: nothing to drop) */
+export function withoutLoneGroups<T extends { groupId?: string }>(elements: T[]): T[] | null {
+  const count = new Map<string, number>();
+  for (const el of elements) if (el.groupId) count.set(el.groupId, (count.get(el.groupId) || 0) + 1);
+  if (![...count.values()].some((n) => n < 2)) return null;
+  return elements.map((el) => {
+    if (!el.groupId || (count.get(el.groupId) || 0) > 1) return el;
+    const out = { ...el };
+    delete out.groupId;
+    return out;
+  });
+}
+
+/** the frames as they are, or without their groups of one */
+export function tidyGroups<T extends { groupId?: string }>(elements: T[]): T[] {
+  return withoutLoneGroups(elements) || elements;
+}
+
+/** Group: the frames `ids` (two or more) as one new group `groupId`; a group they leave with one frame is dropped */
+export function groupFrames<T extends { id: string; groupId?: string }>(elements: T[], ids: string[], groupId: string): T[] | null {
+  const want = new Set(ids);
+  if (elements.filter((el) => want.has(el.id)).length < 2) return null;
+  return tidyGroups(elements.map((el) => (want.has(el.id) ? { ...el, groupId } : el)));
+}
+
+/** Ungroup: every group one of the frames `ids` is in, whole (one member chosen ungroups its group); null: no group */
+export function ungroupFrames<T extends { id: string; groupId?: string }>(elements: T[], ids: string[]): T[] | null {
+  const want = new Set(ids);
+  const groups = new Set(elements.filter((el) => want.has(el.id) && el.groupId).map((el) => el.groupId as string));
+  if (!groups.size) return null;
+  return tidyGroups(
+    elements.map((el) => {
+      if (!el.groupId || !groups.has(el.groupId)) return el;
+      const out = { ...el };
+      delete out.groupId;
+      return out;
+    })
+  );
+}
+
+/** copies of frames (Duplicate, Paste): copies of one group make a new group of their own (`newGroupId`); a copy of one
+    member alone is not grouped */
+export function regroupCopies<T extends { groupId?: string }>(copies: T[], newGroupId: () => string): T[] {
+  const fresh = new Map<string, string>();
+  const out = copies.map((el) => {
+    if (!el.groupId) return el;
+    if (!fresh.has(el.groupId)) fresh.set(el.groupId, newGroupId());
+    return { ...el, groupId: fresh.get(el.groupId) };
+  });
+  return tidyGroups(out);
 }

@@ -139,7 +139,7 @@ export function wheelZoom(z: number, deltaY: number, deltaMode = 0): number {
 
 export type ZoomCommand = 'in' | 'out' | 'fit-page' | 'fit-spread' | 'actual';
 
-/** the zoom shortcuts, as the View menu shows them (Ctrl is Cmd on a Mac) */
+/** the zoom shortcuts, as the View menu shows them, written the Windows way (shown ⌘= on a Mac by engines/keyLabels) */
 export const ZOOM_SHORTCUTS: Readonly<Record<ZoomCommand, string>> = {
   in: 'Ctrl+=',
   out: 'Ctrl+−',

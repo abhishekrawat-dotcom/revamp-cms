@@ -656,6 +656,41 @@ function balanceColumns(rows: Row[], cols: number, maxMm: number): { at: Array<{
   return null;
 }
 
+/* each frame's last fill answer (drawnTextFill), so an unchanged frame drawn again is not laid out again */
+const FILLS = new WeakMap<
+  object,
+  { gen: number; text: string; sig: string; w: number; h: number; fill: { overflow: boolean; blockHeightMm: number } }
+>();
+
+/**
+ * How the canvas sets a frame's text block so that it shows exactly the lines layoutTextLines gives the PDF
+ * (engines/frameText.ts; QA, 30 Nov 2026: an overflowing two-column frame hid words in the middle):
+ *   - text that fits (`overflow` false): the block is as tall as its text, its columns balanced, at the top, middle or
+ *     bottom of the frame;
+ *   - text that doesn't fit (or a word wider than its column; `overflow` true): the block is the frame's text height
+ *     plus the fit's own tolerance (`blockHeightMm`, where runLayout stops), laid from the top, its columns filled one
+ *     after another as the fit measures them (no orphan or widow rule); what doesn't fit is not shown.
+ * The same layout layoutTextLines and measureTextOverflow use (remembered, so a frame is laid out once).
+ */
+export function drawnTextFill(el: BookElement, pageNumber?: number): { overflow: boolean; blockHeightMm: number } {
+  const style = el.textStyle;
+  if (!style) return { overflow: false, blockHeightMm: 0 };
+  const text = drawnTextOf(el, pageNumber);
+  /* a frame drawn again unchanged (the canvas draws every frame on each move of a drag): its last answer */
+  const gen = measureGeneration();
+  const sig = styleKey(style);
+  const seen = FILLS.get(el);
+  if (seen && seen.gen === gen && seen.text === text && seen.sig === sig && seen.w === el.widthMm && seen.h === el.heightMm) return { ...seen.fill };
+  const box = textBoxOf(style, el.widthMm, el.heightMm);
+  const blockHeightMm = box.heightMm + Math.max(0.05, box.lineHeightMm * 0.04);
+  const fill = {
+    overflow: !!text.trim() && box.lineHeightMm > 0 && reportOf(layoutOf(text, style, el.widthMm, el.heightMm)).isOverflowing,
+    blockHeightMm,
+  };
+  FILLS.set(el, { gen, text, sig, w: el.widthMm, h: el.heightMm, fill });
+  return { ...fill };
+}
+
 /**
  * The lines of a text frame as the canvas draws them, for the PDF and the PNG/JPG exports. Positions are in mm from
  * the frame's top-left (before its rotation). `pageNumber` resolves a page number frame's {{page}} as the canvas does;

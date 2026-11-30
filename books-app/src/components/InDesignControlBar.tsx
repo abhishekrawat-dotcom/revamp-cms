@@ -35,6 +35,7 @@ import { formatNumericValue, unitToMm } from '../engines/dimensionEngine';
 import { GOOGLE_FONTS_CATALOG, loadGoogleFont } from '../engines/fontEngine';
 import { parseZoomPercent, ZOOM_SHORTCUTS, zoomPercentLabel } from '../engines/zoom';
 import { ARRANGE_ITEMS, LAYER_ORDER_REASON, type ArrangeAction } from '../engines/layerOrder';
+import { shortcutLabel } from '../engines/keyLabels';
 
 export interface InDesignControlBarProps {
   project: BookProject;
@@ -401,9 +402,10 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
                               {item.label}
                               {item.checked !== undefined && <span className="sr-only">{item.checked ? ' (on)' : ' (off)'}</span>}
                             </span>
+                            {/* ⇧⌘Z on a Mac, Ctrl+Shift+Z elsewhere: every menu's keys (engines/keyLabels) */}
                             {item.shortcut && (
                               <span className="font-mono-tabular text-[11px] opacity-65 shrink-0">
-                                {item.shortcut}
+                                {shortcutLabel(item.shortcut)}
                               </span>
                             )}
                           </button>
@@ -429,7 +431,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
 
           <button
             onClick={onManualSave}
-            title={`${saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved' : 'Unsaved'} — save the book (Ctrl+S)`}
+            title={`${saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved' : 'Unsaved'} — save the book (${shortcutLabel('Ctrl+S')})`}
             aria-label={`${saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Saved' : 'Unsaved'}: save the book`}
             className="h-6 px-1.5 flex items-center gap-1 text-[11px] text-[#98958D] hover:text-[#ECEAE4] hover:bg-white/[0.05] rounded whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -566,7 +568,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
             <button
               onClick={onUndo}
               disabled={!canUndo}
-              title="Undo (Ctrl+Z)"
+              title={`Undo (${shortcutLabel('Ctrl+Z')})`}
               className="h-6 w-6 flex items-center justify-center text-[#A19E95] hover:text-white hover:bg-white/[0.06] disabled:opacity-25 rounded cursor-pointer"
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -574,7 +576,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
             <button
               onClick={onRedo}
               disabled={!canRedo}
-              title="Redo (Ctrl+Shift+Z)"
+              title={`Redo (${shortcutLabel('Ctrl+Shift+Z')})`}
               className="h-6 w-6 flex items-center justify-center text-[#A19E95] hover:text-white hover:bg-white/[0.06] disabled:opacity-25 rounded cursor-pointer"
             >
               <Redo2 className="w-3.5 h-3.5" />

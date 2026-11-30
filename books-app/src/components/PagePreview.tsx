@@ -2,6 +2,7 @@ import React from 'react';
 import type { BookElement, BookPage, BookTemplate } from '../types/bookstudio';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
 import { FRAME_TEXT_CLASS, frameTextBoxStyle, frameTextStyle, shownTextOf, textBlocksOf } from '../engines/frameText';
+import { useFontsVersion } from '../engines/textMeasure';
 
 /* A page drawn as the editor's preview draws it (photos with their crop, text with its styles, live charts): the
    template library's cards, its full preview and My Templates all use it. */
@@ -96,7 +97,7 @@ function PreviewElement({ el, pxPerMm, pageNumber }: { el: BookElement; pxPerMm:
     /* the page's own way of drawing words (engines/frameText.ts): the same blocks, paragraph gaps and wrapping */
     return (
       <div style={{ ...frameTextBoxStyle(el.textStyle, pxPerMm), ...box }}>
-        <div className={FRAME_TEXT_CLASS} style={frameTextStyle(el, pxPerMm)}>
+        <div className={FRAME_TEXT_CLASS} style={frameTextStyle(el, pxPerMm, pageNumber)}>
           {textBlocksOf(shownTextOf(el, pageNumber)).map((para, pi) => (
             <div key={pi}>{para}</div>
           ))}
@@ -121,6 +122,8 @@ export const PagePreview = React.memo(function PagePreview({
   pxPerMm: number;
   pageNumber: number;
 }) {
+  // words that don't fit are drawn as the PDF prints them, measured with the real font: drawn again once it arrives
+  useFontsVersion();
   return (
     <div
       style={{

@@ -253,7 +253,7 @@ var CANVAS = src('components/BookCanvas.tsx'), FT = src('engines/frameText.ts'),
   AIS = src('services/aiService.ts'), MEAS = src('engines/textMeasure.ts');
 check('10.1 the canvas measures again when fonts load, draws the paragraph gap it measures, and keeps the outline and label (never in preview)',
   /useFontsVersion\(\);/.test(CANVAS) && /paragraphsForDrawing\(shown\)/.test(FT) && /paragraphExtraMm\(el\.textStyle\)/.test(FT) &&
-  /textBlocksOf\(shownTextOf\(el, pageNumber\)\)/.test(CANVAS) && /style=\{frameTextStyle\(el, pxPerMm\)\}/.test(CANVAS) &&
+  /textBlocksOf\(shownTextOf\(el, pageNumber\)\)/.test(CANVAS) && /style=\{frameTextStyle\(el, pxPerMm, pageNumber\)\}/.test(CANVAS) &&
   /!previewMode && ov\?\.isOverflowing \? 'outline-2 outline-dashed outline-offset-1 outline-\[#D94F3D\]' : ''/.test(CANVAS) && /\+\{ov\.overflowWords\} words don't fit/.test(CANVAS));
 check('10.2 the browser measure: a canvas never on the page, widths kept per font and word, fonts watched (loadingdone, ready)',
   /document\.createElement\('canvas'\)\.getContext\('2d'\)/.test(MEAS) && /addEventListener\('loadingdone', refreshSoon\)/.test(MEAS) && /fonts\.ready\.then\(refreshSoon/.test(MEAS) &&

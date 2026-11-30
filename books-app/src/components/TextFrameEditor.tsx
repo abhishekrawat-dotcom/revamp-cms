@@ -11,16 +11,20 @@ import {
   type EditorNode,
   type EditState,
 } from '../engines/frameText';
+import { arrangeShortcutOf } from '../engines/layerOrder';
+import { zoomCommandOf } from '../engines/zoom';
 
 /* Typing a text frame's words on the page (design team feedback, 30 Nov 2026: "text editor should appear same as
    preview while editing"). The words are typed into the page itself: the same element, style and paragraph blocks
-   the page draws (engines/frameText.ts), in the same place, so every line breaks where it breaks on the page; words
-   past the frame's end are clipped as drawn (the frame's red outline says so), never scrolled.
+   the page draws (engines/frameText.ts), in the same place, so every line breaks where it breaks on the page and
+   every column holds the words the PDF prints there; words past the frame's end are not drawn, as on the page (the
+   frame's red outline says so), and typing never scrolls the canvas.
    - Enter starts a new paragraph (an empty line in the words, as the page draws paragraphs); Shift+Enter breaks the
      line; a paste is plain text only; bold, italic and the like are not offered (the frame's style is the design).
    - Undo and redo while typing are the browser's own; the editor's keys never reach the editor's shortcuts, except
-     Save and Export. Escape, clicking away or Tab ends the typing: everything typed is one undo step in the book
-     (`onGestureEnd`).
+     Save, Export and the zoom keys (Cmd/Ctrl + = − 0 1: zooming while typing, as in InDesign; never the browser's own
+     page zoom). Cmd/Ctrl + [ and ] (Arrange, and the browser's Back and Forward) do nothing while typing. Escape,
+     clicking away or Tab ends the typing: everything typed is one undo step in the book (`onGestureEnd`).
    - The words are mapped back exactly: what was not typed over keeps every character it had. */
 
 /** the caret's place, as a character offset in the editor's text */
@@ -178,6 +182,93 @@ export const TextFrameEditor: React.FC<TextFrameEditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* typing never scrolls the canvas to words that are not drawn (QA, 30 Nov 2026): the browser scrolls to show the
+     caret, also when it is in words past the frame's end (in a column past the frame's last one, or below it). While a
+     key types or moves the caret, and while an edit lands (paste, cut, drop, the browser's own), every scrolling box
+     around the words is kept where it was, unless the caret is in the words drawn in the frame (zoomed in, the canvas
+     follows the caret as any editor does). Cmd/Ctrl keys are left alone: the zoom keys scroll to keep their spot. */
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const boxes: HTMLElement[] = [];
+    for (let n = root.parentElement; n; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (/auto|scroll/.test(`${cs.overflowX} ${cs.overflowY}`)) boxes.push(n);
+    }
+    let held: Array<{ n: HTMLElement; left: number; top: number }> | null = null;
+    let frame = 0;
+    const hold = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (!held) held = boxes.map((n) => ({ n, left: n.scrollLeft, top: n.scrollTop }));
+    };
+    const letGo = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      held = null;
+    };
+    /* the caret is in the words drawn: inside the frame's text box and, across, in its own columns */
+    const caretDrawn = (): boolean => {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !root.contains(sel.focusNode)) return true;
+      const r = document.createRange();
+      r.setStart(sel.focusNode as Node, sel.focusOffset);
+      const at = r.getClientRects()[0];
+      if (!at) return true; // not known (an empty line): the browser's own way
+      const box = (root.parentElement as HTMLElement).getBoundingClientRect();
+      const own = root.getBoundingClientRect();
+      const y = (at.top + at.bottom) / 2;
+      return at.left >= Math.max(box.left, own.left) - 1 && at.left <= Math.min(box.right, own.right) + 1 && y >= box.top && y <= box.bottom;
+    };
+    const keep = () => {
+      if (!held) return;
+      if (caretDrawn()) {
+        letGo();
+        return;
+      }
+      for (const h of held) {
+        if (h.n.scrollLeft !== h.left) h.n.scrollLeft = h.left;
+        if (h.n.scrollTop !== h.top) h.n.scrollTop = h.top;
+      }
+    };
+    // after the key or the edit: kept once more, then let go two frames later (the browser's scroll comes after it)
+    const settle = () => {
+      keep();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        keep();
+        frame = requestAnimationFrame(() => {
+          keep();
+          letGo();
+        });
+      });
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey) letGo();
+      else hold();
+    };
+    root.addEventListener('keydown', onKeyDown, true);
+    root.addEventListener('keyup', settle, true);
+    for (const t of ['beforeinput', 'paste', 'cut', 'drop']) root.addEventListener(t, hold, true);
+    root.addEventListener('input', settle);
+    // the person's own scrolling (the wheel, a pinch) is never held back
+    for (const n of boxes) {
+      n.addEventListener('scroll', keep, { passive: true });
+      n.addEventListener('wheel', letGo, { passive: true });
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeEventListener('keydown', onKeyDown, true);
+      root.removeEventListener('keyup', settle, true);
+      for (const t of ['beforeinput', 'paste', 'cut', 'drop']) root.removeEventListener(t, hold, true);
+      root.removeEventListener('input', settle);
+      for (const n of boxes) {
+        n.removeEventListener('scroll', keep);
+        n.removeEventListener('wheel', letGo);
+      }
+    };
+  }, []);
+
   /* the words changed elsewhere while typing (another person's save merged in): drawn again, the caret kept */
   useLayoutEffect(() => {
     const root = ref.current;
@@ -247,9 +338,21 @@ export const TextFrameEditor: React.FC<TextFrameEditorProps> = ({
           ref.current?.blur();
           return;
         }
-        // Save and Export work while typing, as they do in any text box; nothing else reaches the editor's shortcuts
+        // Save and Export work while typing, as they do in any text box
         const k = e.key.toLowerCase();
         if ((e.metaKey || e.ctrlKey) && !e.altKey && (k === 's' || (k === 'e' && !e.shiftKey))) return;
+        // the zoom keys reach the canvas's zoom (zooming while typing, as in InDesign); never the browser's page zoom
+        if (zoomCommandOf(e)) {
+          e.preventDefault();
+          return;
+        }
+        // Cmd/Ctrl + [ and ]: no Arrange while typing, and never the browser's Back and Forward
+        if (arrangeShortcutOf(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // nothing else reaches the editor's shortcuts
         e.stopPropagation();
       }}
       onPaste={(e) => {
