@@ -1,4 +1,4 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Crop, Hand, RotateCw } from 'lucide-react';
 import type {
   BookElement,
@@ -23,10 +23,37 @@ import {
   type PageView,
   type PlanPage,
 } from '../engines/pageTurn';
+import { pageGrid } from '../engines/layoutSuggest';
+import {
+  buildSnapContext,
+  guidesForRect,
+  rotatedBounds,
+  snapMove,
+  snapPoint,
+  snapResize,
+  unionBox,
+  type SmartGuide,
+  type SnapContext,
+  type SpacingMark,
+} from '../engines/snap';
+import {
+  anchorScroll,
+  PX_PER_MM_AT_100,
+  RULER_PX,
+  stageLayout,
+  wheelZoom,
+  type RulerPage,
+} from '../engines/zoom';
+import { CanvasRulers } from './CanvasRulers';
 import type { ComponentDragKind } from './LeftSidebar';
 import { PageTurn, prefersReducedMotion, type ActiveTurn, type VisiblePage } from './PageTurn';
 
-const BASE_PX_PER_MM = 2.05; // crisp desktop viewing scale at 100% zoom
+/* 100% is real size on screen (engines/zoom.ts): 96 px to the inch */
+const BASE_PX_PER_MM = PX_PER_MM_AT_100;
+/** a press that moves less than this is a click (it selects), not a drag: a frame never jumps to a guide on a click */
+const DRAG_THRESHOLD_PX = 3;
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** a text frame's type size on screen */
 function fontPxOf(el: BookElement, pxPerMm: number): number {
@@ -301,6 +328,15 @@ interface BookCanvasProps {
     patch: Partial<BookElement>,
     commitHistory?: boolean
   ) => void;
+  /** several frames at once (a selection or a group moved together); without it each is updated on its own */
+  onUpdateElements?: (
+    pageId: string,
+    patches: Array<{ id: string; patch: Partial<BookElement> }>,
+    commitHistory?: boolean
+  ) => void;
+  /** a gesture on the canvas has ended (a drag, a resize, a turn, moving a photo in its frame, drawing a frame, a
+      typing session in a frame): App records its unrecorded changes as ONE undo step (nothing when nothing changed) */
+  onGestureEnd?: () => void;
   onDropComponent: (pageId: string, kind: ComponentDragKind, xMm: number, yMm: number) => void;
   onDropImageOnPage: (
     pageId: string,
@@ -314,7 +350,13 @@ interface BookCanvasProps {
     tool: InDesignTool,
     rectMm: { xMm: number; yMm: number; widthMm: number; heightMm: number }
   ) => void;
-  onZoomStep: (delta: number) => void;
+  /** one InDesign zoom step in (1) or out (-1): the zoom tool */
+  onZoomStep: (dir: 1 | -1) => void;
+  /** a zoom chosen on the canvas: a pinch, or Cmd/Ctrl + the wheel (kept about the pointer) */
+  onZoomTo?: (zoom: number) => void;
+  /** after Fit Page / Fit Spread: once the canvas is at `zoom`, the page being worked on (or the spread) is scrolled to
+      the middle of the window */
+  focusRequest?: { seq: number; target: 'page' | 'spread'; zoom: number } | null;
   onSelectTool: (tool: InDesignTool) => void;
   onRotateCanvasView: (dir: 'cw' | 'ccw') => void;
   onToggleSnapGrid: () => void;
@@ -322,10 +364,11 @@ interface BookCanvasProps {
   onExitPreview: () => void;
 }
 
-interface SnapLine {
+/** the smart guides and equal-spacing marks to draw, in the moving page's mm */
+interface GuideView {
   pageId: string;
-  axis: 'x' | 'y';
-  posMm: number;
+  guides: SmartGuide[];
+  spacing: SpacingMark[];
 }
 
 interface DrawDraft {
@@ -364,10 +407,14 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   onSelectPage,
   onSelectElements,
   onUpdateElement,
+  onUpdateElements,
+  onGestureEnd,
   onDropComponent,
   onDropImageOnPage,
   onCreateDrawnElement,
   onZoomStep,
+  onZoomTo,
+  focusRequest,
   onSelectTool,
   onRotateCanvasView,
   onToggleSnapGrid,
@@ -380,8 +427,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [croppingImageId, setCroppingImageId] = useState<string | null>(null);
   const [panMode, setPanMode] = useState(false);
-  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
-  const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
+  const [guideView, setGuideView] = useState<GuideView | null>(null);
   const [drawDraft, setDrawDraft] = useState<DrawDraft | null>(null);
   const [dragHud, setDragHud] = useState<{ xMm: number; yMm: number; wMm: number; hMm: number } | null>(
     null
@@ -488,34 +534,315 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       ? getEffectivePageDimensions(visiblePages[0].page, project.dimensions).widthMm * pxPerMm
       : 0;
 
-  const isPanActive = panMode || activeTool === 'hand';
+  /* ---------- the viewport: real scrolling, zoom about the pointer, pan (design team feedback, 30 Nov 2026) ----------
+     <main> is a fixed frame (the canvas strip, the HUD and the rulers are pinned in it); inside it the viewport scrolls
+     a stage sized to the spread plus a pasteboard (engines/zoom.ts stageLayout), centred while it is smaller than the
+     window, so every part of a zoomed spread can be scrolled to. A zoom keeps the point under the pointer (or the
+     window's centre) in place; pan (Space + drag, the Hand tool, the middle button) scrolls. */
+  const rulerPx = showRulers && !previewMode ? RULER_PX : 0;
+  const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const measure = () =>
+      setViewSize((v) => (v.w === vp.clientWidth && v.h === vp.clientHeight ? v : { w: vp.clientWidth, h: vp.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, []);
+  /* where each page shown sits in the spread (mm from the spread's top-left trim; pages of different heights are
+     centred, as the row draws them) */
+  const spreadGeom = useMemo(() => {
+    const dims = visiblePages.map((vp) => getEffectivePageDimensions(vp.page, project.dimensions));
+    const heightMm = dims.reduce((m, d) => Math.max(m, d.heightMm), 0);
+    let x = 0;
+    const pages = visiblePages.map((vp, i) => {
+      const d = dims[i];
+      const g = { pageId: vp.page.id, pageIndex: vp.pageNumber - 1, leftMm: x, topMm: (heightMm - d.heightMm) / 2, widthMm: d.widthMm, heightMm: d.heightMm };
+      x += d.widthMm;
+      return g;
+    });
+    const bleedMm = dims.reduce((m, d) => Math.max(m, Number(d.bleedMm) || 0), 0);
+    return { pages, widthMm: x, heightMm, bleedMm };
+  }, [visiblePages, project.dimensions]);
+  const turnedView = canvasViewRotation === 90 || canvasViewRotation === 270;
+  const bleedBoxPx = spreadGeom.bleedMm * pxPerMm;
+  const boxW = spreadGeom.widthMm * pxPerMm + bleedBoxPx * 2;
+  const boxH = spreadGeom.heightMm * pxPerMm + bleedBoxPx * 2;
+  const rotW = turnedView ? boxH : boxW;
+  const rotH = turnedView ? boxW : boxH;
+  const stage = useMemo(() => stageLayout(rotW, rotH, viewSize.w, viewSize.h), [rotW, rotH, viewSize.w, viewSize.h]);
+
+  /* the zoom about a point: the scroll before (kept from scroll events, so a stage that shrank and clamped the scroll
+     doesn't lose it), the stage before, and the point a pinch or the zoom tool asked for */
+  const lastScrollRef = useRef({ left: 0, top: 0 });
+  const lastStageRef = useRef<{ px: number; offX: number; offY: number } | null>(null);
+  const zoomAnchorRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const focusDoneRef = useRef(0);
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp || !(viewSize.w > 0 && viewSize.h > 0)) return;
+    const prev = lastStageRef.current;
+    lastStageRef.current = { px: pxPerMm, offX: stage.offX, offY: stage.offY };
+    let left: number | null = null;
+    let top: number | null = null;
+    if (!prev) {
+      left = Math.max(0, (stage.stageW - vp.clientWidth) / 2);
+      top = Math.max(0, (stage.stageH - vp.clientHeight) / 2);
+    } else if (Math.abs(prev.px - pxPerMm) > 1e-9) {
+      const a = zoomAnchorRef.current;
+      const r = vp.getBoundingClientRect();
+      const px = a ? a.clientX - r.left - vp.clientLeft : vp.clientWidth / 2;
+      const py = a ? a.clientY - r.top - vp.clientTop : vp.clientHeight / 2;
+      const next = anchorScroll(
+        { scrollLeft: lastScrollRef.current.left, scrollTop: lastScrollRef.current.top, offX: prev.offX, offY: prev.offY },
+        stage,
+        pxPerMm / prev.px,
+        px,
+        py,
+        vp.clientWidth,
+        vp.clientHeight
+      );
+      left = next.scrollLeft;
+      top = next.scrollTop;
+    } else if (prev.offX !== stage.offX || prev.offY !== stage.offY) {
+      // the window or the spread changed size: the same spot of the book stays in view
+      left = Math.max(0, lastScrollRef.current.left + stage.offX - prev.offX);
+      top = Math.max(0, lastScrollRef.current.top + stage.offY - prev.offY);
+    }
+    zoomAnchorRef.current = null;
+    if (left !== null && top !== null) {
+      vp.scrollLeft = left;
+      vp.scrollTop = top;
+    }
+    /* Fit Page / Fit Spread: the page (or the spread) to the middle, once the canvas is at the fitted zoom */
+    const f = focusRequest;
+    if (f && f.seq !== focusDoneRef.current && Math.abs(f.zoom - zoom) < 1e-6) {
+      focusDoneRef.current = f.seq;
+      const target =
+        f.target === 'page'
+          ? Array.from(vp.querySelectorAll<HTMLElement>('[data-book-page]')).find((n) => n.dataset.bookPage === activePageId) || null
+          : containerRef.current;
+      if (target) {
+        const t = target.getBoundingClientRect();
+        const v = vp.getBoundingClientRect();
+        vp.scrollLeft += t.left + t.width / 2 - (v.left + vp.clientLeft + vp.clientWidth / 2);
+        vp.scrollTop += t.top + t.height / 2 - (v.top + vp.clientTop + vp.clientHeight / 2);
+      }
+    }
+    lastScrollRef.current = { left: vp.scrollLeft, top: vp.scrollTop };
+  }, [pxPerMm, zoom, stage, viewSize.w, viewSize.h, focusRequest, activePageId]);
+
+  /* the zoom asked for most recently (several wheel events can come before the next drawing) */
+  const zoomReqRef = useRef(zoom);
+  useLayoutEffect(() => {
+    zoomReqRef.current = zoom;
+  }, [zoom]);
+  const onZoomToRef = useRef(onZoomTo);
+  onZoomToRef.current = onZoomTo;
+  /* scroll positions are kept as they happen; Cmd/Ctrl + wheel and a trackpad pinch (a wheel with ctrlKey) zoom about
+     the pointer instead of zooming the browser; Safari's pinch (gesture events) likewise. A plain wheel scrolls. */
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onScroll = () => {
+      lastScrollRef.current = { left: vp.scrollLeft, top: vp.scrollTop };
+    };
+    const zoomTo = (next: number, clientX: number, clientY: number) => {
+      if (!onZoomToRef.current || Math.abs(next - zoomReqRef.current) < 1e-4) return;
+      zoomReqRef.current = next;
+      zoomAnchorRef.current = { clientX, clientY };
+      onZoomToRef.current(next);
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      zoomTo(wheelZoom(zoomReqRef.current, e.deltaY, e.deltaMode), e.clientX, e.clientY);
+    };
+    type Gesture = Event & { scale?: number; clientX?: number; clientY?: number };
+    let gestureBase = 1;
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureBase = zoomReqRef.current;
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      const g = e as Gesture;
+      const r = vp.getBoundingClientRect();
+      if (typeof g.scale === 'number' && g.scale > 0)
+        zoomTo(Math.max(0.1, Math.min(8, gestureBase * g.scale)), g.clientX ?? r.left + r.width / 2, g.clientY ?? r.top + r.height / 2);
+    };
+    vp.addEventListener('scroll', onScroll, { passive: true });
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    vp.addEventListener('gesturestart', onGestureStart);
+    vp.addEventListener('gesturechange', onGestureChange);
+    return () => {
+      vp.removeEventListener('scroll', onScroll);
+      vp.removeEventListener('wheel', onWheel);
+      vp.removeEventListener('gesturestart', onGestureStart);
+      vp.removeEventListener('gesturechange', onGestureChange);
+    };
+  }, []);
+
+  /* Space held (not while typing, not on a button, not in Preview, where Space turns the page): the hand, as in
+     InDesign. A repeat of the key is ignored. */
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
+  useEffect(() => {
+    if (previewMode) {
+      setSpaceHeld(false);
+      return;
+    }
+    const isSpace = (e: KeyboardEvent) => e.code === 'Space' || e.key === ' ';
+    const onCanvas = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      if (!el || el === document.body || el === document.documentElement) return true;
+      if (!viewportRef.current?.contains(el)) return false;
+      return !(el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(el.tagName));
+    };
+    const onDown = (e: KeyboardEvent) => {
+      if (!isSpace(e) || e.metaKey || e.ctrlKey || e.altKey || !onCanvas(e.target)) return;
+      e.preventDefault();
+      if (!e.repeat) setSpaceHeld(true);
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (isSpace(e)) setSpaceHeld(false);
+    };
+    const onBlur = () => setSpaceHeld(false);
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [previewMode]);
+
+  /* a gesture follows the pointer on the window until the button is let go; if the canvas closes first, its listeners
+     go with it */
+  const gestureCleanupsRef = useRef(new Set<() => void>());
+  useEffect(() => {
+    const cleanups = gestureCleanupsRef.current;
+    return () => {
+      for (const c of Array.from(cleanups)) c();
+    };
+  }, []);
+  const followPointer = useCallback((onMove: (me: MouseEvent) => void, onUp: (me: MouseEvent) => void) => {
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', up);
+      gestureCleanupsRef.current.delete(cleanup);
+    };
+    const up = (me: MouseEvent) => {
+      cleanup();
+      onUp(me);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', up);
+    gestureCleanupsRef.current.add(cleanup);
+  }, []);
+
+  const startPan = (e: React.MouseEvent) => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    e.preventDefault();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const l0 = vp.scrollLeft;
+    const t0 = vp.scrollTop;
+    setPanning(true);
+    followPointer(
+      (me) => {
+        vp.scrollLeft = l0 - (me.clientX - sx);
+        vp.scrollTop = t0 - (me.clientY - sy);
+      },
+      () => setPanning(false)
+    );
+  };
+
+  /* how far the canvas has scrolled since a gesture began (the browser scrolls it when a drag reaches its edge): a
+     dragged frame keeps up with the pointer */
+  const scrollDrift = () => {
+    const vp = viewportRef.current;
+    const l0 = vp ? vp.scrollLeft : 0;
+    const t0 = vp ? vp.scrollTop : 0;
+    return () => ({ x: vp ? vp.scrollLeft - l0 : 0, y: vp ? vp.scrollTop - t0 : 0 });
+  };
+
+  /* the pages as the rulers see them: each page's top-left trim on the stage, and its axes (a turned view) */
+  const rulerPages = useMemo((): RulerPage[] => {
+    const rad = (canvasViewRotation * Math.PI) / 180;
+    const c = Math.round(Math.cos(rad));
+    const sn = Math.round(Math.sin(rad));
+    const cx = stage.offX + rotW / 2;
+    const cy = stage.offY + rotH / 2;
+    const map = (u: number, v: number): [number, number] => {
+      const lx = u - boxW / 2;
+      const ly = v - boxH / 2;
+      return [cx + lx * c - ly * sn, cy + lx * sn + ly * c];
+    };
+    return spreadGeom.pages.map((p) => {
+      const u0 = bleedBoxPx + p.leftMm * pxPerMm;
+      const v0 = bleedBoxPx + p.topMm * pxPerMm;
+      const corners = [map(u0, v0), map(u0 + p.widthMm * pxPerMm, v0), map(u0, v0 + p.heightMm * pxPerMm), map(u0 + p.widthMm * pxPerMm, v0 + p.heightMm * pxPerMm)];
+      const xs = corners.map((k) => k[0]);
+      const ys = corners.map((k) => k[1]);
+      return {
+        id: p.pageId,
+        originX: corners[0][0],
+        originY: corners[0][1],
+        ux: [c, sn],
+        uy: [-sn, c],
+        x0: Math.min(...xs),
+        x1: Math.max(...xs),
+        y0: Math.min(...ys),
+        y1: Math.max(...ys),
+      };
+    });
+  }, [canvasViewRotation, stage.offX, stage.offY, rotW, rotH, boxW, boxH, spreadGeom, bleedBoxPx, pxPerMm]);
+
+  /* ---------- Smart Snap (engines/snap.ts) ---------- */
+  /** what a frame on `page` can snap to: this page's guides and frames, and the facing page's frames in spread view */
+  const snapContextFor = (page: BookPage, exclude: Iterable<string>): SnapContext | null => {
+    const me = spreadGeom.pages.find((p) => p.pageId === page.id);
+    if (!me) return null;
+    const other = spreadGeom.pages.find((p) => p.pageId !== page.id);
+    return buildSnapContext(project, me.pageIndex, {
+      exclude,
+      facing: other ? { pageIndex: other.pageIndex, offsetXMm: other.leftMm - me.leftMm, offsetYMm: other.topMm - me.topMm } : null,
+      smart: snapToObjects,
+      grid: snapToGrid,
+      pxPerMm,
+    });
+  };
+  const showGuidesOf = (pageId: string, guides: SmartGuide[], spacing: SpacingMark[]) =>
+    setGuideView(guides.length || spacing.length ? { pageId, guides, spacing } : null);
+
+  const isPanActive = panMode || activeTool === 'hand' || spaceHeld;
   const isDrawTool = canDesign && DRAW_TOOLS.has(activeTool);
   /* a locked frame stays put for a Designer; for a Content editor nothing moves anyway, so its words and photo can
      still be edited */
   const isFrozen = (el: BookElement) => el.locked && canDesign;
 
-  const handleViewportMouseDown = (e: React.MouseEvent) => {
-    if (activeTool === 'zoom' && !previewMode) {
+  const handleViewportMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const vp = e.currentTarget;
+    /* a press on the viewport's own scrollbars scrolls; nothing else */
+    if (e.target === vp && (e.nativeEvent.offsetX >= vp.clientWidth || e.nativeEvent.offsetY >= vp.clientHeight)) return;
+    if (activeTool === 'zoom' && !previewMode && e.button === 0) {
       e.preventDefault();
-      onZoomStep(e.altKey || e.shiftKey ? -0.15 : 0.15);
+      zoomAnchorRef.current = { clientX: e.clientX, clientY: e.clientY };
+      onZoomStep(e.altKey || e.shiftKey ? -1 : 1);
       return;
     }
     if (isPanActive || e.button === 1) {
-      e.preventDefault();
-      const startX = e.clientX - panOffset.x;
-      const startY = e.clientY - panOffset.y;
-      const onMove = (me: MouseEvent) => {
-        setPanOffset({ x: me.clientX - startX, y: me.clientY - startY });
-      };
-      const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-      };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      startPan(e);
       return;
     }
-    if (e.target === e.currentTarget) {
+    // a press on the pasteboard (not on a page) clears the selection
+    if (e.button === 0 && !(e.target as HTMLElement).closest('[data-book-page]')) {
       onSelectElements(activePageId, []);
       setEditingTextId(null);
       setCroppingImageId(null);
@@ -527,7 +854,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     if (previewMode) return;
     if (activeTool === 'zoom') {
       e.stopPropagation();
-      onZoomStep(e.altKey || e.shiftKey ? -0.15 : 0.15);
+      if (e.button !== 0) return;
+      zoomAnchorRef.current = { clientX: e.clientX, clientY: e.clientY };
+      onZoomStep(e.altKey || e.shiftKey ? -1 : 1);
       return;
     }
     if (isPanActive || e.button === 1) return;
@@ -535,50 +864,57 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     if (isDrawTool && e.button === 0) {
       e.stopPropagation();
       e.preventDefault();
+      const tool = activeTool;
       const rect = e.currentTarget.getBoundingClientRect();
-      const startXMm = Math.max(0, Math.min(dim.widthMm, (e.clientX - rect.left) / pxPerMm));
-      const startYMm = Math.max(0, Math.min(dim.heightMm, (e.clientY - rect.top) / pxPerMm));
-      let currentRect = { xMm: startXMm, yMm: startYMm, widthMm: 0, heightMm: 0 };
-      setDrawDraft({ pageId: page.id, tool: activeTool, ...currentRect });
+      const bleed = Math.max(0, Number(dim.bleedMm) || 0);
+      const clampX = (v: number) => Math.max(-bleed, Math.min(dim.widthMm + bleed, v));
+      const clampY = (v: number) => Math.max(-bleed, Math.min(dim.heightMm + bleed, v));
+      const ctx = snapContextFor(page, []);
+      /* the first corner snaps too (Cmd/Ctrl held: no snapping) */
+      const s0 = ctx ? snapPoint((e.clientX - rect.left) / pxPerMm, (e.clientY - rect.top) / pxPerMm, ctx, { bypass: e.metaKey || e.ctrlKey }) : null;
+      const startXMm = clampX(s0 ? s0.x : (e.clientX - rect.left) / pxPerMm);
+      const startYMm = clampY(s0 ? s0.y : (e.clientY - rect.top) / pxPerMm);
+      let currentRect = { xMm: r2(startXMm), yMm: r2(startYMm), widthMm: 0, heightMm: 0 };
+      setDrawDraft({ pageId: page.id, tool, ...currentRect });
+      const drift = scrollDrift();
 
-      const onMove = (me: MouseEvent) => {
-        const curX = Math.max(0, Math.min(dim.widthMm, (me.clientX - rect.left) / pxPerMm));
-        const curY = Math.max(0, Math.min(dim.heightMm, (me.clientY - rect.top) / pxPerMm));
-        const xMm = Number(Math.min(startXMm, curX).toFixed(1));
-        const yMm = Number(Math.min(startYMm, curY).toFixed(1));
-        const widthMm = Number(Math.abs(curX - startXMm).toFixed(1));
-        const heightMm = Number(
-          activeTool === 'line' ? Math.max(2, Math.abs(curY - startYMm)) : Math.abs(curY - startYMm)
-        );
-        currentRect = { xMm, yMm, widthMm, heightMm };
-        setDrawDraft({ pageId: page.id, tool: activeTool, ...currentRect });
-        setDragHud({ xMm, yMm, wMm: widthMm, hMm: heightMm });
-      };
-
-      const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-        setDrawDraft(null);
-        setDragHud(null);
-        const defaultW = activeTool === 'infographic' ? 140 : activeTool === 'line' ? 100 : 88;
-        const defaultH = activeTool === 'infographic' ? 92 : activeTool === 'line' ? 2 : 52;
-        const finalRect = {
-          xMm: currentRect.xMm,
-          yMm: currentRect.yMm,
-          widthMm: currentRect.widthMm >= 6 ? currentRect.widthMm : defaultW,
-          heightMm:
-            activeTool === 'line'
-              ? 2
-              : currentRect.heightMm >= 6
-                ? currentRect.heightMm
-                : defaultH,
-        };
-        onCreateDrawnElement(page.id, activeTool, finalRect);
-        onSelectTool('select');
-      };
-
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+      followPointer(
+        (me) => {
+          const d = drift();
+          const rawX = (me.clientX - rect.left + d.x) / pxPerMm;
+          const rawY = (me.clientY - rect.top + d.y) / pxPerMm;
+          const sp = ctx ? snapPoint(rawX, rawY, ctx, { bypass: me.metaKey || me.ctrlKey }) : null;
+          const curX = clampX(sp ? sp.x : rawX);
+          const curY = clampY(sp ? sp.y : rawY);
+          const round = (v: number, snapped: boolean) => (snapped ? r2(v) : r1(v));
+          const xMm = round(Math.min(startXMm, curX), !!sp?.snappedX || !!s0?.snappedX);
+          const yMm = round(Math.min(startYMm, curY), !!sp?.snappedY || !!s0?.snappedY);
+          const widthMm = r2(Math.abs(curX - startXMm));
+          const heightMm = tool === 'line' ? Math.max(2, r2(Math.abs(curY - startYMm))) : r2(Math.abs(curY - startYMm));
+          currentRect = { xMm, yMm, widthMm, heightMm };
+          setDrawDraft({ pageId: page.id, tool, ...currentRect });
+          setDragHud({ xMm, yMm, wMm: widthMm, hMm: heightMm });
+          if (ctx && sp && (sp.snappedX || sp.snappedY)) {
+            showGuidesOf(page.id, guidesForRect({ x: xMm, y: yMm, w: widthMm, h: heightMm }, curX, curY, ctx), []);
+          } else setGuideView(null);
+        },
+        () => {
+          setDrawDraft(null);
+          setDragHud(null);
+          setGuideView(null);
+          const defaultW = tool === 'infographic' ? 140 : tool === 'line' ? 100 : 88;
+          const defaultH = tool === 'infographic' ? 92 : tool === 'line' ? 2 : 52;
+          const finalRect = {
+            xMm: currentRect.xMm,
+            yMm: currentRect.yMm,
+            widthMm: currentRect.widthMm >= 6 ? currentRect.widthMm : defaultW,
+            heightMm: tool === 'line' ? 2 : currentRect.heightMm >= 6 ? currentRect.heightMm : defaultH,
+          };
+          onCreateDrawnElement(page.id, tool, finalRect);
+          onSelectTool('select');
+          onGestureEnd?.();
+        }
+      );
     }
   };
 
@@ -589,6 +925,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     el: BookElement
   ) => {
     if (previewMode || isFrozen(el) || editingTextId === el.id || isDrawTool || isPanActive || activeTool === 'zoom') return;
+    // only the main button moves a frame (the middle one pans, the other one is the browser's)
+    if (e.button !== 0) return;
     e.stopPropagation();
 
     // Direct Selection Tool (A): immediately enters text edit or image crop pan
@@ -612,28 +950,25 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       const startY = e.clientY;
       const origFx = el.image.focalX ?? 50;
       const origFy = el.image.focalY ?? 50;
-      const onMove = (me: MouseEvent) => {
-        const dxPct = ((me.clientX - startX) / Math.max(20, el.widthMm * pxPerMm)) * 100;
-        const dyPct = ((me.clientY - startY) / Math.max(20, el.heightMm * pxPerMm)) * 100;
-        onUpdateElement(
-          page.id,
-          el.id,
-          {
-            image: {
-              ...el.image!,
-              focalX: Math.max(0, Math.min(100, Math.round(origFx - dxPct))),
-              focalY: Math.max(0, Math.min(100, Math.round(origFy - dyPct))),
+      followPointer(
+        (me) => {
+          const dxPct = ((me.clientX - startX) / Math.max(20, el.widthMm * pxPerMm)) * 100;
+          const dyPct = ((me.clientY - startY) / Math.max(20, el.heightMm * pxPerMm)) * 100;
+          onUpdateElement(
+            page.id,
+            el.id,
+            {
+              image: {
+                ...el.image!,
+                focalX: Math.max(0, Math.min(100, Math.round(origFx - dxPct))),
+                focalY: Math.max(0, Math.min(100, Math.round(origFy - dyPct))),
+              },
             },
-          },
-          false
-        );
-      };
-      const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-      };
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
+            false
+          );
+        },
+        () => onGestureEnd?.()
+      );
       return;
     }
 
@@ -643,98 +978,65 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       onSelectElements(page.id, [el.id]);
       return;
     }
+    let selection = selectedElementIds;
     if (e.shiftKey) {
       const exists = selectedElementIds.includes(el.id);
-      onSelectElements(
-        page.id,
-        exists
-          ? selectedElementIds.filter((i) => i !== el.id)
-          : [...selectedElementIds, el.id]
-      );
+      selection = exists ? selectedElementIds.filter((i) => i !== el.id) : [...selectedElementIds, el.id];
+      onSelectElements(page.id, selection);
+      // a Shift-click that takes a frame out of the selection doesn't move anything
+      if (exists) return;
     } else if (!selectedElementIds.includes(el.id)) {
-      onSelectElements(page.id, [el.id]);
+      selection = [el.id];
+      onSelectElements(page.id, selection);
     }
 
+    /* what moves: the selection on this page (when the frame pressed is in it) and every frame grouped with any of
+       them; locked frames stay put. They move as one box, and that box snaps. */
+    const chosen = new Set(selection.includes(el.id) ? selection : [el.id]);
+    const groups = new Set(page.elements.filter((o) => chosen.has(o.id) && o.groupId).map((o) => o.groupId as string));
+    const movers = page.elements.filter((o) => (chosen.has(o.id) || (o.groupId && groups.has(o.groupId))) && !o.hidden && !isFrozen(o));
+    if (!movers.some((o) => o.id === el.id)) movers.push(el);
+    const starts = movers.map((o) => ({ id: o.id, x: o.xMm, y: o.yMm, master: !!o.masterElementId, overridden: o.overriddenFromMaster }));
+    const startBox = unionBox(movers.map((o) => rotatedBounds(o)))!;
+    const ctx = snapContextFor(page, new Set(movers.map((o) => o.id)));
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
-    const startX = el.xMm;
-    const startY = el.yMm;
-    const otherEls = page.elements.filter((o) => o.id !== el.id && !o.hidden);
+    const drift = scrollDrift();
+    let dragging = false;
 
-    const onMove = (me: MouseEvent) => {
-      let nx = startX + (me.clientX - startMouseX) / pxPerMm;
-      let ny = startY + (me.clientY - startMouseY) / pxPerMm;
-      const activeSnaps: SnapLine[] = [];
-
-      if (snapToGrid) {
-        const step = Math.max(1, dim.baselineGridMm || 4);
-        nx = Math.round(nx / step) * step;
-        ny = Math.round(ny / step) * step;
+    followPointer(
+      (me) => {
+        if (!dragging && Math.hypot(me.clientX - startMouseX, me.clientY - startMouseY) < DRAG_THRESHOLD_PX) return;
+        dragging = true;
+        const d = drift();
+        const rawDx = (me.clientX - startMouseX + d.x) / pxPerMm;
+        const rawDy = (me.clientY - startMouseY + d.y) / pxPerMm;
+        const snap = ctx
+          ? snapMove({ ...startBox, x: startBox.x + rawDx, y: startBox.y + rawDy }, ctx, { bypass: me.metaKey || me.ctrlKey })
+          : null;
+        // a snapped move is exact (to 0.01 mm, so edges line up); a free one moves in tenths of a mm
+        const dx = snap?.snappedX ? rawDx + snap.dx : r1(rawDx);
+        const dy = snap?.snappedY ? rawDy + snap.dy : r1(rawDy);
+        if (snap) showGuidesOf(page.id, snap.guides, snap.spacing);
+        const only = starts.length === 1 ? movers[0] : null;
+        setDragHud(
+          only
+            ? { xMm: r2(only.xMm + dx), yMm: r2(only.yMm + dy), wMm: only.widthMm, hMm: only.heightMm }
+            : { xMm: r2(startBox.x + dx), yMm: r2(startBox.y + dy), wMm: r2(startBox.w), hMm: r2(startBox.h) }
+        );
+        const patches = starts.map((st) => ({
+          id: st.id,
+          patch: { xMm: r2(st.x + dx), yMm: r2(st.y + dy), overriddenFromMaster: st.master ? true : st.overridden } as Partial<BookElement>,
+        }));
+        if (patches.length > 1 && onUpdateElements) onUpdateElements(page.id, patches, false);
+        else for (const p of patches) onUpdateElement(page.id, p.id, p.patch, false);
+      },
+      () => {
+        setGuideView(null);
+        setDragHud(null);
+        onGestureEnd?.();
       }
-
-      if (snapToObjects) {
-        const tol = 2.2;
-        const snapTargetsX = [
-          dim.margins.inner,
-          dim.margins.outer,
-          dim.widthMm / 2,
-          dim.widthMm - dim.margins.outer,
-          ...otherEls.flatMap((o) => [o.xMm, o.xMm + o.widthMm / 2, o.xMm + o.widthMm]),
-        ];
-        const snapTargetsY = [
-          dim.margins.top,
-          dim.heightMm / 2,
-          dim.heightMm - dim.margins.bottom,
-          ...otherEls.flatMap((o) => [o.yMm, o.yMm + o.heightMm / 2, o.yMm + o.heightMm]),
-        ];
-
-        for (const tx of snapTargetsX) {
-          if (Math.abs(nx - tx) < tol) {
-            nx = tx;
-            activeSnaps.push({ pageId: page.id, axis: 'x', posMm: tx });
-            break;
-          }
-          if (Math.abs(nx + el.widthMm / 2 - tx) < tol) {
-            nx = tx - el.widthMm / 2;
-            activeSnaps.push({ pageId: page.id, axis: 'x', posMm: tx });
-            break;
-          }
-        }
-        for (const ty of snapTargetsY) {
-          if (Math.abs(ny - ty) < tol) {
-            ny = ty;
-            activeSnaps.push({ pageId: page.id, axis: 'y', posMm: ty });
-            break;
-          }
-          if (Math.abs(ny + el.heightMm / 2 - ty) < tol) {
-            ny = ty - el.heightMm / 2;
-            activeSnaps.push({ pageId: page.id, axis: 'y', posMm: ty });
-            break;
-          }
-        }
-      }
-
-      const rx = Number(nx.toFixed(1));
-      const ry = Number(ny.toFixed(1));
-      setSnapLines(activeSnaps);
-      setDragHud({ xMm: rx, yMm: ry, wMm: el.widthMm, hMm: el.heightMm });
-      onUpdateElement(
-        page.id,
-        el.id,
-        { xMm: rx, yMm: ry, overriddenFromMaster: el.masterElementId ? true : el.overriddenFromMaster },
-        false
-      );
-    };
-
-    const onUp = () => {
-      setSnapLines([]);
-      setDragHud(null);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    );
   };
 
   const startResize = (
@@ -743,75 +1045,98 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     el: BookElement,
     handle: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
   ) => {
-    if (el.locked || !canDesign) return;
+    if (el.locked || !canDesign || isPanActive || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
     const { xMm, yMm, widthMm, heightMm } = el;
     const aspect = widthMm / Math.max(1, heightMm);
+    const edges = { left: handle.includes('w'), right: handle.includes('e'), top: handle.includes('n'), bottom: handle.includes('s') };
+    /* a turned frame is resized in its own direction: its edges don't snap */
+    const turned = (((Number(el.rotation) || 0) % 360) + 360) % 360 !== 0;
+    const ctx = turned ? null : snapContextFor(page, [el.id]);
+    const drift = scrollDrift();
 
-    const onMove = (me: MouseEvent) => {
-      const dx = (me.clientX - startMouseX) / pxPerMm;
-      const dy = (me.clientY - startMouseY) / pxPerMm;
-      let nx = xMm;
-      let ny = yMm;
-      let nw = widthMm;
-      let nh = heightMm;
+    followPointer(
+      (me) => {
+        const d = drift();
+        const dx = (me.clientX - startMouseX + d.x) / pxPerMm;
+        const dy = (me.clientY - startMouseY + d.y) / pxPerMm;
+        let nx = xMm;
+        let ny = yMm;
+        let nw = widthMm;
+        let nh = heightMm;
+        const keepAspect = me.shiftKey && handle.length === 2;
 
-      if (handle.includes('e')) nw = Math.max(8, widthMm + dx);
-      if (handle.includes('s')) nh = Math.max(6, heightMm + dy);
-      if (handle.includes('w')) {
-        nw = Math.max(8, widthMm - dx);
-        nx = xMm + (widthMm - nw);
+        if (edges.right) nw = Math.max(8, widthMm + dx);
+        if (edges.bottom) nh = Math.max(6, heightMm + dy);
+        if (edges.left) {
+          nw = Math.max(8, widthMm - dx);
+          nx = xMm + (widthMm - nw);
+        }
+        if (edges.top) {
+          nh = Math.max(6, heightMm - dy);
+          ny = yMm + (heightMm - nh);
+        }
+        let snappedX = false;
+        let snappedY = false;
+        let guides: SmartGuide[] = [];
+        if (ctx) {
+          // with Shift on a corner the height follows the width: only the side edge snaps
+          const s = snapResize({ x: nx, y: ny, w: nw, h: nh }, keepAspect ? { left: edges.left, right: edges.right } : edges, ctx, {
+            bypass: me.metaKey || me.ctrlKey,
+          });
+          if (s.box.w >= 8 && s.box.h >= 6) {
+            nx = s.box.x;
+            ny = s.box.y;
+            nw = s.box.w;
+            nh = s.box.h;
+            snappedX = s.snappedX;
+            snappedY = s.snappedY;
+            guides = s.guides;
+          }
+        }
+        if (keepAspect) {
+          nh = Math.max(6, nw / aspect);
+          if (edges.top) ny = yMm + heightMm - nh;
+          snappedY = false;
+        }
+        showGuidesOf(page.id, guides, []);
+
+        const patch = {
+          xMm: snappedX ? r2(nx) : r1(nx),
+          yMm: snappedY ? r2(ny) : r1(ny),
+          widthMm: snappedX ? r2(nw) : r1(nw),
+          heightMm: snappedY ? r2(nh) : r1(nh),
+          overriddenFromMaster: el.masterElementId ? true : el.overriddenFromMaster,
+        };
+        setDragHud({ xMm: patch.xMm, yMm: patch.yMm, wMm: patch.widthMm, hMm: patch.heightMm });
+        onUpdateElement(page.id, el.id, patch, false);
+      },
+      () => {
+        setDragHud(null);
+        setGuideView(null);
+        onGestureEnd?.();
       }
-      if (handle.includes('n')) {
-        nh = Math.max(6, heightMm - dy);
-        ny = yMm + (heightMm - nh);
-      }
-      if (me.shiftKey && handle.length === 2) {
-        nh = Math.max(6, nw / aspect);
-      }
-
-      const patch = {
-        xMm: Number(nx.toFixed(1)),
-        yMm: Number(ny.toFixed(1)),
-        widthMm: Number(nw.toFixed(1)),
-        heightMm: Number(nh.toFixed(1)),
-        overriddenFromMaster: el.masterElementId ? true : el.overriddenFromMaster,
-      };
-      setDragHud({ xMm: patch.xMm, yMm: patch.yMm, wMm: patch.widthMm, hMm: patch.heightMm });
-      onUpdateElement(page.id, el.id, patch, false);
-    };
-
-    const onUp = () => {
-      setDragHud(null);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    );
   };
 
   const startRotate = (e: React.MouseEvent, page: BookPage, el: BookElement) => {
-    if (el.locked || !canDesign) return;
+    if (el.locked || !canDesign || isPanActive || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     const rect = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const onMove = (me: MouseEvent) => {
-      const angle = (Math.atan2(me.clientY - cy, me.clientX - cx) * 180) / Math.PI + 90;
-      const snapped = me.shiftKey ? Math.round(angle / 15) * 15 : Math.round(angle);
-      onUpdateElement(page.id, el.id, { rotation: (snapped + 360) % 360 }, false);
-    };
-    const onUp = () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    followPointer(
+      (me) => {
+        const angle = (Math.atan2(me.clientY - cy, me.clientX - cx) * 180) / Math.PI + 90;
+        const snapped = me.shiftKey ? Math.round(angle / 15) * 15 : Math.round(angle);
+        onUpdateElement(page.id, el.id, { rotation: (snapped + 360) % 360 }, false);
+      },
+      () => onGestureEnd?.()
+    );
   };
 
   const spreadSummary = useMemo(() => {
@@ -827,174 +1152,54 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
 
   return (
     <main
-      ref={viewportRef}
-      onMouseDown={handleViewportMouseDown}
-      className={`flex-1 relative overflow-auto flex flex-col items-center justify-center bg-[#121214] ${
-        isPanActive
-          ? 'cursor-grab active:cursor-grabbing'
-          : activeTool === 'zoom'
-            ? 'cursor-zoom-in'
-            : isDrawTool
-              ? 'cursor-crosshair'
-              : ''
-      }`}
-      style={{
-        backgroundImage: previewMode
-          ? 'none'
-          : 'radial-gradient(rgba(255,255,255,0.035) 1px, transparent 0)',
-        backgroundSize: '20px 20px',
+      className="flex-1 relative overflow-hidden bg-[#121214]"
+      onContextMenu={(e) => {
+        if (panning) e.preventDefault();
       }}
     >
-      {/* Floating Canvas Utility Strip (Hidden in Presentation Preview) */}
-      {!previewMode ? (
-        <div className="absolute top-2.5 left-3 right-3 z-20 flex items-center justify-between pointer-events-none">
-          <div className="pointer-events-auto flex items-center gap-2 bg-[#18181B]/95 border border-white/[0.08] rounded px-2.5 py-1 text-[11px] text-[#A19E95]">
-            <span className="font-mono-tabular text-[#ECEAE4]">{spreadSummary}</span>
-            <span className="text-white/20">·</span>
-            <span>
-              Bleed {formatMeasurement(project.dimensions.bleedMm, project.unit)}
-            </span>
-            <span className="text-white/20">·</span>
-            <span>
-              Gutter {formatMeasurement(project.dimensions.gutterMm, project.unit)}
-            </span>
-          </div>
-
-          <div className="pointer-events-auto flex items-center gap-1 bg-[#18181B]/95 border border-white/[0.08] rounded p-0.5 text-[11px]">
-            <button
-              onClick={() => setPanMode((p) => !p)}
-              title="Pan Canvas Tool"
-              className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
-                panMode ? 'bg-[#C6A26B] text-[#121214] font-medium' : 'text-[#A19E95] hover:text-white'
-              }`}
-            >
-              <Hand className="w-3 h-3" />
-              <span>Pan</span>
-            </button>
-            <button
-              onClick={onToggleSnapGrid}
-              title="Snap to Baseline Grid"
-              className={`px-2 py-1 rounded cursor-pointer ${
-                snapToGrid ? 'bg-[#28282F] text-[#ECEAE4]' : 'text-[#8F8C84] hover:text-white'
-              }`}
-            >
-              Grid Snap
-            </button>
-            <button
-              onClick={onToggleSnapObjects}
-              title="Smart Alignment Guides & Object Snap"
-              className={`px-2 py-1 rounded cursor-pointer ${
-                snapToObjects ? 'bg-[#28282F] text-[#ECEAE4]' : 'text-[#8F8C84] hover:text-white'
-              }`}
-            >
-              Smart Snap
-            </button>
-            <button
-              onClick={() => onRotateCanvasView('cw')}
-              title={`Rotate Canvas View Only (Currently ${canvasViewRotation}°) — does not alter physical print geometry`}
-              className="px-2 py-1 rounded text-[#A19E95] hover:text-white flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCw className="w-3 h-3" />
-              <span className="font-mono-tabular">{canvasViewRotation}°</span>
-            </button>
-            {(panOffset.x !== 0 || panOffset.y !== 0) && (
-              <button
-                onClick={() => setPanOffset({ x: 0, y: 0 })}
-                className="px-1.5 py-1 text-[11px] text-[#C6A26B] hover:underline cursor-pointer"
-              >
-                Center
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="absolute top-4 right-5 z-30">
-          <button
-            onClick={onExitPreview}
-            className="px-3.5 py-1.5 bg-[#18181B]/90 hover:bg-[#232328] border border-white/[0.15] text-xs text-[#ECEAE4] rounded cursor-pointer"
-          >
-            Exit Preview
-          </button>
-        </div>
-      )}
-
-      {/* Drag Measurement HUD */}
-      {dragHud && !previewMode && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 bg-[#18181B] border border-[#C6A26B]/50 rounded px-3 py-1 font-mono-tabular text-[11px] text-[#ECEAE4] shadow-lg">
-          X {formatMeasurement(dragHud.xMm, project.unit)} · Y{' '}
-          {formatMeasurement(dragHud.yMm, project.unit)} · W{' '}
-          {formatMeasurement(dragHud.wMm, project.unit)} · H{' '}
-          {formatMeasurement(dragHud.hMm, project.unit)}
-        </div>
-      )}
-
-      {/* Active Crop Mode Banner */}
-      {croppingImageId && !previewMode && (
-        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 bg-[#1C1C20] border border-[#C6A26B]/60 rounded px-3 py-1.5 flex items-center gap-2 text-xs text-[#ECEAE4] shadow-lg">
-          <Crop className="w-3.5 h-3.5 text-[#C6A26B]" />
-          <span>Crop Mode: Drag inside frame to reposition photograph without moving the frame</span>
-          <button
-            onClick={() => setCroppingImageId(null)}
-            className="ml-2 px-2 py-0.5 bg-[#C6A26B] text-[#121214] rounded text-[11px] font-medium cursor-pointer"
-          >
-            Done
-          </button>
-        </div>
-      )}
-
-      {/* Spread Stage Container */}
+      {/* The scrolling viewport (inside the rulers): the stage is the spread plus its pasteboard */}
       <div
-        className="relative my-14 mx-12 transition-transform duration-150"
-        style={{
-          transform: `translate(${panOffset.x}px, ${panOffset.y}px) rotate(${canvasViewRotation}deg)`,
-        }}
+        ref={viewportRef}
+        data-book-viewport=""
+        onMouseDown={handleViewportMouseDown}
+        className={`absolute overflow-auto overscroll-contain ${
+          panning
+            ? 'cursor-grabbing'
+            : isPanActive
+              ? 'cursor-grab'
+              : activeTool === 'zoom'
+                ? 'cursor-zoom-in'
+                : isDrawTool
+                  ? 'cursor-crosshair'
+                  : ''
+        }`}
+        style={{ top: rulerPx, left: rulerPx, right: 0, bottom: 0 }}
       >
-        {/* Physical Horizontal & Vertical Rulers */}
-        {showRulers && !previewMode && (
-          <>
+        <div
+          className="relative"
+          style={{
+            width: `${stage.stageW}px`,
+            height: `${stage.stageH}px`,
+            backgroundImage: previewMode ? 'none' : 'radial-gradient(rgba(255,255,255,0.035) 1px, transparent 0)',
+            backgroundSize: '20px 20px',
+          }}
+        >
+          {/* the spread's box as drawn (turned with the view), centred on the stage */}
+          <div
+            className="absolute"
+            style={{ left: `${stage.offX}px`, top: `${stage.offY}px`, width: `${rotW}px`, height: `${rotH}px` }}
+          >
             <div
-              className="absolute -top-6 left-0 right-0 h-5 bg-[#18181B] border-b border-white/[0.1] flex items-end overflow-hidden select-none"
+              className="absolute"
+              style={{
+                left: `${(rotW - boxW) / 2}px`,
+                top: `${(rotH - boxH) / 2}px`,
+                width: `${boxW}px`,
+                height: `${boxH}px`,
+                padding: `${bleedBoxPx}px`,
+                transform: canvasViewRotation ? `rotate(${canvasViewRotation}deg)` : undefined,
+              }}
             >
-              {Array.from({ length: 40 }).map((_, idx) => {
-                const mmVal = idx * 20;
-                const leftPx = mmVal * pxPerMm;
-                return (
-                  <div
-                    key={idx}
-                    style={{ left: `${leftPx}px` }}
-                    className="absolute bottom-0 flex flex-col items-start"
-                  >
-                    <span className="font-mono-tabular text-[11px] text-[#8F8C84] pl-0.5">
-                      {Math.round(mmToUnit(mmVal, project.unit))}
-                    </span>
-                    <div className="w-px h-2 bg-white/25" />
-                  </div>
-                );
-              })}
-            </div>
-            <div
-              className="absolute top-0 bottom-0 -left-6 w-5 bg-[#18181B] border-r border-white/[0.1] overflow-hidden select-none"
-            >
-              {Array.from({ length: 30 }).map((_, idx) => {
-                const mmVal = idx * 20;
-                const topPx = mmVal * pxPerMm;
-                return (
-                  <div
-                    key={idx}
-                    style={{ top: `${topPx}px` }}
-                    className="absolute right-0 flex items-center"
-                  >
-                    <span className="font-mono-tabular text-[11px] text-[#8F8C84] pr-0.5 -rotate-90 origin-right">
-                      {Math.round(mmToUnit(mmVal, project.unit))}
-                    </span>
-                    <div className="h-px w-2 bg-white/25" />
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-
         {/* Facing Pages / Spread Flex Container */}
         <div ref={containerRef} className="relative flex items-center justify-center">
           {/* the book's shadow on the desk (its own layer, so it can follow the book when the cover opens) */}
@@ -1004,22 +1209,23 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             className="absolute inset-0 pointer-events-none shadow-[0_28px_70px_rgba(0,0,0,0.65)]"
             style={{ transformOrigin: '0 0' }}
           />
-          {visiblePages.map(({ page, pageNumber, side }) => {
+          {visiblePages.map(({ page, pageNumber }) => {
             const dim = getEffectivePageDimensions(page, project.dimensions);
             const pageW = dim.widthMm * pxPerMm;
             const pageH = dim.heightMm * pxPerMm;
             const bleedPx = dim.bleedMm * pxPerMm;
             const isActivePage = page.id === activePageId;
-            const leftMarginMm = side === 'right' ? dim.margins.inner : dim.margins.outer;
-            const rightMarginMm = side === 'right' ? dim.margins.outer : dim.margins.inner;
-            const contentW = Math.max(10, dim.widthMm - leftMarginMm - rightMarginMm);
-            const colW =
-              (contentW - dim.columnGapMm * Math.max(0, dim.columns - 1)) /
-              Math.max(1, dim.columns);
+            /* the margins as they fall on this page (a right-hand page has its inside margin on the left), as Smart
+               Snap, the design check and layout suggestions take them: layoutSuggest's pageGrid */
+            const grid = pageGrid(project, pageNumber - 1);
+            const leftMarginMm = grid.margins.left;
+            const rightMarginMm = grid.margins.right;
+            const colW = grid.columns.length ? grid.columns[0].rightMm - grid.columns[0].leftMm : 0;
 
             return (
               <div
                 key={page.id}
+                data-book-page={page.id}
                 onMouseDown={(e) => handlePageMouseDown(e, page, dim)}
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -1118,25 +1324,6 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     }}
                   />
                 )}
-
-                {/* Smart Alignment Snap Lines */}
-                {snapLines
-                  .filter((s) => s.pageId === page.id)
-                  .map((line, i) =>
-                    line.axis === 'x' ? (
-                      <div
-                        key={i}
-                        style={{ left: `${line.posMm * pxPerMm}px` }}
-                        className="absolute top-0 bottom-0 w-px bg-[#C6A26B] pointer-events-none z-40"
-                      />
-                    ) : (
-                      <div
-                        key={i}
-                        style={{ top: `${line.posMm * pxPerMm}px` }}
-                        className="absolute left-0 right-0 h-px bg-[#C6A26B] pointer-events-none z-40"
-                      />
-                    )
-                  )}
 
                 {/* Clipped Page Content Layer */}
                 <div className="absolute inset-0 overflow-hidden">
@@ -1240,7 +1427,15 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                                       false
                                     )
                                   }
-                                  onBlur={() => setEditingTextId(null)}
+                                  onKeyDown={(e) => {
+                                    // Esc ends the typing session (as clicking away does)
+                                    if (e.key === 'Escape') e.currentTarget.blur();
+                                  }}
+                                  onBlur={() => {
+                                    setEditingTextId(null);
+                                    // the typing session is one undo step
+                                    onGestureEnd?.();
+                                  }}
                                   style={{
                                     fontFamily: `"${el.textStyle.fontFamily}", serif`,
                                     fontSize: `${fontPx}px`,
@@ -1352,6 +1547,48 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             />
           )}
 
+          {/* Smart guides: only the stretch spanning the aligned things, and equal gaps marked (engines/snap.ts) */}
+          {guideView && !previewMode && (() => {
+            const g = spreadGeom.pages.find((p) => p.pageId === guideView.pageId);
+            if (!g) return null;
+            // on whole screen pixels (+0.5), so a 1 px guide is one crisp line, not two faint ones
+            const X = (mm: number) => Math.round((g.leftMm + mm) * pxPerMm) + 0.5;
+            const Y = (mm: number) => Math.round((g.topMm + mm) * pxPerMm) + 0.5;
+            const cap = 4;
+            return (
+              <svg
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none overflow-visible"
+                style={{ zIndex: 45 }}
+                width={spreadGeom.widthMm * pxPerMm}
+                height={spreadGeom.heightMm * pxPerMm}
+              >
+                {guideView.guides.map((l, i) =>
+                  l.axis === 'x' ? (
+                    <line key={`g${i}`} x1={X(l.pos)} x2={X(l.pos)} y1={Y(l.from)} y2={Y(l.to)} stroke="#F0369A" strokeWidth={1} />
+                  ) : (
+                    <line key={`g${i}`} y1={Y(l.pos)} y2={Y(l.pos)} x1={X(l.from)} x2={X(l.to)} stroke="#F0369A" strokeWidth={1} />
+                  )
+                )}
+                {guideView.spacing.map((m, i) =>
+                  m.axis === 'x' ? (
+                    <g key={`s${i}`} stroke="#2DD4BF" strokeWidth={1}>
+                      <line x1={X(m.from)} x2={X(m.to)} y1={Y(m.at)} y2={Y(m.at)} />
+                      <line x1={X(m.from)} x2={X(m.from)} y1={Y(m.at) - cap} y2={Y(m.at) + cap} />
+                      <line x1={X(m.to)} x2={X(m.to)} y1={Y(m.at) - cap} y2={Y(m.at) + cap} />
+                    </g>
+                  ) : (
+                    <g key={`s${i}`} stroke="#2DD4BF" strokeWidth={1}>
+                      <line y1={Y(m.from)} y2={Y(m.to)} x1={X(m.at)} x2={X(m.at)} />
+                      <line y1={Y(m.from)} y2={Y(m.from)} x1={X(m.at) - cap} x2={X(m.at) + cap} />
+                      <line y1={Y(m.to)} y2={Y(m.to)} x1={X(m.at) - cap} x2={X(m.at) + cap} />
+                    </g>
+                  )
+                )}
+              </svg>
+            );
+          })()}
+
           {/* Turning the pages: above the real pages only while a turn runs; pointer-events none */}
           {turn && (
             <PageTurn
@@ -1366,7 +1603,113 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             />
           )}
         </div>
+            </div>
+          </div>
+        </div>
       </div>
+
+      {/* Pinned over the canvas (they stay put while it scrolls): the rulers, the canvas strip, the HUD, the crop banner */}
+      {rulerPx > 0 && (
+        <CanvasRulers viewportRef={viewportRef} pages={rulerPages} activePageId={activePageId} pxPerMm={pxPerMm} unit={project.unit} />
+      )}
+
+      {/* Floating Canvas Utility Strip (Hidden in Presentation Preview) */}
+      {!previewMode ? (
+        <div
+          className="absolute z-20 flex items-center justify-between pointer-events-none"
+          style={{ top: rulerPx + 10, left: rulerPx + 12, right: 12 }}
+        >
+          <div className="pointer-events-auto flex items-center gap-2 bg-[#18181B]/95 border border-white/[0.08] rounded px-2.5 py-1 text-[11px] text-[#A19E95]">
+            <span className="font-mono-tabular text-[#ECEAE4]">{spreadSummary}</span>
+            <span className="text-white/20">·</span>
+            <span>
+              Bleed {formatMeasurement(project.dimensions.bleedMm, project.unit)}
+            </span>
+            <span className="text-white/20">·</span>
+            <span>
+              Gutter {formatMeasurement(project.dimensions.gutterMm, project.unit)}
+            </span>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1 bg-[#18181B]/95 border border-white/[0.08] rounded p-0.5 text-[11px]">
+            <button
+              onClick={() => setPanMode((p) => !p)}
+              title="Pan the canvas by dragging (or hold Space, or drag with the middle button)"
+              aria-pressed={panMode}
+              className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
+                panMode ? 'bg-[#C6A26B] text-[#121214] font-medium' : 'text-[#A19E95] hover:text-white'
+              }`}
+            >
+              <Hand className="w-3 h-3" />
+              <span>Pan</span>
+            </button>
+            <button
+              onClick={onToggleSnapGrid}
+              title="Snap to Grid: frames snap to the baseline grid, counted from the top margin"
+              aria-pressed={snapToGrid}
+              className={`px-2 py-1 rounded cursor-pointer ${
+                snapToGrid ? 'bg-[#28282F] text-[#ECEAE4]' : 'text-[#8F8C84] hover:text-white'
+              }`}
+            >
+              Snap to Grid
+            </button>
+            <button
+              onClick={onToggleSnapObjects}
+              title="Smart Guides: frames snap to margins, columns, the trim and bleed, the page centre and other frames (hold Cmd or Ctrl while dragging to place freely)"
+              aria-pressed={snapToObjects}
+              className={`px-2 py-1 rounded cursor-pointer ${
+                snapToObjects ? 'bg-[#28282F] text-[#ECEAE4]' : 'text-[#8F8C84] hover:text-white'
+              }`}
+            >
+              Smart Guides
+            </button>
+            <button
+              onClick={() => onRotateCanvasView('cw')}
+              title={`Rotate Canvas View Only (Currently ${canvasViewRotation}°) — does not alter physical print geometry`}
+              className="px-2 py-1 rounded text-[#A19E95] hover:text-white flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" />
+              <span className="font-mono-tabular">{canvasViewRotation}°</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="absolute top-4 right-5 z-30">
+          <button
+            onClick={onExitPreview}
+            className="px-3.5 py-1.5 bg-[#18181B]/90 hover:bg-[#232328] border border-white/[0.15] text-xs text-[#ECEAE4] rounded cursor-pointer"
+          >
+            Exit Preview
+          </button>
+        </div>
+      )}
+
+      {/* Drag Measurement HUD */}
+      {dragHud && !previewMode && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 bg-[#18181B] border border-[#C6A26B]/50 rounded px-3 py-1 font-mono-tabular text-[11px] text-[#ECEAE4] shadow-lg pointer-events-none">
+          X {formatMeasurement(dragHud.xMm, project.unit)} · Y{' '}
+          {formatMeasurement(dragHud.yMm, project.unit)} · W{' '}
+          {formatMeasurement(dragHud.wMm, project.unit)} · H{' '}
+          {formatMeasurement(dragHud.hMm, project.unit)}
+        </div>
+      )}
+
+      {/* Active Crop Mode Banner */}
+      {croppingImageId && !previewMode && (
+        <div
+          className="absolute left-1/2 -translate-x-1/2 z-30 bg-[#1C1C20] border border-[#C6A26B]/60 rounded px-3 py-1.5 flex items-center gap-2 text-xs text-[#ECEAE4] shadow-lg"
+          style={{ top: rulerPx + 48 }}
+        >
+          <Crop className="w-3.5 h-3.5 text-[#C6A26B]" />
+          <span>Crop Mode: Drag inside frame to reposition photograph without moving the frame</span>
+          <button
+            onClick={() => setCroppingImageId(null)}
+            className="ml-2 px-2 py-0.5 bg-[#C6A26B] text-[#121214] rounded text-[11px] font-medium cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      )}
     </main>
   );
 };

@@ -13,12 +13,13 @@ import {
   BookOpen,
   Check,
   Cloud,
+  Columns2,
   Download,
   Eye,
   Grid,
   LayoutGrid,
   Lock,
-  Maximize2,
+  RectangleVertical,
   Redo2,
   Ruler,
   Save,
@@ -32,6 +33,7 @@ import type { SignedInUser } from '../services/api';
 import type { AlignAction, BookElement, BookProject, InDesignTool } from '../types/bookstudio';
 import { formatNumericValue, unitToMm } from '../engines/dimensionEngine';
 import { GOOGLE_FONTS_CATALOG, loadGoogleFont } from '../engines/fontEngine';
+import { parseZoomPercent, ZOOM_SHORTCUTS, zoomPercentLabel } from '../engines/zoom';
 
 export interface InDesignControlBarProps {
   project: BookProject;
@@ -60,7 +62,19 @@ export interface InDesignControlBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onZoomChange: (zoom: number) => void;
+  /** Fit Spread in Window (Ctrl+Alt+0) */
   onFitToScreen: () => void;
+  /** Fit Page in Window (Ctrl+0) */
+  onFitPage: () => void;
+  /** Actual Size, 100% (Ctrl+1) */
+  onActualSize: () => void;
+  /** the next InDesign zoom step in (1) or out (-1) */
+  onZoomStep: (dir: 1 | -1) => void;
+  /** Snap to Grid (the baseline grid) and Smart Guides: the same switches as the canvas strip's */
+  snapToGrid: boolean;
+  snapToObjects: boolean;
+  onToggleSnapGrid: () => void;
+  onToggleSnapObjects: () => void;
   onViewModeChange: (mode: 'spread' | 'single') => void;
   onTogglePreview: () => void;
   onToggleGuides: () => void;
@@ -144,6 +158,13 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   onRedo,
   onZoomChange,
   onFitToScreen,
+  onFitPage,
+  onActualSize,
+  onZoomStep,
+  snapToGrid,
+  snapToObjects,
+  onToggleSnapGrid,
+  onToggleSnapObjects,
   onViewModeChange,
   onTogglePreview,
   onToggleGuides,
@@ -163,6 +184,9 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
 }) => {
   const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
+  /* the zoom box while it is being typed in (null: it shows the zoom) */
+  const [zoomDraft, setZoomDraft] = useState<string | null>(null);
+  const zoomCancelRef = useRef(false);
   const unit = project.unit;
 
   useEffect(() => {
@@ -183,7 +207,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   /* items marked design: true change the book's design: a Content editor is not offered them */
   const allMenus: Record<
     MenuKey,
-    { label: string; items: Array<{ label: string; shortcut?: string; divider?: boolean; disabled?: boolean; design?: boolean; action?: () => void }> }
+    { label: string; items: Array<{ label: string; shortcut?: string; divider?: boolean; disabled?: boolean; design?: boolean; checked?: boolean; action?: () => void }> }
   > = {
     file: {
       label: 'File',
@@ -260,9 +284,14 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
         { label: 'Facing Pages Spread View', action: () => onViewModeChange('spread') },
         { label: 'Single Page View', action: () => onViewModeChange('single') },
         { label: '', divider: true },
-        { label: 'Zoom In', shortcut: '+', action: () => onZoomChange(Math.min(2.2, Number((zoom + 0.15).toFixed(2)))) },
-        { label: 'Zoom Out', shortcut: '-', action: () => onZoomChange(Math.max(0.3, Number((zoom - 0.15).toFixed(2)))) },
-        { label: 'Fit Spread in Window', action: onFitToScreen },
+        { label: 'Zoom In', shortcut: ZOOM_SHORTCUTS.in, action: () => onZoomStep(1) },
+        { label: 'Zoom Out', shortcut: ZOOM_SHORTCUTS.out, action: () => onZoomStep(-1) },
+        { label: 'Fit Page in Window', shortcut: ZOOM_SHORTCUTS['fit-page'], action: onFitPage },
+        { label: 'Fit Spread in Window', shortcut: ZOOM_SHORTCUTS['fit-spread'], action: onFitToScreen },
+        { label: 'Actual Size (100%)', shortcut: ZOOM_SHORTCUTS.actual, action: onActualSize },
+        { label: '', divider: true },
+        { label: 'Smart Guides', checked: snapToObjects, design: true, action: onToggleSnapObjects },
+        { label: 'Snap to Grid', checked: snapToGrid, design: true, action: onToggleSnapGrid },
         { label: '', divider: true },
         { label: showGuides ? 'Hide Margins & Grid Guides' : 'Show Margins & Grid Guides', action: onToggleGuides },
         { label: showRulers ? 'Hide Physical Rulers' : 'Show Physical Rulers', action: onToggleRulers },
@@ -336,10 +365,21 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
                           <button
                             key={idx}
                             disabled={item.disabled}
+                            role={item.checked !== undefined ? 'menuitemcheckbox' : undefined}
+                            aria-checked={item.checked !== undefined ? item.checked : undefined}
                             onClick={() => item.action && runAndClose(item.action)}
                             className="w-full px-3 py-1.5 text-left text-[11px] text-[#ECEAE4] hover:bg-[#C6A26B] hover:text-[#121214] disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#ECEAE4] flex items-center justify-between gap-2 cursor-pointer"
                           >
-                            <span className="truncate">{item.label}</span>
+                            <span className="truncate">
+                              {item.checked !== undefined && (
+                                <Check
+                                  aria-hidden="true"
+                                  className={`inline-block w-3 h-3 mr-1.5 -mt-px ${item.checked ? '' : 'invisible'}`}
+                                />
+                              )}
+                              {item.label}
+                              {item.checked !== undefined && <span className="sr-only">{item.checked ? ' (on)' : ' (off)'}</span>}
+                            </span>
                             {item.shortcut && (
                               <span className="font-mono-tabular text-[11px] opacity-65 shrink-0">
                                 {item.shortcut}
@@ -700,28 +740,65 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
 
           <div className="flex items-center bg-[#121214] border border-white/[0.08] rounded px-1 py-0.5 gap-0.5">
             <button
-              onClick={() => onZoomChange(Math.max(0.3, Number((zoom - 0.1).toFixed(2))))}
-              title="Zoom Out"
+              onClick={() => onZoomStep(-1)}
+              title={`Zoom Out (${ZOOM_SHORTCUTS.out})`}
+              aria-label="Zoom out"
               className="h-5 w-5 flex items-center justify-center text-[#98958D] hover:text-white cursor-pointer"
             >
               <ZoomOut className="w-3 h-3" />
             </button>
-            <span className="font-mono-tabular text-[11px] text-[#D7D4CC] w-9 text-center">
-              {Math.round(zoom * 100)}%
-            </span>
+            {/* the zoom you can type: 10% to 800%, Enter to apply, Esc to leave it as it was */}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={zoomDraft ?? zoomPercentLabel(zoom)}
+              onFocus={(e) => {
+                zoomCancelRef.current = false;
+                setZoomDraft(zoomPercentLabel(zoom).replace('%', ''));
+                const box = e.currentTarget;
+                window.requestAnimationFrame(() => box.select());
+              }}
+              onChange={(e) => setZoomDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                else if (e.key === 'Escape') {
+                  zoomCancelRef.current = true;
+                  e.currentTarget.blur();
+                }
+              }}
+              onBlur={() => {
+                const typed = zoomCancelRef.current || zoomDraft === null ? null : parseZoomPercent(zoomDraft);
+                zoomCancelRef.current = false;
+                setZoomDraft(null);
+                if (typed !== null) onZoomChange(typed);
+              }}
+              title="Zoom: type a percentage (10% to 800%) and press Enter. 100% is real size."
+              aria-label="Zoom percentage"
+              className="font-mono-tabular text-[11px] text-[#D7D4CC] w-12 text-center bg-transparent rounded hover:bg-white/[0.05] focus:bg-[#232328] focus:outline-none focus:ring-1 focus:ring-[#C6A26B]/60"
+            />
             <button
-              onClick={() => onZoomChange(Math.min(2.2, Number((zoom + 0.1).toFixed(2))))}
-              title="Zoom In"
+              onClick={() => onZoomStep(1)}
+              title={`Zoom In (${ZOOM_SHORTCUTS.in})`}
+              aria-label="Zoom in"
               className="h-5 w-5 flex items-center justify-center text-[#98958D] hover:text-white cursor-pointer"
             >
               <ZoomIn className="w-3 h-3" />
             </button>
             <button
-              onClick={onFitToScreen}
-              title="Fit Spread to Window"
+              onClick={onFitPage}
+              title={`Fit Page in Window (${ZOOM_SHORTCUTS['fit-page']})`}
+              aria-label="Fit page in window"
               className="h-5 w-5 flex items-center justify-center text-[#98958D] hover:text-white cursor-pointer"
             >
-              <Maximize2 className="w-2.5 h-2.5" />
+              <RectangleVertical className="w-3 h-3" />
+            </button>
+            <button
+              onClick={onFitToScreen}
+              title={`Fit Spread in Window (${ZOOM_SHORTCUTS['fit-spread']})`}
+              aria-label="Fit spread in window"
+              className="h-5 w-5 flex items-center justify-center text-[#98958D] hover:text-white cursor-pointer"
+            >
+              <Columns2 className="w-3 h-3" />
             </button>
           </div>
 
