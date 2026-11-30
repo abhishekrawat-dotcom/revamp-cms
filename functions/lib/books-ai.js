@@ -3,7 +3,9 @@
    Express server; these are the same seven steps, with the same request and answer shapes the editor reads, behind
    EventSphere's sign-in (lib/api-books.js checks the caller before any of these runs). Phase 3 adds an eighth,
    edit-text: one text frame's words shortened, corrected, made clearer or changed as the person asks ("Edit with AI"
-   in the Properties panel), returned as a suggestion the person applies or discards.
+   in the Properties panel), returned as a suggestion the person applies or discards. Phase 6 adds suggest-layouts (a
+   Designer's): up to 3 other arrangements of the same frames on one page, positions and sizes only, which the editor
+   checks (engines/layoutSuggest.ts) and applies only on the Designer's yes.
 
      run(name, body, ctx) -> Promise<{ status, json }>   name: one of NAMES; ctx: { user, bookId, onUsage }
      NAMES, ROUTE (each step's lib/llm.js PROFILES entry), _test: { PROMPTS, SCHEMAS, CLEAN }
@@ -20,7 +22,8 @@ var ROUTE = {
   'generate-publication-template': 'books-publication',
   'generate-infographic': 'books-infographic',
   'auto-flow-data': 'books-auto-flow',
-  'edit-text': 'books-edit-text'
+  'edit-text': 'books-edit-text',
+  'suggest-layouts': 'books-suggest-layouts'
 };
 var NAMES = Object.keys(ROUTE);
 
@@ -86,7 +89,8 @@ var SCHEMAS = {
     additionalPages: A(O({ label: S, kicker: S, heading: S, body: S, quote: S, imagePlaceholderTitle: S, imagePlaceholderBrief: S,
       isInfographicPage: B, infographic: INFOGRAPHIC }, ['label', 'heading', 'body']))
   }, ['documentTitle', 'summary', 'textUpdates', 'imageUpdates', 'infographicUpdates', 'additionalPages']),
-  'edit-text': O({ text: S })
+  'edit-text': O({ text: S }),
+  'suggest-layouts': O({ suggestions: A(O({ title: S, rationale: S, frames: A(O({ id: S, xMm: N, yMm: N, widthMm: N, heightMm: N })) })) })
 };
 
 /* ---------- what each step is asked (request body -> { prompt, opts } or { error }) ---------- */
@@ -97,6 +101,39 @@ var MAX_FLOW_CHARS = 150000;
 var MAX_EDIT_CHARS = 20000, MAX_EDIT_ANSWER = 24000, MAX_EDIT_REQUEST = 1000;
 var EDIT_TASKS = ['shorten', 'grammar', 'clarify', 'custom'];
 function wordCount(t) { t = String(t || '').trim(); return t ? t.split(/\s+/).length : 0; }
+
+/* suggest-layouts: the page as the editor sends it (engines/layoutSuggest.ts pageForAi), read once for the prompt and
+   again for the answer: its size, bleed, margins as they fall on this page (left and right), columns, and its frames */
+var MAX_LAYOUT_FRAMES = 60, MAX_LAYOUT_MASTERS = 12, MAX_LAYOUT_NOTE = 500, MAX_LAYOUTS = 3;
+function finite(v) { return v !== null && v !== '' && isFinite(Number(v)); }
+function r2(v) { return Math.round(Number(v) * 100) / 100; }
+function layoutPage(b) {
+  var p = (b && b.page) || {};
+  if (!finite(p.widthMm) || !finite(p.heightMm) || Number(p.widthMm) < 20 || Number(p.heightMm) < 20) return null;
+  var W = num(p.widthMm, 20, 2000, 0), H = num(p.heightMm, 20, 2000, 0), m = p.margins || {};
+  var out = { widthMm: W, heightMm: H, bleedMm: num(p.bleedMm, 0, 50, 0),
+    margins: { top: num(m.top, 0, H / 2, 0), bottom: num(m.bottom, 0, H / 2, 0), left: num(m.left, 0, W / 2, 0), right: num(m.right, 0, W / 2, 0) },
+    bindingSide: p.bindingSide === 'left' ? 'left' : 'right', columns: Math.round(num(p.columns, 1, 24, 1)), gutterMm: num(p.gutterMm, 0, 100, 0),
+    columnEdges: arr(p.columnEdges, 24).map(function (c) { c = c || {}; return { leftMm: r2(num(c.leftMm, 0, W, 0)), rightMm: r2(num(c.rightMm, 0, W, 0)) }; }),
+    frames: [], tooMany: false };
+  var seen = {}, all = Array.isArray(p.frames) ? p.frames : [];
+  if (all.length > MAX_LAYOUT_FRAMES) out.tooMany = true;
+  all.slice(0, MAX_LAYOUT_FRAMES).forEach(function (f) {
+    f = f || {};
+    var id = str(f.id, 120);
+    if (!id || seen[id] || !finite(f.xMm) || !finite(f.yMm) || !finite(f.widthMm) || !finite(f.heightMm)) return;
+    seen[id] = 1;
+    var fr = { id: id, type: str(f.type, 20), name: str(f.name, 60), xMm: r2(f.xMm), yMm: r2(f.yMm), widthMm: r2(f.widthMm), heightMm: r2(f.heightMm) };
+    if (f.role) fr.role = str(f.role, 30);
+    if (finite(f.words)) fr.words = Math.round(num(f.words, 0, 1e6, 0));
+    if (finite(f.needsAreaMm2)) fr.needsAreaMm2 = Math.round(num(f.needsAreaMm2, 0, 4e6, 0));
+    if (finite(f.imageAspect)) fr.imageAspect = Math.round(num(f.imageAspect, 0.05, 20, 1) * 1000) / 1000;
+    if (f.fullBleed === true) fr.fullBleed = true;
+    if (f.locked === true) fr.locked = true;
+    out.frames.push(fr);
+  });
+  return out;
+}
 
 var PROMPTS = {
   'analyze-template': function (b) {
@@ -235,6 +272,42 @@ var PROMPTS = {
       '- Answer with the edited text alone in "text".\n\n' +
       'Task: ' + line + '\n\n' +
       'Text:\n"""\n' + text + '\n"""' };
+  },
+  'suggest-layouts': function (b) {
+    var pg = layoutPage(b);
+    if (!pg) return { status: 400, error: 'The page\'s size could not be read. Reload the book and try again.' };
+    if (pg.tooMany) return { status: 413, error: 'This page has more than ' + MAX_LAYOUT_FRAMES + ' frames, more than ETB2B AI arranges at once. Group or remove some frames first.' };
+    if (!pg.frames.length) return { status: 400, error: 'There are no frames on this page for ETB2B AI to arrange. Add frames first.' };
+    if (pg.frames.every(function (f) { return f.locked; })) return { status: 400, error: 'Every frame on this page is locked, so there is nothing ETB2B AI can move. Unlock the frames you want moved, then ask again.' };
+    var masters = arr(b.masters, MAX_LAYOUT_MASTERS).map(function (mp) {
+      mp = mp || {};
+      return { name: str(mp.name, 80), frames: arr(mp.frames, 30).map(function (f) { f = f || {};
+        return { type: str(f.type, 20), role: str(f.role, 30), xMm: r2(num(f.xMm, -100, 3000, 0)), yMm: r2(num(f.yMm, -100, 3000, 0)), widthMm: r2(num(f.widthMm, 0, 3000, 0)), heightMm: r2(num(f.heightMm, 0, 3000, 0)) }; }) };
+    });
+    var note = str(b.designNotes, MAX_LAYOUT_NOTE).trim();
+    var page = { widthMm: pg.widthMm, heightMm: pg.heightMm, bleedMm: pg.bleedMm, bindingSide: pg.bindingSide, margins: pg.margins,
+      contentBox: { xMm: pg.margins.left, yMm: pg.margins.top, widthMm: r2(pg.widthMm - pg.margins.left - pg.margins.right), heightMm: r2(pg.heightMm - pg.margins.top - pg.margins.bottom) },
+      columns: pg.columns, gutterMm: pg.gutterMm, columnEdges: pg.columnEdges, frames: pg.frames };
+    return { prompt: 'You are an editorial art director laying out one page of a printed coffee table book.\n' +
+      'Suggest up to ' + MAX_LAYOUTS + ' different arrangements of the SAME frames on this page. You only move and resize frames.\n\nRULES:\n' +
+      '- Change only each frame\'s position and size: xMm, yMm, widthMm and heightMm, in millimetres from the top-left corner of the trimmed page. ' +
+      'Never add, remove, rename or restyle a frame, and never change, shorten or rewrite any text, photo or chart: the content stays exactly as it is.\n' +
+      '- Use only frame ids from the page below. A frame you would not move may be left out; it stays where it is.\n' +
+      '- A frame marked "locked": true must not move or change size. Leave it out.\n' +
+      '- Keep every frame inside the margins (contentBox). The only exception is a full-bleed image: an image may run off the page, and then it goes past the trim ' +
+      'to the bleed line (' + pg.bleedMm + ' mm beyond the page edge) on each edge it crosses.\n' +
+      '- Put frames on the column grid: a frame\'s left edge on a column\'s leftMm and its right edge on a column\'s rightMm (columnEdges). ' +
+      'An edge that runs into the bleed is the only exception.\n' +
+      '- No two frames may overlap, except text or a small image placed on a full-bleed image on purpose.\n' +
+      '- A text frame must stay big enough for its words: give it at least its needsAreaMm2 (width × height), and a little more when you make it narrower. ' +
+      'A frame with no needsAreaMm2 keeps about its present size.\n' +
+      '- Keep page furniture (running heads, folios, page numbers) where it is unless the new arrangement needs it moved.\n' +
+      '- Keep a photo frame close to its imageAspect (width ÷ height) where you can, so less of the photo is cropped.\n' +
+      '- Make the arrangements clearly different from each other and from the page as it is now (for example photo-led, text-led, balanced). ' +
+      'Give each a short title (2 to 5 words) and a one-line rationale in plain words that says why it works for this page.\n' +
+      (note ? '- The Designer asks: "' + note.replace(/"/g, '\'') + '". Follow it as far as it keeps to the rules above.\n' : '') +
+      '\nThe page (binding on the ' + pg.bindingSide + '):\n' + json(page, 30000) + '\n\n' +
+      'The book\'s master pages, its own layouts, for reference:\n' + json(masters, 20000) };
   }
 };
 
@@ -370,6 +443,32 @@ var CLEAN = {
     if (t.length > MAX_EDIT_ANSWER) t = t.slice(0, MAX_EDIT_ANSWER).replace(/\s+\S*$/, '');
     if (!t) return { error: 'ETB2B AI gave back no text. Please try again.', code: 'ai-empty', retryable: true };
     return { text: t };
+  },
+  /* only frames the request sent (and not a locked one), each once, with four real numbers kept on the page and its
+     bleed; a frame left where it was is left out; a layout that moves nothing is no layout; at most 3 */
+  'suggest-layouts': function (r, b) {
+    var pg = layoutPage(b) || { widthMm: 0, heightMm: 0, bleedMm: 0, frames: [] };
+    var sent = {}, W = pg.widthMm, H = pg.heightMm, bl = pg.bleedMm, out = [];
+    pg.frames.forEach(function (f) { sent[f.id] = f; });
+    arr(r && r.suggestions, 10).forEach(function (s) {
+      if (out.length >= MAX_LAYOUTS) return;
+      s = s || {};
+      var seen = {}, frames = [];
+      arr(s.frames, 200).forEach(function (f) {
+        f = f || {};
+        var id = str(f.id, 120), was = Object.prototype.hasOwnProperty.call(sent, id) ? sent[id] : null;
+        if (!was || was.locked || seen[id] || !finite(f.xMm) || !finite(f.yMm) || !finite(f.widthMm) || !finite(f.heightMm)) return;
+        seen[id] = 1;
+        var x = r2(num(f.xMm, -bl, W + bl - 1, 0)), y = r2(num(f.yMm, -bl, H + bl - 1, 0));
+        var w = r2(num(f.widthMm, 1, W + bl - x, 1)), h = r2(num(f.heightMm, 1, H + bl - y, 1));
+        if (Math.abs(x - was.xMm) < 0.05 && Math.abs(y - was.yMm) < 0.05 && Math.abs(w - was.widthMm) < 0.05 && Math.abs(h - was.heightMm) < 0.05) return;
+        frames.push({ id: id, xMm: x, yMm: y, widthMm: w, heightMm: h });
+      });
+      if (!frames.length) return;
+      out.push({ title: str(s.title, 80).trim() || 'Layout ' + (out.length + 1), rationale: str(s.rationale, 300).trim(), frames: frames });
+    });
+    if (!out.length) return { error: 'ETB2B AI gave back no layout that moves a frame on this page. Please try again, or say what you would like in the note.', code: 'ai-empty', retryable: true };
+    return { suggestions: out };
   }
 };
 
@@ -404,4 +503,5 @@ function run(name, body, ctx) {
 }
 
 module.exports = { run: run, NAMES: NAMES, ROUTE: ROUTE, NO_DATA_NOTE: NO_DATA_NOTE,
-  _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER } };
+  _test: { PROMPTS: PROMPTS, SCHEMAS: SCHEMAS, CLEAN: CLEAN, INFOGRAPHIC_VARIANTS: INFOGRAPHIC_VARIANTS, MAX_EDIT_CHARS: MAX_EDIT_CHARS, MAX_EDIT_ANSWER: MAX_EDIT_ANSWER,
+    MAX_LAYOUT_FRAMES: MAX_LAYOUT_FRAMES } };

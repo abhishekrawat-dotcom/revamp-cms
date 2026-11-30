@@ -164,7 +164,7 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
     CM = C5('ContentManagerModal.tsx'), LEFT5 = C5('LeftSidebar.tsx'), NAV5 = C5('BottomPageNavigator.tsx'), BAR5 = C5('InDesignControlBar.tsx'), PRE = read(path.join(APP, 'src', 'engines', 'preflightEngine.ts'));
   check('5.1 word counts: the top bar\'s word count and two menu items open them beside the canvas (not a modal, so the book stays editable), hidden in preview',
     /onClick=\{\(\) => onOpenModal\('editorial'\)\}/.test(BAR5) && (BAR5.match(/action: \(\) => onOpenModal\('editorial'\)/g) || []).length === 2 &&
-    /if \(m === 'editorial'\) \{\n\s*setShowEditorial\(\(o\) => !o\);/.test(APPX) && /\{!previewMode && showEditorial && \(\n\s*<EditorialDashboard/.test(APPX));
+    /if \(m === 'editorial'\) \{\n\s*setShowDesignCheck\(false\);\n\s*setShowEditorial\(\(o\) => !o\);/.test(APPX) && /\{!previewMode && showEditorial && \(\n\s*<EditorialDashboard/.test(APPX));
   check('5.2 …per page, spread and chapter, with the text that doesn\'t fit (measured with the real font, again when fonts load), empty frames and the manuscript on no page, each with "Go to"; the same panel is the Content manager\'s tab',
     /editorialCounts\(project, measureTextOverflow, placeholders\)/.test(ED) && /useFontsVersion\(\)/.test(ED) && /editorialCounts\(activeProject, measureTextOverflow\)/.test(APPX) &&
     /Text that doesn't fit/.test(ED) && /Empty text frames/.test(ED) && /Manuscript not on any page/.test(ED) && /'pages' \| 'spreads' \| 'chapters'/.test(ED) && />\s*Go to\s*</.test(ED) &&

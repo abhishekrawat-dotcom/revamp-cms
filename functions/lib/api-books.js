@@ -1351,6 +1351,7 @@ var CONTENT_ROUTES = {
 };
 /* "Only a Designer can …": what each Designer-only route does, in words */
 var DESIGNER_ACTIONS = {
+  'POST /api/books/ai/suggest-layouts': 'have AI suggest page layouts',
   'DELETE /api/books/book': 'delete a book',
   'POST /api/books/status': 'change a book\'s status',
   'PUT /api/books/template': 'save a template',

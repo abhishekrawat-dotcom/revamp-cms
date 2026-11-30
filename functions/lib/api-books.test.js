@@ -351,7 +351,8 @@ function partsOf(id) { return Object.keys(DOCS).filter(function (k) { return k.i
 
   /* ---------- 10 the AI steps ---------- */
   var P = AI._test.PROMPTS, C = AI._test.CLEAN;
-  check('10.1 eight steps (Phase 3 added edit-text), each with its own model profile', AI.NAMES.length === 8 && AI.NAMES.indexOf('edit-text') !== -1 && AI.NAMES.every(function (n) { return /^books-/.test(AI.ROUTE[n]); }));
+  check('10.1 the steps (Phase 3 added edit-text, Phase 6 suggest-layouts), each with its own model profile', AI.NAMES.length >= 9 && AI.NAMES.indexOf('edit-text') !== -1 &&
+    AI.NAMES.indexOf('suggest-layouts') !== -1 && AI.NAMES.every(function (n) { return /^books-/.test(AI.ROUTE[n]); }));
   var LLM_SRC = fs.readFileSync(path.join(__dirname, 'llm.js'), 'utf8'), HTTP_SRC = fs.readFileSync(path.join(__dirname, 'http.js'), 'utf8');
   check('10.2 …in lib/llm.js (Claude, Gemini as fallback; no "gemini-4-hydrogen") and rate-limited per person', AI.NAMES.every(function (n) {
     return LLM_SRC.indexOf("'" + AI.ROUTE[n] + "': { model:") !== -1 && HTTP_SRC.indexOf("'POST /api/books/ai/" + n + "': { max:") !== -1; }) && !/['"]gemini-4-hydrogen/.test(LLM_SRC + fs.readFileSync(path.join(__dirname, 'books-ai.js'), 'utf8')));
@@ -430,7 +431,9 @@ function partsOf(id) { return Object.keys(DOCS).filter(function (k) { return k.i
     Object.keys(T.CONTENT_ROUTES).concat(Object.keys(T.DESIGNER_ACTIONS)).every(function (k) { return everyRoute.indexOf(k) !== -1; }), everyRoute.filter(function (k) { return !!T.CONTENT_ROUTES[k] === !!T.DESIGNER_ACTIONS[k]; }));
   check('12.4 the Designer\'s routes are the owner\'s list', JSON.stringify(Object.keys(T.DESIGNER_ACTIONS).sort()) === JSON.stringify(['DELETE /api/books/book', 'POST /api/books/status', 'PUT /api/books/template',
     'DELETE /api/books/template', 'POST /api/books/idml', 'POST /api/books/ai/analyze-template', 'POST /api/books/ai/typography-pairing', 'POST /api/books/ai/recommend-templates',
-    'POST /api/books/ai/generate-publication-template'].sort()), Object.keys(T.DESIGNER_ACTIONS));
+    'POST /api/books/ai/generate-publication-template',
+    /* Phase 6 */
+    'POST /api/books/ai/suggest-layouts'].sort()), Object.keys(T.DESIGNER_ACTIONS));
   var rb = richBook('qa_roles');
   var mk = await call('PUT', '/api/books/book', { book: rb, baseRev: null }, { token: DESIGNER });
   check('12.5 a Designer who is no admin starts a book', mk.status === 200 && mk.json.rev === 1 && DOCS['books/qa_roles'].createdBy === DESIGNER + '@timesinternet.in', mk.json);
@@ -904,6 +907,82 @@ function partsOf(id) { return Object.keys(DOCS).filter(function (k) { return k.i
   var bigTpl = await call('PUT', '/api/books/template', { template: { id: 'ct_big', templateKind: 'book', title: 'Big', payload: { book: { s: new Array(901 * 1024).join('a') } } } }, { token: DESIGNER });
   check('19.14 a template over 900 KB is refused (the editor says so before sending)', (bigTpl.status === 413) && !DOCS['bookTemplates/ct_big'] && T.MAX_TEMPLATE_BYTES === 900 * 1024, bigTpl.status);
   await call('DELETE', '/api/books/template?id=ct_who', null, { token: DESIGNER });
+
+  /* ---------- 20 Phase 6: layout suggestions for one page (suggest-layouts), a Designer's ---------- */
+  var SL = P['suggest-layouts'], SLC = C['suggest-layouts'];
+  function lpage(frames) {
+    return { widthMm: 240, heightMm: 300, bleedMm: 3, bindingSide: 'left', margins: { top: 20, bottom: 24, left: 22, right: 18 }, columns: 2, gutterMm: 6,
+      columnEdges: [{ leftMm: 22, rightMm: 119 }, { leftMm: 125, rightMm: 222 }], frames: frames || [
+        { id: 'f_head', type: 'text', role: 'heading', name: 'Heading', xMm: 22, yMm: 20, widthMm: 200, heightMm: 20, words: 4, needsAreaMm2: 1800 },
+        { id: 'f_body', type: 'text', role: 'body', name: 'Body', xMm: 22, yMm: 50, widthMm: 97, heightMm: 200, words: 300, needsAreaMm2: 15000 },
+        { id: 'f_photo', type: 'image', name: 'Photo', xMm: 125, yMm: 50, widthMm: 97, heightMm: 120, imageAspect: 1.5 },
+        { id: 'f_logo', type: 'logo', name: 'Logo', xMm: 200, yMm: 270, widthMm: 20, heightMm: 10, locked: true }] };
+  }
+  var lreq = { page: lpage(), masters: [{ name: 'A — Text page', frames: [{ type: 'text', role: 'body', xMm: 22, yMm: 40, widthMm: 200, heightMm: 230 }] }],
+    designNotes: 'more space for the "photo"' };
+  var slp = SL(lreq);
+  check('20.1 the prompt: up to 3 arrangements of the same frames, positions and sizes only, the content never changed; margins, bleed, the column grid, no overlaps, words that fit, locked frames stay; a title and a rationale',
+    /up to 3 different arrangements of the SAME frames/.test(slp.prompt) && /never change, shorten or rewrite any text, photo or chart/.test(slp.prompt) &&
+    /inside the margins/.test(slp.prompt) && /to the bleed line \(3 mm beyond the page edge\)/.test(slp.prompt) && /column grid/.test(slp.prompt) &&
+    /No two frames may overlap/.test(slp.prompt) && /at least its needsAreaMm2/.test(slp.prompt) && /"locked": true must not move/.test(slp.prompt) &&
+    /short title/.test(slp.prompt) && /one-line rationale/.test(slp.prompt) && !/\bET\b/.test(slp.prompt), slp.prompt);
+  check('20.2 …it carries the page (frames, margins, columns, bleed, binding side), the master pages and the Designer\'s note (its quotes made safe)',
+    slp.prompt.indexOf('"id":"f_body"') !== -1 && /"columnEdges":\[\{"leftMm":22,"rightMm":119\}/.test(slp.prompt) && /"bleedMm":3/.test(slp.prompt) &&
+    /binding on the left/.test(slp.prompt) && /"contentBox":\{"xMm":22,"yMm":20,"widthMm":200,"heightMm":256\}/.test(slp.prompt) &&
+    /A — Text page/.test(slp.prompt) && /The Designer asks: "more space for the 'photo'"/.test(slp.prompt) && !/Designer asks/.test(SL({ page: lpage() }).prompt), slp.prompt);
+  var slRefused = [SL({}), SL({ page: { widthMm: 'wide', heightMm: 300, frames: [] } }), SL({ page: lpage([]) }),
+    SL({ page: lpage([{ id: 'a', type: 'text', xMm: 1, yMm: 1, widthMm: 10, heightMm: 10, locked: true }]) }),
+    SL({ page: lpage(Array.from({ length: AI._test.MAX_LAYOUT_FRAMES + 1 }, function (_, i) { return { id: 'f' + i, type: 'shape', xMm: 1, yMm: 1, widthMm: 2, heightMm: 2 }; })) })];
+  check('20.3 refused before any call: no page size (400), no frames (400), every frame locked (400), more frames than it arranges at once (413), each with a sentence',
+    slRefused.slice(0, 4).every(function (r) { return r.status === 400 && r.error; }) && slRefused[4].status === 413 && /could not be read/.test(slRefused[0].error) &&
+    /no frames on this page/.test(slRefused[2].error) && /Every frame on this page is locked/.test(slRefused[3].error) && /Group or remove some frames/.test(slRefused[4].error), slRefused);
+  function mv(id, x, y, w, h) { return { id: id, xMm: x, yMm: y, widthMm: w, heightMm: h }; }
+  var slClean = SLC({ suggestions: [
+    { title: ' Photo-led ', rationale: 'The photo leads.', frames: [mv('f_photo', 22, 50, 200, 130), mv('invented', 1, 1, 9, 9), mv('f_logo', 22, 270, 20, 10),
+      mv('f_photo', 0, 0, 5, 5), mv('f_body', 22, 'far', 97, 80), mv('f_head', -50, 10, 900, 20)] },
+    { title: 'Same as now', rationale: 'Nothing moves.', frames: [mv('f_head', 22, 20, 200, 20), mv('f_logo', 1, 1, 1, 1)] },
+    { rationale: 'Text first.', frames: [mv('f_body', 22, 50, 200, 120)] },
+    { title: 'Three', rationale: 'r', frames: [mv('f_body', 125, 50, 97, 200)] },
+    { title: 'Four', rationale: 'r', frames: [mv('f_photo', 125, 60, 97, 120)] }] }, lreq);
+  var sc0 = slClean.suggestions && slClean.suggestions[0];
+  check('20.4 the answer is cleaned: only frames that were sent, each once, never a locked one; four real numbers or the frame is left out; numbers kept to the page and its bleed',
+    !!sc0 && sc0.title === 'Photo-led' && sc0.rationale === 'The photo leads.' && sc0.frames.length === 2 && sc0.frames[0].id === 'f_photo' && sc0.frames[0].widthMm === 200 &&
+    sc0.frames[1].id === 'f_head' && sc0.frames[1].xMm === -3 && sc0.frames[1].widthMm === 246 && sc0.frames[1].yMm === 10, slClean);
+  check('20.5 …a layout that moves nothing is dropped, a missing title is filled in, and there are at most 3',
+    slClean.suggestions.length === 3 && slClean.suggestions[1].title === 'Layout 2' && slClean.suggestions[1].rationale === 'Text first.' && slClean.suggestions[2].title === 'Three' &&
+    slClean.suggestions.every(function (s) { return s.title !== 'Same as now'; }) && Object.keys(sc0).join() === 'title,rationale,frames' && Object.keys(sc0.frames[0]).join() === 'id,xMm,yMm,widthMm,heightMm', slClean);
+  check('20.6 …an answer with no usable layout is "ai-empty" with a sentence', SLC({ suggestions: [{ frames: [mv('invented', 1, 1, 9, 9)] }] }, lreq).code === 'ai-empty' &&
+    SLC(null, lreq).code === 'ai-empty' && SLC({ suggestions: 'x' }, lreq).code === 'ai-empty' && /no layout that moves a frame/.test(SLC({}, lreq).error));
+  AI_ASKS = [];
+  AI_ANSWER = { parsed: { suggestions: [{ title: 'Photo-led', rationale: 'The photo leads.', frames: [mv('f_photo', 22, 50, 200, 130), mv('made-up', 1, 1, 1, 1)] }] }, provider: 'claude' };
+  var slD = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: DESIGNER, headers: { 'x-book-id': 'qa_roles' } });
+  var slA = await call('POST', '/api/books/ai/suggest-layouts', lreq);
+  check('20.7 a Designer (and an admin) gets the cleaned layouts, on the step\'s own model profile and schema', slD.status === 200 && slA.status === 200 &&
+    slD.json.suggestions.length === 1 && slD.json.suggestions[0].frames.length === 1 && slD.json.suggestions[0].frames[0].id === 'f_photo' && AI_ASKS.length === 2 &&
+    AI_ASKS[0].opts.route === 'books-suggest-layouts' && AI_ASKS[0].schema.properties.suggestions.type === 'ARRAY' &&
+    AI_ASKS[0].schema.properties.suggestions.items.properties.frames.items.properties.xMm.type === 'NUMBER', [slD.json, AI_ASKS[0] && AI_ASKS[0].opts]);
+  var slC = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: CONTENT });
+  var slNo = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: NOBOOKS });
+  check('20.8 a Content editor is refused (403 designer-only, "Only a Designer can have AI suggest page layouts."), and so is anyone without Books; neither asks the AI',
+    slC.status === 403 && slC.json.code === 'designer-only' && slC.json.error === 'Only a Designer can have AI suggest page layouts.' && slNo.status === 403 && slNo.json.code === 'no-books' && AI_ASKS.length === 2, [slC.json, slNo.json]);
+  AI_ANSWER = { error: 'ETB2B AI is busy. Please try again in a minute.', code: 'ai-quota', status: 429, retryable: true };
+  var slBusy = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: DESIGNER });
+  AI_ANSWER = { error: 'ETB2B AI took too long to answer. Please try again.', code: 'ai-timeout', status: 504, retryable: true, timeoutMs: 90000 };
+  var slSlow = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: DESIGNER });
+  AI_ANSWER = { parsed: { suggestions: [{ title: 'Nothing', frames: [mv('made-up', 1, 1, 1, 1)] }] }, provider: 'claude' };
+  var slEmpty = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: DESIGNER });
+  AI_ANSWER = null;
+  var slNull = await call('POST', '/api/books/ai/suggest-layouts', lreq, { token: DESIGNER });
+  check('20.9 a failed call: the model layer\'s status and sentence (busy 429, too slow 504); nothing usable 502 "ai-empty"; no answer at all 502',
+    slBusy.status === 429 && slBusy.json.code === 'ai-quota' && /busy/.test(slBusy.json.error) && slSlow.status === 504 && slSlow.json.code === 'ai-timeout' && slSlow.json.timeoutMs === 90000 &&
+    slEmpty.status === 502 && slEmpty.json.code === 'ai-empty' && slEmpty.json.retryable === true && slNull.status === 502 && slNull.json.code === 'ai-unavailable' && !!slNull.json.error,
+    [slBusy.json, slSlow.json, slEmpty.json, slNull.json]);
+  var askedSl = AI_ASKS.length;
+  var slBad = await call('POST', '/api/books/ai/suggest-layouts', { page: lpage([]) }, { token: DESIGNER });
+  check('20.10 a page with nothing to arrange is 400 with the sentence, and the AI is not asked', slBad.status === 400 && /no frames on this page/.test(slBad.json.error) && AI_ASKS.length === askedSl, slBad.json);
+  check('20.11 the step is a Designer\'s (not a Content editor\'s route), rate-limited per person (20 in 10 minutes), on Sonnet (low effort, 90 s, 8,000 tokens)',
+    !T.CONTENT_ROUTES['POST /api/books/ai/suggest-layouts'] && /'POST \/api\/books\/ai\/suggest-layouts': \{ max: 20, ms: TEN_MINUTES \}/.test(HTTP_SRC) &&
+    /'books-suggest-layouts': \{ model: CLAUDE_SONNET, effort: 'low', timeoutMs: 90000, maxOutputTokens: 8000 \}/.test(LLM_SRC));
 
   /* ---------- 11 wiring ---------- */
   var access = require('./access');

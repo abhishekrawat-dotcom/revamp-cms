@@ -327,3 +327,28 @@ Each phase is released and tested on its own.
   - `books-templates-heritage` (203)
   - `books-library` (59)
   - `api-books` (280)
+
+## Phase 6: what was built (30 Nov 2026, branch books-phase6)
+
+- **Match a reference design** (Layout menu, Designer; `MatchReferenceModal.tsx`, `engines/designSystemApply.ts`)
+  - **Source:** the book's own approved reference, or new reference pages (JPG, PNG, PDF or IDML) read by ETB2B AI.
+  - **Review** (also used when creating a new book from a reference): editable colours (picker and hex), the six type roles in their real fonts with sizes, the page size, margins, columns, gutter and baseline with a grid drawing, and the AI's notes as lists.
+  - **"What will change",** a tick box per part:
+    - colour pairs (text, fills, lines, backgrounds, charts);
+    - font pairs by role (sizes, weights and frames kept);
+    - margins and grid, and page size (off by default, using the book's resize strategy).
+  - **Apply:** one undoable change that never touches words, photos or chart data. Chart bars keep their own colours, because they are content.
+- **Suggest layouts for this page** (Layout menu, Designer; `LayoutSuggestionsModal.tsx`, `engines/layoutSuggest.ts`; AI step `suggest-layouts`, Designer-only on the server)
+  - Up to 3 arrangements of the page's own frames (positions and sizes only), with Now and Suggested previews, a rationale, and checks: margins (by page side), the column grid within 1 mm, text still fits, no new overlaps, locked frames unmoved.
+  - Apply only when a card has no problems; one undoable change.
+- **Design check** (Window menu, both roles; `DesignCheckPanel.tsx`, `engines/designCheck.ts`, no AI)
+  - **Checks:** fonts outside the design system, sizes a hair off the scale, body sizes that drift between pages, colours off the palette, near-miss colours (ΔE ≤ 5), edges under 2 mm off margins or columns, frames under 3 mm from their master's place, running heads and page numbers differing from their master, uneven gaps.
+  - **What it leaves alone:** anything that looks intentional (covers, full-bleed, rotated or locked frames, large deliberate differences).
+  - **Fixes:** each finding has "Go to"; Designers get fixes and "Fix all of this kind", each one undoable step. A 300-page book is checked in about 36 ms.
+- **Tests:**
+  - `books-reference` (70)
+  - `books-layout` (32)
+  - `books-designcheck` (118)
+  - `api-books` (291)
+  - `llm` (154)
+  - the full suite: 254 files

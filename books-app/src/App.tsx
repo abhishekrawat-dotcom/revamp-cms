@@ -116,6 +116,9 @@ import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { ExportPreflightModal } from './components/ExportPreflightModal';
 import { VersionHistoryModal } from './components/VersionHistoryModal';
 import { AiAutoFlowModal } from './components/AiAutoFlowModal';
+import { MatchReferenceModal } from './components/MatchReferenceModal';
+import { LayoutSuggestionsModal } from './components/LayoutSuggestionsModal';
+import { DesignCheckPanel } from './components/DesignCheckPanel';
 import { MergeConflictsModal, type MergeDialogState } from './components/MergeConflictsModal';
 import { EditorialDashboard } from './components/EditorialDashboard';
 import { NewPageLayoutPicker } from './components/NewPageLayoutPicker';
@@ -123,6 +126,8 @@ import { SaveTemplateDialog, type SaveTemplateForm } from './components/SaveTemp
 
 type ActiveModal =
   | null
+  | 'match_reference'
+  | 'layout_suggestions'
   | 'upload_template'
   | 'dimensions'
   | 'design_system'
@@ -136,7 +141,7 @@ type ActiveModal =
   | 'ai_assistant';
 
 /** what the top bar and menus open: a modal, or the word counts beside the canvas ('editorial', not a modal) */
-type OpenTarget = NonNullable<ActiveModal> | 'editorial';
+type OpenTarget = NonNullable<ActiveModal> | 'editorial' | 'design_check';
 
 /* The studio always holds one book in memory so its panels have something to draw; until a real book is opened that
    is this sample, which is never listed, never saved and never edited (requireBook). */
@@ -175,6 +180,8 @@ interface Notice {
 /* The parts of the studio that change the design: a Content editor is not offered them (the owner, 26 Nov 2026:
    "Content editor = everything except the design"), and the guard in commitProjectUpdate refuses whatever is left. */
 const DESIGN_MODALS: Partial<Record<NonNullable<ActiveModal>, string>> = {
+  layout_suggestions: 'Only a Designer can change a page\'s layout.',
+  match_reference: 'Only a Designer can change the book\'s design.',
   upload_template: 'Only a Designer can import a design template.',
   dimensions: 'Only a Designer can change the page size, margins and bleed.',
   design_system: 'Only a Designer can change the design system.',
@@ -650,6 +657,8 @@ export default function App() {
   const [historyTab, setHistoryTab] = useState<'versions' | 'deleted' | 'activity'>('versions');
   /* the word counts beside the canvas: not a modal, so the book stays editable and the counts follow every change */
   const [showEditorial, setShowEditorial] = useState(false);
+  /* Phase 6: the design consistency check, a drawer beside the canvas like the word counts (one of the two at a time) */
+  const [showDesignCheck, setShowDesignCheck] = useState(false);
   /* the Content manager opens on its manuscript, its word counts, or "Pour manuscript into frames" */
   const [contentView, setContentView] = useState<'manuscript' | 'analytics' | 'pour'>('manuscript');
   /* "Add page" (1) and "Insert spread" (2) first ask which of the book's layouts the new page is made from */
@@ -729,7 +738,13 @@ export default function App() {
 
   const openModal = (m: OpenTarget) => {
     if (m === 'editorial') {
+      setShowDesignCheck(false);
       setShowEditorial((o) => !o);
+      return;
+    }
+    if (m === 'design_check') {
+      setShowEditorial(false);
+      setShowDesignCheck((o) => !o);
       return;
     }
     if (m === 'content') setContentView('manuscript');
@@ -2804,6 +2819,20 @@ export default function App() {
                 onClose={() => setShowEditorial(false)}
               />
             )}
+            {/* Design check: fonts, sizes, colours, alignment, running heads and spacing against the design system (no AI);
+                both roles see it, only a Designer's fixes apply (commitProjectUpdate refuses a Content editor's design change) */}
+            {!previewMode && showDesignCheck && (
+              <DesignCheckPanel
+                project={activeProject}
+                canDesign={canDesign}
+                onGoTo={(pageId, elId) => {
+                  setActivePageId(pageId);
+                  setSelectedElementIds(elId ? [elId] : []);
+                }}
+                onApply={(next) => commitProjectUpdate(() => next)}
+                onClose={() => setShowDesignCheck(false)}
+              />
+            )}
           </div>
 
           {/* ZONE 5: Bottom Spread & Page Navigator */}
@@ -2974,6 +3003,31 @@ export default function App() {
             setActivePageId(pageId);
             setSelectedElementIds(elId ? [elId] : []);
           }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* Phase 6: ETB2B AI suggests up to 3 arrangements of this page's own frames (positions and sizes only), each checked
+          (margins, grid, text fits, nothing locked moved); nothing changes until a Designer applies one. One undoable step. */}
+      {activeModal === 'layout_suggestions' && canDesign && realBookOpen && (
+        <LayoutSuggestionsModal
+          project={activeProject}
+          pageId={activePageId}
+          canDesign={canDesign}
+          onApply={(updated) => {
+            commitProjectUpdate(() => updated);
+            setActiveModal(null);
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {/* Phase 6: an approved reference design (a new analysis, or the book's own) applied to the open book, Designer only:
+          colours and fonts by role, optionally margins and size; never words, photos or chart data. One undoable step. */}
+      {activeModal === 'match_reference' && canDesign && realBookOpen && (
+        <MatchReferenceModal
+          project={activeProject}
+          onApply={(update) => commitProjectUpdate(update)}
           onClose={() => setActiveModal(null)}
         />
       )}

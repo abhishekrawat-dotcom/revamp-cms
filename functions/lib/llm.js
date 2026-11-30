@@ -110,6 +110,8 @@ var PROFILES = {
   'books-auto-flow': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 32000, plain: true },
   /* one text frame's words shortened, corrected, made clearer or changed as asked (Phase 3's "Edit with AI") */
   'books-edit-text': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 60000, maxOutputTokens: 6000 },
+  /* up to 3 other arrangements of one page's frames, positions and sizes only (Phase 6's layout suggestions) */
+  'books-suggest-layouts': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 90000, maxOutputTokens: 8000 },
   'default': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 75000, maxOutputTokens: 12000 }
 };
 

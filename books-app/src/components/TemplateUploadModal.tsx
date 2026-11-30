@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -6,7 +6,9 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
+  Plus,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -17,6 +19,7 @@ import type {
   DesignSystem,
   ImageAsset,
   PageDimensions,
+  PageOrientation,
   TemplateAnalysisReport,
 } from '../types/bookstudio';
 import { analyzeUploadedTemplates } from '../services/aiService';
@@ -26,18 +29,27 @@ import { createDefaultMasterPages } from '../data/sampleProject';
 import { CURATED_IMAGE_ASSETS, EDITORIAL_PHOTOS } from '../data/curatedAssets';
 import { inferOrientation } from '../engines/dimensionEngine';
 import { loadGoogleFont } from '../engines/fontEngine';
+import { COLOUR_LABELS, normaliseHex } from '../engines/designSystemApply';
 
 interface TemplateUploadModalProps {
   onClose: () => void;
   onCreateProjectFromApprovedReport: (project: BookProject) => void;
 }
 
-interface UploadedRefFile {
+/* ======================================================================================================================
+   Shared with MatchReferenceModal (Books Phase 6): the reference upload + ETB2B AI analysis, and the editable review of
+   the design system it found.
+   ==================================================================================================================== */
+
+export interface UploadedRefFile {
   name: string;
   mimeType: string;
   base64: string;
   previewUrl?: string;
 }
+
+/** the report's typography, with the two sizes the review lets the Designer set beyond the AI's four */
+export type ReviewTypography = TemplateAnalysisReport['typography'] & { quoteSizePt?: number; numericalSizePt?: number };
 
 function readFileAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,27 +64,29 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
-  onClose,
-  onCreateProjectFromApprovedReport,
-}) => {
-  const [step, setStep] = useState<'upload' | 'review'>('upload');
-  const [projectName, setProjectName] = useState('Untitled Editorial Monograph');
-  const [bookBrief, setBookBrief] = useState('');
+/** loads the six fonts a report names, so the review shows each in its real font */
+export function loadReportFonts(report: TemplateAnalysisReport | null | undefined): void {
+  const t = report?.typography;
+  if (!t) return;
+  [t.displayFont, t.headingFont, t.bodyFont, t.captionFont, t.quoteFont, t.numericalFont].forEach((f) => {
+    if (f && String(f).trim()) void loadGoogleFont(String(f));
+  });
+}
+
+/** the reference pages a person has chosen (JPG, PNG, PDF, IDML) and the ETB2B AI analysis of them */
+export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) {
   const [templateFiles, setTemplateFiles] = useState<UploadedRefFile[]>([]);
   const [idmlMetadata, setIdmlMetadata] = useState<Record<string, unknown> | null>(null);
   const [inddNotice, setInddNotice] = useState<string | null>(null);
-  const [uploadedAssets, setUploadedAssets] = useState<ImageAsset[]>([]);
-  const [parsedSections, setParsedSections] = useState<ContentSection[]>([]);
-  const [pastedText, setPastedText] = useState('');
-
   const [analyzing, setAnalyzing] = useState(false);
-  const [uploadingContent, setUploadingContent] = useState(false);
-  const [uploadingImages, setUploadingImages] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const previews = useRef<string[]>([]);
 
-  const [report, setReport] = useState<TemplateAnalysisReport | null>(null);
+  useEffect(
+    () => () => {
+      previews.current.forEach((u) => URL.revokeObjectURL(u));
+    },
+    []
+  );
 
   const handleTemplateFilesSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -114,7 +128,9 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
         } else if (file.type.startsWith('image/')) {
           // ETB2B AI looks at a copy at most 1600 px on its long side: enough to read the layout, a fraction of the upload
           const small = await imageForAi(file);
-          nextRefs.push({ name: file.name, mimeType: small.mimeType, base64: small.base64, previewUrl: URL.createObjectURL(file) });
+          const previewUrl = URL.createObjectURL(file);
+          previews.current.push(previewUrl);
+          nextRefs.push({ name: file.name, mimeType: small.mimeType, base64: small.base64, previewUrl });
         } else {
           setErrorMsg(`${file.name} is not a JPG, PNG, WebP, PDF or IDML file.`);
         }
@@ -126,6 +142,547 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
     setTemplateFiles((prev) => [...prev, ...nextRefs]);
     e.target.value = '';
   };
+
+  const removeFile = (idx: number) => setTemplateFiles((prev) => prev.filter((_, i) => i !== idx));
+
+  /** the ETB2B AI analysis of the chosen pages; null (with the reason shown) when it cannot run or fails */
+  const runAnalysis = async (bookBrief: string): Promise<TemplateAnalysisReport | null> => {
+    if (templateFiles.length === 0 && !idmlMetadata) {
+      setErrorMsg('Upload at least one reference page (JPG, PNG, PDF or IDML) first.');
+      return null;
+    }
+    setAnalyzing(true);
+    setErrorMsg(null);
+    try {
+      const result = await analyzeUploadedTemplates({
+        files: templateFiles.map(({ name, mimeType, base64 }) => ({ name, mimeType, base64 })),
+        idmlMetadata,
+        bookBrief,
+      });
+      loadReportFonts(result);
+      return result;
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ETB2B AI could not read the reference design. Try again, or upload fewer pages.');
+      return null;
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  return { templateFiles, idmlMetadata, inddNotice, analyzing, handleTemplateFilesSelect, removeFile, runAnalysis };
+}
+
+export type ReferenceAnalysis = ReturnType<typeof useReferenceAnalysis>;
+
+/** the box where reference pages are chosen, with a thumbnail of each */
+export const ReferenceUploadBox: React.FC<{ upload: ReferenceAnalysis; title?: string }> = ({
+  upload,
+  title = '1. Upload Existing Design Template (Required)',
+}) => (
+  <div className="p-4 bg-[#141417] border border-dashed border-[#C6A26B]/50 rounded-md space-y-3">
+    <div className="flex items-center gap-2 text-xs font-medium text-[#ECEAE4]">
+      <Layers className="w-4 h-4 text-[#C6A26B]" />
+      <span>{title}</span>
+    </div>
+    <p className="text-[11px] text-[#98958D] leading-relaxed">
+      Accepts JPG, JPEG, PNG, PDF spreads, or Adobe InDesign <span className="text-[#ECEAE4]">.IDML</span> packages (with guidance for .INDD export).
+    </p>
+    <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded cursor-pointer">
+      <Upload className="w-3.5 h-3.5" />
+      <span>Choose Template Spreads / IDML</span>
+      <input
+        type="file"
+        multiple
+        accept=".jpg,.jpeg,.png,.pdf,.idml,.indd"
+        onChange={upload.handleTemplateFilesSelect}
+        className="hidden"
+      />
+    </label>
+
+    {upload.inddNotice && (
+      <div className="p-2.5 bg-[#23211C] border border-[#C6A26B]/35 rounded text-[11px] text-[#E6CFA5]">{upload.inddNotice}</div>
+    )}
+
+    {upload.templateFiles.length > 0 && (
+      <div className="grid grid-cols-3 gap-2 pt-1">
+        {upload.templateFiles.map((tf, idx) => (
+          <div key={`${tf.name}_${idx}`} className="bg-[#1E1E22] border border-white/[0.08] rounded p-1.5 space-y-1 relative">
+            {tf.previewUrl ? (
+              <img src={tf.previewUrl} alt={tf.name} className="w-full h-16 object-cover rounded-sm" />
+            ) : (
+              <div className="w-full h-16 bg-[#121214] rounded-sm flex items-center justify-center text-[11px] text-[#98958D]">PDF</div>
+            )}
+            <div className="flex items-center gap-1">
+              <div className="flex-1 text-[11px] text-[#D7D4CC] truncate">{tf.name}</div>
+              <button
+                type="button"
+                onClick={() => upload.removeFile(idx)}
+                title={`Remove ${tf.name}`}
+                aria-label={`Remove ${tf.name}`}
+                className="p-0.5 text-[#98958D] hover:text-white cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+);
+
+/* ---------- the review: every value ETB2B AI found, editable before it is approved ---------- */
+
+const inputCls =
+  'bg-[#121214] border border-white/[0.1] rounded px-2 py-1 text-xs text-[#ECEAE4] focus:outline-none focus:border-[#C6A26B]';
+
+/** a hex colour: a picker and the hex typed in; a value that is not a colour is not kept */
+const HexField: React.FC<{ label: string; value: string; onChange: (hex: string) => void; onRemove?: () => void }> = ({
+  label,
+  value,
+  onChange,
+  onRemove,
+}) => {
+  const hex = normaliseHex(value);
+  const [draft, setDraft] = useState(hex || String(value || ''));
+  useEffect(() => setDraft(hex || String(value || '')), [hex, value]);
+  // said only once enough has been typed to be a whole code
+  const bad = draft.trim().length >= 7 && !normaliseHex(draft);
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        type="color"
+        value={(hex || '#000000').toLowerCase()}
+        onChange={(e) => onChange(normaliseHex(e.target.value))}
+        aria-label={`${label} colour`}
+        className="w-8 h-8 shrink-0 rounded border border-white/15 bg-transparent cursor-pointer"
+      />
+      <label className="flex-1 min-w-0 flex flex-col gap-0.5">
+        <span className="text-[11px] text-[#98958D] truncate">{label}</span>
+        <input
+          type="text"
+          value={draft}
+          spellCheck={false}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            // a full six-digit code is kept at once; a short one (#abc) when the field is left
+            if (/^#?[0-9a-f]{6}$/i.test(e.target.value.trim())) onChange(normaliseHex(e.target.value));
+          }}
+          onBlur={() => {
+            const n = normaliseHex(draft);
+            if (n && n !== hex) onChange(n);
+            else setDraft(hex || '');
+          }}
+          placeholder="#RRGGBB"
+          aria-invalid={bad}
+          className={`${inputCls} w-full font-mono-tabular ${bad ? 'border-[#D94F3D]' : ''}`}
+        />
+        {bad && <span className="text-[11px] text-[#F5CFC7]">Type a colour like #1C1917.</span>}
+      </label>
+      {onRemove && (
+        <button
+          type="button"
+          onClick={onRemove}
+          title={`Remove ${label}`}
+          aria-label={`Remove ${label}`}
+          className="p-1 text-[#98958D] hover:text-white cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+};
+
+const NumField: React.FC<{
+  label: string;
+  value: number | undefined;
+  onChange: (n: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+}> = ({ label, value, onChange, min, max, step = 1 }) => {
+  const shown = Number.isFinite(Number(value)) && value !== undefined ? String(Number(value)) : '';
+  const [draft, setDraft] = useState(shown);
+  useEffect(() => setDraft(shown), [shown]);
+  const inRange = (n: number) => (min === undefined || n >= min) && (max === undefined || n <= max);
+  return (
+    <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
+      <span>{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = Number(e.target.value);
+          // kept while typing only when it is a number in range; anything else is put right when the field is left
+          if (e.target.value !== '' && Number.isFinite(n) && inRange(n)) onChange(n);
+        }}
+        onBlur={() => {
+          const n = Number(draft);
+          if (draft === '' || !Number.isFinite(n)) {
+            setDraft(shown);
+            return;
+          }
+          const c = Math.min(max ?? n, Math.max(min ?? n, n));
+          if (c !== Number(value)) onChange(c);
+          setDraft(String(c));
+        }}
+        className={`${inputCls} font-mono-tabular`}
+      />
+    </label>
+  );
+};
+
+/** one typography role, its sample set in the real Google font */
+const FontRoleRow: React.FC<{
+  label: string;
+  family: string;
+  sizePt: number | undefined;
+  sample: string;
+  onFamily: (f: string) => void;
+  onSize: (n: number) => void;
+}> = ({ label, family, sizePt, sample, onFamily, onSize }) => {
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error' | 'empty'>('loading');
+  useEffect(() => {
+    const f = String(family || '').trim();
+    if (!f) {
+      setStatus('empty');
+      return;
+    }
+    let live = true;
+    let tries = 0;
+    setStatus('loading');
+    /* Google Fonts answers a family it does not have with no font faces: look for the family's faces for a few seconds */
+    const hasFaces = () => {
+      let found = false;
+      if (typeof document !== 'undefined' && document.fonts) {
+        document.fonts.forEach((ff) => {
+          if (ff.family.replace(/["']/g, '').trim().toLowerCase() === f.toLowerCase()) found = true;
+        });
+      }
+      return found;
+    };
+    let poll = 0;
+    const look = () => {
+      if (!live) return;
+      if (hasFaces()) {
+        setStatus('loaded');
+        return;
+      }
+      if (++tries >= 12) {
+        setStatus('error');
+        return;
+      }
+      poll = window.setTimeout(look, 400);
+    };
+    const t = window.setTimeout(() => {
+      void loadGoogleFont(f).then(look);
+    }, 350);
+    return () => {
+      live = false;
+      window.clearTimeout(t);
+      window.clearTimeout(poll);
+    };
+  }, [family]);
+  const previewPx = Math.max(13, Math.min(30, Math.round((Number(sizePt) || 11) * 1.2)));
+  return (
+    <div className="py-2 border-b border-white/[0.06] last:border-b-0 space-y-1.5">
+      <div className="grid grid-cols-[88px_1fr_76px] gap-2 items-end">
+        <span className="text-[11px] font-medium text-[#D7D4CC] pb-1.5">{label}</span>
+        <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
+          <span>Google font</span>
+          <input type="text" value={family || ''} onChange={(e) => onFamily(e.target.value)} className={inputCls} />
+        </label>
+        <NumField label="Size (pt)" value={sizePt} min={4} max={200} step={0.5} onChange={onSize} />
+      </div>
+      <div
+        className="text-[#ECEAE4] truncate leading-tight"
+        style={{ fontFamily: `"${family}", serif`, fontSize: `${previewPx}px` }}
+        title={`${family} at ${sizePt ?? '—'} pt`}
+      >
+        {sample}
+      </div>
+      {status === 'error' && (
+        <div className="text-[11px] text-[#F5CFC7]">
+          {family} was not found on Google Fonts. Check the spelling, or type another Google font.
+        </div>
+      )}
+      {status === 'empty' && <div className="text-[11px] text-[#F5CFC7]">Type a Google font for this role.</div>}
+    </div>
+  );
+};
+
+/** a small drawing of the page: trim, margins, columns and the baseline grid */
+export const PageGridDiagram: React.FC<{
+  widthMm: number;
+  heightMm: number;
+  margins: { top: number; bottom: number; inner: number; outer: number };
+  columns: number;
+  gapMm: number;
+  baselineMm: number;
+  size?: number;
+  label?: string;
+}> = ({ widthMm, heightMm, margins, columns, gapMm, baselineMm, size = 120, label }) => {
+  const W = Math.max(1, Number(widthMm) || 1);
+  const H = Math.max(1, Number(heightMm) || 1);
+  const k = size / Math.max(W, H);
+  const w = W * k;
+  const h = H * k;
+  const m = {
+    top: Math.max(0, Number(margins?.top) || 0) * k,
+    bottom: Math.max(0, Number(margins?.bottom) || 0) * k,
+    inner: Math.max(0, Number(margins?.inner) || 0) * k,
+    outer: Math.max(0, Number(margins?.outer) || 0) * k,
+  };
+  const cw = Math.max(0, w - m.inner - m.outer);
+  const ch = Math.max(0, h - m.top - m.bottom);
+  const n = Math.max(1, Math.min(12, Math.round(Number(columns) || 1)));
+  const g = Math.max(0, Number(gapMm) || 0) * k;
+  const colW = Math.max(0, (cw - g * (n - 1)) / n);
+  const step = Math.max(0, Number(baselineMm) || 0) * k;
+  const lines: number[] = [];
+  if (step >= 1.5) for (let y = m.top + step; y < m.top + ch; y += step) lines.push(y);
+  return (
+    <figure className="flex flex-col items-center gap-1">
+      <svg width={w + 2} height={h + 2} viewBox={`-1 -1 ${w + 2} ${h + 2}`} role="img" aria-label={label || 'Page grid'}>
+        <rect x={0} y={0} width={w} height={h} fill="#F4F1EA" stroke="#98958D" strokeWidth={1} />
+        {lines.map((y) => (
+          <line key={y} x1={m.inner} x2={m.inner + cw} y1={y} y2={y} stroke="#C6A26B" strokeOpacity={0.35} strokeWidth={0.5} />
+        ))}
+        {Array.from({ length: n }).map((_, i) => (
+          <rect key={i} x={m.inner + i * (colW + g)} y={m.top} width={colW} height={ch} fill="#C6A26B" fillOpacity={0.22} />
+        ))}
+        <rect x={m.inner} y={m.top} width={cw} height={ch} fill="none" stroke="#A67C46" strokeDasharray="3 2" strokeWidth={1} />
+      </svg>
+      {label && <figcaption className="text-[11px] text-[#98958D]">{label}</figcaption>}
+    </figure>
+  );
+};
+
+const SAMPLES: Record<string, string> = {
+  displayFont: 'The Quiet Courtyard',
+  headingFont: 'Chapter One: Light and Stone',
+  bodyFont: 'Morning light falls across the old stone floor of the house.',
+  captionFont: 'Plate 12 · The north courtyard at dawn',
+  quoteFont: '“A house remembers everyone who lived in it.”',
+  numericalFont: '0123456789 · 24 · 2026',
+};
+
+export const TYPE_ROWS: Array<{
+  label: string;
+  font: 'displayFont' | 'headingFont' | 'bodyFont' | 'captionFont' | 'quoteFont' | 'numericalFont';
+  size: 'displaySizePt' | 'headingSizePt' | 'bodySizePt' | 'captionSizePt' | 'quoteSizePt' | 'numericalSizePt';
+}> = [
+  { label: 'Display', font: 'displayFont', size: 'displaySizePt' },
+  { label: 'Heading', font: 'headingFont', size: 'headingSizePt' },
+  { label: 'Body', font: 'bodyFont', size: 'bodySizePt' },
+  { label: 'Caption', font: 'captionFont', size: 'captionSizePt' },
+  { label: 'Quote', font: 'quoteFont', size: 'quoteSizePt' },
+  { label: 'Numbers', font: 'numericalFont', size: 'numericalSizePt' },
+];
+
+const ListCard: React.FC<{ title: string; items: string[]; empty?: string }> = ({ title, items, empty = 'Nothing found.' }) => (
+  <div className="space-y-1">
+    <div className="text-[11px] font-semibold text-[#D7D4CC] uppercase tracking-wide">{title}</div>
+    {items.length ? (
+      <ul className="space-y-1 text-xs text-[#A19E95] list-disc pl-4">
+        {items.map((c, i) => (
+          <li key={`${title}_${i}`}>{c}</li>
+        ))}
+      </ul>
+    ) : (
+      <p className="text-xs text-[#8F8C84]">{empty}</p>
+    )}
+  </div>
+);
+
+/** the design system ETB2B AI found in the reference pages, every value editable before approval */
+export const DesignReportReview: React.FC<{
+  report: TemplateAnalysisReport;
+  onChange: (next: TemplateAnalysisReport) => void;
+}> = ({ report, onChange }) => {
+  const palette = (report.colourPalette || {}) as TemplateAnalysisReport['colourPalette'];
+  const typo = (report.typography || {}) as ReviewTypography;
+  const grid = (report.gridSystem || {}) as TemplateAnalysisReport['gridSystem'];
+  const margins = grid.margins || { top: 20, bottom: 22, inner: 24, outer: 18 };
+  const page = (report.pageSize || {}) as TemplateAnalysisReport['pageSize'];
+  const swatches = Array.isArray(palette.swatches) ? palette.swatches : [];
+
+  const setPalette = (patch: Partial<TemplateAnalysisReport['colourPalette']>) =>
+    onChange({ ...report, colourPalette: { ...palette, ...patch } });
+  const setTypo = (patch: Partial<ReviewTypography>) =>
+    onChange({ ...report, typography: { ...typo, ...patch } as TemplateAnalysisReport['typography'] });
+  const setGrid = (patch: Partial<TemplateAnalysisReport['gridSystem']>) =>
+    onChange({ ...report, gridSystem: { ...grid, margins, ...patch } });
+  const setPage = (patch: Partial<TemplateAnalysisReport['pageSize']>) => {
+    const next = { ...page, ...patch };
+    next.orientation = inferOrientation(Number(next.widthMm) || 1, Number(next.heightMm) || 1);
+    onChange({ ...report, pageSize: next });
+  };
+  const setOrientation = (o: PageOrientation) => {
+    const w = Number(page.widthMm) || 240;
+    const h = Number(page.heightMm) || 300;
+    const long = Math.max(w, h);
+    const short = Math.min(w, h);
+    if (o === 'portrait') setPage({ widthMm: short, heightMm: long });
+    else if (o === 'landscape') setPage({ widthMm: long, heightMm: short });
+    else if (o === 'square') setPage({ widthMm: short, heightMm: short });
+  };
+  const orientation = inferOrientation(Number(page.widthMm) || 1, Number(page.heightMm) || 1);
+
+  return (
+    <div className="space-y-5">
+      {/* what ETB2B AI saw */}
+      <div className="p-4 bg-[#141417] border border-[#C6A26B]/35 rounded-md space-y-3">
+        <div>
+          <div className="text-xs font-medium text-[#C6A26B]">What ETB2B AI found</div>
+          <p className="text-xs text-[#D7D4CC] leading-relaxed mt-1">{report.summary || 'No summary was given.'}</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <ListCard title="Page layouts" items={[...(report.pageLayoutCategories || []), ...(report.imagePlacementPatterns || [])]} />
+          <ListCard
+            title="Text and decoration"
+            items={[
+              ...(report.textHierarchy || []),
+              ...(report.decorativePatterns || []),
+              ...(report.chapterOpeningStyle ? [`Chapter openings: ${report.chapterOpeningStyle}`] : []),
+              ...(typo.notes ? [`Type notes: ${typo.notes}`] : []),
+            ]}
+          />
+          <ListCard
+            title="Master pages it suggests"
+            items={(report.masterPageRecommendations || []).map((m) => (m.description ? `${m.name}: ${m.description}` : m.name))}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* colours */}
+        <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-3">
+          <div>
+            <div className="text-xs font-semibold text-[#ECEAE4]">Colours</div>
+            <p className="text-[11px] text-[#98958D]">Pick a colour or type its hex code.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {(Object.keys(COLOUR_LABELS) as Array<keyof typeof COLOUR_LABELS>).map((key) => (
+              <HexField key={key} label={COLOUR_LABELS[key]} value={palette[key] || ''} onChange={(hex) => setPalette({ [key]: hex })} />
+            ))}
+          </div>
+          <div className="pt-1 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[#D7D4CC] uppercase tracking-wide">Other swatches</span>
+              <button
+                type="button"
+                onClick={() => setPalette({ swatches: [...swatches, '#808080'] })}
+                className="inline-flex items-center gap-1 text-[11px] text-[#C6A26B] hover:text-[#E6CFA5] cursor-pointer"
+              >
+                <Plus className="w-3 h-3" /> Add a swatch
+              </button>
+            </div>
+            {swatches.length === 0 && <p className="text-xs text-[#8F8C84]">No other swatches.</p>}
+            <div className="grid grid-cols-2 gap-3">
+              {swatches.map((sw, i) => (
+                <HexField
+                  key={`sw_${i}`}
+                  label={`Swatch ${i + 1}`}
+                  value={sw}
+                  onChange={(hex) => setPalette({ swatches: swatches.map((s, j) => (j === i ? hex : s)) })}
+                  onRemove={() => setPalette({ swatches: swatches.filter((_, j) => j !== i) })}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* typography */}
+        <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md">
+          <div className="text-xs font-semibold text-[#ECEAE4]">Typography</div>
+          <p className="text-[11px] text-[#98958D] mb-1">Each line is set in its real Google font. Change a name to try another.</p>
+          {TYPE_ROWS.map((row) => (
+            <FontRoleRow
+              key={row.font}
+              label={row.label}
+              family={typo[row.font] || ''}
+              sizePt={typo[row.size] as number | undefined}
+              sample={SAMPLES[row.font]}
+              onFamily={(f) => setTypo({ [row.font]: f })}
+              onSize={(n) => setTypo({ [row.size]: n })}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* page and grid */}
+      <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-3">
+        <div className="text-xs font-semibold text-[#ECEAE4]">Page size, margins and grid</div>
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-5 items-start">
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <NumField label="Width (mm)" value={page.widthMm} min={60} max={2000} onChange={(n) => setPage({ widthMm: n })} />
+              <NumField label="Height (mm)" value={page.heightMm} min={60} max={2000} onChange={(n) => setPage({ heightMm: n })} />
+              <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
+                <span>Orientation</span>
+                <select value={orientation} onChange={(e) => setOrientation(e.target.value as PageOrientation)} className={inputCls}>
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Landscape</option>
+                  <option value="square">Square</option>
+                </select>
+              </label>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              <NumField label="Top margin" value={margins.top} min={0} step={0.5} onChange={(n) => setGrid({ margins: { ...margins, top: n } })} />
+              <NumField label="Bottom margin" value={margins.bottom} min={0} step={0.5} onChange={(n) => setGrid({ margins: { ...margins, bottom: n } })} />
+              <NumField label="Inner margin" value={margins.inner} min={0} step={0.5} onChange={(n) => setGrid({ margins: { ...margins, inner: n } })} />
+              <NumField label="Outer margin" value={margins.outer} min={0} step={0.5} onChange={(n) => setGrid({ margins: { ...margins, outer: n } })} />
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <NumField label="Columns" value={grid.columns} min={1} max={12} onChange={(n) => setGrid({ columns: Math.round(n) })} />
+              <NumField label="Column gap (mm)" value={grid.columnGapMm} min={0} step={0.5} onChange={(n) => setGrid({ columnGapMm: n })} />
+              <NumField label="Baseline grid (mm)" value={grid.baselineMm} min={1} step={0.5} onChange={(n) => setGrid({ baselineMm: n })} />
+            </div>
+            <p className="text-[11px] text-[#98958D]">Margins are in millimetres. Inner is the binding side, outer the page edge.</p>
+          </div>
+          <PageGridDiagram
+            widthMm={Number(page.widthMm) || 240}
+            heightMm={Number(page.heightMm) || 300}
+            margins={margins}
+            columns={grid.columns}
+            gapMm={grid.columnGapMm}
+            baselineMm={grid.baselineMm}
+            size={140}
+            label={`${Number(page.widthMm) || '—'} × ${Number(page.heightMm) || '—'} mm`}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ==================================================================================================================== */
+
+export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
+  onClose,
+  onCreateProjectFromApprovedReport,
+}) => {
+  const [step, setStep] = useState<'upload' | 'review'>('upload');
+  const [projectName, setProjectName] = useState('Untitled Editorial Monograph');
+  const [bookBrief, setBookBrief] = useState('');
+  const [uploadedAssets, setUploadedAssets] = useState<ImageAsset[]>([]);
+  const [parsedSections, setParsedSections] = useState<ContentSection[]>([]);
+  const [pastedText, setPastedText] = useState('');
+
+  const [uploadingContent, setUploadingContent] = useState(false);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [report, setReport] = useState<TemplateAnalysisReport | null>(null);
+  const upload = useReferenceAnalysis(useCallback((m: string | null) => setErrorMsg(m), []));
+  const analyzing = upload.analyzing;
 
   const handleContentFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -179,29 +736,10 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
   };
 
   const handleRunAnalysis = async () => {
-    if (templateFiles.length === 0 && !idmlMetadata) {
-      setErrorMsg('Upload at least one reference template spread (JPG, PNG, PDF, or IDML) first.');
-      return;
-    }
-    setAnalyzing(true);
-    setErrorMsg(null);
-    try {
-      const result = await analyzeUploadedTemplates({
-        files: templateFiles.map(({ name, mimeType, base64 }) => ({ name, mimeType, base64 })),
-        idmlMetadata,
-        bookBrief,
-      });
-      setReport(result);
-      void loadGoogleFont(result.typography.displayFont);
-      void loadGoogleFont(result.typography.headingFont);
-      void loadGoogleFont(result.typography.bodyFont);
-      void loadGoogleFont(result.typography.captionFont);
-      setStep('review');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Template analysis failed.');
-    } finally {
-      setAnalyzing(false);
-    }
+    const result = await upload.runAnalysis(bookBrief);
+    if (!result) return;
+    setReport(result);
+    setStep('review');
   };
 
   const handleApproveAndCreateBook = () => {
@@ -266,8 +804,8 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
           subheadingPt: Math.max(12, Math.round((approvedReport.typography.headingSizePt || 22) * 0.65)),
           bodyPt: approvedReport.typography.bodySizePt || 10.5,
           captionPt: approvedReport.typography.captionSizePt || 8.5,
-          quotePt: 17,
-          folioPt: 8.5,
+          quotePt: Number((approvedReport.typography as ReviewTypography).quoteSizePt) || 17,
+          folioPt: Number((approvedReport.typography as ReviewTypography).numericalSizePt) || 8.5,
         },
         minApprovedBodyPt: 8.5,
       },
@@ -680,12 +1218,12 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
             <h2 className="font-display text-lg font-medium text-[#F4F1EA]">
               {step === 'upload'
                 ? 'Upload Design Template, Manuscript & Photographs'
-                : 'Template Analysis Report — Review & Approve Master Design System'}
+                : 'Check the Design ETB2B AI Found, Then Approve'}
             </h2>
             <p className="text-xs text-[#98958D] mt-0.5">
               {step === 'upload'
                 ? 'Your uploaded template serves as the master design authority. Nothing is recreated until you review and approve the extracted design system.'
-                : 'Inspect and fine-tune every extracted colour, font, margin, and grid value before generating your editable book.'}
+                : 'Check every colour, font, margin and grid value ETB2B AI found. Change anything that is not right, then approve to make the new book.'}
             </p>
           </div>
           <button
@@ -719,56 +1257,7 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
                   />
                 </label>
 
-                <div className="p-4 bg-[#141417] border border-dashed border-[#C6A26B]/50 rounded-md space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-medium text-[#ECEAE4]">
-                    <Layers className="w-4 h-4 text-[#C6A26B]" />
-                    <span>1. Upload Existing Design Template (Required)</span>
-                  </div>
-                  <p className="text-[11px] text-[#98958D] leading-relaxed">
-                    Accepts JPG, JPEG, PNG, PDF spreads, or Adobe InDesign <span className="text-[#ECEAE4]">.IDML</span> packages (with guidance for .INDD export).
-                  </p>
-                  <label className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Choose Template Spreads / IDML</span>
-                    <input
-                      type="file"
-                      multiple
-                      accept=".jpg,.jpeg,.png,.pdf,.idml,.indd"
-                      onChange={handleTemplateFilesSelect}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {inddNotice && (
-                    <div className="p-2.5 bg-[#23211C] border border-[#C6A26B]/35 rounded text-[11px] text-[#E6CFA5]">
-                      {inddNotice}
-                    </div>
-                  )}
-
-                  {templateFiles.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2 pt-1">
-                      {templateFiles.map((tf, idx) => (
-                        <div
-                          key={`${tf.name}_${idx}`}
-                          className="bg-[#1E1E22] border border-white/[0.08] rounded p-1.5 space-y-1 relative"
-                        >
-                          {tf.previewUrl ? (
-                            <img
-                              src={tf.previewUrl}
-                              alt={tf.name}
-                              className="w-full h-16 object-cover rounded-sm"
-                            />
-                          ) : (
-                            <div className="w-full h-16 bg-[#121214] rounded-sm flex items-center justify-center text-[11px] text-[#98958D]">
-                              PDF
-                            </div>
-                          )}
-                          <div className="text-[11px] text-[#D7D4CC] truncate">{tf.name}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <ReferenceUploadBox upload={upload} />
 
                 <label className="flex flex-col gap-1.5">
                   <span className="text-xs font-medium text-[#D7D4CC]">
@@ -846,178 +1335,7 @@ export const TemplateUploadModal: React.FC<TemplateUploadModalProps> = ({
               </div>
             </div>
           ) : (
-            report && (
-              <div className="space-y-5">
-                <div className="p-4 bg-[#141417] border border-[#C6A26B]/35 rounded-md space-y-1">
-                  <div className="text-xs font-medium text-[#C6A26B]">
-                    Extracted Master Design Summary
-                  </div>
-                  <p className="text-xs text-[#D7D4CC] leading-relaxed">{report.summary}</p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {/* Dimensions & Grid */}
-                  <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-3">
-                    <div className="text-xs font-semibold text-[#ECEAE4]">
-                      Trim Dimensions & Grid
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
-                        <span>Width (mm)</span>
-                        <input
-                          type="number"
-                          value={report.pageSize.widthMm}
-                          onChange={(e) =>
-                            setReport({
-                              ...report,
-                              pageSize: { ...report.pageSize, widthMm: Number(e.target.value) || 240 },
-                            })
-                          }
-                          className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4]"
-                        />
-                      </label>
-                      <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
-                        <span>Height (mm)</span>
-                        <input
-                          type="number"
-                          value={report.pageSize.heightMm}
-                          onChange={(e) =>
-                            setReport({
-                              ...report,
-                              pageSize: { ...report.pageSize, heightMm: Number(e.target.value) || 300 },
-                            })
-                          }
-                          className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4]"
-                        />
-                      </label>
-                      <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
-                        <span>Columns</span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={6}
-                          value={report.gridSystem.columns}
-                          onChange={(e) =>
-                            setReport({
-                              ...report,
-                              gridSystem: { ...report.gridSystem, columns: Number(e.target.value) || 2 },
-                            })
-                          }
-                          className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4]"
-                        />
-                      </label>
-                      <label className="text-[11px] text-[#98958D] flex flex-col gap-1">
-                        <span>Baseline (mm)</span>
-                        <input
-                          type="number"
-                          value={report.gridSystem.baselineMm}
-                          onChange={(e) =>
-                            setReport({
-                              ...report,
-                              gridSystem: { ...report.gridSystem, baselineMm: Number(e.target.value) || 4 },
-                            })
-                          }
-                          className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4]"
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Extracted Colour System */}
-                  <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-3">
-                    <div className="text-xs font-semibold text-[#ECEAE4]">
-                      Extracted Colour System
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          ['Paper', 'paper'],
-                          ['Surface', 'surface'],
-                          ['Primary Ink', 'ink'],
-                          ['Accent', 'primaryAccent'],
-                        ] as const
-                      ).map(([label, key]) => (
-                        <label key={key} className="flex items-center gap-2 text-[11px] text-[#A19E95]">
-                          <input
-                            type="color"
-                            value={report.colourPalette[key]}
-                            onChange={(e) =>
-                              setReport({
-                                ...report,
-                                colourPalette: { ...report.colourPalette, [key]: e.target.value },
-                              })
-                            }
-                            className="w-6 h-6 rounded border border-white/15 bg-transparent cursor-pointer"
-                          />
-                          <span>{label}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Extracted Typography */}
-                  <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-2.5">
-                    <div className="text-xs font-semibold text-[#ECEAE4]">
-                      Extracted Typography
-                    </div>
-                    {(
-                      [
-                        ['Display', 'displayFont'],
-                        ['Heading', 'headingFont'],
-                        ['Body', 'bodyFont'],
-                        ['Caption', 'captionFont'],
-                      ] as const
-                    ).map(([label, key]) => (
-                      <label key={key} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-[#98958D]">{label}</span>
-                        <input
-                          type="text"
-                          value={report.typography[key]}
-                          onChange={(e) =>
-                            setReport({
-                              ...report,
-                              typography: { ...report.typography, [key]: e.target.value },
-                            })
-                          }
-                          className="w-40 bg-[#121214] border border-white/[0.1] rounded px-2 py-0.5 text-xs text-[#ECEAE4]"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Layout Patterns & Master Recommendations */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-2">
-                    <div className="text-xs font-semibold text-[#ECEAE4]">
-                      Detected Layout & Image Placement Patterns
-                    </div>
-                    <ul className="space-y-1 text-xs text-[#A19E95] list-disc pl-4">
-                      {report.pageLayoutCategories.map((c, i) => (
-                        <li key={`cat_${i}`}>{c}</li>
-                      ))}
-                      {report.imagePlacementPatterns.map((p, i) => (
-                        <li key={`img_${i}`}>{p}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="p-4 bg-[#141417] border border-white/[0.08] rounded-md space-y-2">
-                    <div className="text-xs font-semibold text-[#ECEAE4]">
-                      Recommended Master Pages
-                    </div>
-                    <div className="space-y-2">
-                      {report.masterPageRecommendations.map((m, i) => (
-                        <div key={`mr_${i}`} className="text-xs">
-                          <div className="text-[#ECEAE4] font-medium">{m.name}</div>
-                          <div className="text-[11px] text-[#98958D]">{m.description}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )
+            report && <DesignReportReview report={report} onChange={setReport} />
           )}
         </div>
 

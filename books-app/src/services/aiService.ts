@@ -14,6 +14,7 @@ import { EDITORIAL_PHOTOS } from '../data/curatedAssets';
 import { inferOrientation } from '../engines/dimensionEngine';
 import { buildPublicationPagesFromBlueprint } from '../engines/unlimitedTemplateEngine';
 import { ApiError, apiSend } from './api';
+import type { LayoutRequest, LayoutSuggestion } from '../engines/layoutSuggest';
 
 export async function analyzeUploadedTemplates(payload: {
   files: Array<{ name: string; mimeType: string; base64: string }>;
@@ -123,6 +124,22 @@ export async function editTextWithAi(payload: {
   const text = typeof data.text === 'string' ? data.text : '';
   if (!text.trim()) throw new ApiError('ETB2B AI gave back no text. Please try again.', 502, 'ai-empty', {});
   return { text };
+}
+
+/** "Suggest layouts for this page" (a Designer's, Books Phase 6): up to 3 other arrangements of the page's frames,
+    positions and sizes only (engines/layoutSuggest.ts builds the request and checks each answer before it can apply). */
+export async function suggestLayoutsWithAi(request: LayoutRequest): Promise<LayoutSuggestion[]> {
+  const data = await apiSend<{ suggestions?: unknown }>('POST', '/ai/suggest-layouts', request);
+  const list = Array.isArray(data.suggestions) ? (data.suggestions as Array<Record<string, unknown>>) : [];
+  const out: LayoutSuggestion[] = list.slice(0, 3).map((s, i) => ({
+    title: typeof s.title === 'string' && s.title.trim() ? s.title.trim() : `Layout ${i + 1}`,
+    rationale: typeof s.rationale === 'string' ? s.rationale.trim() : '',
+    frames: (Array.isArray(s.frames) ? (s.frames as Array<Record<string, unknown>>) : [])
+      .filter((f) => f && typeof f.id === 'string')
+      .map((f) => ({ id: String(f.id), xMm: Number(f.xMm), yMm: Number(f.yMm), widthMm: Number(f.widthMm), heightMm: Number(f.heightMm) })),
+  }));
+  if (!out.length) throw new ApiError('ETB2B AI gave back no layout for this page. Please try again.', 502, 'ai-empty', {});
+  return out;
 }
 
 export async function fetchAiTemplateRecommendations(payload: {

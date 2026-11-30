@@ -76,6 +76,8 @@ export interface InDesignControlBarProps {
   onUpdateElement: (pageId: string, elementId: string, patch: Partial<BookElement>) => void;
   onOpenModal: (
     modal:
+      | 'match_reference'
+      | 'layout_suggestions'
       | 'upload_template'
       | 'dimensions'
       | 'design_system'
@@ -89,6 +91,7 @@ export interface InDesignControlBarProps {
       | 'ai_assistant'
       /** the word counts beside the canvas (not a modal) */
       | 'editorial'
+      | 'design_check'
   ) => void;
   /** the page on the canvas has a facing page (the cover and a last page alone don't): "Save Spread as Template" */
   canSaveSpread: boolean;
@@ -223,6 +226,8 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
         { label: '', divider: true, design: true },
         { label: 'Margins, Columns & Bleed Setup...', design: true, action: () => onOpenModal('dimensions') },
         { label: 'Global Design System & Brand Styles...', design: true, action: () => onOpenModal('design_system') },
+        { label: 'Match a reference design…', design: true, action: () => onOpenModal('match_reference') },
+        { label: 'Suggest layouts for this page…', design: true, action: () => onOpenModal('layout_suggestions') },
       ],
     },
     type: {
@@ -269,6 +274,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
       items: [
         { label: 'Toggle Left Studio Rail (Pages / Layers / Assets)', action: onToggleLeftSidebar },
         { label: 'Template Library...', action: () => onOpenModal('templates') },
+        { label: 'Design Check (Fonts, Sizes, Colours, Alignment, Spacing)', action: () => onOpenModal('design_check') },
         { label: 'Unlimited Infographics Studio...', design: true, action: () => onOpenModal('infographics') },
         { label: 'AI Editorial Assistant Drawer...', action: () => onOpenModal('ai_assistant') },
       ],
