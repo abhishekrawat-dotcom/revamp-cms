@@ -2153,6 +2153,49 @@ export default function App() {
     }
   };
 
+  /* Moving between spreads (combined QA, 30 Nov 2026: Preview had no way to change spread, so it could never turn a
+     page). Preview: → ↓ Page Down and Space go to the next spread, ← ↑ Page Up and Shift+Space to the previous one,
+     Home and End to the first and last page, and the Previous / Next buttons below the book. While editing, Page Down
+     and Page Up do the same (the arrows nudge the selected frame). Never while typing. The page turn follows. */
+  const goSpread = useCallback(
+    (step: 1 | -1 | 'first' | 'last') => {
+      const pages = activeProject.pages;
+      if (!pages.length) return;
+      const shown = visiblePages.map((v) => v.pageNumber - 1);
+      const first = Math.min(...shown), last = Math.max(...shown);
+      const target = step === 'first' ? 0 : step === 'last' ? pages.length - 1 : step === 1 ? last + 1 : first - 1;
+      if (target < 0 || target >= pages.length || shown.includes(target)) return;
+      setActivePageId(pages[target].id);
+      setSelectedElementIds([]);
+    },
+    [activeProject.pages, visiblePages]
+  );
+  useEffect(() => {
+    if (previewMode) setSelectedElementIds([]);
+  }, [previewMode]);
+  useEffect(() => {
+    if (view !== 'studio' || activeModal !== null || mergeDialog !== null || pagePicker !== null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      let step: 1 | -1 | 'first' | 'last' | null = null;
+      if (e.key === 'PageDown') step = 1;
+      else if (e.key === 'PageUp') step = -1;
+      else if (previewMode) {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || (e.key === ' ' && !e.shiftKey)) step = 1;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || (e.key === ' ' && e.shiftKey)) step = -1;
+        else if (e.key === 'Home') step = 'first';
+        else if (e.key === 'End') step = 'last';
+      }
+      if (step === null) return;
+      e.preventDefault();
+      goSpread(step);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, activeModal, mergeDialog, pagePicker, previewMode, goSpread]);
+
   // Keyboard shortcuts (Undo, Redo, Save, Copy, Paste, Delete, Nudge)
   useEffect(() => {
     if (view !== 'studio' || activeModal !== null || mergeDialog !== null || pagePicker !== null) return;
@@ -2837,6 +2880,14 @@ export default function App() {
           </div>
 
           {/* ZONE 5: Bottom Spread & Page Navigator */}
+          {previewMode && realBookOpen && (
+            <PreviewSpreadNav
+              shown={visiblePages.map((v) => v.pageNumber)}
+              total={activeProject.pages.length}
+              onPrevious={() => goSpread(-1)}
+              onNext={() => goSpread(1)}
+            />
+          )}
           {!previewMode && (
             <BottomPageNavigator
               project={activeProject}
@@ -3083,5 +3134,26 @@ export default function App() {
         />
       )}
     </>
+  );
+}
+
+/** Preview's way between spreads: Previous, which pages are shown, Next (the keys do the same; see goSpread) */
+function PreviewSpreadNav({ shown, total, onPrevious, onNext }: { shown: number[]; total: number; onPrevious: () => void; onNext: () => void }) {
+  const first = Math.min(...shown), last = Math.max(...shown);
+  const label = first === last ? `Page ${first} of ${total}` : `Pages ${first}–${last} of ${total}`;
+  const btn =
+    'px-3 py-1.5 text-xs rounded border border-white/[0.15] bg-[#18181B]/90 text-[#ECEAE4] hover:bg-[#232328] disabled:opacity-40 disabled:cursor-default cursor-pointer';
+  return (
+    <nav aria-label="Move between spreads" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3">
+      <button type="button" className={btn} onClick={onPrevious} disabled={first <= 1} title="Previous spread (← or Page Up)">
+        ‹ Previous
+      </button>
+      <span className="text-xs text-[#D7D4CC] tabular-nums" aria-live="polite">
+        {label}
+      </span>
+      <button type="button" className={btn} onClick={onNext} disabled={last >= total} title="Next spread (→ or Page Down)">
+        Next ›
+      </button>
+    </nav>
   );
 }

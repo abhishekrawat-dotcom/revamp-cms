@@ -98,7 +98,7 @@ async function main() {
   check('2.1 8 of 240 pages drawn, 1600 px on their long side', res.pageCount === 240 && res.pages.length === 8 &&
     drawn.every(function (d) { return d[1] === 1600; }) && JSON.stringify(drawn.map(function (d) { return d[0]; })) === JSON.stringify(R.pagesToSample(240, 8)), drawn);
   check('2.2 each page named with its number, a JPEG, and a thumbnail',
-    res.pages[0].name === 'Heritage Monograph, page 1 of 240' && res.pages[7].name === 'Heritage Monograph, page 240 of 240' &&
+    res.pages[0].name === 'Page 1 of 240, Heritage Monograph' && res.pages[7].name === 'Page 240 of 240, Heritage Monograph' &&
     res.pages.every(function (p) { return p.mimeType === 'image/jpeg' && p.base64.indexOf('UEFHRS0') === 0 && /^data:image\/jpeg;base64,/.test(p.previewUrl); }), res.pages.map(function (p) { return p.name; }));
   check('2.3 progress for each page, and every page and the document let go', progress[0] === '0/8' && progress[progress.length - 1] === '8/8' &&
     cleaned === 8 && destroyed === 1, { progress: progress, cleaned: cleaned, destroyed: destroyed });
@@ -211,6 +211,15 @@ async function main() {
   check('5.3 the words are left out, every entry still counted, the master spreads in their order',
     (await sz.file('Stories/Story_u1.xml').async('string')) === '' && Object.keys(sz.files).length === Object.keys(z.files).length && Object.keys(sz.files).every(function (k) { return !sz.files[k].dir; }) &&
     Object.keys(sz.files).filter(function (k) { return /^MasterSpreads\//.test(k); })[0] === 'MasterSpreads/MasterSpread_ua.xml');
+  /* a package zipped again with a zip tool carries folder entries: they are kept, so the server's count still matches */
+  var zf = await JSZip.loadAsync(full), withDirs = new JSZip();
+  Object.keys(zf.files).forEach(function (k) { var d = k.split('/').slice(0, -1); for (var i = 1; i <= d.length; i++) withDirs.folder(d.slice(0, i).join('/')); });
+  for (var k of Object.keys(zf.files)) withDirs.file(k, await zf.files[k].async('nodebuffer'));
+  var dirsBuf = await withDirs.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  var dirsBlob = new Blob([dirsBuf]); dirsBlob.name = 'Rezipped.idml';
+  var d1 = await parseIdml(dirsBuf, 'Rezipped.idml'), d2 = await parseIdml(Buffer.from(await (await R.slimIdml(dirsBlob)).arrayBuffer()), 'Rezipped.idml');
+  check('5.3b a package with folder entries: the cut-down one counts the same entries', JSON.stringify(d1) === JSON.stringify(d2) && d1.archiveEntries > a1.archiveEntries,
+    { whole: d1.archiveEntries, slim: d2.archiveEntries });
   check('5.4 the entries kept are the ones the server reads', R.idmlEntryKept('designmap.xml') && R.idmlEntryKept('Resources/Graphic.xml') && R.idmlEntryKept('Spreads/Spread_u1.xml') &&
     R.idmlEntryKept('MasterSpreads/MasterSpread_ua.xml') && !R.idmlEntryKept('Stories/Story_u1.xml') && !R.idmlEntryKept('Resources/Fonts.xml.bak') && !R.idmlEntryKept('Spreads/x/y.xml'));
   async function slimRefusal(b, name) { var f = new Blob([b]); f.name = name; try { await R.slimIdml(f); return null; } catch (e) { return e.message; } }
@@ -230,6 +239,8 @@ async function main() {
   check('6.3 while a file is read: the line says so, choosing and analysing wait',
     /role="status"/.test(BOX) && /disabled=\{!!upload\.reading\}/.test(BOX) && /disabled=\{analyzing \|\| !!upload\.reading\}/.test(BOX) && /!!upload\.reading/.test(MATCH) &&
     /Wait until the reference file has been read/.test(BOX));
+  check('6.3b a large IDML: the Reading line while it is cut down, and a tile name shows in full on hover',
+    /file\.size > IDML_WHOLE_MAX_BYTES\) setReading/.test(BOX) && /title=\{tf\.name\}/.test(BOX));
   check('6.4 the IDML upload: an .indd sends only its first bytes, a large IDML is cut down, over 500 MB is refused',
     /ext === 'indd'\) return apiUpload<IdmlResult>\('\/idml', file\.slice\(0, 1024\)/.test(STORE) && /await slimIdml\(file\)/.test(STORE) && /MAX_REFERENCE_FILE_BYTES\) throw/.test(STORE));
   check('6.5 the words it shows never say a bare "ET"', ![BOX.match(/`[^`]*`/g) || [], fs.readFileSync(path.join(APP, 'src', 'engines', 'referencePages.ts'), 'utf8').match(/`[^`]*`/g) || []]

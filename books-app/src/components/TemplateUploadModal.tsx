@@ -31,6 +31,7 @@ import { inferOrientation } from '../engines/dimensionEngine';
 import { loadGoogleFont } from '../engines/fontEngine';
 import { COLOUR_LABELS, normaliseHex } from '../engines/designSystemApply';
 import {
+  IDML_WHOLE_MAX_BYTES,
   MAX_REFERENCE_FILE_BYTES,
   MAX_REFERENCE_PICTURES,
   PDF_PAGES_FOR_AI,
@@ -124,7 +125,14 @@ export function useReferenceAnalysis(setErrorMsg: (msg: string | null) => void) 
       }
       if (ext === 'indd' || ext === 'idml') {
         try {
-          const data = await parseIdmlFile(file);
+          // a large IDML is cut down here first (engines/referencePages.ts slimIdml): say so, and hold the buttons
+          if (file.size > IDML_WHOLE_MAX_BYTES) setReading(`Reading ${file.name} (${sizeMb(file.size)})…`);
+          let data: Awaited<ReturnType<typeof parseIdmlFile>>;
+          try {
+            data = await parseIdmlFile(file);
+          } finally {
+            setReading(null);
+          }
           if (data.isNativeIndd) {
             setInddNotice(data.guidance || 'InDesign (.indd) files cannot be read here. Export an .idml or PDF spreads from InDesign and upload those.');
           } else if (data.idml) {
@@ -283,7 +291,9 @@ export const ReferenceUploadBox: React.FC<{ upload: ReferenceAnalysis; title?: s
               <div className="w-full h-16 bg-[#121214] rounded-sm flex items-center justify-center text-[11px] text-[#98958D]">PDF</div>
             )}
             <div className="flex items-center gap-1">
-              <div className="flex-1 text-[11px] text-[#D7D4CC] truncate">{tf.name}</div>
+              <div className="flex-1 text-[11px] text-[#D7D4CC] truncate" title={tf.name}>
+                {tf.name}
+              </div>
               <button
                 type="button"
                 onClick={() => upload.removeFile(idx)}

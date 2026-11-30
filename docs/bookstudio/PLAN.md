@@ -352,3 +352,22 @@ Each phase is released and tested on its own.
   - `api-books` (291)
   - `llm` (154)
   - the full suite: 254 files
+
+## After Phase 6: page turn, Books only, reference designs up to 500 MB (30 Nov 2026)
+
+- **Page turn** (owner: "add an effect of turning the pages"):
+  - `PageTurn.tsx`, `engines/pageTurn.ts`; BookCanvas `FrameArt`/`CleanPage` draw the leaf exactly as the canvas does.
+  - Spread view: a 650 ms leaf about the spine, with shading. Covers and a lone last page turn alone while the book slides to centre.
+  - Jumps: one 350 ms turn. Single view: a 250 ms slide. Reduced motion: a 120 ms fade.
+  - Never on edits, autosave, zoom, a view-mode or book change, or a page-order change.
+  - Preview now moves between spreads with Previous / Next below the book and the keys (arrows, Page Up/Down, Space, Home, End). The editor uses Page Up/Down.
+- **Books only** (owner: "after login screen should be book page directly"):
+  - Role `books` (rank 0, needs Designer or Content editor), in Settings › Access.
+  - The gate sends every other CMS page to /books.html. Every other /api route answers 403 `books-only`. Draft previews are closed to anyone below Viewer.
+  - The Books dashboard shows a welcome, the role in a sentence, In progress and Archived counts, and "Your last edits".
+- **Reference designs up to 500 MB** (owner: "should be with a max limit of 500mb"):
+  - Hosting takes 32 MB per request, so nothing large goes whole.
+  - A PDF over 18 MB is read in the browser in parts (pdf-reader.js `openFile`); 8 pages spread across it go to ETB2B AI as pictures.
+  - A large IDML is cut down to what the server reads; an .indd sends only its first bytes.
+  - At most 16 pictures (books-ai.js `MAX_REF_IMAGES`, gemini.js `MAX_IMAGES`).
+- QA kit: p7-*.js (combined) and p8 (the fixes); tests books-pageturn, books-only, books-reference-large.

@@ -104,7 +104,8 @@ export async function pdfPagesForAi(
         const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
         canvas.width = canvas.height = 0;
         pages.push({
-          name: `${base}, page ${numbers[i]} of ${doc.numPages}`,
+          // the page first: a tile shows the start of the name (combined QA, 30 Nov 2026)
+          name: `Page ${numbers[i]} of ${doc.numPages}, ${base}`,
           mimeType: 'image/jpeg',
           base64: dataUrl.slice(dataUrl.indexOf(',') + 1),
           previewUrl: dataUrl
@@ -145,7 +146,11 @@ export async function slimIdml(file: File): Promise<Blob> {
     throw new Error(`${file.name} is not an InDesign IDML package. In InDesign, choose File › Export › InDesign Markup (IDML).`);
   const out = new JSZip();
   for (const entry of Object.values(zip.files)) {
-    if (entry.dir) continue;
+    // a folder entry is kept as it was (the server counts every entry), never made up where there was none
+    if (entry.dir) {
+      out.file(entry.name, null, { dir: true, createFolders: false });
+      continue;
+    }
     out.file(entry.name, idmlEntryKept(entry.name) ? await entry.async('uint8array') : '', { createFolders: false });
   }
   // entries in the package's own order, so the server's "first master spread" is the same one

@@ -173,5 +173,19 @@ check('9.13 the canvas\'s shared drawing kept its rules (text measured as drawn,
   /paragraphsForDrawing\(shown\)/.test(CANVAS) && /textRendering: 'geometricPrecision'/.test(CANVAS) &&
   /!previewMode && ov\?\.isOverflowing \? 'outline-2 outline-dashed outline-offset-1 outline-\[#D94F3D\]' : ''/.test(CANVAS) && /: \{ text: e\.target\.value \},/.test(CANVAS));
 
+/* Preview moves between spreads (combined QA, 30 Nov 2026: it had no way to, so Preview could never turn a page) */
+var APPSRC = fs.readFileSync(path.join(APP, 'src', 'App.tsx'), 'utf8');
+check('9.1 Preview: the arrows, Page Up/Down, Space and Shift+Space, Home and End move between spreads; editing: Page Up/Down',
+  /if \(e\.key === 'PageDown'\) step = 1;/.test(APPSRC) && /else if \(e\.key === 'PageUp'\) step = -1;/.test(APPSRC) &&
+  /else if \(previewMode\) \{[\s\S]{0,400}'ArrowRight'[\s\S]{0,200}'ArrowLeft'[\s\S]{0,200}'Home'[\s\S]{0,80}'End'/.test(APPSRC));
+check('9.2 never while typing, never with a modifier (Cmd/Ctrl/Alt shortcuts stay theirs)',
+  /if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.altKey\) return;\s*const t = e\.target as HTMLElement \| null;\s*if \(t && \(t\.isContentEditable \|\| t\.tagName === 'INPUT'/.test(APPSRC));
+check('9.3 one spread at a time from what is shown (single view: one page), stopping at the first and last page',
+  /const shown = visiblePages\.map\(\(v\) => v\.pageNumber - 1\);/.test(APPSRC) && /step === 1 \? last \+ 1 : first - 1/.test(APPSRC) &&
+  /if \(target < 0 \|\| target >= pages\.length \|\| shown\.includes\(target\)\) return;/.test(APPSRC));
+check('9.4 Preview shows Previous / the pages shown / Next below the book, disabled at the ends; entering Preview drops the selection (no nudge or delete there)',
+  /\{previewMode && realBookOpen && \(\s*<PreviewSpreadNav/.test(APPSRC) && /disabled=\{first <= 1\}/.test(APPSRC) && /disabled=\{last >= total\}/.test(APPSRC) &&
+  /if \(previewMode\) setSelectedElementIds\(\[\]\);/.test(APPSRC) && /`Pages \$\{first\}–\$\{last\} of \$\{total\}`/.test(APPSRC));
+
 process.stdout.write('books-pageturn: ' + passed + ' passed, ' + failed + ' failed\n');
 process.exit(failed ? 1 : 0);
