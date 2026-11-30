@@ -110,7 +110,7 @@ var PROFILES = {
   'books-recommend': { model: CLAUDE_HAIKU, effort: 'low', timeoutMs: 45000, maxOutputTokens: 3000 },
   'books-publication': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 170000, maxOutputTokens: 16000 },
   'books-infographic': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 75000, maxOutputTokens: 4000 },
-  'books-auto-flow': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 8000, plain: true },
+  'books-auto-flow': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 16000, plain: true },   // by reference; a live answer used 7.8k (30 Nov), so twice that
   'books-auto-flow-text': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 16000, plain: true },
   /* one text frame's words shortened, corrected, made clearer or changed as asked (Phase 3's "Edit with AI") */
   'books-edit-text': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 60000, maxOutputTokens: 6000 },

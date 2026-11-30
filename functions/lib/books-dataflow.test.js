@@ -541,8 +541,8 @@ function frameOf(book, id) { return elOf(book, id); }
     textAsked.opts && textAsked.opts.route === 'books-auto-flow-text' && !textAsked.schema && /Content \(flow ALL of this\)/.test(textAsked.prompt) && E.TEXT_PASS_WORDS === 3000 &&
     E.firstPass(paragraph(9, 3500) + '\n\n' + paragraph(10, 400), E.TEXT_PASS_WORDS).restWords > 0);
   var LLM_SRC = require('fs').readFileSync(path.join(__dirname, 'llm.js'), 'utf8');
-  check('8.3d the model profiles: by reference a small answer (8,000 tokens), rewriting 16,000; both 200 s, in plain mode',
-    /'books-auto-flow': \{ model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 8000, plain: true \}/.test(LLM_SRC) &&
+  check('8.3d the model profiles: by reference 16,000 tokens (a live answer used 7.8k, 30 Nov), rewriting 16,000; both 200 s, in plain mode',
+    /'books-auto-flow': \{ model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 16000, plain: true \}/.test(LLM_SRC) &&
     /'books-auto-flow-text': \{ model: CLAUDE_SONNET, effort: 'low', timeoutMs: 200000, maxOutputTokens: 16000, plain: true \}/.test(LLM_SRC));
   var bad = AI.flowBlocks([{ id: 'b1', kind: 'heading', text: 'A' }, { id: 'b1', text: 'again' }, { id: 'x2', text: 'no' }, { id: 'b0', text: 'no' }, { id: 'b3', kind: 'poem', text: 'kept as body' }, { id: 'b4', text: '   ' }]);
   var many = [];
@@ -885,6 +885,32 @@ async function realPdfChecks() {
   try { await serverRunChecks(); } catch (err) { check('8.9 the server checks ran', false, String(err && err.stack || err)); }
   try { await realPdfChecks(); } catch (err) { check('12 the real PDF.js checks ran', false, String(err && err.stack || err)); }
   done();
+})();
+
+/* 14 browser re-test (30 Nov 2026): the closing pages are never filled, and a caption never lands in a body frame */
+(function () {
+  var book = makeBook(), ph = E.collectPlaceholderTexts ? E.collectPlaceholderTexts(TEMPLATES) : undefined;
+  var at = E.insertionIndex(book.pages), schema = E.extractLayoutSchemaForAutoFlow(book, { placeholders: ph });
+  check('14.1 the closing pages (back matter and the back cover) offer no text or photo frame to fill; the body pages still do',
+    at > 1 && at < book.pages.length && schema.slice(at).every(function (p) { return p.textFrames.length === 0 && p.imageFrames.length === 0; }) &&
+    schema.slice(1, at).some(function (p) { return p.textFrames.length > 0; }), { at: at, closing: schema.slice(at).map(function (p) { return p.label + ':' + p.textFrames.length; }) });
+  var closingFrame = first(book.pages[at], function (e) { return e.type === 'text'; });
+  var bodyIdx = schema.findIndex(function (p, i) { return i > 0 && i < at && p.textFrames.some(function (f) { return f.textRole === 'body'; }); });
+  var bodyFrame = schema[bodyIdx].textFrames.filter(function (f) { return f.textRole === 'body'; })[0];
+  var fb = E.flowBlocksOf('A heading of the essay\n\n' + P1 + '\n\nPlate 7: ' + CAPTION + '\n\n' + P2);
+  var capBlock = fb.filter(function (b) { return b.kind === 'caption'; })[0];
+  var req = { blocks: E.blocksForRequest(fb), preserveExactText: true, autoExtendPages: false, projectTitle: book.name, pagesSchema: schema };
+  var stub = { mode: 'blocks', summary: 's', textUpdates: [
+      { pageId: schema[bodyIdx].pageId, elementId: bodyFrame.elementId, blockIds: fb.filter(function (b) { return b.kind !== 'heading'; }).map(function (b) { return b.id; }) },
+      closingFrame ? { pageId: book.pages[at].id, elementId: closingFrame.id, blockIds: [fb[fb.length - 1].id] } : null].filter(Boolean),
+    imageUpdates: [], infographicUpdates: [], additionalPages: [] };
+  var plan = AI.CLEAN['auto-flow-data'](stub, req);
+  var res = E.planAutoFlow(book, plan, { blocks: fb, imageMode: 'keep_photos', placeholders: ph, fit: fakeFit, newId: ids });
+  var bodyText = elOf(res.project, bodyFrame.elementId).text;
+  check('14.2 a closing-page frame named by the answer is dropped (it was not offered), so its words stay where the book had them',
+    !closingFrame || elOf(res.project, closingFrame.id).text === closingFrame.text);
+  check('14.3 a caption sent to a body frame is not placed there: the body frame gets the paragraphs, the caption is reported as not placed',
+    !!capBlock && bodyText.indexOf(CAPTION) === -1 && bodyText.indexOf(P1) !== -1 && bodyText.indexOf(P2) !== -1 && res.notPlacedText.indexOf(CAPTION) !== -1, { body: bodyText.slice(0, 120), notPlaced: res.notPlacedText });
 })();
 
 var pending = 2;

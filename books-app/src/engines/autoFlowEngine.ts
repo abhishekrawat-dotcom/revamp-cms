@@ -112,8 +112,13 @@ function estimateFrameWordCapacity(el: BookElement): number {
  * numbers), photo frames and charts. A text frame says how many words it holds and whether it holds sample words.
  */
 export function extractLayoutSchemaForAutoFlow(project: BookProject, opts: { placeholders?: Set<string> } = {}): AutoFlowPageSchema[] {
+  /* the closing pages (back matter and the back cover) are never filled: new pages go in before them, so words written
+     there would print after the pages added for the text before them (browser re-test, 30 Nov 2026: the end of chapter
+     three printed after chapters four to six) */
+  const closingAt = insertionIndex(project.pages);
   return project.pages.map((page, idx) => {
-    const textFrames = readingOrder(page.elements.filter(isFlowableText)).map((el) => {
+    const closing = idx >= closingAt;
+    const textFrames = readingOrder(page.elements.filter((el) => !closing && isFlowableText(el))).map((el) => {
       const sample = isPlaceholderText(el.text, opts.placeholders, el) && !isBookLabel(el, page);
       return {
         elementId: el.id,
@@ -125,7 +130,7 @@ export function extractLayoutSchemaForAutoFlow(project: BookProject, opts: { pla
       };
     });
     const imageFrames = page.elements
-      .filter((el) => !el.hidden && el.type === 'image')
+      .filter((el) => !closing && !el.hidden && el.type === 'image')
       .map((el) => ({
         elementId: el.id,
         name: el.name,
@@ -990,7 +995,9 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
       continue;
     }
     if (byRef) {
-      const got = claim(u.blockIds);
+      /* a caption goes only into a caption frame (else it stays not placed): never a caption in a body frame */
+      const asked = groupOfFrame(hit.el) === 'caption' ? u.blockIds : (Array.isArray(u.blockIds) ? u.blockIds : []).filter((id) => blockById.get(String(id ?? '').trim())?.kind !== 'caption');
+      const got = claim(asked);
       if (!got.length) continue;
       const list = [...(blocksIn.get(hit.el.id) || []), ...got].sort(inTextOrder);
       blocksIn.set(hit.el.id, list);

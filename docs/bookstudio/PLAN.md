@@ -546,3 +546,12 @@ Browser QA of the two canvas branches found these; each is fixed and tested.
   - `books-frames` (80, section 7): the fill decision matches the PDF's for 300 random frames; the style for words that don't fit; the keys; master re-apply and edit on Legacy Monograph's essay page; groups; key labels; handles; captions.
   - Headless (the real BookCanvas, TextFrameEditor and the review PDF made by `pdfEngine` and read back with pdf.js): the canvas and the PDF show the same words per column for top-, middle- and bottom-aligned overflowing frames, drawn and while typing, and nothing scrolls. The zoom and bracket keys report the browser default prevented. Also checked: the frame menu from a rule's handle, Mac and Windows labels, Ungroup and captions at 30–100%.
   - The full suite passes, apart from `books-build` 1.1 until `books/` is rebuilt.
+
+### Browser re-test fixes before release (30 Nov 2026)
+- **Auto-Flow by reference, measured live:** 2,281 words in 55 s (7.8k output tokens) and 8,309 words in 46 s. Every placed frame matched the source character for character.
+- **Closing pages:** the back matter and the back cover are no longer offered to fill (`extractLayoutSchemaForAutoFlow`, via `insertionIndex`). Added pages go in before them, so words written there would print after the later chapters.
+- **Captions:** a caption block goes only into a caption frame; otherwise it stays not placed.
+- **Answer limit:** `books-auto-flow` now allows 16,000 output tokens.
+- **Known, not fixed yet:**
+  - The pour can leave a frame empty when a heading doesn't fit its heading frame (pourEngine ~873/949).
+  - Added pages take the running head of the page before them, even when they hold later chapters.
