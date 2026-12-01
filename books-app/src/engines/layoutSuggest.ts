@@ -119,8 +119,9 @@ function isMain(el: BookElement): boolean {
 function isTurned(el: BookElement): boolean {
   return (Number(el.rotation) || 0) % 360 !== 0;
 }
+/* a frame across the spread (engines/spreadFrames.ts) belongs to the spread, not to the page's layout */
 function isFixed(el: BookElement): boolean {
-  return !!el.locked || isTurned(el);
+  return !!el.locked || isTurned(el) || el.spread === true;
 }
 function frameName(el: BookElement): string {
   const kind = el.type === 'image' ? 'photo' : el.type === 'infographic' ? 'chart' : el.type === 'text' ? 'text' : el.type;
@@ -304,7 +305,9 @@ export function applySuggestion(
       problems.push(
         el.locked
           ? `${frameName(el)} is locked, and this layout moves it. Unlock it first if it may move.`
-          : `${frameName(el)} is turned, and this layout moves it. Turned frames stay where they are.`
+          : el.spread === true && !isTurned(el)
+            ? `${frameName(el)} runs across the spread, and this layout moves it. A frame across the spread stays where it is.`
+            : `${frameName(el)} is turned, and this layout moves it. Turned frames stay where they are.`
       );
       return el;
     }

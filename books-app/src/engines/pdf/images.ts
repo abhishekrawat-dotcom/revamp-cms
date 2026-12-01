@@ -38,6 +38,52 @@ export function imagePlacement(
   return { x: frameW / 2 + z * (ox - frameW / 2), y: frameH / 2 + z * (oy - frameH / 2), w: z * rw, h: z * rh };
 }
 
+/** a photo's fit, zoom and focal point (the frame's own photo settings) */
+export interface PhotoFit {
+  fit: 'cover' | 'contain';
+  zoom: number;
+  focalX: number;
+  focalY: number;
+}
+
+const six = (v: number) => Math.round(v * 1e6) / 1e6;
+
+/**
+ * The fit, zoom and focal point that put a photo at `target` (where the whole photo lies, mm from the frame's top-left)
+ * in a frame of frameW × frameH: imagePlacement the other way round. Cover is tried first, then contain; the photo must
+ * land within `tolMm` of the target on every side (its scale and its place). Null when neither can put it there.
+ * One photo across a spread uses it to keep exactly the pixels that showed (engines/spreadFrames.ts, the templates' kit).
+ */
+export function fitPlacement(frameW: number, frameH: number, imgW: number, imgH: number, target: Rect, tolMm: number): PhotoFit | null {
+  if (![frameW, frameH, imgW, imgH, target.x, target.y, target.w, target.h].every((v) => Number.isFinite(v)) || !(frameW > 0 && frameH > 0)) return null;
+  const iw = Math.max(1, imgW);
+  const ih = Math.max(1, imgH);
+  const tol = Math.max(0, tolMm);
+  for (const fit of ['cover', 'contain'] as const) {
+    const s = fit === 'contain' ? Math.min(frameW / iw, frameH / ih) : Math.max(frameW / iw, frameH / ih);
+    const rw = iw * s;
+    const rh = ih * s;
+    const z = target.w / rw;
+    if (!(z > 0)) continue;
+    /* the focal point along one side: where the zoom about the frame's centre lands the photo's edge on the target */
+    const along = (frame: number, r: number, at: number): number | null => {
+      const want = (at - frame / 2) / z + frame / 2;
+      const room = frame - r;
+      if (Math.abs(room) < 1e-9) return Math.abs(want) * z <= tol ? 0.5 : null;
+      const f = want / room;
+      const kept = Math.min(1, Math.max(0, f));
+      return Math.abs(room * kept - want) * z <= tol ? kept : null;
+    };
+    const fx = along(frameW, rw, target.x);
+    const fy = along(frameH, rh, target.y);
+    if (fx === null || fy === null) continue;
+    const out: PhotoFit = { fit, zoom: six(z), focalX: six(fx * 100), focalY: six(fy * 100) };
+    const p = imagePlacement(frameW, frameH, imgW, imgH, out.fit, out.zoom, out.focalX, out.focalY);
+    if (Math.abs(p.x - target.x) <= tol && Math.abs(p.y - target.y) <= tol && Math.abs(p.w - target.w) <= tol && Math.abs(p.h - target.h) <= tol) return out;
+  }
+  return null;
+}
+
 export function intersect(a: Rect, b: Rect): Rect | null {
   const x = Math.max(a.x, b.x);
   const y = Math.max(a.y, b.y);

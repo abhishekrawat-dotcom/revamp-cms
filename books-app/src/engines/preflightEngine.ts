@@ -5,7 +5,7 @@ import { countWords, measureTextOverflow } from './textEngine';
 import { groupOfFrame, isBookLabel, isPlaceholderText } from './pourEngine';
 import { isMissingPhoto, missingPhotoText } from './exportGate';
 import { coverPreflightChecks } from './coverWrap';
-import { spreadPreflightChecks } from './spreadFrames';
+import { isSpreadFrame, spreadPreflightChecks, spreadSideOf } from './spreadFrames';
 
 /* The pre-export check (Books Phase 4, 27 Nov 2026: it is the print-ready PDF's gate, exportGate.ts).
    Errors stop a print-ready PDF; warnings wait for one tick ("I've checked these warnings"); notes (info) never stop
@@ -352,7 +352,8 @@ export function runPreflightCheck(project: BookProject, options: PreflightOption
         }
       }
 
-      /* the trim, the bleed and beyond */
+      /* the trim, the bleed and beyond (a frame across its spread is checked against the spread: spreadFrames.ts) */
+      if (isSpreadFrame(el) && spreadSideOf(project, page.id) === 'left') continue;
       const right = el.xMm + el.widthMm;
       const bottom = el.yMm + el.heightMm;
       const bleed = Math.max(0, Number(dim.bleedMm) || 0);

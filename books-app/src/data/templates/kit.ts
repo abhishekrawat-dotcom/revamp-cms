@@ -16,6 +16,7 @@ import type {
   TextRole,
   TextStyle,
 } from '../../types/bookstudio';
+import { fitPlacement, imagePlacement } from '../../engines/pdf/images';
 
 /* The kit every premium template is built with (Books Phase 5, 30 Nov 2026: moved out of premiumTemplates.ts so each
    group of templates lives in its own file — templates/luxury.ts, templates/place.ts, templates/heritage.ts — and
@@ -270,6 +271,47 @@ export function IMG(key: string, name: string, box: Box, photo: PremiumPhotoKey,
       originalCrop: { zoom, focalX: fx, focalY: fy, fit: 'cover' },
     },
   });
+}
+
+/**
+ * One photograph across a spread (Books batch 2, engines/spreadFrames.ts): ONE frame, `spread: true`, for the left page
+ * of a spread of two W × H pages, covering both and their bleed (−B to 2W + B). Its photo sits where the templates' two
+ * halves had it (they were one frame per page, each covering its page and bleed, the right half's crop one page width
+ * to the right of the left half's): the zoom is the least that let the crop move that far, at least `zoom`; the spread's
+ * middle (`centre`, per cent of the photo's width) is kept where it can be, and `fy` places it up and down. The one
+ * frame's fit, zoom and focal point are then worked out to put the photo exactly where the left half had it (to a
+ * tenth of a photo pixel; pdf/images.ts fitPlacement): cover where that can, else contain, zoomed so it still covers
+ * the spread. The right page draws the other half (drawnPage), meeting it exactly at the spine.
+ */
+export function SPREAD_IMG(
+  key: string,
+  name: string,
+  W: number,
+  H: number,
+  B: number,
+  photo: PremiumPhotoKey,
+  o: { zoom: number; centre: number; fy: number; alt: string }
+): BookElement {
+  const p = PREMIUM_PHOTOS[photo];
+  /* the halves' composition: each half's frame, its cover scale, and how far the crop could move */
+  const fw = W + 2 * B;
+  const fh = H + 2 * B;
+  const s = Math.max(fw / p.widthPx, fh / p.heightPx);
+  const dw = p.widthPx * s;
+  const slack = dw - fw;
+  const zoom = Math.max(o.zoom, Math.ceil((W / slack) * 100) / 100);
+  const shift = W / zoom;
+  const ox = Math.min(slack - shift, Math.max(0, (dw * o.centre) / 100 - fw / 2 - shift / 2));
+  const fx = Math.min(100, Math.max(0, Math.round((ox / slack) * 10000) / 100));
+  /* where the left half had the whole photo, from the frame's top-left (the one frame starts where it did) */
+  const at = imagePlacement(fw, fh, p.widthPx, p.heightPx, 'cover', zoom, fx, o.fy);
+  const FW = 2 * W + 2 * B;
+  const fit = fitPlacement(FW, fh, p.widthPx, p.heightPx, at, (0.1 * at.w) / p.widthPx);
+  if (!fit) throw new Error(`SPREAD_IMG: "${name}" can't be one photo across the spread`);
+  const el = IMG(key, name, [-B, -B, FW, fh], photo, { alt: o.alt, fx: fit.focalX, fy: fit.focalY, zoom: fit.zoom });
+  el.image = { ...el.image!, fit: fit.fit, originalCrop: { zoom: fit.zoom, focalX: fit.focalX, focalY: fit.focalY, fit: fit.fit } };
+  el.spread = true;
+  return el;
 }
 
 /** an empty photo frame on a quiet tint: the tint is what prints until a photo is dropped in */

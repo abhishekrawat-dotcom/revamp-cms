@@ -210,7 +210,7 @@ check('6.5 Undo during an open gesture takes it back as one step; Redo records i
   /const pending = gestureBaseRef\.current;\s*if \(pending\) \{/.test(APPX) && /if \(gestureBaseRef\.current\) \{\s*handleGestureEnd\(\);\s*return;\s*\}/.test(APPX) &&
   (APPX.match(/gestureBaseRef\.current = rebaseOnto\(/g) || []).length === 2 && (APPX.match(/setRedoStack\(\[\]\);\s*gestureBaseRef\.current = null;/g) || []).length === 4);
 check('6.6 a selection or group moves together (one change for all of them), locked frames stay, a click never moves (3 px), Cmd/Ctrl turns snapping off',
-  /o\.groupId && groups\.has\(o\.groupId\)/.test(dragFn) && /!isFrozen\(o\)/.test(dragFn) && /onUpdateElements\(ownerPageId, patches, false\)/.test(dragFn) &&
+  /o\.groupId && groups\.has\(o\.groupId\)/.test(dragFn) && /!isFrozen\(o\)/.test(dragFn) && /onUpdateElements\(curOwner, patches, false\)/.test(dragFn) &&
   /const DRAG_THRESHOLD_PX = 3;/.test(CANVAS) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(dragFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(resizeFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(drawFn));
 check('6.7 a Content editor\'s canvas stays locked: a frame is selected, never dragged; no resize, turn or drawing',
   /if \(!canDesign\) \{\n\s*onSelectElements\(ownerPageId, \[el\.id\]\);\n\s*return;/.test(dragFn) && /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(resizeFn) &&

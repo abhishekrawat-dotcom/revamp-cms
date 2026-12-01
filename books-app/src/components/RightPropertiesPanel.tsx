@@ -87,6 +87,10 @@ interface RightPropertiesPanelProps {
   /** "Edit myself": the frame's words typed on the page itself (BookCanvas); false when that cannot be (the panel's
       own box below is used instead) */
   onEditTextOnCanvas?: (elementId: string) => boolean;
+  /** "Span the spread" for a photo, shape or line (engines/spreadFrames.ts): whether it does, and whether its page has a
+      facing page to span; null for other frames */
+  spreadToggle?: { on: boolean; available: boolean } | null;
+  onToggleSpread?: (on: boolean) => void;
 }
 
 type InspectorTab = 'properties' | 'styles' | 'swatches' | 'align' | 'links';
@@ -160,6 +164,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
   onOpenInfographicsModal,
   onSaveInfographicAsTemplate,
   onEditTextOnCanvas,
+  spreadToggle,
+  onToggleSpread,
 }) => {
   const [chosenPanelTab, setPanelTab] = useState<InspectorTab>('properties');
   // styles, swatches and align only change the design: a Content editor has Properties and Links
@@ -964,6 +970,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
             {formatNumericValue(el.heightMm, unit)} {unit}
             {el.rotation ? ` · ${Math.round(el.rotation)}°` : ''}
           </div>
+          {spreadToggle?.on && <div className="text-[11px] text-[#8F8C84]">Spans the spread: one frame across both pages.</div>}
         </div>
       )}
       {canDesign && (
@@ -1006,6 +1013,31 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
             />
           </label>
         </div>
+        {/* one frame across both pages of the spread, kept on the left-hand page (engines/spreadFrames.ts) */}
+        {spreadToggle && (
+          <label
+            className={`flex items-start gap-2 pt-1 ${!spreadToggle.on && !spreadToggle.available ? 'opacity-50' : 'cursor-pointer'}`}
+            title={!spreadToggle.on && !spreadToggle.available ? 'This page has no page facing it to span.' : undefined}
+          >
+            <input
+              type="checkbox"
+              checked={spreadToggle.on}
+              disabled={!spreadToggle.on && !spreadToggle.available}
+              onChange={(e) => onToggleSpread?.(e.target.checked)}
+              className="mt-0.5 accent-[#C6A26B]"
+            />
+            <span className="flex flex-col">
+              <span className="text-[11px] text-[#D7D4CC]">Span the spread</span>
+              <span className="text-[11px] text-[#8F8C84]">
+                {spreadToggle.on
+                  ? 'One frame across both pages, kept with the left-hand page.'
+                  : spreadToggle.available
+                    ? 'Run this frame across both pages as one.'
+                    : 'This page has no page facing it to span.'}
+              </span>
+            </span>
+          </label>
+        )}
       </div>
       )}
 

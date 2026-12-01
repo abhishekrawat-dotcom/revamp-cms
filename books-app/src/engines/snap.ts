@@ -46,6 +46,7 @@ export type SnapKind =
   | 'column'
   | 'trim'
   | 'bleed'
+  | 'spine'
   | 'page-centre'
   | 'baseline'
   | 'spacing';
@@ -106,6 +107,8 @@ const PRIORITY: Record<SnapKind, number> = {
   'frame-centre': 3,
   'page-centre': 4,
   trim: 5,
+  /* a spread's spine (engines/spreadFrames.ts): where two facing pages meet */
+  spine: 5,
   bleed: 6,
   spacing: 7,
   baseline: 8,

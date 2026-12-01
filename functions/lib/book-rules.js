@@ -4,7 +4,8 @@
    merges a save that crossed another person's). Plain CommonJS with no dependencies, so the editor's bundle takes it too.
 
    DESIGN (Designer only): page setup, master pages, the design system (colours, fonts, styles), print settings and
-   templates; a frame's position, size, rotation, opacity, layer, lock, visibility, grouping and name; text styles,
+   templates; a frame's position, size, rotation, opacity, layer, lock, visibility, grouping and name, and whether it
+   spans the spread (one photo across both pages, kept on the left page: `spread`); text styles,
    shapes, photo effects (brightness, contrast, greyscale, sepia, corner radius), an infographic's colours and font;
    a page's role, master, background and size; adding or removing a frame on an existing page.
    CONTENT (everyone with Books): the book's name, subtitle, category, status, cover picture, chapters, manuscript and
@@ -68,7 +69,8 @@ function frameName(el) { return '"' + String((el && (el.name || el.type)) || 'fr
 function pageName(p, i) { return p && p.label ? '"' + String(p.label).slice(0, 60) + '"' : 'page ' + (i + 1); }
 var WHAT = { xMm: 'position', yMm: 'position', widthMm: 'size', heightMm: 'size', rotation: 'rotation', opacity: 'opacity', zIndex: 'layer order',
   locked: 'lock', hidden: 'visibility', groupId: 'grouping', name: 'name', textStyle: 'text style', shape: 'shape', type: 'kind', textRole: 'text role',
-  masterElementId: 'master link', overriddenFromMaster: 'master link', image: 'photo effects', infographic: 'colours or font' };
+  masterElementId: 'master link', overriddenFromMaster: 'master link', image: 'photo effects', infographic: 'colours or font',
+  spread: 'span across the spread' };
 
 /* before, after: books as the editor holds them -> the design changes as sentences ([] = content only) */
 function designChanges(before, after) {

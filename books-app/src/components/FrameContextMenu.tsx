@@ -4,12 +4,13 @@ import { ARRANGE_ITEMS } from '../engines/layerOrder';
 import { shortcutLabel } from '../engines/keyLabels';
 
 /* The menu a right-click on a frame opens (design team feedback, 30 Nov 2026: "each element can be overlap and reorder
-   of the layers"): type its words, Arrange (front, forward, backward, back), and the frame's own actions (duplicate,
-   delete, lock or unlock, hide, group or ungroup), on the selected frames. Everything but typing is the design: a
+   of the layers"): type its words, Arrange (front, forward, backward, back), "Span the spread" for a photo, shape or
+   line (one frame across both pages, engines/spreadFrames.ts), and the frame's own actions (duplicate, delete, lock or
+   unlock, hide, group or ungroup), on the selected frames. Everything but typing is the design: a
    Content editor sees those items switched off, with the reason in one line. Closes on a click elsewhere, Escape,
    a scroll or the window losing focus; the arrow keys move through it. */
 
-export type FrameMenuAction = 'edit_text' | ArrangeAction | 'duplicate' | 'delete' | 'lock' | 'unlock' | 'hide' | 'group' | 'ungroup';
+export type FrameMenuAction = 'edit_text' | ArrangeAction | 'span' | 'unspan' | 'duplicate' | 'delete' | 'lock' | 'unlock' | 'hide' | 'group' | 'ungroup';
 
 export const FRAME_MENU_DESIGN_REASON =
   'Arranging, duplicating, deleting, locking, hiding and grouping frames is part of the design: a Designer does it.';
@@ -26,11 +27,14 @@ interface FrameContextMenuProps {
   allLocked: boolean;
   canGroup: boolean;
   canUngroup: boolean;
+  /** one photo, shape or line: whether it spans the spread, and whether its page has a facing page to span (null: the
+      item is not shown) */
+  spread?: { on: boolean; available: boolean } | null;
   onAction: (action: FrameMenuAction) => void;
   onClose: () => void;
 }
 
-type Row = { action: FrameMenuAction; label: string; shortcut?: string; disabled?: boolean } | 'divider';
+type Row = { action: FrameMenuAction; label: string; shortcut?: string; disabled?: boolean; checked?: boolean; title?: string } | 'divider';
 
 export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
   x,
@@ -41,6 +45,7 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
   allLocked,
   canGroup,
   canUngroup,
+  spread,
   onAction,
   onClose,
 }) => {
@@ -52,6 +57,18 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
     ...(canEditText ? ([{ action: 'edit_text', label: 'Edit text on the page' }, 'divider'] as Row[]) : []),
     ...ARRANGE_ITEMS.map((a) => ({ action: a.action, label: a.label, shortcut: a.shortcut, disabled: !canDesign })),
     'divider',
+    ...(spread
+      ? ([
+          {
+            action: spread.on ? 'unspan' : 'span',
+            label: 'Span the spread',
+            checked: spread.on,
+            disabled: !canDesign || (!spread.on && !spread.available),
+            title: !spread.on && !spread.available ? 'This page has no page facing it to span.' : undefined,
+          },
+          'divider',
+        ] as Row[])
+      : []),
     { action: 'duplicate', label: count > 1 ? `Duplicate ${plural}` : 'Duplicate', disabled: !canDesign },
     { action: 'delete', label: count > 1 ? `Delete ${plural}` : 'Delete', shortcut: 'Del', disabled: !canDesign },
     { action: allLocked ? 'unlock' : 'lock', label: allLocked ? 'Unlock' : 'Lock', disabled: !canDesign },
@@ -135,7 +152,9 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
           <button
             key={row.action}
             type="button"
-            role="menuitem"
+            role={row.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={row.checked === undefined ? undefined : row.checked}
+            title={row.title}
             disabled={row.disabled}
             onClick={() => {
               onClose();
@@ -143,7 +162,14 @@ export const FrameContextMenu: React.FC<FrameContextMenuProps> = ({
             }}
             className="w-full px-3 py-1.5 text-left text-[11px] text-[#ECEAE4] hover:bg-[#C6A26B] hover:text-[#121214] focus-visible:bg-[#C6A26B] focus-visible:text-[#121214] focus:outline-none disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#ECEAE4] flex items-center justify-between gap-2 cursor-pointer disabled:cursor-default"
           >
-            <span>{row.label}</span>
+            <span className="flex items-center gap-1.5">
+              {row.checked !== undefined && (
+                <span aria-hidden="true" className="w-3 text-center">
+                  {row.checked ? '✓' : ''}
+                </span>
+              )}
+              <span>{row.label}</span>
+            </span>
             {/* ⇧⌘] on a Mac, Shift+Ctrl+] elsewhere (engines/keyLabels) */}
             {row.shortcut && <span className="font-mono-tabular text-[11px] opacity-60">{shortcutLabel(row.shortcut)}</span>}
           </button>

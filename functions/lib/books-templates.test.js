@@ -23,6 +23,8 @@ var bundle = esbuild.buildSync({
       "export { createProjectFromBookTemplateObject } from './src/engines/unlimitedTemplateEngine';",
       "export { GOOGLE_FONTS_CATALOG } from './src/engines/fontEngine';",
       "export { BUILTIN_BOOK_TEMPLATES, BOOK_TEMPLATE_CATEGORIES } from './src/data/bookTemplates';",
+      "export { drawnPage, pageRef } from './src/engines/pageFaces';",
+      "export { imagePlacement } from './src/engines/pdf/images';",
     ].join('\n'),
     resolveDir: APP,
     sourcefile: 'books-templates-entry.ts',
@@ -42,9 +44,12 @@ var TEMPLATES = E.PREMIUM_BOOK_TEMPLATES;
 /* ---------- helpers ---------- */
 function clone(v) { return JSON.parse(JSON.stringify(v)); }
 function round(n) { return Math.round(n * 10) / 10; }
-/* a page's layout: the kind and geometry of every frame, in order of geometry (what it says and shows left out) */
-function layoutSignature(page) {
-  return page.elements.map(function (e) { return [e.type, round(e.xMm), round(e.yMm), round(e.widthMm), round(e.heightMm)].join(':'); }).sort().join('|');
+/* a page's layout: the kind and geometry of every frame it shows, in order of geometry (what it says and shows left out);
+   with its book (`pages`, `dim`), the frames as the page draws them (engines/pageFaces.ts drawnPage: a right-hand page
+   shows its left page's spread photo too, engines/spreadFrames.ts) */
+function layoutSignature(page, pages, dim) {
+  var shown = pages ? E.drawnPage({ pages: pages, dimensions: dim }, E.pageRef(page.id)).frames.map(function (f) { return Object.assign({}, f.el, { xMm: f.el.xMm + f.dxMm }); }) : page.elements;
+  return shown.map(function (e) { return [e.type, round(e.xMm), round(e.yMm), round(e.widthMm), round(e.heightMm)].join(':'); }).sort().join('|');
 }
 function eachElement(tpl, fn) {
   var pages = tpl.buildPages();
@@ -129,13 +134,13 @@ TEMPLATES.forEach(function (tpl) {
   /* layouts: none shared with another template or a curated one */
   var shared = [];
   pages.forEach(function (p, i) {
-    var sig = layoutSignature(p);
+    var sig = layoutSignature(p, pages, d);
     if (sigOwner[sig] && sigOwner[sig] !== N) shared.push('page ' + (i + 1) + ' = ' + sigOwner[sig]);
     if (curatedSigs[sig]) shared.push('page ' + (i + 1) + ' = curated ' + curatedSigs[sig]);
   });
-  pages.forEach(function (p) { sigOwner[layoutSignature(p)] = sigOwner[layoutSignature(p)] || N; });
+  pages.forEach(function (p) { sigOwner[layoutSignature(p, pages, d)] = sigOwner[layoutSignature(p, pages, d)] || N; });
   check(N + ': no page layout shared with another template', shared.length === 0, shared);
-  var distinct = new Set(pages.map(layoutSignature)).size;
+  var distinct = new Set(pages.map(function (p) { return layoutSignature(p, pages, d); })).size;
   check(N + ': its pages are varied (at least nine layouts; the rest are pages made from its master pages)', distinct >= 9, distinct + ' of ' + pages.length);
 
   /* frames */
@@ -146,13 +151,19 @@ TEMPLATES.forEach(function (tpl) {
   eachElement(tpl, function (el, where, holder) {
     var tag = where + ': ' + el.name;
     if (ids[el.id]) dupIds.push(el.id); ids[el.id] = 1;
-    if (el.xMm < -B - 0.01 || el.yMm < -B - 0.01 || el.xMm + el.widthMm > W + B + 0.01 || el.yMm + el.heightMm > H + B + 0.01 || el.widthMm <= 0 || el.heightMm <= 0) outside.push(tag);
+    /* a spread photo (engines/spreadFrames.ts) is on a left-hand page and runs across the facing page: the spread and its bleed */
+    var across = el.spread === true ? W : 0;
+    if (el.xMm < -B - 0.01 || el.yMm < -B - 0.01 || el.xMm + el.widthMm > W + across + B + 0.01 || el.yMm + el.heightMm > H + B + 0.01 || el.widthMm <= 0 || el.heightMm <= 0) outside.push(tag);
     if ((el.type === 'text' || el.type === 'infographic') && (el.xMm < d.safeAreaMm || el.yMm < d.safeAreaMm || el.xMm + el.widthMm > W - d.safeAreaMm || el.yMm + el.heightMm > H - d.safeAreaMm)) unsafe.push(tag);
     if (el.locked || el.hidden) locked.push(tag);
     if (el.type === 'image') {
       if (el.image.src) {
         photoUses.push({ tpl: N, tag: tag, src: el.image.src, w: el.image.naturalWidth, h: el.image.naturalHeight });
-        if (!el.image.assetId || el.image.fit !== 'cover' || !(el.image.focalX >= 0 && el.image.focalX <= 100) || !(el.image.focalY >= 0 && el.image.focalY <= 100) || !el.image.alt) badImg.push(tag);
+        /* cover, or (a spread photo whose composition cover can't keep, kit.ts SPREAD_IMG) contain zoomed to cover its frame */
+        var im = el.image, pl = E.imagePlacement(el.widthMm, el.heightMm, im.naturalWidth, im.naturalHeight, im.fit, im.zoom, im.focalX, im.focalY);
+        var covers = pl.x <= 1e-6 && pl.y <= 1e-6 && pl.x + pl.w >= el.widthMm - 1e-6 && pl.y + pl.h >= el.heightMm - 1e-6;
+        var fitOk = im.fit === 'cover' || (el.spread === true && im.fit === 'contain' && covers);
+        if (!el.image.assetId || !fitOk || !(el.image.focalX >= 0 && el.image.focalX <= 100) || !(el.image.focalY >= 0 && el.image.focalY <= 100) || !el.image.alt) badImg.push(tag);
       } else {
         var tint = holder.elements.filter(function (s) {
           return s.type === 'shape' && s.zIndex < el.zIndex && s.xMm === el.xMm && s.yMm === el.yMm && s.widthMm === el.widthMm && s.heightMm === el.heightMm;

@@ -6,6 +6,7 @@ import {
   RH,
   FOLIO,
   IMG,
+  SPREAD_IMG,
   EMPTY,
   PORTRAIT,
   RECT,
@@ -52,30 +53,6 @@ function OUTLINE(key: string, name: string, box: Box, stroke: string, weightMm: 
   return frame(key, name, 'shape', box, {
     shape: { shapeKind: 'rectangle', fill: 'transparent', stroke, strokeWidthMm: weightMm, cornerRadiusMm: radiusMm },
   });
-}
-
-/**
- * One photograph run across a spread: each page's frame covers the page and its bleed, and the focal points are set so
- * the two halves meet at the gutter (cover fit, then the zoom about the frame's centre, as BookCanvas and the PDF's
- * imagePlacement place a photo). The right half's crop sits one page width (in the photo's own scale) to the right of
- * the left half's, which the crop can move only as far as the photo is wider than its frame: so the zoom is raised to
- * the least that allows it, and the spread's middle (`centre`, per cent of the photo's width) is kept where it can be.
- */
-function spreadHalves(W: number, H: number, photo: PremiumPhotoKey, o: { zoom: number; centre: number; fy: number; alt: string }): [BookElement, BookElement] {
-  const fw = W + 2 * B;
-  const fh = H + 2 * B;
-  const p = PREMIUM_PHOTOS[photo];
-  const s = Math.max(fw / p.widthPx, fh / p.heightPx);
-  const dw = p.widthPx * s;
-  const slack = dw - fw;
-  const zoom = Math.max(o.zoom, Math.ceil((W / slack) * 100) / 100);
-  const shift = W / zoom;
-  const ox = Math.min(slack - shift, Math.max(0, (dw * o.centre) / 100 - fw / 2 - shift / 2));
-  const fx = (v: number) => Math.min(100, Math.max(0, Math.round((v / slack) * 10000) / 100));
-  return [
-    IMG('photo', 'Spread photograph, left half', [-B, -B, fw, fh], photo, { alt: o.alt, fx: fx(ox), fy: o.fy, zoom }),
-    IMG('photo', 'Spread photograph, right half', [-B, -B, fw, fh], photo, { alt: o.alt, fx: fx(ox + shift), fy: o.fy, zoom }),
-  ];
 }
 
 /* =====================================================================================================================
@@ -244,7 +221,7 @@ function buildLuxuryLifestyle(): { pages: BookPage[]; masters: MasterPage[] } {
     T(`e${i}_t`, `Entry ${i} title`, 'heading', [20, y + 7, 200, 12], title, { font: V.serif, size: 22, color: V.ink, lh: 1.1, align: C }),
     T(`e${i}_p`, `Entry ${i} page`, 'caption', [20, y + 21, 200, 5], page, { ...vType.caption, size: 8, align: C }),
   ];
-  const [spreadL, spreadR] = spreadHalves(W, H, 'alpine', { zoom: 1, centre: 50, fy: 50, alt: 'A stone house above a sea of cloud, mountains beyond' });
+  const spread = SPREAD_IMG('photo', 'Spread photograph', W, H, B, 'alpine', { zoom: 1, centre: 50, fy: 50, alt: 'A stone house above a sea of cloud, mountains beyond' });
 
   const pages = makePages(LL_ID, [
     {
@@ -326,12 +303,11 @@ function buildLuxuryLifestyle(): { pages: BookPage[]; masters: MasterPage[] } {
     },
     {
       key: 'p10', label: 'Spread, left', role: 'full_bleed_image', bg: V.paper, chapterId: 'ch_home',
-      els: [spreadL],
+      els: [spread],
     },
     {
       key: 'p11', label: 'Spread, right', role: 'full_bleed_image', bg: V.paper, chapterId: 'ch_home',
       els: [
-        spreadR,
         T('caption', 'Spread caption', 'caption', [100, 293, 120, 6], 'A house above the clouds. Photograph by Photographer name.', { ...vType.caption, color: WHITE, align: 'right' }),
       ],
     },
@@ -643,7 +619,7 @@ function buildCorporate(): { pages: BookPage[]; masters: MasterPage[] } {
     T(`title${i}`, `Milestone ${i} title`, 'subheading', [KX(2 * (i - 1)), 163, KS(2), 6], title, { font: K.urbanist, size: 8.5, weight: 600, color: K.ink, lh: 1.3 }),
     T(`text${i}`, `Milestone ${i} text`, 'body', [KX(2 * (i - 1)), 171, KS(2), 52], text, kType.body),
   ];
-  const [spreadL, spreadR] = spreadHalves(W, H, 'alpine', { zoom: 1, centre: 50, fy: 52, alt: 'A stone house above a sea of cloud, mountains beyond' });
+  const spread = SPREAD_IMG('photo', 'Spread photograph', W, H, B, 'alpine', { zoom: 1, centre: 50, fy: 52, alt: 'A stone house above a sea of cloud, mountains beyond' });
   const mtext = 'One or two sentences on the moment, who was there and why it mattered. Replace with your own milestone.';
 
   const pages = makePages(CC_ID, [
@@ -726,11 +702,11 @@ function buildCorporate(): { pages: BookPage[]; masters: MasterPage[] } {
     },
     {
       key: 'p10', label: 'Spread, left', role: 'full_bleed_image', bg: K.paper, chapterId: 'ch_history',
-      els: [spreadL],
+      els: [spread],
     },
     {
       key: 'p11', label: 'Spread, right', role: 'full_bleed_image', bg: K.paper, chapterId: 'ch_history',
-      els: [spreadR],
+      els: [],
     },
     {
       key: 'p12', label: 'Chapter two', role: 'chapter_opener', bg: K.paper, chapterId: 'ch_places', master: mOpener,
@@ -1386,7 +1362,7 @@ function buildAnniversary(): { pages: BookPage[]; masters: MasterPage[] } {
     T(`v${i}_quote`, `Voice ${i} words`, 'quote', [x, 168, 69.33, 66], quote, { font: Q.crimson, size: 11, italic: true, color: Q.ink, lh: 1.45, align: 'center' }),
   ];
   /* the one place the keyline opens: a photograph across the spread */
-  const [spreadL, spreadR] = spreadHalves(W, H, 'alpine', { zoom: 1, centre: 50, fy: 52, alt: 'A stone house above a sea of cloud, mountains beyond' });
+  const spread = SPREAD_IMG('photo', 'Spread photograph', W, H, B, 'alpine', { zoom: 1, centre: 50, fy: 52, alt: 'A stone house above a sea of cloud, mountains beyond' });
 
   const pages = makePages(BA_ID, [
     {
@@ -1475,11 +1451,11 @@ function buildAnniversary(): { pages: BookPage[]; masters: MasterPage[] } {
     },
     {
       key: 'p10', label: 'Spread, left', role: 'full_bleed_image', bg: Q.paper, chapterId: 'ch_one',
-      els: [spreadL],
+      els: [spread],
     },
     {
       key: 'p11', label: 'Spread, right', role: 'full_bleed_image', bg: Q.paper, chapterId: 'ch_one',
-      els: [spreadR],
+      els: [],
     },
     {
       key: 'p12', label: 'Chapter two', role: 'chapter_opener', bg: Q.claret, chapterId: 'ch_two', master: mOpener,
@@ -1759,7 +1735,7 @@ function buildFashion(): { pages: BookPage[]; masters: MasterPage[] } {
     out.push(T(`c${i}_label`, `Contact frame ${i} label`, 'caption', [box[0], box[1] + 80, FS(4), 5], label, { ...fType.credit, color: F.muted }));
     return out;
   };
-  const [spreadL, spreadR] = spreadHalves(W, H, 'pavilion', { zoom: 1.3, centre: 56, fy: 50, alt: 'A long corridor of stone and timber fins, striped with sunlight' });
+  const spread = SPREAD_IMG('photo', 'Spread photograph', W, H, B, 'pavilion', { zoom: 1.3, centre: 56, fy: 50, alt: 'A long corridor of stone and timber fins, striped with sunlight' });
 
   const pages = makePages(FP_ID, [
     {
@@ -1837,12 +1813,11 @@ function buildFashion(): { pages: BookPage[]; masters: MasterPage[] } {
     },
     {
       key: 'p10', label: 'On location, left', role: 'full_bleed_image', bg: F.paper, chapterId: 'ch_story1',
-      els: [spreadL],
+      els: [spread],
     },
     {
       key: 'p11', label: 'On location, right', role: 'full_bleed_image', bg: F.paper, chapterId: 'ch_story1',
       els: [
-        spreadR,
         T('caption', 'Spread caption', 'caption', [FX(4), 314, FS(8), 5], 'On location. Photograph by Photographer name.', { ...fType.credit, align: 'right' }),
       ],
     },

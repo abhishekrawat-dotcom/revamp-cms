@@ -72,15 +72,19 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
     if (json(seq.map(function (r) { return r.pageId; })) !== json(b.pages.map(function (p) { return p.id; })) || seq.some(function (r) { return r.panel; })) bad.push(['sequence', bi]);
     b.pages.forEach(function (p, i) {
       var d = X.drawnPage(b, X.pageRef(p.id));
-      var own = d && d.frames.length === p.elements.length && d.frames.every(function (f, k) { return f.el === p.elements[k] && f.ownerPageId === p.id && f.dxMm === 0 && f.ghost === false; });
+      /* B (books-spread.test.js): a right-hand page also draws its left page's spread frames, after its own, as ghosts */
+      var left = i % 2 === 0 && i > 0 ? b.pages[i - 1] : null;
+      var spanning = left ? left.elements.filter(function (el) { return el.spread === true; }) : [];
+      var own = d && d.frames.length === p.elements.length + spanning.length && d.frames.slice(0, p.elements.length).every(function (f, k) { return f.el === p.elements[k] && f.ownerPageId === p.id && f.dxMm === 0 && f.ghost === false; }) &&
+        d.frames.slice(p.elements.length).every(function (f) { return f.ghost === true && f.ownerPageId === left.id && f.dxMm === -b.dimensions.widthMm && spanning.some(function (el) { return el.id === f.el.id; }); });
       if (!d || d.page !== p || d.number !== i + 1 || d.readingIndex !== i || d.side !== (i % 2 === 0 ? 'right' : 'left') ||
         d.dim !== X.getEffectivePageDimensions(p, b.dimensions) || !own || d.ref.pageId !== p.id) bad.push(['drawn', bi, i]);
       /* drawn again: the same frames (a memoised drawer is not drawn again for nothing) */
-      if (X.drawnPage(b, X.pageRef(p.id)).frames !== d.frames || X.ownFrames(p) !== d.frames) bad.push(['stable', bi, i]);
+      if (X.drawnPage(b, X.pageRef(p.id)).frames !== d.frames || (!spanning.length && X.ownFrames(p) !== d.frames)) bad.push(['stable', bi, i]);
       if (X.findPage(b, p.id) !== p || X.readingIndexOf(b, p.id) !== i) bad.push(['find', bi, i]);
     });
   });
-  check('1.1 drawnPage on every page of every template book: the page itself, its number, reading index (= page index), side (index 0 and even on the right), its size, and its own frames in order (held by it, not moved, no ghosts); the same list when drawn again',
+  check('1.1 drawnPage on every page of every template book: the page itself, its number, reading index (= page index), side (index 0 and even on the right), its size, and its own frames in order (held by it, not moved; a right-hand page then its left page\'s spread frames as ghosts, B); the same list when drawn again',
     bad.length === 0, bad.slice(0, 10));
   check('1.2 readingSequence is the book\'s pages in order (no cover faces); findPage and readingIndexOf find each page', !bad.some(function (x) { return x[0] === 'sequence' || x[0] === 'find'; }));
 
@@ -109,10 +113,14 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
   var anyCover = false, anySpread = false;
   BOOKS.forEach(function (bk) {
     if (X.coverFacesBefore(bk).length || X.coverFacesAfter(bk).length || bk.pages.some(function (p) { return X.findCoverPage(bk, p.id) || X.drawnCoverPage(bk, X.pageRef(p.id)) || X.mapCoverPage(bk, p.id, function (q) { return q; }) || X.coverSnapLines(bk, p.id).length; })) anyCover = true;
-    bk.pages.forEach(function (p, i) { var own = X.ownFrames(p); if (X.spreadFrames(bk, i, p, own) !== own || X.spreadSnapLines(bk, p.id).length) anySpread = true; });
+    /* B: only a right-hand page facing spread frames draws more; a page with no facing page has no spread snap lines */
+    bk.pages.forEach(function (p, i) {
+      var own = X.ownFrames(p), faces = i % 2 === 0 && i > 0 && bk.pages[i - 1].elements.some(function (el) { return el.spread === true; });
+      if ((!faces && X.spreadFrames(bk, i, p, own) !== own) || (i === 0 && X.spreadSnapLines(bk, p.id).length)) anySpread = true;
+    });
   });
   check('1.8 coverWrap.ts: no cover faces, pages, panels, changes or snap lines for any book', !anyCover);
-  check('1.9 spreadFrames.ts: each page\'s own frames, the very list it was given; no snap lines', !anySpread);
+  check('1.9 spreadFrames.ts: each page\'s own frames, the very list it was given, but a right-hand page facing spread frames (B); no snap lines on page 1', !anySpread);
 })();
 
 /* ---------- 2 the extension points ---------- */
@@ -127,9 +135,10 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
     json(plain) === json(none) && extra.x.some(function (l) { return l.pos === 123.4 && l.kind === 'trim'; }) && extra.y.some(function (l) { return l.pos === 77.7 && json(l.span) === '[1,2]'; }) &&
     extra.x.length === plain.x.length + 1 && extra.y.length === plain.y.length + 1 && !off.x.some(function (l) { return l.pos === 123.4; }));
   var dm = X.extraDesignChecks(), pm = X.extraPreflightChecks();
-  check('2.2 the design check\'s extra modules: the cover\'s and spread frames\', each with no kinds and no findings yet',
-    dm.length === 2 && dm[0] === X.coverDesignChecks && dm[1] === X.spreadDesignChecks && dm.every(function (m) { return m.kinds.length === 0 && json(m.check(b)) === '[]'; }));
-  check('2.3 …so the panel\'s headings are the six built-in kinds, as before', json(X.groupFindings(X.checkDesign(b)).map(function (g) { return g.kind; })) === json(X.DESIGN_CHECK_KINDS.map(function (k) { return k.kind; })) &&
+  check('2.2 the design check\'s extra modules: the cover\'s (no kinds yet) and spread frames\' (one kind, B), no findings on this book',
+    dm.length === 2 && dm[0] === X.coverDesignChecks && dm[1] === X.spreadDesignChecks && X.coverDesignChecks.kinds.length === 0 && json(X.spreadDesignChecks.kinds.map(function (k) { return k.kind; })) === '["spread"]' &&
+    dm.every(function (m) { return json(m.check(b)) === '[]'; }));
+  check('2.3 …so the panel\'s headings are the six built-in kinds, then spread frames\'', json(X.groupFindings(X.checkDesign(b)).map(function (g) { return g.kind; })) === json(X.DESIGN_CHECK_KINDS.map(function (k) { return k.kind; }).concat(['spread'])) &&
     X.DESIGN_CHECK_KINDS.length === 6);
   check('2.4 the pre-export check\'s extra modules: the cover\'s and spread frames\', no issues yet',
     pm.length === 2 && pm[0] === X.coverPreflightChecks && pm[1] === X.spreadPreflightChecks && BOOKS.every(function (bk) { return pm.every(function (m) { return m.check(bk, {}).length === 0; }); }));
@@ -408,22 +417,23 @@ var PDFCHECKS = (async function () {
   check('7.1 every page drawer calls drawnPage: the canvas (its pages and the turning leaf), CleanPage alone, the previews, the page images, the PDF\'s sheets',
     /drawnPage\(project, vp\.ref \|\| pageRef\(vp\.page\.id\), vp\.page\)/.test(CANVAS) && /const drawn = shownPages\[shownAt\];/.test(CANVAS) && /frames=\{d\.frames\}\n\s*dim=\{d\.dim\}/.test(CANVAS) &&
     /drawnPage\(\{ pages: \[page\], dimensions: bookDimensions \}, pageRef\(page\.id\), page\)/.test(clean) &&
-    /drawnPage\(\{ pages \}, pageRef\(page\.id\), page\)/.test(PREVIEW) && /frames=\{framesIn\(pages, i\)\}/.test(PREVIEW) && /frames=\{all \? framesIn\(all, firstNumber - 1 \+ i\) : framesIn\(pages, i\)\}/.test(PREVIEW) &&
+    /drawnPage\(\{ pages, dimensions \}, pageRef\(page\.id\), page\)/.test(PREVIEW) && /frames=\{framesIn\(pages, i, template\.dimensions\)\}/.test(PREVIEW) &&
+    /frames=\{own \? framesIn\(own, i \+ 1, size\) : all \? framesIn\(all, firstNumber - 1 \+ i, size\) : framesIn\(pages, i, size\)\}/.test(PREVIEW) &&
     /const drawn = drawnPage\(project, pageRef\(page\.id\), page\)!;/.test(EXP) && /drawnPage\(project, pageRef\(project\.pages\[i\]\.id\), project\.pages\[i\]\)/.test(PDF) &&
     /frames=\{drawnPage\(project, pageRef\(page\.id\), page\)\?\.frames\}/.test(LSM) && (TPV.match(/book=\{pages\}/g) || []).length === 2 && /book=\{view\.pages\}/.test(MINE));
   check('7.2 no drawer draws straight from page.elements any more (the canvas, CleanPage, the previews, the page images, the PDF)',
     !/\[\.\.\.page\.elements\]/.test(CANVAS + PREVIEW + EXP + PDF) && !/page\.elements\s*\n?\s*\.filter\(\(el\) => !el\.hidden/.test(CANVAS) && !/page\.elements/.test(clean) &&
     !/page\.elements/.test(PREVIEW) && !/page\.elements/.test(PDF) && (EXP.match(/page\.elements/g) || []).length === 1 && /for \(const el of page\.elements\) \{\n\s*if \(el\.hidden \|\| !TEXT_TYPES/.test(EXP) &&
     /drawn\.frames\n\s*\.filter\(\(f\) => !f\.el\.hidden\)\n\s*\.sort\(\(a, b\) => a\.el\.zIndex - b\.el\.zIndex\)\n\s*\.map\(\(\{ el, ownerPageId, dxMm \}\) => \{/.test(CANVAS) &&
-    /\{drawn\.frames\n\s*\.filter\(\(f\) => !f\.el\.hidden && \(selectedElementIds\.includes\(f\.el\.id\) \|\| croppingImageId === f\.el\.id\)\)/.test(CANVAS) &&
+    /shownPages\.forEach\(\(d, i\) => \{[\s\S]{0,200}for \(const f of d\.frames\) \{\n\s*if \(f\.el\.hidden \|\| !\(selectedElementIds\.includes\(f\.el\.id\) \|\| croppingImageId === f\.el\.id\)\) continue;/.test(CANVAS) &&
     /const frames = placed\.frames\.filter\(\(f\) => !f\.el\.hidden\)/.test(PDF) && /for \(const \{ el \} of placed\.frames\)/.test(PDF));
   check('7.3 each frame is drawn dxMm from its owner\'s place: the canvas, its selection, CleanPage, the previews, the images, the PDF',
-    (CANVAS.match(/left: `\$\{\(el\.xMm \+ dxMm\) \* pxPerMm\}px`,/g) || []).length === 3 && /left: \(el\.xMm \+ dxMm\) \* pxPerMm,/.test(PREVIEW) &&
-    /ctx\.translate\(dxMm \* pxPerMm, 0\);/.test(EXP) && /d\.translate\(dxMm, 0\);/.test(PDF));
+    (CANVAS.match(/left: `\$\{\(el\.xMm \+ dxMm\) \* pxPerMm\}px`,/g) || []).length === 2 && /left: `\$\{\(leftMm \+ el\.xMm \+ dxMm\) \* pxPerMm\}px`,/.test(CANVAS) && /left: \(el\.xMm \+ dxMm\) \* pxPerMm,/.test(PREVIEW) &&
+    /ctx\.translate\(Math\.sign\(dxMm\) \* Math\.round\(Math\.abs\(dxMm\) \* pxPerMm\), 0\);/.test(EXP) && /d\.translate\(dxMm, 0\);/.test(PDF));
   check('7.4 the canvas\'s frame handlers get (ownerPageId, dxMm): changes, selection, guides and the frame menu go to the page that holds the frame',
     /onMouseDown=\{\(e\) => pressFrame\(e, page, dim, el, ownerPageId, dxMm\)\}/.test(CANVAS) && /onMouseDown=\{\(e\) => startResize\(e, page, el, h, ownerPageId, dxMm\)\}/.test(CANVAS) &&
     /onMouseDown=\{\(e\) => startRotate\(e, page, el, ownerPageId, dxMm\)\}/.test(CANVAS) && (CANVAS.match(/openFrameMenu\(e, page, el, ownerPageId\)/g) || []).length === 3 &&
-    /startElementDrag\(e, page, dim, el, ownerPageId, dxMm\);/.test(CANVAS) && /onUpdateElements\(ownerPageId, patches, false\)/.test(CANVAS) &&
+    /startElementDrag\(e, page, dim, el, ownerPageId, dxMm\);/.test(CANVAS) && /let curOwner = ownerPageId;/.test(CANVAS) && /onUpdateElements\(curOwner, patches, false\)/.test(CANVAS) &&
     /onUpdateElement\(ownerPageId, el\.id, patch, false\);/.test(CANVAS) && /onUpdateElement\(ownerPageId, el\.id, \{ rotation:/.test(CANVAS) &&
     /onDropImageOnPage\(ownerPageId, asset, el\.xMm, el\.yMm, el\.id\)/.test(CANVAS) && /onFrameContextMenu\(\{ pageId: ownerPageId,/.test(CANVAS) &&
     /const owner = ownerPageId === page\.id \? page : findPage\(project, ownerPageId\) \|\| page;/.test(CANVAS) &&

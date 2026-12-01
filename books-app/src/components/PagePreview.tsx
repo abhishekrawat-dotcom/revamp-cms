@@ -1,5 +1,5 @@
 import React from 'react';
-import type { BookElement, BookPage, BookTemplate } from '../types/bookstudio';
+import type { BookElement, BookPage, BookTemplate, PageDimensions } from '../types/bookstudio';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
 import { FRAME_TEXT_CLASS, frameTextBoxStyle, frameTextStyle, shownTextOf, textBlocksOf } from '../engines/frameText';
 import { useFontsVersion } from '../engines/textMeasure';
@@ -10,11 +10,16 @@ import { drawnPage, ownFrames, pageRef, type DrawnFrame } from '../engines/pageF
    (engines/pageFaces.ts), worked out from the whole template where the caller has it (a spread frame shows on both of
    its pages). */
 
-/** the frames page `index` of `pages` shows (pageFaces.drawnPage, with the template's pages as the book) */
-function framesIn(pages: BookPage[], index: number): DrawnFrame[] {
+/** the frames page `index` of `pages` shows (pageFaces.drawnPage, with the template's pages as the book, at its page
+    size `size`: a right-hand page places its left page's spread photo by that page's width) */
+function framesIn(pages: BookPage[], index: number, size?: Pick<PageDimensions, 'widthMm' | 'heightMm'>): DrawnFrame[] {
   const page = pages[index];
-  return (drawnPage({ pages }, pageRef(page.id), page) || { frames: ownFrames(page) }).frames;
+  const dimensions = size ? (size as PageDimensions) : undefined;
+  return (drawnPage({ pages, dimensions }, pageRef(page.id), page) || { frames: ownFrames(page) }).frames;
 }
+
+/* a page before two pages shown as a spread on their own (a saved spread), so the first is the left-hand page */
+const SPREAD_PAD: BookPage = { id: '__spread_preview_pad', orderIndex: -1, label: '', role: 'editorial_text', backgroundColor: '', elements: [] };
 
 /* ---------- page previews ---------- */
 
@@ -182,7 +187,7 @@ export function TemplateShowcase({
       {groups.map((g) => (
         <div key={g.join('-')} className="flex shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
           {g.map((i) => (
-            <PagePreview key={pages[i].id} page={pages[i]} widthMm={W} heightMm={H} pxPerMm={pxPerMm} pageNumber={i + 1} frames={framesIn(pages, i)} />
+            <PagePreview key={pages[i].id} page={pages[i]} widthMm={W} heightMm={H} pxPerMm={pxPerMm} pageNumber={i + 1} frames={framesIn(pages, i, template.dimensions)} />
           ))}
         </div>
       ))}
@@ -209,10 +214,14 @@ export function SpreadPreview({
   book?: BookPage[];
 }) {
   const all = book && pages.every((p, i) => book[firstNumber - 1 + i] === p) ? book : null;
+  /* two pages side by side are a spread, the first on the left: drawn within the whole template when the first is a
+     left-hand page there, else as a spread of their own (a saved spread starts with its left page) */
+  const own = pages.length === 2 && !(all && (firstNumber - 1) % 2 === 1) ? [SPREAD_PAD, ...pages] : null;
+  const size = { widthMm, heightMm };
   return (
     <div className="flex shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
       {pages.map((p, i) => (
-        <PagePreview key={p.id} page={p} widthMm={widthMm} heightMm={heightMm} pxPerMm={pxPerMm} pageNumber={firstNumber + i} frames={all ? framesIn(all, firstNumber - 1 + i) : framesIn(pages, i)} />
+        <PagePreview key={p.id} page={p} widthMm={widthMm} heightMm={heightMm} pxPerMm={pxPerMm} pageNumber={firstNumber + i} frames={own ? framesIn(own, i + 1, size) : all ? framesIn(all, firstNumber - 1 + i, size) : framesIn(pages, i, size)} />
       ))}
     </div>
   );

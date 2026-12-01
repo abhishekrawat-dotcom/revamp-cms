@@ -662,6 +662,44 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
                 {spineInfo.warning && (
                   <div className="text-[11px] text-[#E6C790]">{spineInfo.warning}</div>
                 )}
+
+                {/* photos across a spread (engines/spreadFrames.ts): the gutter creep, 0 unless the printer asks */}
+                <div className="grid grid-cols-2 gap-2" data-spread-crossover="">
+                  <label
+                    className="flex flex-col gap-1"
+                    title="How far each half of a photo across a spread is pulled away from the spine in the print PDF, so the binding's glue hides none of the picture. 0 prints the plain split."
+                  >
+                    <span className="text-[11px] text-[#98958D]">Spread photo crossover (mm)</span>
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      max={10}
+                      value={draftPrint.crossoverMm ?? 0}
+                      onChange={(e) =>
+                        setDraftPrint({ ...draftPrint, crossoverMm: Math.min(10, Math.max(0, parseFloat(e.target.value) || 0)) })
+                      }
+                      className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4]"
+                    />
+                  </label>
+                  <label
+                    className="flex flex-col gap-1"
+                    title="How far each half of a photo across a spread runs past the spine on a page printed on its own, where your printer asks for more than the bleed. 0 keeps it to the bleed."
+                  >
+                    <span className="text-[11px] text-[#98958D]">Spread photo overlap (mm)</span>
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      max={10}
+                      value={draftPrint.spreadOverlapMm ?? 0}
+                      onChange={(e) =>
+                        setDraftPrint({ ...draftPrint, spreadOverlapMm: Math.min(10, Math.max(0, parseFloat(e.target.value) || 0)) })
+                      }
+                      className="bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4]"
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           </div>

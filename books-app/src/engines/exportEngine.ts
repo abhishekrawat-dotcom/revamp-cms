@@ -99,7 +99,9 @@ export async function renderPageToCanvas(
       continue;
     }
     ctx.save();
-    ctx.translate(dxMm * pxPerMm, 0);
+    /* by whole pixels, as the page canvases are whole pixels wide: a spread image puts the right page's canvas at the
+       left one's width, so a photo across the spread meets itself exactly at the spine (engines/spreadFrames.ts) */
+    ctx.translate(Math.sign(dxMm) * Math.round(Math.abs(dxMm) * pxPerMm), 0);
     try {
       await drawElementOnCanvas(ctx, el, pageNumber, pxPerMm);
     } finally {

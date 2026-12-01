@@ -14,8 +14,10 @@
 //   4  every face a template draws is one the editor loads: books.html's faces for the families it preloads (the editor
 //      never asks for those again), else what loadGoogleFont asks Google for (weights 300–700, italics at 400 and 600)
 //      and the family has;
-//   5  each template's one move, and the photographs: spreads whose halves meet at the gutter (the PDF's own
-//      imagePlacement), the craftsman's photo only ever cropped to the vessels, people only in empty portrait frames;
+//   5  each template's one move, and the photographs: one photo across a spread (Books batch 2: a spread frame on the
+//      left page that the right page draws too, engines/spreadFrames.ts; books-spread.test.js checks its pixels against
+//      the halves it replaced), the craftsman's photo only ever cropped to the vessels, people only in empty portrait
+//      frames;
 //   6  a Content editor may add a page from each master page (book-rules.js).
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -35,6 +37,7 @@ var bundle = esbuild.buildSync({
       "export { measureTextOverflow } from './src/engines/textEngine';",
       "export { setMeasure, estimateMeasure } from './src/engines/textMeasure';",
       "export { imagePlacement } from './src/engines/pdf/images';",
+      "export { drawnPage, pageRef } from './src/engines/pageFaces';",
     ].join('\n'),
     resolveDir: APP,
     sourcefile: 'books-templates-luxury-entry.ts',
@@ -203,28 +206,27 @@ EXPECT.forEach(function (x) {
   check(N + ': photographs show places, rooms and objects, never stand in for a person',
     photos.every(function (a) { return !/portrait|winner|leader|host|guest|designer|model/i.test(a.el.name + ' ' + a.el.image.alt); }));
   check(N + ': people are empty portrait frames', all.filter(function (a) { return /^Portrait/.test(a.el.name) && a.el.type === 'image'; }).every(function (a) { return !a.el.image.src && /Portrait — drop a photo here/.test(a.el.name); }));
-  /* the spread: two halves of one photograph that meet at the gutter */
-  var halves = pages.map(function (p) { return p.elements.filter(function (el) { return /^Spread photograph, (left|right) half$/.test(el.name); })[0]; });
-  var li = halves.findIndex(function (el) { return el && /left/.test(el.name); });
-  var L = halves[li], R = halves[li + 1];
+  /* the spread: one photograph across both pages, held by the left page (a spread frame) and drawn by the right page too */
+  var spreadAt = pages.map(function (p) { return p.elements.filter(function (el) { return el.spread === true && el.type === 'image'; })[0]; });
+  var li = spreadAt.findIndex(function (el) { return !!el; });
+  var L = spreadAt[li], R = li >= 0 && pages[li + 1] ? E.drawnPage({ pages: pages, dimensions: d }, E.pageRef(pages[li + 1].id)).frames.filter(function (f) { return f.ghost && f.el.id === L.id; })[0] : null;
   if (x.id === 'tpl_premium_minimal_editorial') {
     /* the journal's one bleed is a single right-hand page, facing the interlude that captions it */
     var bi = pages.findIndex(function (p) { return p.role === 'full_bleed_image'; });
     check(N + ': its one full-bleed photograph faces the interlude page across a spread', li === -1 && bi % 2 === 0 && pages[bi - 1].label === 'Interlude');
   } else {
-    check(N + ': one full-bleed photograph runs across a spread, its halves on a left and a right page', !!L && !!R && /right/.test(R.name) && li % 2 === 1 && L.image.src === R.image.src);
+    check(N + ': one full-bleed photograph runs across a spread: one spread frame on a left page, drawn by the right page too, W to its left',
+      !!L && li % 2 === 1 && L.xMm === -d.bleedMm && L.widthMm === 2 * W + 2 * d.bleedMm && L.heightMm === H + 2 * d.bleedMm && !!R && R.dxMm === -W && R.ownerPageId === pages[li].id &&
+      spreadAt.filter(Boolean).length === 1 && !pages.some(function (p) { return p.elements.some(function (el) { return /half$/.test(el.name); }); }), { li: li, L: L && [L.xMm, L.widthMm], R: R && R.dxMm });
   }
   if (L && R) {
     var at = function (el, u) {
       var im = el.image, r = E.imagePlacement(el.widthMm, el.heightMm, im.naturalWidth, im.naturalHeight, im.fit, im.zoom, im.focalX, im.focalY);
-      return { x: ((u - r.x) / r.w) * im.naturalWidth, top: (-r.y / r.h) * im.naturalHeight, scale: r.w / im.naturalWidth };
+      return { x: ((u - el.xMm - r.x) / r.w) * im.naturalWidth, top: ((-el.yMm - r.y) / r.h) * im.naturalHeight };
     };
-    var a = at(L, W + d.bleedMm), b = at(R, d.bleedMm);
-    check(N + ': …and they meet at the gutter: the same column of the photo, at the same height and scale (the PDF\'s own placement)',
-      Math.abs(a.x - b.x) < 1 && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.scale - b.scale) < 1e-9 && L.image.focalX >= 0 && R.image.focalX <= 100,
-      { left: a, right: b, fx: [L.image.focalX, R.image.focalX], zoom: L.image.zoom });
-    var lostL = at(L, 0).x, lostR = at(R, R.widthMm).x;
-    check(N + ': …and the spread shows the photo whole across, never past its edges', lostL >= -0.5 && lostR <= L.image.naturalWidth + 0.5, [lostL, lostR]);
+    var a = at(L, 0), b = at(L, 2 * W);
+    check(N + ': …and the spread shows the photo whole across, never past its edges, and covers both pages and their bleed',
+      a.x >= -0.5 && b.x <= L.image.naturalWidth + 0.5 && at(L, -d.bleedMm).top >= -0.5 && L.image.focalX >= 0 && L.image.focalX <= 100, [a.x, b.x, L.image.fit, L.image.zoom]);
   }
 
   /* 6 a Content editor may add a page from each master page */

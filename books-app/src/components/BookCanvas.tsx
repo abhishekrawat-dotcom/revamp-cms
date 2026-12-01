@@ -28,7 +28,7 @@ import {
 import { pageGrid } from '../engines/layoutSuggest';
 import { drawnPage, findPage, pageRef, readingSequence, type DrawnFrame, type DrawnPage } from '../engines/pageFaces';
 import { coverSnapLines } from '../engines/coverWrap';
-import { spreadSnapLines } from '../engines/spreadFrames';
+import { isSpreadFrame, spreadOf, spreadSnapLines } from '../engines/spreadFrames';
 import {
   buildSnapContext,
   guidesForRect,
@@ -288,6 +288,9 @@ interface BookCanvasProps {
   zoom: number;
   canvasViewRotation: PageRotation;
   showGuides: boolean;
+  /** View › Show bleed: what runs into the bleed is shown past the outer trim, under a veil (never at a spread's spine,
+      where the facing page is; Preview shows the trim only) */
+  showBleed?: boolean;
   showRulers: boolean;
   snapToGrid: boolean;
   snapToObjects: boolean;
@@ -342,6 +345,9 @@ interface BookCanvasProps {
   editTextRequest?: { elementId: string; seq: number } | null;
   /** a right-click on a frame (it is selected first): the frame menu opens there (App.tsx, FrameContextMenu) */
   onFrameContextMenu?: (at: { pageId: string; elementId: string; x: number; y: number }) => void;
+  /** frames dragged across a spread's spine go to the facing page (engines/spreadFrames.ts moveFramesToPage): taken off
+      `fromPageId`, put on `toPageId` `dxMm` further right; part of the gesture (one undo step when it ends) */
+  onMoveFrames?: (fromPageId: string, toPageId: string, ids: string[], dxMm: number) => void;
 }
 
 /** the smart guides and equal-spacing marks to draw, in the moving page's mm */
@@ -349,6 +355,9 @@ interface GuideView {
   pageId: string;
   guides: SmartGuide[];
   spacing: SpacingMark[];
+  /** the guides are in the mm of a page not shown (a spread frame's left page, in single-page view): drawn this far
+      right on `pageId`, the page that shows it */
+  dxMm?: number;
 }
 
 interface DrawDraft {
@@ -378,6 +387,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   zoom,
   canvasViewRotation,
   showGuides,
+  showBleed = true,
   showRulers,
   snapToGrid,
   snapToObjects,
@@ -402,6 +412,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   onExitPreview,
   editTextRequest,
   onFrameContextMenu,
+  onMoveFrames,
 }) => {
   const pxPerMm = BASE_PX_PER_MM * zoom;
   // fit is measured with each frame's real font: once a font has loaded, every frame is measured again
@@ -815,8 +826,35 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       pxPerMm,
     });
   };
-  const showGuidesOf = (pageId: string, guides: SmartGuide[], spacing: SpacingMark[]) =>
-    setGuideView(guides.length || spacing.length ? { pageId, guides, spacing } : null);
+  /** what a frame snaps to and where its guides are drawn, in its owner's mm: its owner's own (snapContextFor) when the
+      owner is shown; else (a spread frame dragged on the right page in single-page view, its left page not shown) its
+      owner's guides and spread lines with the page that shows it as the facing page, the guides drawn on that page */
+  const snapFor = (ownerPageId: string, shownPageId: string, dxMm: number, exclude: Iterable<string>): { ctx: SnapContext | null; on: string; dx: number } => {
+    if (spreadGeom.pages.some((p) => p.pageId === ownerPageId) || !dxMm) return { ctx: snapContextFor(ownerPageId, exclude), on: ownerPageId, dx: 0 };
+    const index = project.pages.findIndex((p) => p.id === ownerPageId);
+    const shown = spreadGeom.pages.find((p) => p.pageId === shownPageId);
+    if (index < 0 || !shown) return { ctx: null, on: shownPageId, dx: dxMm };
+    const ctx = buildSnapContext(project, index, {
+      exclude,
+      facing: { pageIndex: shown.pageIndex, offsetXMm: -dxMm, offsetYMm: 0 },
+      smart: snapToObjects,
+      grid: snapToGrid,
+      extraLines: [...coverSnapLines(project, ownerPageId), ...spreadSnapLines(project, ownerPageId)],
+      pxPerMm,
+    });
+    return { ctx, on: shownPageId, dx: dxMm };
+  };
+  /** the page facing this one when both are shown and they are one spread (engines/spreadFrames.ts spreadOf): where its
+      top-left is from this page's, mm. A frame drawn or dragged across the spine goes to it; null otherwise. */
+  const facingOf = (pageId: string) => {
+    const me = spreadGeom.pages.find((p) => p.pageId === pageId);
+    const other = spreadGeom.pages.find((p) => p.pageId !== pageId);
+    const pair = me && other ? spreadOf(project, pageId) : null;
+    if (!me || !other || !pair || (pair.left.id !== other.pageId && pair.right.id !== other.pageId)) return null;
+    return { pageId: other.pageId, offsetXMm: other.leftMm - me.leftMm, offsetYMm: other.topMm - me.topMm, widthMm: other.widthMm, ownWidthMm: me.widthMm };
+  };
+  const showGuidesOf = (pageId: string, guides: SmartGuide[], spacing: SpacingMark[], dxMm = 0) =>
+    setGuideView(guides.length || spacing.length ? { pageId, guides, spacing, ...(dxMm ? { dxMm } : {}) } : null);
 
   const isPanActive = panMode || activeTool === 'hand' || spaceHeld;
   const isDrawTool = canDesign && DRAW_TOOLS.has(activeTool);
@@ -965,7 +1003,11 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       const tool = activeTool;
       const rect = e.currentTarget.getBoundingClientRect();
       const bleed = Math.max(0, Number(dim.bleedMm) || 0);
-      const clampX = (v: number) => Math.max(-bleed, Math.min(dim.widthMm + bleed, v));
+      /* on a spread, a frame can be drawn across the spine onto the facing page (to its far edge and bleed) */
+      const facing = facingOf(page.id);
+      const minX = facing && facing.offsetXMm < 0 ? facing.offsetXMm - bleed : -bleed;
+      const maxX = facing && facing.offsetXMm > 0 ? facing.offsetXMm + facing.widthMm + bleed : dim.widthMm + bleed;
+      const clampX = (v: number) => Math.max(minX, Math.min(maxX, v));
       const clampY = (v: number) => Math.max(-bleed, Math.min(dim.heightMm + bleed, v));
       const ctx = snapContextFor(page.id, []);
       /* the first corner snaps too (Cmd/Ctrl held: no snapping) */
@@ -1008,7 +1050,15 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             widthMm: currentRect.widthMm >= 6 ? currentRect.widthMm : defaultW,
             heightMm: tool === 'line' ? 2 : currentRect.heightMm >= 6 ? currentRect.heightMm : defaultH,
           };
-          onCreateDrawnElement(page.id, tool, finalRect);
+          /* drawn mostly on the facing page: it is made there, in the same place on the spread */
+          const mid = finalRect.xMm + finalRect.widthMm / 2;
+          if (facing && (facing.offsetXMm > 0 ? mid > dim.widthMm : mid < 0)) {
+            onCreateDrawnElement(
+              facing.pageId,
+              tool,
+              { ...finalRect, xMm: r2(finalRect.xMm - facing.offsetXMm), yMm: r2(finalRect.yMm - facing.offsetYMm) }
+            );
+          } else onCreateDrawnElement(page.id, tool, finalRect);
           onSelectTool('select');
           onGestureEnd?.();
         }
@@ -1100,9 +1150,16 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     const groups = new Set(owner.elements.filter((o) => chosen.has(o.id) && o.groupId).map((o) => o.groupId as string));
     const movers = owner.elements.filter((o) => (chosen.has(o.id) || (o.groupId && groups.has(o.groupId))) && !o.hidden && !isFrozen(o));
     if (!movers.some((o) => o.id === el.id)) movers.push(el);
-    const starts = movers.map((o) => ({ id: o.id, x: o.xMm, y: o.yMm, master: !!o.masterElementId, overridden: o.overriddenFromMaster }));
-    const startBox = unionBox(movers.map((o) => rotatedBounds(o)))!;
-    const ctx = snapContextFor(ownerPageId, new Set(movers.map((o) => o.id)));
+    let starts = movers.map((o) => ({ id: o.id, x: o.xMm, y: o.yMm, master: !!o.masterElementId, overridden: o.overriddenFromMaster }));
+    let startBox = unionBox(movers.map((o) => rotatedBounds(o)))!;
+    const moving = new Set(movers.map((o) => o.id));
+    /* the page the frames are on now: an ordinary frame dragged across a spread's spine goes to the facing page once
+       its middle is over it (and back again), in the same place on the spread; a frame across the spread
+       (engines/spreadFrames.ts) always stays with its left-hand page */
+    let curOwner = ownerPageId;
+    const snapAt = snapFor(ownerPageId, page.id, dxMm, moving);
+    let ctx = snapAt.ctx;
+    const canCross = !!onMoveFrames && !movers.some(isSpreadFrame);
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
     const drift = scrollDrift();
@@ -1115,25 +1172,42 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
         const d = drift();
         const rawDx = (me.clientX - startMouseX + d.x) / pxPerMm;
         const rawDy = (me.clientY - startMouseY + d.y) / pxPerMm;
+        if (canCross) {
+          const facing = facingOf(curOwner);
+          const mid = startBox.x + rawDx + startBox.w / 2;
+          if (facing && (facing.offsetXMm > 0 ? mid > facing.ownWidthMm : mid < 0)) {
+            const sx = -facing.offsetXMm;
+            const sy = -facing.offsetYMm;
+            const ids = starts.map((st) => st.id);
+            onMoveFrames!(curOwner, facing.pageId, ids, sx);
+            curOwner = facing.pageId;
+            // from here in the new page's mm; the master link was let go with the move
+            starts = starts.map((st) => ({ ...st, x: st.x + sx, y: st.y + sy, master: false, overridden: undefined }));
+            startBox = { ...startBox, x: startBox.x + sx, y: startBox.y + sy };
+            ctx = snapContextFor(curOwner, moving);
+            snapAt.on = curOwner;
+            onSelectElements(curOwner, ids);
+          }
+        }
         const snap = ctx
           ? snapMove({ ...startBox, x: startBox.x + rawDx, y: startBox.y + rawDy }, ctx, { bypass: me.metaKey || me.ctrlKey })
           : null;
         // a snapped move is exact (to 0.01 mm, so edges line up); a free one moves in tenths of a mm
         const dx = snap?.snappedX ? rawDx + snap.dx : r1(rawDx);
         const dy = snap?.snappedY ? rawDy + snap.dy : r1(rawDy);
-        if (snap) showGuidesOf(ownerPageId, snap.guides, snap.spacing);
+        if (snap) showGuidesOf(snapAt.on, snap.guides, snap.spacing, snapAt.dx);
         const only = starts.length === 1 ? movers[0] : null;
         setDragHud(
           only
-            ? { xMm: r2(only.xMm + dx), yMm: r2(only.yMm + dy), wMm: only.widthMm, hMm: only.heightMm }
+            ? { xMm: r2(starts[0].x + dx), yMm: r2(starts[0].y + dy), wMm: only.widthMm, hMm: only.heightMm }
             : { xMm: r2(startBox.x + dx), yMm: r2(startBox.y + dy), wMm: r2(startBox.w), hMm: r2(startBox.h) }
         );
         const patches = starts.map((st) => ({
           id: st.id,
           patch: { xMm: r2(st.x + dx), yMm: r2(st.y + dy), overriddenFromMaster: st.master ? true : st.overridden } as Partial<BookElement>,
         }));
-        if (patches.length > 1 && onUpdateElements) onUpdateElements(ownerPageId, patches, false);
-        else for (const p of patches) onUpdateElement(ownerPageId, p.id, p.patch, false);
+        if (patches.length > 1 && onUpdateElements) onUpdateElements(curOwner, patches, false);
+        else for (const p of patches) onUpdateElement(curOwner, p.id, p.patch, false);
       },
       () => {
         setGuideView(null);
@@ -1162,7 +1236,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     /* a turned frame is resized in its own direction: its edges don't snap */
     const turned = (((Number(el.rotation) || 0) % 360) + 360) % 360 !== 0;
     // the frame's edges in its owner's mm, against its owner's guides (on `page` it is drawn dxMm from there)
-    const ctx = turned ? null : snapContextFor(ownerPageId, [el.id]);
+    const snapAt = snapFor(ownerPageId, page.id, dxMm, [el.id]);
+    const ctx = turned ? null : snapAt.ctx;
     const drift = scrollDrift();
 
     followPointer(
@@ -1209,7 +1284,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
           if (edges.top) ny = yMm + heightMm - nh;
           snappedY = false;
         }
-        showGuidesOf(ownerPageId, guides, []);
+        showGuidesOf(snapAt.on, guides, [], snapAt.dx);
 
         const patch = {
           xMm: snappedX ? r2(nx) : r1(nx),
@@ -1246,6 +1321,27 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       () => onGestureEnd?.()
     );
   };
+
+  /* the selected frames as the spread shows them, each ONCE: a frame across the spread is drawn on both pages (its
+     owner's and, as a ghost, the facing page), and its outline and handles are one set across the spread, placed
+     where its own page has it when that page is shown */
+  const selectionShown: Array<{ f: DrawnFrame; page: BookPage; leftMm: number; topMm: number }> = [];
+  if (!previewMode) {
+    const at = new Map<string, number>();
+    shownPages.forEach((d, i) => {
+      const g = spreadGeom.pages[i];
+      if (!g) return;
+      for (const f of d.frames) {
+        if (f.el.hidden || !(selectedElementIds.includes(f.el.id) || croppingImageId === f.el.id)) continue;
+        const k = at.get(f.el.id);
+        const item = { f, page: d.page, leftMm: g.leftMm, topMm: g.topMm };
+        if (k === undefined) {
+          at.set(f.el.id, selectionShown.length);
+          selectionShown.push(item);
+        } else if (selectionShown[k].f.ghost && !f.ghost) selectionShown[k] = item;
+      }
+    });
+  }
 
   const spreadSummary = useMemo(() => {
     const totalW = shownPages.reduce((sum, d) => sum + d.dim.widthMm, 0);
@@ -1326,6 +1422,14 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             const leftMarginMm = grid.margins.left;
             const rightMarginMm = grid.margins.right;
             const colW = grid.columns.length ? grid.columns[0].rightMm - grid.columns[0].leftMm : 0;
+            /* what runs into the bleed is shown (View › Show bleed; never in Preview, which shows the trim): the frames
+               are clipped to the bleed box on the outer edges, and at the trim on the spine side when the facing page
+               is shown (its own page is there) */
+            const spineEdge: 'left' | 'right' | null = visiblePages.length === 2 ? (shownAt === 0 ? 'right' : 'left') : null;
+            // (not while a page turns: the turning leaf is drawn to the trim)
+            const shownBleedPx = showBleed && !previewMode && !turn && dim.bleedMm > 0 ? bleedPx : 0;
+            const clipLeftPx = spineEdge === 'left' ? 0 : shownBleedPx;
+            const clipRightPx = spineEdge === 'right' ? 0 : shownBleedPx;
 
             return (
               <div
@@ -1431,8 +1535,15 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                 )}
 
                 {/* Clipped Page Content Layer: its own stacking (each frame keeps its layer, always; the selection is
-                    drawn above it) and clipped, never scrolled (the caret of words past the page's edge moves nothing) */}
-                <div className="absolute inset-0 overflow-clip isolate">
+                    drawn above it) and clipped, never scrolled (the caret of words past the page's edge moves nothing).
+                    Clipped to the bleed box when the bleed is shown, else the trim; the frames are placed from the trim
+                    (the inner box). Only the frames take the pointer: a press on the bleed around them is the desk's. */}
+                <div
+                  className="absolute overflow-clip isolate pointer-events-none"
+                  data-page-content=""
+                  style={{ left: -clipLeftPx, top: -shownBleedPx, right: -clipRightPx, bottom: -shownBleedPx }}
+                >
+                  <div className="absolute" style={{ left: clipLeftPx, top: shownBleedPx, width: pageW, height: pageH }}>
                   {drawn.frames
                     .filter((f) => !f.el.hidden)
                     .sort((a, b) => a.el.zIndex - b.el.zIndex)
@@ -1494,7 +1605,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             zIndex: el.zIndex,
                           }}
                           data-overflow={!previewMode && ov?.isOverflowing ? 'true' : undefined}
-                          className={`absolute group ${
+                          className={`absolute group pointer-events-auto ${
                             previewMode
                               ? ''
                               : isCropping
@@ -1551,86 +1662,17 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                         </div>
                       );
                     })}
-
-                  {/* LIVE INDESIGN RUBBER-BAND DRAW PREVIEW */}
-                  {drawDraft && drawDraft.pageId === page.id && (
-                    <div
-                      style={{
-                        left: `${drawDraft.xMm * pxPerMm}px`,
-                        top: `${drawDraft.yMm * pxPerMm}px`,
-                        width: `${Math.max(2, drawDraft.widthMm * pxPerMm)}px`,
-                        height: `${Math.max(2, drawDraft.heightMm * pxPerMm)}px`,
-                        borderRadius: drawDraft.tool === 'ellipse' ? '50%' : '0px',
-                      }}
-                      className="absolute border border-[#C6A26B] bg-[#C6A26B]/12 pointer-events-none z-50 overflow-hidden"
-                    >
-                      {drawDraft.tool === 'frame_image' && (
-                        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-full">
-                          <line x1="0" y1="0" x2="100" y2="100" stroke="#C6A26B" strokeWidth="0.8" />
-                          <line x1="100" y1="0" x2="0" y2="100" stroke="#C6A26B" strokeWidth="0.8" />
-                        </svg>
-                      )}
-                    </div>
-                  )}
+                  </div>
                 </div>
 
-                {/* SELECTION: the outline and handles of the selected frames, drawn above every frame (selecting a
-                    frame never changes the order frames are drawn in); only the handles take the pointer */}
-                {!previewMode && (
-                  <div className="absolute inset-0 pointer-events-none z-30" data-selection-overlay="">
-                    {drawn.frames
-                      .filter((f) => !f.el.hidden && (selectedElementIds.includes(f.el.id) || croppingImageId === f.el.id))
-                      .map(({ el, ownerPageId, dxMm }) => {
-                        const isSelected = selectedElementIds.includes(el.id);
-                        const isEditingText = editingTextId === el.id;
-                        const isCropping = croppingImageId === el.id;
-                        return (
-                          <div
-                            key={el.id}
-                            className={`absolute ${isCropping ? 'ring-2' : 'ring-1'} ring-[#C6A26B]`}
-                            style={{
-                              left: `${(el.xMm + dxMm) * pxPerMm}px`,
-                              top: `${el.yMm * pxPerMm}px`,
-                              width: `${el.widthMm * pxPerMm}px`,
-                              height: `${el.heightMm * pxPerMm}px`,
-                              transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
-                            }}
-                          >
-                            {/* RESIZE & ROTATE HANDLES */}
-                            {isSelected && canDesign && !el.locked && !isEditingText && !isCropping && (
-                              <>
-                                {/* a right-click on a handle opens the frame's menu, as on the frame (QA, 30 Nov 2026: on a
-                                    thin rule the handles cover the middle of the frame) */}
-                                {(
-                                  [
-                                    ['nw', '-top-1 -left-1 cursor-nwse-resize'],
-                                    ['n', '-top-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
-                                    ['ne', '-top-1 -right-1 cursor-nesw-resize'],
-                                    ['e', 'top-1/2 -right-1 -translate-y-1/2 cursor-ew-resize'],
-                                    ['se', '-bottom-1 -right-1 cursor-nwse-resize'],
-                                    ['s', '-bottom-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
-                                    ['sw', '-bottom-1 -left-1 cursor-nesw-resize'],
-                                    ['w', 'top-1/2 -left-1 -translate-y-1/2 cursor-ew-resize'],
-                                  ] as const
-                                ).map(([h, cls]) => (
-                                  <div
-                                    key={h}
-                                    onMouseDown={(e) => startResize(e, page, el, h, ownerPageId, dxMm)}
-                                    onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
-                                    className={`absolute w-2 h-2 bg-white border border-[#C6A26B] pointer-events-auto ${cls}`}
-                                  />
-                                ))}
-                                <div
-                                  onMouseDown={(e) => startRotate(e, page, el, ownerPageId, dxMm)}
-                                  onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
-                                  title="Drag to rotate element (Shift snaps 15°)"
-                                  className="absolute -top-5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#18181B] border border-[#C6A26B] cursor-grab pointer-events-auto"
-                                />
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
+                {/* the bleed, veiled: the strip between the trim and the bleed box on the outer edges, so what runs
+                    into it shows as past the page (above the frames, under the guides) */}
+                {shownBleedPx > 0 && (
+                  <div aria-hidden="true" data-bleed-veil="" className="absolute inset-0 pointer-events-none z-[15]">
+                    <div className="absolute bg-[#121214]/55" style={{ left: -clipLeftPx, right: -clipRightPx, top: -shownBleedPx, height: shownBleedPx }} />
+                    <div className="absolute bg-[#121214]/55" style={{ left: -clipLeftPx, right: -clipRightPx, bottom: -shownBleedPx, height: shownBleedPx }} />
+                    {clipLeftPx > 0 && <div className="absolute bg-[#121214]/55" style={{ left: -clipLeftPx, width: clipLeftPx, top: 0, bottom: 0 }} />}
+                    {clipRightPx > 0 && <div className="absolute bg-[#121214]/55" style={{ right: -clipRightPx, width: clipRightPx, top: 0, bottom: 0 }} />}
                   </div>
                 )}
 
@@ -1640,7 +1682,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     and name keep their room first, the size gives way */}
                 {!previewMode && (
                   <div
-                    className="absolute -bottom-6 left-0 right-0 px-1.5 flex items-center gap-3 overflow-hidden whitespace-nowrap text-[11px] text-[#8F8C84] pointer-events-none"
+                    className="absolute left-0 right-0 px-1.5 flex items-center gap-3 overflow-hidden whitespace-nowrap text-[11px] text-[#8F8C84] pointer-events-none"
+                    style={{ bottom: -24 - shownBleedPx }}
                     data-page-caption=""
                   >
                     <span className="min-w-0 truncate">
@@ -1656,6 +1699,91 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
               </div>
             );
           })}
+
+          {/* SELECTION: one layer over the whole spread, above every frame (selecting a frame never changes the order
+              frames are drawn in): the outline and handles of each selected frame, once, even for a frame across the
+              spread; only the handles take the pointer */}
+          {!previewMode && (
+            <div className="absolute inset-0 pointer-events-none z-30" data-selection-overlay="">
+              {selectionShown.map(({ f: { el, ownerPageId, dxMm }, page, leftMm, topMm }) => {
+                const isSelected = selectedElementIds.includes(el.id);
+                const isEditingText = editingTextId === el.id;
+                const isCropping = croppingImageId === el.id;
+                return (
+                  <div
+                    key={el.id}
+                    className={`absolute ${isCropping ? 'ring-2' : 'ring-1'} ring-[#C6A26B]`}
+                    style={{
+                      left: `${(leftMm + el.xMm + dxMm) * pxPerMm}px`,
+                      top: `${(topMm + el.yMm) * pxPerMm}px`,
+                      width: `${el.widthMm * pxPerMm}px`,
+                      height: `${el.heightMm * pxPerMm}px`,
+                      transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
+                    }}
+                  >
+                    {/* RESIZE & ROTATE HANDLES */}
+                    {isSelected && canDesign && !el.locked && !isEditingText && !isCropping && (
+                      <>
+                        {/* a right-click on a handle opens the frame's menu, as on the frame (QA, 30 Nov 2026: on a thin
+                            rule the handles cover the middle of the frame) */}
+                        {(
+                          [
+                            ['nw', '-top-1 -left-1 cursor-nwse-resize'],
+                            ['n', '-top-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
+                            ['ne', '-top-1 -right-1 cursor-nesw-resize'],
+                            ['e', 'top-1/2 -right-1 -translate-y-1/2 cursor-ew-resize'],
+                            ['se', '-bottom-1 -right-1 cursor-nwse-resize'],
+                            ['s', '-bottom-1 left-1/2 -translate-x-1/2 cursor-ns-resize'],
+                            ['sw', '-bottom-1 -left-1 cursor-nesw-resize'],
+                            ['w', 'top-1/2 -left-1 -translate-y-1/2 cursor-ew-resize'],
+                          ] as const
+                        ).map(([h, cls]) => (
+                          <div
+                            key={h}
+                            onMouseDown={(e) => startResize(e, page, el, h, ownerPageId, dxMm)}
+                            onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
+                            className={`absolute w-2 h-2 bg-white border border-[#C6A26B] pointer-events-auto ${cls}`}
+                          />
+                        ))}
+                        <div
+                          onMouseDown={(e) => startRotate(e, page, el, ownerPageId, dxMm)}
+                          onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
+                          title="Drag to rotate element (Shift snaps 15°)"
+                          className="absolute -top-5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#18181B] border border-[#C6A26B] cursor-grab pointer-events-auto"
+                        />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* LIVE INDESIGN RUBBER-BAND DRAW PREVIEW: over the spread, so a frame drawn across the spine shows whole */}
+          {drawDraft &&
+            (() => {
+              const g = spreadGeom.pages.find((p) => p.pageId === drawDraft.pageId);
+              if (!g) return null;
+              return (
+                <div
+                  style={{
+                    left: `${(g.leftMm + drawDraft.xMm) * pxPerMm}px`,
+                    top: `${(g.topMm + drawDraft.yMm) * pxPerMm}px`,
+                    width: `${Math.max(2, drawDraft.widthMm * pxPerMm)}px`,
+                    height: `${Math.max(2, drawDraft.heightMm * pxPerMm)}px`,
+                    borderRadius: drawDraft.tool === 'ellipse' ? '50%' : '0px',
+                  }}
+                  className="absolute border border-[#C6A26B] bg-[#C6A26B]/12 pointer-events-none z-50 overflow-hidden"
+                >
+                  {drawDraft.tool === 'frame_image' && (
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="w-full h-full">
+                      <line x1="0" y1="0" x2="100" y2="100" stroke="#C6A26B" strokeWidth="0.8" />
+                      <line x1="100" y1="0" x2="0" y2="100" stroke="#C6A26B" strokeWidth="0.8" />
+                    </svg>
+                  )}
+                </div>
+              );
+            })()}
 
           {/* Realistic Book Binding Spine Shadow on Facing Spreads */}
           {/* on the spine itself (the left page's width in), its half over the page being uncovered while a leaf turns */}
@@ -1674,7 +1802,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             const g = spreadGeom.pages.find((p) => p.pageId === guideView.pageId);
             if (!g) return null;
             // on whole screen pixels (+0.5), so a 1 px guide is one crisp line, not two faint ones
-            const X = (mm: number) => Math.round((g.leftMm + mm) * pxPerMm) + 0.5;
+            const gx = guideView.dxMm || 0;
+            const X = (mm: number) => Math.round((g.leftMm + gx + mm) * pxPerMm) + 0.5;
             const Y = (mm: number) => Math.round((g.topMm + mm) * pxPerMm) + 0.5;
             const cap = 4;
             return (

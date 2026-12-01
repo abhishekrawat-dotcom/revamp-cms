@@ -62,6 +62,7 @@ import { BUILTIN_BOOK_TEMPLATES } from './data/bookTemplates';
 import { ensureProjectFontsLoaded } from './engines/fontEngine';
 import { getEffectivePageDimensions } from './engines/dimensionEngine';
 import { findPage, mapPage, readingIndexOf } from './engines/pageFaces';
+import { canSpan, moveFramesToPage, setSpread, spreadOf } from './engines/spreadFrames';
 import { migrateBook } from './services/bookCover';
 import { clampZoom, fitZoomFor, stepZoom, zoomCommandOf } from './engines/zoom';
 import { finishGesture, gestureBaseAfter, UNDO_LIMIT } from './engines/gestureHistory';
@@ -654,6 +655,8 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'spread' | 'single'>('spread');
   const [previewMode, setPreviewMode] = useState(false);
   const [showGuides, setShowGuides] = useState(true);
+  /* View › Show bleed: what runs into the bleed shows past the trim on the canvas, veiled (engines/spreadFrames.ts) */
+  const [showBleed, setShowBleed] = useState(true);
   const [showRulers, setShowRulers] = useState(true);
   const [snapToGrid, setSnapToGrid] = useState(false);
   const [snapToObjects, setSnapToObjects] = useState(true);
@@ -1616,6 +1619,33 @@ export default function App() {
     return true;
   };
 
+  /* ---------- one photo across a spread (engines/spreadFrames.ts) ---------- */
+  /** "Span the spread" on or off (the frame menu, Properties): on, a frame on a right-hand page moves to the left page,
+      where it is drawn now, and stays selected there. The design's: a Content editor is told so. */
+  const handleSetSpread = (pageId: string, elementId: string, on: boolean) => {
+    if (!requireDesigner('Spanning the spread is part of the design: a Designer sets it.')) return;
+    const r = setSpread(activeProject, pageId, elementId, on);
+    if (!r) {
+      setNotice({ kind: 'info', text: 'Only a photo, shape or line on a page with a page facing it can span the spread.' });
+      return;
+    }
+    if (r.book === activeProject) return;
+    commitProjectUpdate((proj) => setSpread(proj, pageId, elementId, on)?.book ?? proj);
+    if (r.pageId !== pageId) {
+      setActivePageId(r.pageId);
+      setSelectedElementIds([elementId]);
+    }
+  };
+  /** the canvas: frames dragged across the spine go to the facing page (part of the drag: one undo step at its end) */
+  const handleMoveFrames = useCallback(
+    (fromPageId: string, toPageId: string, ids: string[], dxMm: number) =>
+      commitProjectUpdate((proj) => moveFramesToPage(proj, fromPageId, toPageId, ids, dxMm), false, true),
+    [commitProjectUpdate]
+  );
+  /** "Span the spread" for the frame selected or right-clicked: on or not, and whether its page has a facing page */
+  const spreadToggleOf = (pageId: string, el: BookElement | null | undefined) =>
+    el && canSpan(el) ? { on: el.spread === true, available: !!spreadOf(activeProject, pageId) } : null;
+
   /** what the frame menu does, on the frames it was opened for */
   const handleFrameMenu = (action: FrameMenuAction, pageId: string, ids: string[]) => {
     const setOn = (patch: Partial<BookElement>) =>
@@ -1624,6 +1654,10 @@ export default function App() {
       );
     if (action === 'edit_text') {
       editTextOnCanvas(ids[0]);
+      return;
+    }
+    if (action === 'span' || action === 'unspan') {
+      handleSetSpread(pageId, ids[0], action === 'span');
       return;
     }
     if (action === 'front' || action === 'forward' || action === 'backward' || action === 'back') {
@@ -2788,6 +2822,7 @@ export default function App() {
               viewMode={viewMode}
               previewMode={previewMode}
               showGuides={showGuides}
+              showBleed={showBleed}
               showRulers={showRulers}
               totalWords={analytics.totalWords}
               overflowCount={analytics.overflowing.length}
@@ -2813,6 +2848,7 @@ export default function App() {
               onViewModeChange={setViewMode}
               onTogglePreview={() => setPreviewMode((p) => !p)}
               onToggleGuides={() => setShowGuides((g) => !g)}
+              onToggleBleed={() => setShowBleed((b) => !b)}
               onToggleRulers={() => setShowRulers((r) => !r)}
               onToggleLeftSidebar={() => setLeftCollapsed((c) => !c)}
               onAddPage={handleAddPage}
@@ -2931,6 +2967,7 @@ export default function App() {
                 zoom={zoom}
                 canvasViewRotation={canvasViewRotation}
                 showGuides={showGuides}
+                showBleed={showBleed}
                 showRulers={showRulers}
                 snapToGrid={snapToGrid}
                 snapToObjects={snapToObjects}
@@ -2960,6 +2997,7 @@ export default function App() {
                 onExitPreview={() => setPreviewMode(false)}
                 editTextRequest={canvasTextRequest}
                 onFrameContextMenu={setFrameMenu}
+                onMoveFrames={handleMoveFrames}
               />
             </div>
 
@@ -2984,6 +3022,8 @@ export default function App() {
                 onOpenInfographicsModal={() => openModal('infographics')}
                 onSaveInfographicAsTemplate={(el) => void handleSaveCustomComponent(el)}
                 onEditTextOnCanvas={editTextOnCanvas}
+                spreadToggle={spreadToggleOf(activePage.id, selectedElement)}
+                onToggleSpread={(on) => selectedElement && handleSetSpread(activePage.id, selectedElement.id, on)}
                 onRequestAiTextFit={(el) => {
                   setAiInitialPrompt(
                     `The text frame "${el.name}" is overflowing its frame. Suggest a concise editorial rewrite that fits without altering our approved typography or layout.`
@@ -3083,6 +3123,7 @@ export default function App() {
                   allLocked={frames.length > 0 && frames.every((e) => e.locked)}
                   canGroup={frames.length > 1}
                   canUngroup={frames.some((e) => !!e.groupId)}
+                  spread={frames.length === 1 ? spreadToggleOf(page.id, frame) : null}
                   onAction={(action) => handleFrameMenu(action, page.id, ids)}
                   onClose={() => setFrameMenu(null)}
                 />

@@ -24,6 +24,7 @@ import { PDFDocument } from 'pdf-lib';
 import type { BookElement, BookPage, BookProject, PageDimensions, PageRole } from '../types/bookstudio';
 import { renderInfographicToSvgString } from './infographicEngine';
 import { drawnPage, pageRef, type DrawnFrame, type DrawnPage } from './pageFaces';
+import { isSpreadFrame, spreadSideOf } from './spreadFrames';
 import { drawnTextOf, layoutTextLines } from './textEngine';
 import { parseColor, type Rgba } from './pdf/color';
 import { Draw, PT_PER_MM } from './pdf/draw';
@@ -60,6 +61,12 @@ export interface PdfExportOptions {
   marks: { crop: boolean; bleed: boolean; registration: boolean; slug: boolean };
   /** photos are made no larger than this at their printed size (default 300), never enlarged */
   targetPpi: number;
+  /** print mode, a photo across a spread (engines/spreadFrames.ts): each half pulled this far away from the spine (the
+      print settings' crossover, the owner's "gutter creep"), mm; 0 or absent: the plain split */
+  crossoverMm?: number;
+  /** print mode, a page printed on its own: how far each half of a spread frame runs past the spine where that is
+      more than the bleed (the print settings' overlap), mm; 0 or absent: its bleed */
+  spreadOverlapMm?: number;
 }
 
 export interface PdfExportResult {
@@ -100,6 +107,8 @@ export function defaultPdfOptions(project: BookProject, mode: 'print' | 'review'
       slug: print && ps.includeCropMarks !== false,
     },
     targetPpi: Math.max(72, Math.min(1200, ppi)),
+    crossoverMm: print ? Math.max(0, Number(ps.crossoverMm) || 0) : 0,
+    spreadOverlapMm: print ? Math.max(0, Number(ps.spreadOverlapMm) || 0) : 0,
   };
 }
 
@@ -185,6 +194,9 @@ export interface PlacedPage {
   ox: number;
   /** what it draws: the page as it is drawn (engines/pageFaces.ts drawnPage), each frame dxMm right of its own place */
   frames: DrawnFrame[];
+  /** its side of a spread a frame can span (engines/spreadFrames.ts spreadSideOf): the left page holds the spread
+      frames, the right page draws them too; absent for a page with no facing page */
+  spread?: 'left' | 'right';
 }
 /** One PDF page: a page alone, or two facing pages sharing the spine (a spread); the cover's wrap is one page that
     folds. */
@@ -209,9 +221,14 @@ function chosenIndexes(project: BookProject, pages: PdfExportOptions['pages']): 
 function planSheets(project: BookProject, indexes: number[], spreads: boolean, warn: (w: string) => void): Sheet[] {
   /* each page as it is drawn: its size, and its frames (engines/pageFaces.ts) */
   const drawnAt = (i: number) => drawnPage(project, pageRef(project.pages[i].id), project.pages[i]) as DrawnPage;
+  /* the page's side of a spread its frames can span (a photo across both pages) */
+  const spreadAt = (i: number) => {
+    const s = spreadSideOf(project, project.pages[i].id);
+    return s ? { spread: s } : {};
+  };
   const single = (i: number): Sheet => {
     const { dim, frames } = drawnAt(i);
-    return { pages: [{ index: i, number: i + 1, page: project.pages[i], dim, side: 'single', ox: 0, frames }], trimW: dim.widthMm, trimH: dim.heightMm };
+    return { pages: [{ index: i, number: i + 1, page: project.pages[i], dim, side: 'single', ox: 0, frames, ...spreadAt(i) }], trimW: dim.widthMm, trimH: dim.heightMm };
   };
   if (!spreads) return indexes.map(single);
   const chosen = new Set(indexes);
@@ -235,8 +252,8 @@ function planSheets(project: BookProject, indexes: number[], spreads: boolean, w
     }
     out.push({
       pages: [
-        { index: i, number: i + 1, page: project.pages[i], dim: a, side: 'left', ox: 0, frames: da.frames },
-        { index: i + 1, number: i + 2, page: project.pages[i + 1], dim: b, side: 'right', ox: a.widthMm, frames: db.frames },
+        { index: i, number: i + 1, page: project.pages[i], dim: a, side: 'left', ox: 0, frames: da.frames, ...spreadAt(i) },
+        { index: i + 1, number: i + 2, page: project.pages[i + 1], dim: b, side: 'right', ox: a.widthMm, frames: db.frames, ...spreadAt(i + 1) },
       ],
       trimW: a.widthMm + b.widthMm,
       trimH: a.heightMm,
@@ -537,7 +554,9 @@ function printUrlOf(src: string): string {
   return String(src || '').replace(/^(\/api\/books\/asset\/as_[a-f0-9]{20})\/display$/, '$1/print');
 }
 
-async function drawPhoto(d: Draw, el: BookElement, pageNumber: number, pageClip: Rect, job: Job, opened: Map<string, OpenedImage>): Promise<void> {
+/* `shiftMm`: how far right the photo is moved inside its frame (a spread photo's half pulled away from the spine by the
+   crossover, drawSheet); the frame stays where it is */
+async function drawPhoto(d: Draw, el: BookElement, pageNumber: number, pageClip: Rect, job: Job, opened: Map<string, OpenedImage>, shiftMm = 0): Promise<void> {
   const im = el.image;
   if (!im) return;
   if (!im.src) {
@@ -565,7 +584,8 @@ async function drawPhoto(d: Draw, el: BookElement, pageNumber: number, pageClip:
     job.failedPhotos.push(`page ${pageNumber} (${el.name || 'photo'}: ${errText(err)})`);
     return;
   }
-  const place = imagePlacement(w, h, size.width, size.height, im.fit, im.zoom, im.focalX, im.focalY);
+  const placed0 = imagePlacement(w, h, size.width, size.height, im.fit, im.zoom, im.focalX, im.focalY);
+  const place: Rect = shiftMm ? { ...placed0, x: placed0.x + shiftMm } : placed0;
   /* what shows: the frame, and (a frame not turned) the page with its bleed */
   let view: Rect | null = intersect(place, { x: 0, y: 0, w, h });
   if (view && !(Number(el.rotation) || 0)) view = intersect(view, { x: pageClip.x - el.xMm, y: pageClip.y - el.yMm, w: pageClip.w, h: pageClip.h });
@@ -945,6 +965,10 @@ export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promis
     ? { crop: !!opts.marks?.crop, bleed: !!opts.marks?.bleed, registration: !!opts.marks?.registration, slug: !!opts.marks?.slug }
     : { crop: false, bleed: false, registration: false, slug: false };
   const bleed = print ? Math.max(0, ...sheet.pages.map((p) => Math.max(0, Number(p.dim.bleedMm) || 0))) : 0;
+  /* a photo across a spread, print mode: each half pulled away from the spine (crossover) and, on a page printed on its
+     own, running past the spine by the overlap where that is more than the bleed (engines/spreadFrames.ts) */
+  const creep = print ? Math.max(0, Number(opts.crossoverMm) || 0) : 0;
+  const overlap = print ? Math.max(0, Number(opts.spreadOverlapMm) || 0) : 0;
   const anyMark = marks.crop || marks.bleed || marks.registration || marks.slug;
   const slugMm = print && anyMark ? SLUG_MM : 0;
   const margin = bleed + slugMm;
@@ -969,9 +993,21 @@ export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promis
     const left = placed.side === 'right' ? 0 : bleed;
     const right = placed.side === 'left' ? 0 : bleed;
     const area: Rect = { x: -left, y: -bleed, w: dim.widthMm + left + right, h: dim.heightMm + 2 * bleed };
+    /* the page's edge at a spread's spine (its left edge on the right page), and the area a spread frame's half has
+       there: on a page printed on its own, the overlap where that reaches further than the bleed (the page's other
+       frames keep to its bleed) */
+    const spineAt = placed.spread === 'left' ? 'right' : placed.spread === 'right' ? 'left' : null;
+    const reach = placed.side === 'single' && spineAt ? Math.max(spineAt === 'left' ? left : right, overlap) : 0;
+    const halfArea: Rect | null =
+      spineAt === 'left' && reach > left
+        ? { ...area, x: -reach, w: area.w + reach - left }
+        : spineAt === 'right' && reach > right
+          ? { ...area, w: area.w + reach - right }
+          : null;
+    const pageClip = halfArea || area;
     d.save();
     d.translate(margin + placed.ox, margin);
-    d.rect(area.x, area.y, area.w, area.h);
+    d.rect(pageClip.x, pageClip.y, pageClip.w, pageClip.h);
     d.clip();
     const bg = parseColor(page.backgroundColor || look.paper);
     if (bg) {
@@ -986,9 +1022,18 @@ export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promis
     let saidPhotos = false;
     let saidCharts = false;
     try {
-      for (const { el, dxMm } of frames) {
+      for (const { el, dxMm, ghost } of frames) {
+        /* the half of a spread frame this page prints: the left page holds it, the right page draws it as a ghost */
+        const half = spineAt && isSpreadFrame(el) ? (ghost ? (spineAt === 'left' ? 'right' : null) : spineAt === 'right' ? 'left' : null) : null;
+        const own = half ? pageClip : area;
+        const fenced = !!halfArea && !half;
         /* a frame another page holds is drawn where this page shows it: moved, with the page's area moved back to it */
-        const clip: Rect = dxMm ? { ...area, x: area.x - dxMm } : area;
+        const clip: Rect = dxMm ? { ...own, x: own.x - dxMm } : own;
+        if (fenced) {
+          d.save();
+          d.rect(area.x, area.y, area.w, area.h);
+          d.clip();
+        }
         if (dxMm) {
           d.save();
           d.translate(dxMm, 0);
@@ -1000,7 +1045,9 @@ export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promis
               saidPhotos = true;
             }
             checkAbort(signal);
-            await drawPhoto(d, el, n, clip, job, opened);
+            /* a spread photo's half, crossover set: its picture pulled that far away from the spine (not a turned one) */
+            const shift = half && creep && !(Number(el.rotation) || 0) ? (half === 'left' ? -creep : creep) : 0;
+            await drawPhoto(d, el, n, clip, job, opened, shift);
           } else if (el.type === 'infographic') {
             if (!saidCharts) {
               look.progress?.(`${label}: charts`);
@@ -1014,6 +1061,7 @@ export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promis
           }
         } finally {
           if (dxMm) d.restore();
+          if (fenced) d.restore();
         }
       }
     } finally {

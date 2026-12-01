@@ -50,6 +50,8 @@ export interface InDesignControlBarProps {
   viewMode: 'spread' | 'single';
   previewMode: boolean;
   showGuides: boolean;
+  /** View › Show bleed (BookCanvas: what runs into the bleed, veiled) */
+  showBleed?: boolean;
   showRulers: boolean;
   totalWords: number;
   overflowCount: number;
@@ -80,6 +82,7 @@ export interface InDesignControlBarProps {
   onViewModeChange: (mode: 'spread' | 'single') => void;
   onTogglePreview: () => void;
   onToggleGuides: () => void;
+  onToggleBleed?: () => void;
   onToggleRulers: () => void;
   onToggleLeftSidebar: () => void;
   onAddPage: () => void;
@@ -149,6 +152,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   viewMode,
   previewMode,
   showGuides,
+  showBleed = true,
   showRulers,
   totalWords,
   overflowCount,
@@ -172,6 +176,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
   onViewModeChange,
   onTogglePreview,
   onToggleGuides,
+  onToggleBleed,
   onToggleRulers,
   onToggleLeftSidebar,
   onAddPage,
@@ -312,6 +317,7 @@ export const InDesignControlBar: React.FC<InDesignControlBarProps> = ({
         { label: 'Snap to Grid', checked: snapToGrid, design: true, action: onToggleSnapGrid },
         { label: '', divider: true },
         { label: showGuides ? 'Hide Margins & Grid Guides' : 'Show Margins & Grid Guides', action: onToggleGuides },
+        { label: 'Show bleed', checked: showBleed, action: () => onToggleBleed?.() },
         { label: showRulers ? 'Hide Physical Rulers' : 'Show Physical Rulers', action: onToggleRulers },
         { label: previewMode ? 'Screen Mode: Normal (W)' : 'Screen Mode: Preview (W)', shortcut: 'W', action: onTogglePreview },
       ],
