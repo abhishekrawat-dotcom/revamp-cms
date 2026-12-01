@@ -3,8 +3,8 @@
      fonts that aren't installed; type that reflows (single-line composer, no hyphenation); photo filters (drawn into
      the Links copies, or dropped); charts are placed PDFs; the document is RGB; Relink to Folder when links show as
      missing; a very large package (above about 1.5 GB);
-   and, when they apply: text that doesn't fit, frames past the spine, lower-case or first-capital type, empty photo
-   frames, and anything that couldn't be included. */
+   and, when they apply: text that doesn't fit, frames past the spine, a frame set to span the spread with no facing
+   page, lower-case or first-capital type, empty photo frames, and anything that couldn't be included. */
 import { formatBytes } from '../exportGate';
 
 /** above this a package is "very large" (some unzip tools, mail and file-sharing services give up on it) */
@@ -29,6 +29,8 @@ export interface ReadmeFacts {
   droppedFilters: string[];
   overflowPages: number[];
   spinePages: number[];
+  /** pages with a frame set to span the spread but no facing page */
+  spreadAlonePages: number[];
   caseStylePages: number[];
   emptyPhotoPages: number[];
   failedPhotos: string[];
@@ -98,6 +100,9 @@ export function readmeWarnings(f: ReadmeFacts): string[] {
   }
   if (f.spinePages.length) {
     w.push(`A frame runs past the spine (${pagesWords(f.spinePages)}): the editor cuts it off at the page's edge, but InDesign shows the part past the spine on the facing page.`);
+  }
+  if (f.spreadAlonePages.length) {
+    w.push(`A frame set to span the spread has no facing page (${pagesWords(f.spreadAlonePages)}), so it is cut to its own page and bleed, as the editor draws it.`);
   }
   if (f.caseStylePages.length) {
     w.push(`Lower-case and first-capital type styles aren't kept (${pagesWords(f.caseStylePages)}): InDesign shows those words as they were typed.`);

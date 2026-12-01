@@ -73,6 +73,9 @@ export interface IdmlPage {
 export interface IdmlSpread {
   self: string;
   pages: IdmlPage[];
+  /** the items' stacking order across the spread, back first: which page's frame, by its place in that page's frames
+      (spreadItems.spreadItemOrder); by default each page's frames in turn */
+  order?: Array<{ slot: number; at: number }>;
   /** InDesign's BindingLocation: the page index the binding is before (0: a right page alone; 1: after the first) */
   bindingLocation: number;
 }
@@ -406,35 +409,42 @@ export class IdmlWriter {
     return { self, xml };
   }
 
-  /** a page's frames, back first; frames of one group stacked together become one Group */
-  itemsXml(page: IdmlPage): { xml: string; units: ItemUnit[] } {
-    const origin = pageOriginPt(page.side, page.widthMm, page.heightMm);
-    const placed = page.frames;
-    const frames = placed.map((f) => f.el);
+  /** a spread's items in their stacking order, back first (`order`: which page's frame, by its place in that page's
+      frames; by default each page's frames in turn); the frames of one group on one page stacked together become one
+      Group. The page items each page holds, by page (for override lists). */
+  itemsXml(pages: IdmlPage[], order?: Array<{ slot: number; at: number }>): { xml: string; units: ItemUnit[][] } {
+    const list = (order || pages.flatMap((p, slot) => p.frames.map((_, at) => ({ slot, at })))).filter((o) => pages[o.slot] && pages[o.slot].frames[o.at]);
+    const entries = list.map((o) => ({ slot: o.slot, page: pages[o.slot], frame: pages[o.slot].frames[o.at] }));
+    const origins = pages.map((p) => pageOriginPt(p.side, p.widthMm, p.heightMm));
+    const key = (i: number) => (entries[i].frame.el.groupId ? `${entries[i].slot}|${entries[i].frame.el.groupId}` : '');
     const at = new Map<string, number[]>();
-    frames.forEach((el, i) => {
-      if (!el.groupId) return;
-      const list = at.get(el.groupId) || [];
-      list.push(i);
-      at.set(el.groupId, list);
+    entries.forEach((_, i) => {
+      const k = key(i);
+      if (!k) return;
+      const l = at.get(k) || [];
+      l.push(i);
+      at.set(k, l);
     });
-    const together = (g: string) => {
-      const list = at.get(g) || [];
-      return list.length >= 2 && list[list.length - 1] - list[0] + 1 === list.length;
+    const together = (k: string) => {
+      const l = at.get(k) || [];
+      return l.length >= 2 && l[l.length - 1] - l[0] + 1 === l.length;
     };
-    const units: ItemUnit[] = [];
+    const units: ItemUnit[][] = pages.map(() => []);
     let xml = '';
-    for (let i = 0; i < frames.length; i++) {
-      const el = frames[i];
-      if (el.groupId && together(el.groupId)) {
-        const idx = at.get(el.groupId) as number[];
-        const members = idx.map((k) => frames[k]);
-        const parts = idx.map((k) => this.frameXml(frames[k], origin, page.pageNumber, placed[k].clipMm)).filter(Boolean) as Array<{ self: string; xml: string }>;
-        i += members.length - 1;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const k = key(i);
+      if (k && together(k)) {
+        const idx = at.get(k) as number[];
+        const members = idx.map((n) => entries[n].frame.el);
+        const parts = idx
+          .map((n) => this.frameXml(entries[n].frame.el, origins[e.slot], e.page.pageNumber, entries[n].frame.clipMm))
+          .filter(Boolean) as Array<{ self: string; xml: string }>;
+        i += idx.length - 1;
         if (!parts.length) continue;
         if (parts.length === 1) {
           xml += `\t\t${parts[0].xml}\n`;
-          units.push({ self: parts[0].self, elementIds: members.map((m) => m.id) });
+          units[e.slot].push({ self: parts[0].self, elementIds: members.map((m) => m.id) });
           continue;
         }
         const g = this.ids.next();
@@ -443,13 +453,13 @@ export class IdmlWriter {
           `\t\t<Group${attrs({ Self: g, ItemTransform: '1 0 0 1 0 0', ItemLayer: this.layer, Locked: 'false', Visible: allHidden ? 'false' : 'true', Name: '$ID/', AppliedObjectStyle: OBJECT_STYLE_NONE })}>\n` +
           parts.map((p) => `\t\t\t${p.xml}\n`).join('') +
           `\t\t</Group>\n`;
-        units.push({ self: g, elementIds: members.map((m) => m.id) });
+        units[e.slot].push({ self: g, elementIds: members.map((m) => m.id) });
         continue;
       }
-      const one = this.frameXml(el, origin, page.pageNumber, placed[i].clipMm);
+      const one = this.frameXml(e.frame.el, origins[e.slot], e.page.pageNumber, e.frame.clipMm);
       if (!one) continue;
       xml += `\t\t${one.xml}\n`;
-      units.push({ self: one.self, elementIds: [el.id] });
+      units[e.slot].push({ self: one.self, elementIds: [e.frame.el.id] });
     }
     return { xml, units };
   }
@@ -497,9 +507,9 @@ export class IdmlWriter {
     );
   }
 
-  /** the pages' paper, then each page's frames: on a spread a frame over the spine is never under the facing page's
-      paper */
-  private spreadBody(pages: IdmlPage[], master: boolean): { xml: string; units: ItemUnit[][] } {
+  /** the pages' paper, then the frames: on a spread a frame over the spine (a photo across it) is never under the
+      facing page's paper */
+  private spreadBody(pages: IdmlPage[], master: boolean, order?: Array<{ slot: number; at: number }>): { xml: string; units: ItemUnit[][] } {
     let xml = pages.map((p) => this.pageXml(p, master)).join('');
     const units: ItemUnit[][] = pages.map(() => []);
     pages.forEach((p, i) => {
@@ -509,11 +519,9 @@ export class IdmlWriter {
         units[i].push({ self: bg.self, elementIds: [], background: true });
       }
     });
-    pages.forEach((p, i) => {
-      const items = this.itemsXml(p);
-      xml += items.xml;
-      units[i].push(...items.units);
-    });
+    const items = this.itemsXml(pages, order);
+    xml += items.xml;
+    items.units.forEach((u, i) => units[i].push(...u));
     return { xml, units };
   }
 
@@ -538,7 +546,7 @@ export class IdmlWriter {
   }
 
   addSpread(sp: IdmlSpread): void {
-    const body = this.spreadBody(sp.pages, false);
+    const body = this.spreadBody(sp.pages, false, sp.order);
     const xml = partFile(
       'Spread',
       `\t<Spread${attrs({

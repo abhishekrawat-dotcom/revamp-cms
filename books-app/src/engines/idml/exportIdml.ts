@@ -355,6 +355,7 @@ export async function exportIdmlPackage(
     droppedFilters,
     overflowPages: Array.from(n.overflowPages),
     spinePages: n.spinePages,
+    spreadAlonePages: n.spreadAlonePages,
     caseStylePages: Array.from(n.caseStylePages),
     emptyPhotoPages: Array.from(n.emptyPhotoPages),
     failedPhotos,

@@ -160,7 +160,9 @@ P[0] = { id: 'pg1', orderIndex: 0, label: '1', role: 'front_cover', backgroundCo
 P[1] = { id: 'pg2', orderIndex: 1, label: '2', role: 'editorial_text', masterPageId: 'm_text', backgroundColor: '#F4F1EA', elements: M1.elements.map(function (m, i) { return copyOf(m, 'pg2_c' + i); }).concat([
   text('P2 story', [20, 150, 80, 80], 'First line\nsecond line\n\n\nNew paragraph after three returns\n\nFish & chips <cheap> "fresh"   ', { paragraphSpacingMm: 9 }),
   photo('P2 photo turned', [110, 150, 70, 50], '/qa/p2.jpg', { zoom: 1.3, focalX: 30, focalY: 70 }, { rotation: 15 }),
-  el('infographic', 'P2 chart', [110, 205, 70, 28], { infographic: CHART })
+  el('infographic', 'P2 chart', [110, 205, 70, 28], { infographic: CHART }),
+  /* a band across pages 2–3 at the back: clear of page 2's master copies, under page 3's body copy */
+  shape('P2 spread band', [185, 100, 75, 6], { fill: '#1F2E82' }, { spread: true, zIndex: -10 })
 ]) };
 /* page 3: right, master A: the running head changed; a page frame under the folio keeps the folio on the page */
 P[2] = { id: 'pg3', orderIndex: 2, label: '3', role: 'editorial_text', masterPageId: 'm_text', backgroundColor: '#F4F1EA', elements: [
@@ -188,7 +190,10 @@ P[4] = { id: 'pg5', orderIndex: 4, label: '5', role: 'custom', masterPageId: 'm_
 P[5] = { id: 'pg6', orderIndex: 5, label: '6', role: 'editorial_text', masterPageId: 'm_text', backgroundColor: '#FFFFFF', elements: M1.elements.map(function (m, i) { return copyOf(m, 'pg6_c' + i); }).concat([
   text('P6 lowercase', [20, 150, 60, 10], 'Quiet Words', { textTransform: 'lowercase' }),
   text('P6 overflow', [20, 165, 30, 6], 'one two three four five six seven eight nine ten eleven twelve'),
-  text('P6 turned over spine', [150, 200, 60, 10], 'over the spine', {}, { rotation: 10 })
+  text('P6 turned over spine', [150, 200, 60, 10], 'over the spine', {}, { rotation: 10 }),
+  /* one photo across pages 6–7 at the back of page 6's stack, and a band across them at the front (B: spread frames) */
+  photo('P6 spread back', [-3, 205, 406, 28], '/qa/p1.jpg', { focalX: 40, zoom: 1.2 }, { spread: true, zIndex: -10 }),
+  shape('P6 spread front', [150, 216, 100, 6], { fill: '#C6A26B' }, { spread: true, zIndex: 999 })
 ]) };
 /* page 7: right, its own paper colour: a group stacked together, a group split by another frame, a filtered photo, a
    photo that can't be loaded and a template's empty frame */
@@ -200,13 +205,16 @@ P[6] = { id: 'pg7', orderIndex: 6, label: '7', role: 'image_gallery', background
   shape('P7 split b', [100, 40, 40, 20], { fill: '#555555' }, { groupId: 'g8' }),
   photo('P7 filtered', [10, 70, 90, 60], '/qa/p1.jpg', { grayscale: 100 }),
   photo('P7 missing', [110, 70, 80, 60], '/qa/missing.jpg'),
-  photo('Portrait — drop a photo here', [10, 140, 80, 60], '')
+  photo('Portrait — drop a photo here', [10, 140, 80, 60], ''),
+  text('P7 caption over spread', [10, 210, 80, 10], 'Over the photo', {}, { zIndex: 500 })
 ] };
 /* page 8: a left page alone at the end: page numbers, rounded corners, zoom and focus, contain, a quarter turn */
 P[7] = { id: 'pg8', orderIndex: 7, label: '8', role: 'closing_page', backgroundColor: '#F4F1EA', elements: [
   el('pageNumber', 'P8 folio', [20, 235, 80, 6], { text: 'Page {{page}} of {{page}}', textStyle: style({ fontSizePt: 8 }), textRole: 'folio' }),
   photo('P8 rounded', [20, 20, 100, 80], '/qa/p1.jpg', { borderRadiusMm: 6, zoom: 1.5, focalX: 20, focalY: 80 }),
-  photo('P8 contain', [20, 110, 100, 80], '/qa/p2.jpg', { fit: 'contain' }, { rotation: 90 })
+  photo('P8 contain', [20, 110, 100, 80], '/qa/p2.jpg', { fit: 'contain' }, { rotation: 90 }),
+  /* set to span the spread on a last page alone: no facing page */
+  photo('P8 spread alone', [-3, 195, 406, 30], '/qa/p1.jpg', {}, { spread: true })
 ] };
 
 function book(pages, extra) {
@@ -522,8 +530,29 @@ function relaxNg(pk) {
     [['P1 title', 30], ['P2 photo turned', 15], ['P3 turned box', -20], ['P8 contain', 90]].every(function (p) { var m = nums(placed[p[0]].attrs.ItemTransform); return close(Math.atan2(m[1], m[0]) * 180 / Math.PI, p[1], 1e-6) && close(m[2], -m[1]) && close(m[3], m[0]); }) &&
     nums(placed['P8 contain'].attrs.ItemTransform).slice(0, 4).join(' ') === '0 1 -1 0');
   check('4.4 cut at the spine: a photo past it on a right page ends at the spine (its frame placed as before), a page alone keeps its bleed',
-    cut['P3 spine photo'] && close(cut['P3 spine photo'][0], 5, 1e-5) && close(cut['P3 spine photo'][1], 60, 1e-5) && !cut['P1 cover photo'] && Object.keys(cut).length === 1, cut);
+    cut['P3 spine photo'] && close(cut['P3 spine photo'][0], 5, 1e-5) && close(cut['P3 spine photo'][1], 60, 1e-5) && !cut['P1 cover photo'] && Object.keys(cut).length === 2, cut);
   check('4.5 a frame that can\'t be cut (turned words over the spine) is named in README.txt', /A frame runs past the spine \(page 6\)/.test(res.readme), res.readme);
+  /* B: one photo across a spread */
+  var allSpreads = spreadNames.map(function (n) { return pk.parts[n]; }).join('\n');
+  function countAll(name) { return allSpreads.split('Name="' + name + '"').length - 1; }
+  var sb6 = placed['P6 spread back'], sm6 = sb6 && nums(sb6.attrs.ItemTransform), sa6 = sb6 && anchorsOf(sb6.node);
+  check('4.6 a photo across a spread is ONE Rectangle, from the left page, uncut: back to the editor\'s mm within 0.01 mm, running from the left page\'s bleed to the right page\'s',
+    sb6 && sb6.tag === 'Rectangle' && countAll('P6 spread back') === 1 && countAll('P6 spread front') === 1 && !cut['P6 spread back'] && !cut['P6 spread front'] &&
+    close(sm6[4], -W - pt(3), 1e-5) && close(sm6[4] + Math.max.apply(null, sa6.map(function (a) { return a[0]; })), W + pt(3), 1e-5) && ALL_ELS['P6 spread back'].pageIndex === 5, sb6 && sb6.attrs);
+  var sp3 = itemsOf(pk.parts[spreadNames[3]]).map(function (i) { return i.tag === 'Group' ? 'group' : i.attrs.Name; });
+  check('4.7 …stacked as the editor draws each half: the photo at the back of page 6 under page 7\'s caption, the band at the front of page 6 over it (the right page\'s items slotted around them)',
+    sp3.indexOf('P6 spread back') < sp3.indexOf('P6 lowercase') && sp3.indexOf('P6 spread back') < sp3.indexOf('group') && sp3.indexOf('P6 spread back') < sp3.indexOf('P7 caption over spread') &&
+    sp3.indexOf('P7 caption over spread') < sp3.indexOf('P6 spread front') && sp3.indexOf('P6 turned over spine') < sp3.indexOf('P6 spread front') && sp3[sp3.length - 1] === 'P6 spread front', sp3);
+  check('4.8 a frame set to span on a page with no facing page: drawn on its own page only, cut to its page and bleed, and named in README.txt',
+    cut['P8 spread alone'] && close(cut['P8 spread alone'][0], 0, 1e-5) && close(cut['P8 spread alone'][1], 206, 1e-5) && countAll('P8 spread alone') === 1 &&
+    /A frame set to span the spread has no facing page \(page 8\), so it is cut to its own page and bleed/.test(res.readme) && !/no facing page \(page[^)]*6/.test(res.readme), cut['P8 spread alone']);
+  /* the right page draws the left page's spread frames as ghosts (pageFaces.drawnPage): none of them is written twice */
+  var ghosts = E.framesOfSpread(B, E.planIdmlSpreads(8)[3]);
+  check('4.9 framesOfSpread: the left page\'s spread frames span; the right page\'s ghosts of them are left out (known by id), though its drawn stack has them at their layer',
+    ghosts[0].frames.filter(function (f) { return f.spans; }).map(function (f) { return f.el.name; }).join('|') === 'P6 spread back|P6 spread front' &&
+    ghosts[1].frames.every(function (f) { return !/spread/.test(f.el.name) || /caption/.test(f.el.name); }) &&
+    ghosts[1].drawn.filter(function (d) { return d.ghost; }).map(function (d) { return d.id; }).join('|') === 'e_P6_spread_back|e_P6_spread_front' &&
+    ghosts[1].drawn[0].ghost === true && ghosts[1].drawn[ghosts[1].drawn.length - 1].ghost === true, ghosts[1].drawn.map(function (d) { return d.id + (d.ghost ? '*' : ''); }));
 
   /* =================================================================================================================
      5 text: the same words, with their styles
@@ -594,9 +623,9 @@ function relaxNg(pk) {
     void it;
     return '';
   }
-  var imgProbs = [['P1 cover photo', 1200, 800], ['P2 photo turned', 600, 800], ['P3 spine photo', 1200, 800], ['P7 filtered', 1200, 800], ['P8 rounded', 1200, 800], ['P8 contain', 600, 800], ['P1 png', 400, 300]]
+  var imgProbs = [['P6 spread back', 1200, 800], ['P8 spread alone', 1200, 800], ['P1 cover photo', 1200, 800], ['P2 photo turned', 600, 800], ['P3 spine photo', 1200, 800], ['P7 filtered', 1200, 800], ['P8 rounded', 1200, 800], ['P8 contain', 600, 800], ['P1 png', 400, 300]]
     .map(function (x) { return imageCheck(x[0], x[1], x[2]); }).filter(Boolean);
-  check('6.1 every photo placed exactly as imagePlacement places it (cover, contain, zoom, focus), its GraphicBounds its pixels at 72 ppi', imgProbs.length === 0, imgProbs);
+  check('6.1 every photo placed exactly as imagePlacement places it (cover, contain, zoom, focus, a photo across a spread, one cut to its page), its GraphicBounds its pixels at 72 ppi', imgProbs.length === 0, imgProbs);
   var p1file = links.filter(function (n) { return /coast-house-front-[0-9a-f]{6}\.jpg$/.test(n); })[0];
   var p1meta = await linkPx(p1file);
   check('6.2 a plain JPEG goes in as it is, only set to 72 ppi (the print copy, not re-encoded)', p1meta.density === 72 && p1meta.width === 1200 &&
@@ -672,11 +701,11 @@ function relaxNg(pk) {
   function countOn(spreadIdx, name) { return pk.parts[spreadNames[spreadIdx]].split('Name="' + name + '"').length - 1; }
   /* spread 2: page 2 (all copies unchanged) and page 3 (its running head and folio on the page) */
   check('7.8 a page whose master copies are unchanged: master applied, nothing overridden, none of the copies on the page',
-    pg2.AppliedMaster === aSelf && pg2.OverrideList === '' && countOn(1, 'M1 folio') === 1 && countOn(1, 'M1 head') === 1 && countOn(1, 'M1 body') === 0 && countOn(1, 'M1 rule') === 0 &&
+    pg2.AppliedMaster === aSelf && pg2.OverrideList === '' && countOn(1, 'M1 folio') === 1 && countOn(1, 'M1 head') === 1 && countOn(1, 'M1 body') === 1 && countOn(1, 'M1 rule') === 0 &&
     placed['M1 folio'] === undefined, pg2);
-  check('7.9 a changed copy (the running head) is on the page and its master item overridden; a copy under which the page has its own frame (the folio) stays on the page; the rest come from the master',
-    pg3.AppliedMaster === aSelf && pg3.OverrideList.split(' ').sort().join(' ') === [rightHead, rightFolio].sort().join(' ') && onPage(1, 'M1 head') && pk.parts[spreadNames[1]].split('Name="M1 folio"').length === 2 &&
-    pg3.OverrideList.indexOf(rightBody) === -1, [pg3.OverrideList, rightHead, rightFolio]);
+  check('7.9 a changed copy (the running head) is on the page and its master item overridden; a copy over a page frame of its own (the folio), or over a photo across the spread (the body, over the band from page 2), stays on the page: InDesign draws master items under them',
+    pg3.AppliedMaster === aSelf && pg3.OverrideList.split(' ').sort().join(' ') === [rightHead, rightFolio, rightBody].sort().join(' ') && countOn(1, 'M1 head') === 1 &&
+    countOn(1, 'P2 spread band') === 1, [pg3.OverrideList, rightHead, rightFolio, rightBody]);
   var bItems = itemsOf(pk.parts[mNames[1]]), leftPhoto = bItems.filter(function (i) { return i.attrs.Name === 'M2 photo'; })[0].attrs.Self;
   check('7.10 a master group unchanged comes from the master whole; the master photo replaced is overridden', pg4.AppliedMaster === bSelf && pg4.OverrideList === leftPhoto &&
     !onPage(2, 'M2 tint a') && onPage(2, 'M2 photo'), pg4);
@@ -699,7 +728,7 @@ function relaxNg(pk) {
   check('8.2 …and when they apply: text that doesn\'t fit, lower-case type, a chart set in Helvetica', /Text that doesn't fit its frame in the editor \(page 6\) is overset in InDesign too/.test(readme) &&
     /Lower-case and first-capital type styles aren't kept \(page 6\)/.test(readme) && /is set in Helvetica in its PDF, because its font couldn't be embedded/.test(readme), readme);
   var big = E.readmeWarnings({ bookName: 'x', idmlName: 'x.idml', coverName: null, madeOn: NOW, pages: 1, spreads: 1, masters: 0, photos: 0, photoFiles: 0, charts: 0, fonts: [], fontFiles: null, filteredPhotos: 0, droppedFilters: [],
-    overflowPages: [], spinePages: [], caseStylePages: [], emptyPhotoPages: [], failedPhotos: [], failedCharts: [], chartNotes: [], sizeBytes: 1.6 * 1024 * 1024 * 1024 });
+    overflowPages: [], spinePages: [], spreadAlonePages: [], caseStylePages: [], emptyPhotoPages: [], failedPhotos: [], failedCharts: [], chartNotes: [], sizeBytes: 1.6 * 1024 * 1024 * 1024 });
   check('8.3 a very large package (above about 1.5 GB) is said', big.some(function (w) { return /^This package is very large \(1\.60 GB\)\. .*about 1\.5 GB/.test(w); }) && !/very large/.test(readme), big);
   var words = readme + big.join(' ') + res.warnings.join(' ');
   check('8.4 never a bare "ET"; the warnings start in sentence case', !/\bET\b/.test(words) && res.warnings.every(function (w) { return /^[A-Z][a-z'-]+( [a-z0-9'-]+| \(| InDesign| ETB2B| [A-Z][a-z]+ panel)/.test(w) || /^[A-Z]/.test(w) && !/^[A-Z][a-z]+ [A-Z][a-z]+ [A-Z]/.test(w); }), res.warnings);

@@ -3,7 +3,10 @@
      page number with two digits at least).
    - One two-page master spread per master page (A, B, C…): the master's frames on both its pages, its paper colour
      behind them.
-   - Spreads as the editor pairs pages (spreadItems.ts).
+   - Spreads as the editor pairs pages, each page's frames from pageFaces.drawnPage (spreadItems.ts): a photo across a
+     spread is one Rectangle from the left page, uncut, its ghost on the right page left out, stacked where the editor
+     stacks each half (the right page's items slotted around it); the right page's master items go under it, so a
+     master copy over its ghost stays on the page.
    - A page made from a master shows the master's frames from its master spread wherever its own copy is unchanged
      (same place, size, look and content): those copies are left out, so InDesign draws them from the master (and a
      page number there is the auto page number). Master items are drawn below a page's own items, so a copy is left
@@ -14,7 +17,8 @@
 import type { BookElement, BookPage, BookProject, MasterPage } from '../../types/bookstudio';
 import { getEffectivePageDimensions } from '../dimensionEngine';
 import { parseColor } from '../pdf/color';
-import { bindingLocationOf, framesOfSpread, pageFrames, planIdmlSpreads, sideOf } from './spreadItems';
+import { isSpreadFrame } from '../spreadFrames';
+import { bindingLocationOf, framesOfSpread, pageFrames, planIdmlSpreads, sideOf, spreadItemOrder, type SpreadFrame } from './spreadItems';
 import { SwatchBook } from './swatches';
 import { isTextFrame, TypeBook } from './typeStyles';
 import { IdmlWriter, type IdmlAssets, type IdmlPage, type ItemUnit, type WriterNotes } from './writer';
@@ -29,6 +33,10 @@ export interface BookIdmlResult {
     masters: number;
     /** pages with a frame that runs past the spine onto the facing page and can't be cut there */
     spinePages: number[];
+    /** pages with a frame set to span the spread but no facing page in the editor (cut to its page) */
+    spreadAlonePages: number[];
+    /** photos, shapes and lines written once across both pages of a spread */
+    spreadFrames: number;
     /** page frames left out because InDesign draws them from the master */
     fromMaster: number;
   };
@@ -74,6 +82,8 @@ function drawing(el: BookElement): string {
 /** an unchanged copy of one of the master's frames: the master frame it copies, else null */
 export function unchangedMasterCopy(el: BookElement, page: BookPage, master: MasterPage | null): BookElement | null {
   if (!master || page.detachedFromMaster || page.masterPageId !== master.id) return null;
+  /* a photo across a spread is the page's own (a master page is no spread): never drawn from the master */
+  if (isSpreadFrame(el)) return null;
   if (!el.masterElementId || el.overriddenFromMaster) return null;
   const mel = master.elements.find((m) => m.id === el.masterElementId);
   if (!mel) return null;
@@ -246,12 +256,15 @@ export function buildBookIdml(project: BookProject, assets: IdmlAssets, opts: { 
   /* spreads */
   const plan = planIdmlSpreads(project.pages.length);
   const spinePages = new Set<number>();
+  const spreadAlonePages = new Set<number>();
+  let spanning = 0;
   let firstPage = '';
   let fromMaster = 0;
   for (const sp of plan) {
-    const widthOf = (i: number) => getEffectivePageDimensions(project.pages[i], dims).widthMm;
-    const pagesFrames = framesOfSpread(project, sp, widthOf);
-    const pages: IdmlPage[] = pagesFrames.map(({ pageIndex, frames, pastSpine }) => {
+    const pagesFrames = framesOfSpread(project, sp);
+    /* each page's frames InDesign draws from the master (left off the page) */
+    const kept: SpreadFrame[][] = [];
+    const pages: IdmlPage[] = pagesFrames.map(({ pageIndex, frames, pastSpine, noFacing, drawn }) => {
       const page = project.pages[pageIndex];
       const d = getEffectivePageDimensions(page, dims);
       const side = sideOf(pageIndex, sp);
@@ -263,17 +276,21 @@ export function buildBookIdml(project: BookProject, assets: IdmlAssets, opts: { 
       const overrideList: string[] = [];
       let backgroundColor: string | null = plainPaper(pageBg) ? null : pageBg;
       if (pastSpine.length) spinePages.add(pageIndex + 1);
+      if (noFacing.length) spreadAlonePages.add(pageIndex + 1);
+      spanning += frames.filter((f) => f.spans).length;
       if (useMaster && info) {
         const units = info.units[side === 'left' ? 0 : 1];
         const bgUnit = units.find((u) => u.background);
         const sameBg = sameColour(pageBg, info.master.backgroundColor || paper);
         if (sameBg) backgroundColor = null;
         else if (bgUnit) overrideList.push(bgUnit.self);
-        /* a page that draws its own paper colour would hide every master item under it: it keeps all its frames */
+        /* a page that draws its own paper colour would hide every master item under it: it keeps all its frames. Else
+           the page's stack as the editor draws it, a photo across the spread on the right page included (master items
+           go under it in InDesign) */
         const share = backgroundColor
           ? { leftOut: new Set<string>(), hiddenUnits: units.filter((u) => !u.background).map((u) => u.self) }
           : masterShare(
-              frames.map((f) => f.el),
+              drawn.map((x) => (x.ghost ? { ...x.el, id: `\u0000ghost:${x.id}` } : x.el)),
               page,
               info.master,
               units
@@ -282,6 +299,7 @@ export function buildBookIdml(project: BookProject, assets: IdmlAssets, opts: { 
         fromMaster += share.leftOut.size;
         overrideList.push(...share.hiddenUnits);
       }
+      kept.push(own);
       const self = ids.next();
       if (!firstPage) firstPage = self;
       return {
@@ -302,7 +320,16 @@ export function buildBookIdml(project: BookProject, assets: IdmlAssets, opts: { 
         alone: sp.indexes.length === 1,
       };
     });
-    writer.addSpread({ self: ids.next(), pages, bindingLocation: bindingLocationOf(sp) });
+    /* one stacking list for the spread (a photo across it between the right page's items as the editor stacks it), less
+       the frames left to the master */
+    const order = spreadItemOrder(pagesFrames)
+      .map((o) => {
+        const f = pagesFrames[o.slot].frames[o.at];
+        const at = kept[o.slot].indexOf(f);
+        return at >= 0 ? { slot: o.slot, at } : null;
+      })
+      .filter(Boolean) as Array<{ slot: number; at: number }>;
+    writer.addSpread({ self: ids.next(), pages, bindingLocation: bindingLocationOf(sp), order });
   }
 
   const parts = writer.finish({
@@ -327,6 +354,8 @@ export function buildBookIdml(project: BookProject, assets: IdmlAssets, opts: { 
       spreads: plan.length,
       masters: masters.size,
       spinePages: Array.from(spinePages).sort((a, b) => a - b),
+      spreadAlonePages: Array.from(spreadAlonePages).sort((a, b) => a - b),
+      spreadFrames: spanning,
       fromMaster,
     },
     fonts: types.usedFonts(),
