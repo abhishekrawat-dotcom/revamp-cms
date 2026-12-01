@@ -41,7 +41,7 @@ export const CoverGuides: React.FC<CoverGuidesProps> = ({ project, pageId, pxPer
           }}
         />
         <span
-          className="absolute top-1.5 px-1 py-0.5 rounded bg-[#18181B]/85 text-[10px] leading-none text-[#F5CFC7] whitespace-nowrap"
+          className="absolute top-1.5 px-1 py-0.5 rounded bg-[#18181B]/85 text-[11px] leading-none text-[#F5CFC7] whitespace-nowrap"
           style={slot === 'insideFront' ? { right: '4px' } : { left: '4px' }}
         >
           Glue area: keep it clear
@@ -52,7 +52,7 @@ export const CoverGuides: React.FC<CoverGuidesProps> = ({ project, pageId, pxPer
 
   const panelName = (x: number, w: number, label: string) => (
     <span
-      className="absolute top-1.5 -translate-x-1/2 px-1 py-0.5 rounded bg-[#18181B]/75 text-[10px] leading-none text-[#ECEAE4] whitespace-nowrap"
+      className="absolute top-1.5 -translate-x-1/2 px-1 py-0.5 rounded bg-[#18181B]/75 text-[11px] leading-none text-[#ECEAE4] whitespace-nowrap"
       style={{ left: px(x + w / 2) }}
     >
       {label}

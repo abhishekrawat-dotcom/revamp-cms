@@ -17,7 +17,7 @@ import { BUILTIN_INFOGRAPHIC_TEMPLATES } from '../data/infographicTemplates';
 import { createDefaultMasterPages } from '../data/sampleProject';
 import { applyPremiumTemplate } from '../data/premiumTemplates';
 import { migrateBook } from '../services/bookCover';
-import { dressTemplateCover } from './coverKit';
+import { dressTemplateCover, softcoverBinding } from './coverKit';
 import { inferOrientation } from './dimensionEngine';
 
 // ---------------------------------------------------------------------------
@@ -918,7 +918,7 @@ export function createProjectFromBookTemplateObject(tpl: BookTemplate): BookProj
   /* a Premium Editorial template brings its own master pages, chapters and photos (premiumTemplates.ts); the book is
      in the current format, as a stored one is (services/bookCover.ts migrateBook: the template's covers become its
      softcover), its cover dressed where it is bare (engines/coverKit.ts: the spine, a half-title on page 1) */
-  return dressTemplateCover(migrateBook(applyPremiumTemplate({
+  return dressTemplateCover(migrateBook(softcoverBinding(applyPremiumTemplate({
     id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name: tpl.name,
     subtitle: tpl.description,
@@ -974,5 +974,5 @@ export function createProjectFromBookTemplateObject(tpl: BookTemplate): BookProj
     customDimensionPresets: [],
     createdAt: now,
     updatedAt: now,
-  }, tpl.id)));
+  }, tpl.id))));
 }

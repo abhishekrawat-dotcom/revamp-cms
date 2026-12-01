@@ -250,8 +250,8 @@ function oldSpine(pageCount, print) {
     /function saveBook\(fb, who, book, baseRev, opts\) \{\n\s*opts = opts \|\| \{\};\n[\s\S]{0,240}book = COVER\.migrateBook\(book\);\n\s*var split;\n\s*try \{ split = splitBook\(book\); \}/.test(API));
   var SAMPLE = src('data/sampleProject.ts'), UNL = src('engines/unlimitedTemplateEngine.ts'), LIB = src('engines/templateLibrary.ts'), APPX = src('App.tsx'), HIST = src('components/VersionHistoryModal.tsx');
   check('4.4 the editor runs it on each book made from a template (built-in, generated, saved) and on a version restored; a version keeps the cover when the book has one',
-    /return dressTemplateCover\(migrateBook\(applyPremiumTemplate\(\{/.test(SAMPLE) && /\}, tpl\.id\)\)\);\n\}\n\nexport function createInitialSampleProject/.test(SAMPLE) &&
-    /return dressTemplateCover\(migrateBook\(applyPremiumTemplate\(\{/.test(UNL) && /export function bookFromTemplate\([^)]*\): BookProject \{\n\s*const b = clone\(saved\);\n\s*return dressTemplateCover\(migrateBook\(\{/.test(LIB) &&
+    /return dressTemplateCover\(migrateBook\(softcoverBinding\(applyPremiumTemplate\(\{/.test(SAMPLE) && /\}, tpl\.id\)\)\)\);\n\}\n\nexport function createInitialSampleProject/.test(SAMPLE) &&
+    /return dressTemplateCover\(migrateBook\(softcoverBinding\(applyPremiumTemplate\(\{/.test(UNL) && /export function bookFromTemplate\([^)]*\): BookProject \{\n\s*const b = clone\(saved\);\n\s*return dressTemplateCover\(migrateBook\(softcoverBinding\(\{/.test(LIB) &&
     /if \(ver\.snapshot\.cover !== undefined\) restored\.cover = structuredClone\(ver\.snapshot\.cover\);\n\s*else delete restored\.cover;\n\s*return migrateBook\(restored\);/.test(APPX) &&
     /\.\.\.\(project\.cover !== undefined \? \{ cover: project\.cover \} : \{\}\),/.test(HIST));
   var saved = X.bookPayload(BOOKS[4]);

@@ -27,7 +27,7 @@ import type {
   PrintSettings,
 } from '../types/bookstudio';
 import { migrateBook } from '../services/bookCover';
-import { dressTemplateCover } from './coverKit';
+import { dressTemplateCover, softcoverBinding } from './coverKit';
 
 /* The 32 basic layouts are one 7-page layout in different colours and fonts: said in one plain line */
 export const BASIC_LAYOUTS_LINE = 'These share one 7-page layout, in different colours and fonts.';
@@ -609,7 +609,7 @@ export function pagesForInsert(
     (engines/coverKit.ts) */
 export function bookFromTemplate(saved: SavedBook, opts: { id: string; now: string; name?: string }): BookProject {
   const b = clone(saved);
-  return dressTemplateCover(migrateBook({
+  return dressTemplateCover(migrateBook(softcoverBinding({
     id: opts.id,
     name: String(opts.name || b.name || 'Untitled book').slice(0, 160),
     subtitle: b.subtitle || '',
@@ -630,5 +630,5 @@ export function bookFromTemplate(saved: SavedBook, opts: { id: string; now: stri
     createdAt: opts.now,
     updatedAt: opts.now,
     ...(b.cover !== undefined ? { cover: b.cover } : {}),
-  }));
+  })));
 }

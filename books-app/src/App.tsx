@@ -65,7 +65,7 @@ import { drawnPage, findPage, mapPage, pageRef, readingIndexOf, readingSequence 
 import { canSpan, moveFramesToPage, setSpread, spreadOf } from './engines/spreadFrames';
 import { migrateBook } from './services/bookCover';
 import { coverSlotOf, faceName, readingGroupAt } from './engines/coverWrap';
-import { dressTemplateCover, withCover } from './engines/coverKit';
+import { dressTemplateCover, softcoverBinding, withCover } from './engines/coverKit';
 import { clampZoom, fitZoomFor, stepZoom, zoomCommandOf } from './engines/zoom';
 import { finishGesture, gestureBaseAfter, UNDO_LIMIT } from './engines/gestureHistory';
 import {
@@ -3236,7 +3236,7 @@ export default function App() {
           onCreateProjectFromApprovedReport={async (made) => {
             if (!requireDesigner('Only Designers can start a new book.')) return;
             /* a book made from an uploaded template: in the current format, its cover dressed where it is bare */
-            const newProj = dressTemplateCover(migrateBook(made));
+            const newProj = dressTemplateCover(migrateBook(softcoverBinding(made)));
             setProjects((prev) => [newProj, ...prev]);
             setActiveProjectId(newProj.id);
             setActivePageId(newProj.pages[0]?.id || '');

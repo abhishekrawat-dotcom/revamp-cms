@@ -150,6 +150,18 @@ function halfTitle(book: BookProject, page: BookPage): BookPage {
   };
 }
 
+/** A new book from a template that will get a softcover (it has a front cover page and no cover yet) starts
+    perfect-bound: the cover section is softcover only (owner, 30 Nov 2026), and a softcover wraps a perfect-bound
+    book. Run it before migrateBook, so the cover is laid out for that spine. A book with no front cover, one already
+    in the cover format, or one already perfect-bound is returned as it is (the same object). Stored books are never
+    changed: their Designer sees the pre-export check instead (coverWrap.ts pf_cover_binding). */
+export function softcoverBinding<B extends BookProject>(book: B): B {
+  if (!book || book.cover !== undefined || book.pages?.[0]?.role !== 'front_cover') return book;
+  const print = book.printSettings;
+  if (!print || print.bindingType === 'perfect') return book;
+  return { ...book, printSettings: { ...print, bindingType: 'perfect' } };
+}
+
 /** A book made from a template, its cover dressed where it is bare: the spine's background and title, and page 1 as a
     half-title when it is the blank page the migration left. A book with no cover, or one already dressed, is returned
     as it is (the same object). */

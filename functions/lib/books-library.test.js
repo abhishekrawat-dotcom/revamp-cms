@@ -238,9 +238,9 @@ check('6.9 they go in after the current page, the order renumbered, every id in 
   after.pages.every(function (p, i) { return p.orderIndex === i; }) &&
   (function () { var all = []; after.pages.forEach(function (p) { all.push(p.id); p.elements.forEach(function (e) { all.push(e.id); }); }); return new Set(all).size === all.length; })());
 var nb = L.bookFromTemplate(bookRec.payload.book, { id: 'proj_new', now: '2026-11-30T12:00:00.000Z', name: 'Annual 2027' });
-check('6.10 "Use" makes a complete new book: its own id, a draft, the template\'s pages, master pages, design system, size, print settings, chapters and photos',
+check('6.10 "Use" makes a complete new book: its own id, a draft, the template\'s pages, master pages, design system, size, print settings (perfect-bound: its front cover becomes a softcover), chapters and photos',
   nb.id === 'proj_new' && nb.name === 'Annual 2027' && nb.status === 'draft' && nb.pages.length === 5 && nb.masterPages.length === 1 && nb.designSystem.name === 'DS' &&
-  nb.dimensions.widthMm === 230 && nb.printSettings.bindingType === 'smyth_hardcover' && nb.chapters.length === 1 && nb.imageAssets.length === 1 &&
+  nb.dimensions.widthMm === 230 && nb.printSettings.bindingType === 'perfect' && !!nb.cover && nb.chapters.length === 1 && nb.imageAssets.length === 1 &&
   nb.contentSections.length === 0 && nb.templateReport === null && nb.createdAt === '2026-11-30T12:00:00.000Z' && nb.pages[1].masterPageId === 'mp_text', nb);
 nb.pages[0].elements[0].text = 'Changed in the new book';
 check('6.11 …and the template stays a separate master: changing the new book never changes it', bookRec.payload.book.pages[0].elements[0].text === 'Heading 0');

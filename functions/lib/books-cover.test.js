@@ -55,6 +55,7 @@ var ENTRY = [
   "export { bookPayload, bookFromTemplate } from './engines/templateLibrary';",
   "export { migrateBook as bundledMigrate, spineOf } from './services/bookCover';"
 ].join('\n');
+var SOFTCOVER_HEAD = /(function softcoverBinding\d*\(book\) \{\n\s*)/;
 var MIGRATE_HEAD = /(function migrateBook\d*\(book\) \{\n\s*)(if \(!isObj\(book\) \|\| !Array\.isArray\(book\.pages\)\) return book;)/;
 function load(old) {
   var out = esbuild.buildSync({ stdin: { contents: ENTRY, resolveDir: path.join(APP, 'src'), loader: 'ts', sourcefile: 'cover-entry.ts' }, bundle: true, write: false,
@@ -64,6 +65,9 @@ function load(old) {
   if (old) {
     if (!MIGRATE_HEAD.test(text)) throw new Error('migrateBook not found in the bundle');
     text = text.replace(MIGRATE_HEAD, '$1return book;\n$2');
+    /* and a template's book keeps the template's binding, as books were made before the cover section (sewn hardcover) */
+    if (!SOFTCOVER_HEAD.test(text)) throw new Error('softcoverBinding not found in the bundle');
+    text = text.replace(SOFTCOVER_HEAD, '$1return book;\n');
   }
   var file = path.join(APP, 'src', old ? 'cover-old-entry.js' : 'cover-entry.js');
   var m = new Module(file, module);
@@ -125,10 +129,11 @@ check('0.2 every template (' + TPL.length + ') makes an old-format book with a f
     /* the old book and its migrated copy: no design change, either way */
     if (RULES.designChanges(b0, m).length || RULES.designChanges(m, b0).length) bad.design.push([bi, RULES.designChanges(b0, m).slice(0, 2)]);
     /* the editor's own book: the same pages and cover, dressed (page 1 a half-title, the spine's background and title) */
-    var n = NOW[bi];
-    var dressed = n.cover && n.formatVersion === COVER.FORMAT_VERSION && n.pages.length === m.pages.length &&
-      n.pages.every(function (q, k) { return k === 0 ? q.id === m.pages[0].id && q.role === 'title_page' && q.elements.length === 1 : json(q) === json(m.pages[k]); }) &&
-      m.cover.outside.elements.every(function (e) { return n.cover.outside.elements.some(function (f) { return f.id === e.id && f.xMm === e.xMm && f.text === e.text; }); }) &&
+    /* (it starts perfect-bound: the old book set to perfect binding, then migrated) */
+    var n = NOW[bi], mp = COVER.migrateBook(X.softcoverBinding(clone(b0)));
+    var dressed = n.cover && n.formatVersion === COVER.FORMAT_VERSION && n.pages.length === mp.pages.length &&
+      n.pages.every(function (q, k) { return k === 0 ? q.id === mp.pages[0].id && q.role === 'title_page' && q.elements.length === 1 : json(q) === json(mp.pages[k]); }) &&
+      mp.cover.outside.elements.every(function (e) { return n.cover.outside.elements.some(function (f) { return f.id === e.id && f.xMm === e.xMm && f.text === e.text; }); }) &&
       n.cover.outside.elements.some(function (f) { return f.id === 'cover_spine_background'; }) && n.cover.outside.elements.some(function (f) { return f.id === 'cover_spine_title' && f.rotation === 90; });
     if (!dressed) bad.now.push(bi);
   });
@@ -465,8 +470,8 @@ function coverText(b) { return b.cover.outside.elements.filter(function (e) { re
     fromOld.cover.outside.id === OLD[20].pages[0].id && !('cover' in oldSaved.book));
   var SAMPLE = src('data/sampleProject.ts'), UNL = src('engines/unlimitedTemplateEngine.ts'), LIB = src('engines/templateLibrary.ts'), APPX = src('App.tsx');
   check('9.5 every function that makes a book from a template runs migrateBook, then dressTemplateCover (built-in, generated, saved, uploaded); the blank book migrates once its pages are set',
-    /return dressTemplateCover\(migrateBook\(applyPremiumTemplate\(\{/.test(SAMPLE) && /return dressTemplateCover\(migrateBook\(applyPremiumTemplate\(\{/.test(UNL) &&
-    /return dressTemplateCover\(migrateBook\(\{/.test(LIB) && /const newProj = dressTemplateCover\(migrateBook\(made\)\);/.test(APPX) &&
+    /return dressTemplateCover\(migrateBook\(softcoverBinding\(applyPremiumTemplate\(\{/.test(SAMPLE) && /return dressTemplateCover\(migrateBook\(softcoverBinding\(applyPremiumTemplate\(\{/.test(UNL) &&
+    /return dressTemplateCover\(migrateBook\(softcoverBinding\(\{/.test(LIB) && /const newProj = dressTemplateCover\(migrateBook\(softcoverBinding\(made\)\)\);/.test(APPX) &&
     /draft\.pages = \[[\s\S]*?\];\n\s*const base = migrateBook\(draft\);/.test(APPX));
 })();
 
@@ -513,8 +518,25 @@ function coverText(b) { return b.cover.outside.elements.filter(function (e) { re
   check('11.8 Export: "Inner pages / Cover / Both" for a book with a cover; the cover\'s PDF made by coverPdf.ts; both downloaded as two files',
     /\['inner', 'Inner pages', /.test(EXPM) && /\['cover', 'Cover', /.test(EXPM) && /\['both', 'Both', /.test(EXPM) && /await exportCoverPdf\(project, \{ \.\.\.opts\[m\], mode: m \}/.test(EXPM) &&
     /downloadBlob\(run\.cover\.blob, run\.cover\.summary\.fileName\)/.test(EXPM) && /const which = project\.cover \? part : 'inner';/.test(EXPM));
+  /* a new book from a template starts perfect-bound (the cover is softcover only); stored books never change */
+  var bindings = NOW.map(function (n) { return n.printSettings && n.printSettings.bindingType; });
+  var oldBindings = OLD.map(function (o) { return o.printSettings && o.printSettings.bindingType; });
+  check('11.10 every template\'s new book is perfect-bound, its cover laid out for that spine', NOW.every(function (n, k) {
+    return n.cover && bindings[k] === 'perfect' && near(n.cover.layoutSpineMm, COVER.spineWidthMm(n.pages.length, n.printSettings).spineMm);
+  }), bindings.filter(function (b) { return b !== 'perfect'; }).slice(0, 3));
+  check('11.11 old stored books keep their binding: the migration and the save never change it', oldBindings.some(function (b) { return b !== 'perfect'; }) &&
+    OLD.every(function (o) { var m = COVER.migrateBook(clone(o)); return m.printSettings.bindingType === o.printSettings.bindingType; }));
+  var stored = clone(OLD[0]);
+  var hard = Object.assign({}, stored, { printSettings: Object.assign({}, stored.printSettings, { bindingType: 'smyth_hardcover' }) });
+  var noFront = Object.assign({}, hard, { pages: hard.pages.slice(1) });
+  var inFormat = COVER.migrateBook(clone(hard));
+  check('11.12 softcoverBinding: only a book about to get its softcover; the same object otherwise', X.softcoverBinding(hard).printSettings.bindingType === 'perfect' &&
+    hard.printSettings.bindingType === 'smyth_hardcover' && X.softcoverBinding(noFront) === noFront && X.softcoverBinding(inFormat) === inFormat &&
+    X.softcoverBinding(X.softcoverBinding(hard)).printSettings.bindingType === 'perfect');
+  check('11.13 every way a template becomes a book sets the binding before the migration', [src('data/sampleProject.ts'), src('engines/unlimitedTemplateEngine.ts'),
+    src('engines/templateLibrary.ts'), APPX].every(function (t) { return /dressTemplateCover\(migrateBook\(softcoverBinding\(/.test(t); }));
   var words = [APPX, NAV, GUIDES, SETUP, EXPM, src('engines/coverWrap.ts'), src('engines/coverPdf.ts'), src('engines/coverKit.ts')].join('\n');
-  check('11.9 the words: no bare "ET"; nothing under 11 px in the new parts but the guides\' 10 px labels on the page', !/[^A-Za-z]ET[^A-Za-z0-9]/.test(words.replace(/ETB2B/g, '')) &&
+  check('11.9 the words: no bare "ET"; nothing under 11 px in the new parts, the guides\' labels on the page included', !/[^A-Za-z]ET[^A-Za-z0-9]/.test(words.replace(/ETB2B/g, '')) && !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(GUIDES) &&
     !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(SETUP) && /cover\?: BookCover \| null;/.test(TYPES));
 })();
 
