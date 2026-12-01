@@ -660,7 +660,9 @@ function contextFor(o) {
     /* a Viewer (Settings › Access) changes nothing: kind "records" is answered with a sentence instead */
     viewOnly: !!(decoded.access && decoded.access.role === 'viewer'),
     /* the parts of the app this person was given (Settings › Access sections); everything when that is not known */
-    sectionOk: function (id) { return !decoded.access || AC.sectionOk(decoded.access, id); }
+    sectionOk: function (id) { return !decoded.access || AC.sectionOk(decoded.access, id); },
+    /* the products this person was given (Settings › Access products); everything when that is not known */
+    productOk: function (id) { return !decoded.access || AC.productOk(decoded.access, id); }
   };
   arr(o.docs).forEach(function (doc) {
     if (!doc || typeof doc.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(doc.id) || ctx.byId[doc.id]) return;
@@ -2551,14 +2553,19 @@ function actionSection(action) {
 var SECTION_VERB = { create: 'start', records: 'add to' };
 function sectionGate(a, ctx) {
   if (!isObj(a) || !ctx || !ctx.sectionOk) return a;
-  var urlOk = function (u) { var id = AC.sectionOfUrl(u); return !id || ctx.sectionOk(id); };
-  var need = actionSection(a.action);
-  if (need && !ctx.sectionOk(need)) {
-    var text = AC.sectionLabel(need) + ' is not in your access, so I can\'t ' + (SECTION_VERB[a.action.type] || 'open') + ' it for you. Ask an admin if you need it.';
+  /* PRODUCTS: a page of a product not given (the speaker or sponsor pages, Books) is never opened nor linked either */
+  var productOk = function (p) { return !p || !ctx.productOk || ctx.productOk(p); };
+  var urlOk = function (u) { var id = AC.sectionOfUrl(u); return (!id || ctx.sectionOk(id)) && productOk(AC.productOfUrl(u)); };
+  var refuse = function (label, verb, note) {
+    var text = label + ' is not in your access, so I can\'t ' + verb + ' it for you. Ask an admin if you need it.';
     return { kind: 'refuse', parts: [{ t: 'text', v: text }], answerRaw: text, list: null, choices: null,
-      action: { type: 'refuse', what: 'section', pointer: { text: '' } }, events: arr(a.events), notes: uniq(arr(a.notes).concat(['section-' + need])),
+      action: { type: 'refuse', what: 'section', pointer: { text: '' } }, events: arr(a.events), notes: uniq(arr(a.notes).concat([note])),
       asOf: a.asOf || new Date(clock.now()).toISOString(), memo: '' };
-  }
+  };
+  var need = actionSection(a.action);
+  if (need && !ctx.sectionOk(need)) return refuse(AC.sectionLabel(need), SECTION_VERB[a.action.type] || 'open', 'section-' + need);
+  var product = isObj(a.action) && a.action.type === 'navigate' ? AC.productOfUrl(a.action.url) : null;
+  if (product && !productOk(product)) return refuse(AC.productLabel(product), 'open', 'product-' + product);
   /* links in the words, and a refusal's pointer: none to a part not given */
   a.parts = arr(a.parts).map(function (p) { return isObj(p) && p.href && !urlOk(p.href) ? { t: 'text', v: String(p.name || '') } : p; });
   if (isObj(a.action) && isObj(a.action.pointer) && a.action.pointer.href && !urlOk(a.action.pointer.href)) {

@@ -95,8 +95,9 @@ function sessionCookieToken(req) {
    lets in (lib/access-control.js: a company account at the default role, or someone an admin invited, and nobody
    blocked) — with the role the request needs (a Viewer reads, an Editor changes things, an Admin changes who has
    access) and, for someone who works in chosen portals only, an event of one of those portals.
-   It also refuses a request for a part of the app this person was not given (access-control.js sectionsFor).
-   cb(fb, decoded), with decoded.access = { email, role, portals, sections, member }. */
+   It also refuses a request for a product or a part of the app this person was not given (access-control.js
+   productFor, sectionsFor).
+   cb(fb, decoded), with decoded.access = { email, role, portals, sections, products, books, member }. */
 function requireAdmin(req, res, cb) {
   var token = bearerToken(req);
   if (!token) return sendJson(res, 401, { error: 'Sign in required — missing Authorization: Bearer <token> header.' });
@@ -130,6 +131,10 @@ function checkCaller(req, res, token, cb) {
       /* Books only (rank 0) is refused here by every route but /api/books/ and GET /api/access/me ("Your access is to
          Books only.", 'books-only') */
       if (!AC.can(access, need)) return sendJson(res, 403, { error: AC.refusedSentence(access, need), code: AC.booksOnly(access) ? 'books-only' : need === 'admin' ? 'not-admin' : 'view-only', role: access.role });
+      /* the products an admin gave this person (Settings › Access, products): Events, Speakers, Sponsors — Books
+         checks its own role on every route, in its own words (lib/api-books.js) */
+      var product = AC.productFor(req.method, path);
+      if (product && product !== 'books' && !AC.productOk(access, product)) return sendJson(res, 403, { error: AC.productSentence(product), code: 'no-product', product: product });
       /* the parts of the app an admin gave this person (Settings › Access, sections) */
       var secs = AC.sectionsFor(req.method, path);
       if (secs && !secs.some(function (id) { return AC.sectionOk(access, id); })) return sendJson(res, 403, { error: AC.sectionSentence(secs), code: 'no-section', sections: secs });

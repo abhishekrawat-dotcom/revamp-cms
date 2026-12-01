@@ -367,7 +367,7 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
   check('5 Settings has Access first, then Publishing approvals', SET.indexOf('id="ac-body"') !== -1 && SET.indexOf('id="ac-body"') < SET.indexOf('id="pa-body"') &&
     SET.indexOf('settings-access.js') !== -1 && SET.indexOf('settings-access.js') < SET.indexOf('settings.js"') && SET.indexOf('Revamp CMS') === -1);
   check('5 settings-access.js: the four roles and No access, each in words; portals; the default; the log', ['admin', 'approver', 'editor', 'viewer', 'blocked'].every(function (r) { return new RegExp('\\b' + r + ': \'').test(SA); }) &&
-    /ORDER = \['admin', 'approver', 'editor', 'viewer', 'books', 'blocked'\]/.test(SA) && /All portals/.test(SA) && /Company accounts not on the list below/.test(SA) && /Changes to access/.test(SA) &&
+    /ORDER = \['admin', 'approver', 'editor', 'viewer', 'blocked'\]/.test(SA) && /All portals/.test(SA) && /Company accounts not on the list below/.test(SA) && /Changes to access/.test(SA) &&
     /C\.saveAccessMember/.test(SA) && /C\.removeAccessMember/.test(SA) && /C\.saveAccessDefault/.test(SA) && /el\('ac-keep'\)\.focus\(\)/.test(SA));
   var esbuild = path.join(ROOT, 'node_modules', '.bin', 'esbuild');
   if (fs.existsSync(esbuild)) {
@@ -403,7 +403,7 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
     sf('GET', '/api/event/registrations') === '["audience"]' && sf('POST', '/api/promo/mailer/render') === '["marketing"]' && sf('GET', '/api/promo/image') === '["marketing","design"]' &&
     sf('POST', '/api/event') === '["create"]' && sf('PATCH', '/api/event') === 'null' && sf('GET', '/api/event') === 'null' && sf('POST', '/api/event/upload') === 'null' &&
     sf('PUT', '/api/event/site') === '["design"]' && sf('POST', '/api/event/forms') === '["settings","design"]' && sf('GET', '/api/activity/all') === '["all-activity"]' &&
-    sf('POST', '/api/people/speakers/merge') === '["library"]' && sf('GET', '/api/access/me') === 'null' && sf('PUT', '/api/settings/approvals') === '["app-settings"]');
+    sf('POST', '/api/people/speakers/merge') === 'null' && sf('GET', '/api/access/me') === 'null' && sf('PUT', '/api/settings/approvals') === '["app-settings"]');
   makeEvent('ac-dev-1', { name: 'Dev Event', portal: 'cio' });
   setList({ 'sachitanand.rai@timesinternet.in': M('admin'), 'dev@timesinternet.in': { role: 'editor', portals: ['*'], sections: DEV.sections } });
   r = await call('GET', '/api/event/registrations?eventId=ac-dev-1', 'dev');
@@ -479,9 +479,9 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
     /Designer \(admins always are\)/.test(SA6) && /Designers set up books and their design; Content editors change pages, text, photos and infographics, not the design\./.test(SA6));
   /* the screen itself, run with a stand-in page: what each row says and what Save sends */
   var saB = (function () {
-    var html = '', sent = [], pick = { role: null, books: null }, els = {};
+    var html = '', sent = [], pick = { role: null, books: null, products: [] }, els = {};
     var stub = function (id) { return els[id] || (els[id] = { hidden: false, checked: true, value: '', focus: function () {}, scrollIntoView: function () {}, setAttribute: function () {} }); };
-    var body = { querySelectorAll: function () { return []; },
+    var body = { querySelectorAll: function (s) { return s === 'input[name="ac-product"]:checked' ? pick.products.map(function (v) { return { value: v }; }) : []; },
       querySelector: function (s) { return s === 'input[name="ac-role"]:checked' ? pick.role : s === 'input[name="ac-books"]:checked' ? pick.books : null; } };
     Object.defineProperty(body, 'innerHTML', { get: function () { return html; }, set: function (v) { html = v; } });
     var d = { you: { email: 'boss@timesinternet.in', role: 'admin', portals: ['*'], sections: ['*'], books: 'designer' }, canManage: true, domain: 'timesinternet.in', defaultRole: 'editor',
@@ -497,18 +497,22 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
     var rows = { admin: row('boss@timesinternet.in'), designer: row('d@timesinternet.in'), content: row('c@timesinternet.in'), none: row('n@timesinternet.in'), blocked: row('b@gmail.com') };
     var formHtml = html;
     stub('ac-email').value = 'new@timesinternet.in';
-    [['editor', 'content'], ['viewer', ''], ['admin', ''], ['blocked', 'designer']].forEach(function (p) { pick.role = { value: p[0] }; pick.books = { value: p[1] }; els['ac-save'].onclick(); });
+    [['editor', 'content', ['events', 'books']], ['viewer', '', ['events']], ['admin', '', []], ['blocked', 'designer', []]].forEach(function (p) {
+      pick.role = { value: p[0] }; pick.books = { value: p[1] }; pick.products = p[2]; els['ac-save'].onclick();
+    });
     return { rows: rows, form: formHtml, sent: sent };
   })();
   check('B the rows: an admin "Designer (admins always are)", each person their Books role, No access by default, nothing for a blocked person',
     saB.rows && /Books: Designer \(admins always are\)/.test(saB.rows.admin) && /Books: Designer</.test(saB.rows.designer) && /Books: Content editor/.test(saB.rows.content) &&
-    /Books: No access/.test(saB.rows.none) && !/Books:/.test(saB.rows.blocked) && /Books: No access → Designer/.test(saB.form), saB.err || saB.rows);
-  check('B the form: the three choices with the help line; Save sends books — the choice, an admin designer, a blocked person none',
-    saB.form && /name="ac-books" value="" checked/.test(saB.form) && /name="ac-books" value="content"/.test(saB.form) && /id="ac-books-help"/.test(saB.form) &&
+    !/Books:/.test(saB.rows.none) && !/Books:/.test(saB.rows.blocked) && /Books: No access → Designer/.test(saB.form) &&
+    /<span class="ac-prodchip">Books<\/span>/.test(saB.rows.designer) && !/<span class="ac-prodchip">Books<\/span>/.test(saB.rows.none), saB.err || saB.rows);
+  check('B the form: Books a product with its two roles and the help line; Save sends books — the choice, an admin designer, a blocked person none',
+    saB.form && /name="ac-product" value="books"/.test(saB.form) && !/name="ac-books" value=""/.test(saB.form) && /name="ac-books" value="content"/.test(saB.form) && /id="ac-books-help"/.test(saB.form) &&
     JSON.stringify(saB.sent.map(function (m) { return m.books; })) === '["content","","designer",""]', saB.err || saB.sent);
   var LIST_B = read('Event_Listing.html');
-  check('B the dashboard menu shows Books by Books role (Designer or Content editor; an admin is one)', /y\.books === 'designer' \|\| y\.books === 'content' \|\| y\.role === 'admin'/.test(LIST_B) &&
-    !/a\.you\.role === 'admin' && !booksOpen/.test(LIST_B));
+  check('B the dashboard menu shows Books by the products (Books by its role in an answer from before products; an admin always)',
+    /navProducts && navProducts\.indexOf\('books'\) !== -1 \? '<a href="books\.html">'/.test(LIST_B) && /y\.books === 'designer' \|\| y\.books === 'content'/.test(LIST_B) &&
+    /y\.role === 'admin' \? \['events', 'speakers', 'sponsors', 'books'\]/.test(LIST_B));
 
   /* ================= 7. Books roles on the server (the owner, 26 Nov 2026; docs/bookstudio/PLAN.md, Phase 2) ================= */
   check('7 BOOKS_ROLES: Designer and Content editor', JSON.stringify(AC.BOOKS_ROLES) === '[{"id":"designer","label":"Designer"},{"id":"content","label":"Content editor"}]');
@@ -645,8 +649,96 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
   r = await call('GET', '/api/books/me', 'only2@gmail.com');
   check('8 …and Books lets them in as a Designer', r.status === 200 && r.body.role === 'designer', r.body);
   var SA8 = read('settings-access.js');
-  check('8 settings-access.js: Books only in the role choice, in words; why No access is not offered', /books: 'Opens Books, the coffee table book editor, and nothing else/.test(SA8) &&
-    /Someone with Books only needs a role in Books: choose Designer or Content editor\./.test(SA8) && /Choose Designer or Content editor for someone with Books only\./.test(SA8));
+  check('8 settings-access.js: Books only in words (its row), and Books ticked alone says what it means', /books: 'Opens Books, the coffee table book editor, and nothing else/.test(SA8) &&
+    /Books alone: they sign in straight to Books, and the role above does not apply\./.test(SA8) && /Choose Designer or Content editor for their Books role\./.test(SA8));
+
+  /* ================= 9. Products (the owner, 1 Dec 2026: "In Access Management, categorised - Events, Sponsors,
+     Speakers, Books as individual products and Whatever product I have selected for a user in the backend that will
+     be only visible on their dashboard and not all") ================= */
+  check('9 the four products, in order', JSON.stringify(AC.PRODUCT_IDS) === '["events","speakers","sponsors","books"]' && AC.SECTION_IDS.indexOf('library') === -1);
+  var cfg9 = AC._test.normalise({ members: {
+    'old-all@timesinternet.in': { role: 'editor', portals: ['*'] },
+    'old-dev@timesinternet.in': { role: 'editor', portals: ['*'], sections: ['dashboard', 'content', 'speakers'] },
+    'old-lib@timesinternet.in': { role: 'editor', portals: ['*'], sections: ['dashboard', 'library'] },
+    'sp@timesinternet.in': { role: 'editor', portals: ['cio'], products: ['speakers'] },
+    'spbk@timesinternet.in': { role: 'viewer', portals: ['*'], products: ['sponsors'], books: 'content' },
+    'none@timesinternet.in': { role: 'editor', portals: ['*'], products: [] },
+    'adm@timesinternet.in': { role: 'admin', products: ['speakers'] },
+    'bo@timesinternet.in': { role: 'books', books: 'designer', products: ['events'] } } });
+  var P = function (e) { return cfg9.members[e].products.join(','); };
+  check('9 saved before products: every one, or Events alone when the sections left out the old library; stored ones kept',
+    P('old-all@timesinternet.in') === '*' && P('old-dev@timesinternet.in') === 'events' && P('old-lib@timesinternet.in') === '*' && P('sp@timesinternet.in') === 'speakers' &&
+    P('adm@timesinternet.in') === '*' && P('bo@timesinternet.in') === '' && cfg9.members['old-lib@timesinternet.in'].sections.indexOf('library') === -1,
+    Object.keys(cfg9.members).map(function (e) { return e + ' ' + P(e); }));
+  var A9 = function (e) { return AC.accessOf(cfg9, g(e)); };
+  check('9 accessOf: the products each opens, Books by the Books role; a company account not on the list: Events, Speakers, Sponsors; nobody let in to open nothing',
+    A9('sp@timesinternet.in').products.join() === 'speakers' && A9('spbk@timesinternet.in').products.join() === 'sponsors,books' &&
+    A9('adm@timesinternet.in').products.join() === 'events,speakers,sponsors,books' && A9('bo@timesinternet.in').products.join() === 'books' &&
+    A9('walkin@timesinternet.in').products.join() === 'events,speakers,sponsors' && A9('none@timesinternet.in').denied === 'blocked',
+    [A9('sp@timesinternet.in'), A9('spbk@timesinternet.in'), A9('none@timesinternet.in')]);
+  check('9 productOk, and no section at all without Events', AC.productOk(A9('sp@timesinternet.in'), 'speakers') && !AC.productOk(A9('sp@timesinternet.in'), 'events') &&
+    !AC.productOk(A9('sp@timesinternet.in'), 'books') && AC.productOk(A9('spbk@timesinternet.in'), 'books') && !AC.sectionOk(A9('sp@timesinternet.in'), 'dashboard') &&
+    AC.sectionOk(A9('old-dev@timesinternet.in'), 'dashboard') && AC.productOk({ role: 'editor', portals: ['*'] }, 'sponsors'));
+  var pf = function (m, u) { return String(AC.productFor(m, u)); };
+  check('9 productFor: the speaker and sponsor routes, Books, one\'s own access none, everything else Events',
+    pf('GET', '/api/people/speakers') === 'speakers' && pf('PUT', '/api/people/sponsors/one') === 'sponsors' && pf('POST', '/api/books/save') === 'books' &&
+    pf('GET', '/api/access/me') === 'null' && pf('POST', '/api/access/member') === 'null' && pf('GET', '/api/events') === 'events' &&
+    pf('POST', '/api/library/build') === 'events' && pf('GET', '/api/people/speakersx') === 'events' && pf('GET', '/people.html') === 'null');
+  var pp = function (p, q) { return String(AC.productOfPage(p, q)); };
+  check('9 productOfPage / productOfUrl: Books, the kind of people.html, Events for the app\'s other pages and previews; nothing else',
+    pp('/books.html') === 'books' && pp('/people.html', '') === 'speakers' && pp('/people.html', 'kind=sponsors') === 'sponsors' && pp('/Event_Listing.html') === 'events' &&
+    pp('/preview/x') === 'events' && pp('/index.html') === 'null' && pp('/auth.js') === 'null' && pp('/templates/a/b.html') === 'null' &&
+    AC.productOfUrl('/people.html?kind=sponsors#x') === 'sponsors' && AC.productOfUrl('https://h/edit-event.html?event=a#design') === 'events' && AC.productOfUrl('people.html') === 'speakers');
+  check('9 landingOf: the first product\'s page', AC.landingOf(A9('sp@timesinternet.in')) === '/people.html?kind=speakers' &&
+    AC.landingOf(A9('spbk@timesinternet.in')) === '/people.html?kind=sponsors' && AC.landingOf(A9('bo@timesinternet.in')) === '/books.html' &&
+    AC.landingOf(A9('old-dev@timesinternet.in')) === '/Event_Listing.html');
+
+  /* saving */
+  var S9 = function (input) { return AC.setMember(FB, 'sachitanand.rai@timesinternet.in', Object.assign({ email: 'pr@timesinternet.in', role: 'editor', portals: ['*'] }, input)); };
+  var mem = function () { return FB.docs['config/access'].members['pr@timesinternet.in']; };
+  await S9({ products: ['speakers', 'sponsors'] });
+  check('9 setMember: the products ticked are stored, and logged', mem().products.join() === 'speakers,sponsors' && mem().role === 'editor' && mem().books === '' &&
+    lastLog().after.products.join() === 'speakers,sponsors', [mem(), lastLog()]);
+  await S9({ portals: ['cio'] });
+  check('9 …left out keeps them', mem().products.join() === 'speakers,sponsors' && mem().portals.join() === 'cio', mem());
+  await S9({ products: ['events', 'books'], books: 'designer' });
+  check('9 …Books ticked with its role', mem().products.join() === 'events' && mem().books === 'designer', mem());
+  await S9({ products: ['events'], books: 'designer' });
+  check('9 …Books not ticked is no Books role, whatever is sent', mem().books === '' && mem().products.join() === 'events', mem());
+  await S9({ products: ['books'], books: 'content', portals: [], sections: [] });
+  check('9 …Books alone is Books only: no portals, sections or other products', mem().role === 'books' && mem().books === 'content' && !mem().portals.length &&
+    !mem().sections.length && !mem().products.length, mem());
+  await S9({ products: ['events', 'speakers', 'sponsors'] });
+  check('9 …and back from Books only with every other product', mem().role === 'editor' && mem().products.join() === '*' && mem().portals.join() === '*', mem());
+  var bad9 = [];
+  for (var t9 of [{ products: [] }, { products: ['events', 'books'], books: '' }, { products: ['events', 'magazines'] }, { products: ['books'] , books: '' }]) {
+    try { await S9(t9); bad9.push('accepted'); } catch (e) { bad9.push(e.status + ' ' + e.code); }
+  }
+  check('9 …refused: nothing ticked, Books without a role, a product that is not one', JSON.stringify(bad9) === JSON.stringify(['400 no-products', '400 books-needs-role', '400 bad-products', '400 books-needs-role']), bad9);
+  await AC.setMember(FB, 'sachitanand.rai@timesinternet.in', { email: 'pa@timesinternet.in', role: 'admin', portals: ['*'], products: ['speakers'] });
+  check('9 …an admin has every product, whatever is sent', FB.docs['config/access'].members['pa@timesinternet.in'].products.join() === '*');
+  r = await call('POST', '/api/access/member', 'sachitanand.rai', { email: 'sp9@timesinternet.in', role: 'editor', portals: ['*'], sections: ['*'], products: ['speakers'], books: '' });
+  check('9 through the route (api-access.js passes products): saved, and in the list with its products', r.status === 200 &&
+    FB.docs['config/access'].members['sp9@timesinternet.in'].products.join() === 'speakers' &&
+    r.body.members.some(function (m) { return m.email === 'sp9@timesinternet.in' && m.products.join() === 'speakers'; }) && JSON.stringify(r.body.products.map(function (p) { return p.id; })) === JSON.stringify(AC.PRODUCT_IDS), r.body && (r.body.error || r.body.members));
+
+  /* the server refuses a product not given (lib/http.js); Books keeps its own refusal */
+  r = await call('GET', '/api/access/me', 'sp9');
+  check('9 GET /api/access/me: you.products', r.status === 200 && r.body.you.products.join() === 'speakers', r.body && r.body.you);
+  var r9 = await call('GET', '/api/events', 'sp9');
+  check('9 someone with Speakers alone: an events route is 403 no-product, in words', r9.status === 403 && r9.body.code === 'no-product' && r9.body.product === 'events' &&
+    r9.body.error === 'Your access does not include Events. Ask an admin if you need it.', r9.body);
+  r9 = await call('GET', '/api/people/sponsors', 'sp9');
+  check('9 …the sponsor pages too', r9.status === 403 && r9.body.code === 'no-product' && r9.body.product === 'sponsors', r9.body);
+  r9 = await call('GET', '/api/people/speakers', 'sp9');
+  check('9 …the speaker pages are let through', r9.body === null || r9.body.code !== 'no-product', r9.status + ' ' + r9.text.slice(0, 200));
+  r9 = await call('GET', '/api/books/me', 'sp9');
+  check('9 …Books answers in its own words (no-books)', r9.status === 403 && r9.body.code === 'no-books', r9.body);
+  var SA9 = read('settings-access.js');
+  check('9 settings-access.js: the products in blocks (Events with its sections, Books with its role), the portals for the first three, the list by product',
+    /Products they can open/.test(SA9) && /name="ac-product"/.test(SA9) && /p\.id === 'events' \? sectionsBox\(m\) : p\.id === 'books' \? booksBox\(m\)/.test(SA9) &&
+    /For Events, Speakers and Sponsors/.test(SA9) && /data-show=/.test(SA9) && /Show people by product/.test(SA9) && /products: prods/.test(SA9));
+
 
   process.stdout.write('access-control: ' + passed + ' passed, ' + failed + ' failed\n');
   process.exit(failed ? 1 : 0);

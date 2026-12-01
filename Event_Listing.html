@@ -1629,21 +1629,33 @@
        Designer or Content editor, set in Settings › Access; admins are always Designers (docs/bookstudio/PLAN.md,
        Phase 2). Everybody else has no Books role and no link; the server refuses them as well */
     var book = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
+    /* only the products this person was given (Settings › Access products; the owner, 1 Dec 2026: "Whatever product I
+       have selected for a user … will be only visible on their dashboard and not all"). Until the server has said,
+       Events alone; if it cannot say, Speakers and Sponsors too, as before products (the server refuses what is not
+       theirs either way) */
     var links = '<a href="Event_Listing.html" class="active" aria-current="page">' + IC.calendarSm + ' Events</a>' +
-      '<a href="people.html?kind=speakers">' + mic + ' Speakers</a>' +
-      '<a href="people.html?kind=sponsors">' + medal + ' Sponsors</a>' +
-      (booksOpen ? '<a href="books.html">' + book + ' Books</a>' : '');
+      (navProducts && navProducts.indexOf('speakers') !== -1 ? '<a href="people.html?kind=speakers">' + mic + ' Speakers</a>' : '') +
+      (navProducts && navProducts.indexOf('sponsors') !== -1 ? '<a href="people.html?kind=sponsors">' + medal + ' Sponsors</a>' : '') +
+      (navProducts && navProducts.indexOf('books') !== -1 ? '<a href="books.html">' + book + ' Books</a>' : '');
     $('main-nav-links').innerHTML = links;
     /* below 960px the same links are a row under the top bar (#page-nav), where they all fit, a phone's 390px too */
     if ($('page-nav')) $('page-nav').innerHTML = links;
   }
-  var booksOpen = false;
+  var navProducts = null;
   renderMainNavLinks();
   if (window.RevampAuth && typeof window.RevampAuth.access === 'function') {
     window.RevampAuth.access().then(function(a){
       var y = a && a.you;
-      if (y && (y.books === 'designer' || y.books === 'content' || y.role === 'admin') && !booksOpen){ booksOpen = true; renderMainNavLinks(); }
-    }, function(){ /* no Books link: the page still works */ });
+      if (!y) { navProducts = ['events', 'speakers', 'sponsors']; renderMainNavLinks(); return; }
+      /* an answer from before products: Events, Speakers and Sponsors, and Books by its role (admins always) */
+      navProducts = y.role === 'admin' ? ['events', 'speakers', 'sponsors', 'books']
+        : Array.isArray(y.products) ? y.products
+        : ['events', 'speakers', 'sponsors'].concat(y.books === 'designer' || y.books === 'content' ? ['books'] : []);
+      renderMainNavLinks();
+    }, function(){ navProducts = ['events', 'speakers', 'sponsors']; renderMainNavLinks(); });
+  } else {
+    navProducts = ['events', 'speakers', 'sponsors'];
+    renderMainNavLinks();
   }
 
   /* =========================================================

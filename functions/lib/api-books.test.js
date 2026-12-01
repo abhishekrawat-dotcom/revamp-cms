@@ -996,7 +996,9 @@ function partsOf(id) { return Object.keys(DOCS).filter(function (k) { return k.i
   check('11.3 books.html: signed in by auth.js, PDF reader, the built editor; not indexed', /<script src="auth\.js"><\/script>/.test(PAGE) && /<script src="pdf-reader\.js"><\/script>/.test(PAGE) &&
     /<script src="books\/app\.js" defer><\/script>/.test(PAGE) && /<link rel="stylesheet" href="books\/app\.css">/.test(PAGE) && /<meta name="robots" content="noindex">/.test(PAGE));
   var LIST = fs.readFileSync(path.join(ROOT, 'Event_Listing.html'), 'utf8');
-  check('11.4 the dashboard menu shows Books to whoever has a Books role', /\(booksOpen \? '<a href="books\.html">' \+ book \+ ' Books<\/a>' : ''\)/.test(LIST) && /y\.books === 'designer' \|\| y\.books === 'content' \|\| y\.role === 'admin'/.test(LIST));
+  check('11.4 the dashboard menu shows Books to whoever has it (the products; Books by its role in an answer from before products; an admin always)',
+    /\(navProducts && navProducts\.indexOf\('books'\) !== -1 \? '<a href="books\.html">' \+ book \+ ' Books<\/a>' : ''\)/.test(LIST) &&
+    /y\.books === 'designer' \|\| y\.books === 'content'/.test(LIST) && /y\.role === 'admin' \? \['events', 'speakers', 'sponsors', 'books'\]/.test(LIST));
   check('11.5 nothing of the AI Studio export\'s server came along', !fs.existsSync(path.join(ROOT, 'books-app', 'server.ts')) && !fs.existsSync(path.join(ROOT, 'books-app', 'src', 'services', 'firebase.ts')) &&
     !fs.existsSync(path.join(ROOT, 'books-app', 'src', 'components', 'TopToolbar.tsx')));
 

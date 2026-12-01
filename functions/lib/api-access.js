@@ -73,7 +73,7 @@ function changeRoute(run) {
 }
 
 var handleMember = changeRoute(function (fb, actor, body) {
-  return AC.setMember(fb, actor, { email: body.email, role: body.role, portals: body.portals, sections: body.sections, books: body.books, name: body.name });
+  return AC.setMember(fb, actor, { email: body.email, role: body.role, portals: body.portals, sections: body.sections, products: body.products, books: body.books, name: body.name });
 });
 var handleRemove = changeRoute(function (fb, actor, body) { return AC.removeMember(fb, actor, body.email); });
 var handleDefault = changeRoute(function (fb, actor, body) { return AC.setDefaultRole(fb, actor, body.role); });

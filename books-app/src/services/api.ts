@@ -11,7 +11,7 @@ interface RevampAuthApi {
   whenResolved(): Promise<void>;
   mountAccountMenu(el: HTMLElement): void;
   /** GET /api/access/me, asked once a page (auth.js); null when it could not be read */
-  access?(): Promise<{ you?: { role?: string; label?: string; books?: string } | null } | null>;
+  access?(): Promise<{ you?: { role?: string; label?: string; books?: string; products?: string[] } | null } | null>;
 }
 declare global {
   interface Window {
@@ -65,19 +65,29 @@ export function currentUser(): SignedInUser | null {
   return { email: u.email || '', displayName: u.displayName || '', photoURL: u.photoURL || '' };
 }
 
-/** This person's EventSphere access, as far as the Books dashboard needs it: their role ('books' for Books only:
- *  no events side at all). Null when it is not known (it could not be read), so nothing is decided on it. */
+/** This person's EventSphere access, as far as the Books dashboard needs it: their role ('books' for Books only),
+ *  and the products they open (Settings › Access products, 1 Dec 2026: events, speakers, sponsors, books).
+ *  `booksOnly` is true for anyone without Events — Books only, or Books beside the speaker or sponsor pages alone:
+ *  no way back to the events side, which is not theirs. Null when it is not known (it could not be read), so nothing
+ *  is decided on it. */
 export interface EventSphereAccess {
   role: string;
   booksOnly: boolean;
+  products: string[];
 }
 export async function loadAccess(): Promise<EventSphereAccess | null> {
   const ra = window.RevampAuth;
   if (!ra || typeof ra.access !== 'function') return null;
   try {
     const a = await ra.access();
-    const role = a && a.you && typeof a.you.role === 'string' ? a.you.role : '';
-    return role ? { role, booksOnly: role === 'books' } : null;
+    const you = a && a.you;
+    const role = you && typeof you.role === 'string' ? you.role : '';
+    if (!role) return null;
+    /* an answer from before products: Events, Speakers and Sponsors (Books only: Books alone) */
+    const products: string[] = role === 'admin' ? ['events', 'speakers', 'sponsors', 'books']
+      : Array.isArray(you.products) ? you.products.map(String)
+      : role === 'books' ? ['books'] : ['events', 'speakers', 'sponsors'];
+    return { role, booksOnly: role === 'books' || products.indexOf('events') === -1, products };
   } catch {
     return null;
   }

@@ -1561,10 +1561,20 @@ function idsOf(list) { return (list && list.items || []).map(function (i) { retu
   a = await T.cleanAnswer({ kind: 'reply', events: ['autotech-2026'], text: '{{autotech-2026}} has {{autotech-2026.registrations}} registrations so far.' }, sc);
   check('S.7 …with the Dashboard (the Developer preset) the figure is given', (a.parts || []).some(function (p) { return p.metric === 'registrations'; }), a.parts);
   check('S.8 the prompt says what is not theirs; nothing for someone with every part',
-    /^ACCESS: this person's access does not include Payment, Promotions, Reporting, Create Event, Speaker & sponsor library, Activity log \(all events\), Settings \(access and approvals\), ETB2B AI\./.test(T.accessLine(sc)) &&
+    /^ACCESS: this person's access does not include Payment, Promotions, Reporting, Create Event, Activity log \(all events\), Settings \(access and approvals\), ETB2B AI\./.test(T.accessLine(sc)) &&
     T.accessLine(await ctxWith('hi')) === '' && T.buildPrompt(sc).indexOf('ACCESS: this person') !== -1, T.accessLine(sc));
   a = await T.cleanAnswer({ kind: 'open', events: ['autotech-2026'], open: { target: 'promotions', tab: 'mailers' }, text: 'Opening its mailers.' }, sc);
   check('S.9 through cleanAnswer: opening Promotions without it is the fixed sentence', a.kind === 'refuse' && /^Promotions is not in your access/.test(a.parts[0].v), a);
+  /* PRODUCTS (the owner, 1 Dec 2026): the speaker and sponsor pages and Books are products of their own */
+  var sp = await ctxSec('open the speaker pages', ['*']);
+  sp.productOk = function (id) { return id === 'events'; };
+  a = T.sectionGate({ kind: 'open', parts: [], action: { type: 'navigate', url: '/people.html?kind=sponsors' }, notes: [] }, sp);
+  check('S.10 a page of a product not given (Sponsors): the fixed sentence', a.kind === 'refuse' && /^Sponsors is not in your access, so I can't open it for you\./.test(a.parts[0].v), a);
+  a = T.sectionGate({ kind: 'reply', parts: [{ t: 'event', id: 'x', name: 'Books', href: '/books.html' }], action: null, notes: [] }, sp);
+  check('S.11 …and a link in the words to one becomes plain words', a.parts[0].t === 'text' && a.parts[0].v === 'Books', a.parts);
+  sp.productOk = function () { return true; };
+  a = T.sectionGate({ kind: 'open', parts: [], action: { type: 'navigate', url: '/people.html?kind=sponsors' }, notes: [] }, sp);
+  check('S.12 …given, the page opens', a.kind === 'open' && a.action.type === 'navigate', a);
   console.log((realLifecycle ? 'event-lifecycle.js: the real one' : 'event-lifecycle.js: a stand-in (Unit B\'s file is not there yet)') + '; ' +
     (realTotals ? 'insightTotals: the real one' : 'insightTotals: a stand-in (not exported yet)'));
   console.log('dash-bot: ' + passed + ' passed, ' + failed + ' failed');

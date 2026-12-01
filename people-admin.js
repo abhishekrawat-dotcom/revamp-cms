@@ -106,10 +106,24 @@
           '<option value="without"' + (v === 'without' ? ' selected' : '') + '>Without ' + (f[0] === 'linkedin' ? 'LinkedIn' : f[1] === 'About' ? 'About' : f[1].toLowerCase()) + '</option></select></label>';
       }).join('') + '</div></details>';
   }
+  /* the products this person opens (Settings › Access products; RevampAuth.productOk is true until the server has said) */
+  function productOk(id) { var A = window.RevampAuth; return !A || typeof A.productOk !== 'function' || A.productOk(id); }
   function tabs() {
+    /* only the kinds this person was given; with one, no tabs at all */
+    if (!productOk('speakers') || !productOk('sponsors')) return '';
     return '<nav class="pp-tabs" aria-label="Speakers or sponsors">' +
       '<a href="/people.html?kind=speakers"' + (SP ? ' aria-current="page"' : '') + '>Speakers</a>' +
       '<a href="/people.html?kind=sponsors"' + (!SP ? ' aria-current="page"' : '') + '>Sponsors</a></nav>';
+  }
+  /* Books beside the top bar's links, for someone who has it (the back link to the events shows only with Events:
+     auth.js hides it otherwise) */
+  if (window.RevampAuth && typeof window.RevampAuth.access === 'function') {
+    window.RevampAuth.access().then(function (a) {
+      var y = a && a.you, slot = document.getElementById('pp-products');
+      if (!y || !slot) return;
+      var books = y.role === 'admin' || (Array.isArray(y.products) ? y.products.indexOf('books') !== -1 : y.books === 'designer' || y.books === 'content');
+      if (books) slot.innerHTML = '<a class="btn btn-secondary btn-sm" href="/books.html">Books</a>';
+    }, function () { /* no Books link: the page still works */ });
   }
   function select(id, label, list, value) {
     return '<label class="pp-sel"><span class="sr">' + esc(label) + '</span><select class="inp" id="' + id + '" aria-label="' + esc(label) + '">' +

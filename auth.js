@@ -40,10 +40,22 @@
      .sectionLabel(id)                   -> the section's name
      .sectionOfUrl(url), .sectionOfRoute(route) -> the section an address or a console route belongs to, or null
      .urlOk(url)                         -> may this person follow that address (true when it is no section's)
-     .landingFor(role, next)             -> where someone lands after signing in: next (a path on this site the sign-in
+     .landingFor(role, next, products)   -> where someone lands after signing in: next (a path on this site the sign-in
                                              page already checked) or the events list — but someone with Books only
-                                             (role 'books') always lands on /books.html (a next inside Books is kept)
+                                             (role 'books') always lands on /books.html (a next inside Books is kept),
+                                             and someone without Events on their first product's page (a next in one of
+                                             their products is kept)
      .booksOnly(access)                  -> true for an answer of access() that is Books only
+     .productOk(id)                      -> may this person open product id (events, speakers, sponsors, books:
+                                             Settings › Access products); true until their access is known
+     .productOfUrl(url), .productLabel(id), .labelOfUrl(url) -> the product an address belongs to (null for none),
+                                             its name, and the name of the section or product an address leads to
+
+   Products (the owner, 1 Dec 2026: "categorised - Events, Sponsors, Speakers, Books as individual products and
+   Whatever product I have selected for a user … will be only visible on their dashboard"): the server refuses a product
+   someone was not given and sends its pages to their own (functions/lib/access.js); here every page hides the links to
+   it (PRODUCT_LINKS), a page of it a browser kept goes to their first product (markRole), and the account menu leaves
+   out Access & settings for someone without Events.
 
    Books only (the owner, 30 Nov 2026: "If I have given access for designer or editor only, the after login screen
    should be book page directly"): the server sends such a person's pages to /books.html and refuses their other API
@@ -711,8 +723,9 @@
         if (!a || !a.you || !roleEl.parentNode) return;
         roleEl.textContent = roleWords(a);
         roleEl.hidden = false;
-        /* Books only: no Settings for them (the server sends settings.html to Books) */
-        if (booksOnly(a) && settings.parentNode) settings.parentNode.removeChild(settings);
+        /* Books only, or anyone without Events: no Settings for them (the server sends settings.html to their own
+           product) */
+        if (noEvents(a) && settings.parentNode) settings.parentNode.removeChild(settings);
         place();
       });
       /* The light/dark switch, on a page whose top bar has no room for it (the site editor, UX-078):
@@ -751,7 +764,7 @@
       settings.textContent = 'Access & settings';
       pop.appendChild(who);
       if (mode) pop.appendChild(mode);
-      if (!booksOnly(knownAccess)) pop.appendChild(settings);
+      if (!noEvents(knownAccess)) pop.appendChild(settings);
       pop.appendChild(item);
       // leaving the menu with Tab closes it rather than stranding it open behind the focus
       pop.addEventListener('focusout', function (e) {
@@ -813,6 +826,12 @@
     return accessPromise;
   }
   function booksOnly(a) { return !!(a && a.you && a.you.role === 'books'); }
+  /* an answer of access() without Events (Books only included); an answer from before products: Events */
+  function noEvents(a) {
+    if (booksOnly(a)) return true;
+    var list = a && a.you && a.you.products;
+    return Array.isArray(list) && list.indexOf('events') === -1;
+  }
   var BOOKS_ROLE_WORDS = { designer: 'Designer', content: 'Content editor' };
   /* the account menu's line: "Editor · every portal", "Viewer · ETCIO, ETHRWorld", "Books only · Designer" */
   function roleWords(a) {
@@ -832,10 +851,63 @@
   var BOOKS_PAGE = '/books.html';
   var LISTING_PAGE = '/Event_Listing.html';
   function isBooksAddress(url) { return /^\/books\.html(?:[?#]|$)/.test(String(url || '')); }
-  function landingFor(role, next) {
+  function landingFor(role, next, products) {
     var dest = next || LISTING_PAGE;
-    if (role !== 'books') return dest;
-    return isBooksAddress(dest) ? dest : BOOKS_PAGE;
+    if (role === 'books') return isBooksAddress(dest) ? dest : BOOKS_PAGE;
+    /* products (Settings › Access): a next in one of them is kept, else their first product's page */
+    if (!Array.isArray(products) || role === 'admin') return dest;
+    var own = productOfUrl(dest);
+    if (!own || products.indexOf(own) !== -1) return dest;
+    var first = PRODUCT_IDS.filter(function (id) { return products.indexOf(id) !== -1; })[0];
+    return first ? PRODUCT_HOME[first] : dest;
+  }
+  /* ---------------------------------------------------------------- the products this person may open
+     Settings › Access gives each person some of four products (functions/lib/access-control.js PRODUCTS, same ids):
+     the server refuses the rest; here the links to them are hidden on every page (PRODUCT_LINKS), a page of one goes
+     to the person's first product (markRole), and the events side's sections are all off without Events. */
+  var PRODUCT_IDS = ['events', 'speakers', 'sponsors', 'books'];
+  var PRODUCT_NAMES = { events: 'Events', speakers: 'Speakers', sponsors: 'Sponsors', books: 'Books' };
+  var PRODUCT_HOME = { events: LISTING_PAGE, speakers: '/people.html?kind=speakers', sponsors: '/people.html?kind=sponsors', books: BOOKS_PAGE };
+  var PRODUCT_LINKS = {
+    events: ['a[href*="Event_Listing.html"]'],
+    speakers: ['a[href*="people.html"]:not([href*="kind=sponsors"])'],
+    sponsors: ['a[href*="people.html"][href*="kind=sponsors"]'],
+    books: ['a[href*="books.html"]']
+  };
+  /* the product an address belongs to (as the server's productOfPage): Books, the speaker or sponsor pages, Events
+     for any other page of the app or a preview; null for anything else */
+  function productOfUrl(url) {
+    var m = /^(?:[a-z]+:\/\/[^\/]+)?(\/?[^?#]*)(\?[^#]*)?/i.exec(String(url || ''));
+    if (!m) return null;
+    var path = m[1].charAt(0) === '/' ? m[1] : '/' + m[1];
+    if (path.indexOf('/preview/') === 0) return 'events';
+    var page = /^\/([^\/]+\.html)$/.exec(path);
+    if (!page || page[1] === 'index.html') return null;
+    if (page[1] === 'books.html') return 'books';
+    if (page[1] === 'people.html') return /(?:^|[?&])kind=sponsors(?:&|$)/.test((m[2] || '').slice(1)) ? 'sponsors' : 'speakers';
+    return 'events';
+  }
+  var myProducts = null;
+  function productOk(id) { return !myProducts || myProducts.indexOf(id) !== -1; }
+  function applyProducts(a) {
+    var you = a && a.you;
+    if (!you) return;
+    /* an answer from before products: Events, Speakers and Sponsors, and Books by its role */
+    myProducts = you.role === 'admin' ? PRODUCT_IDS.slice()
+      : Array.isArray(you.products) ? you.products.slice()
+      : (you.role === 'books' ? [] : ['events', 'speakers', 'sponsors']).concat(you.books ? ['books'] : []);
+    var off = PRODUCT_IDS.filter(function (id) { return !productOk(id); });
+    document.documentElement.setAttribute('data-rv-noprod', off.join(' '));
+    if (off.length && !document.getElementById('rv-noprod-style')) {
+      var st = document.createElement('style');
+      st.id = 'rv-noprod-style';
+      st.textContent = PRODUCT_IDS.map(function (id) {
+        var on = 'html[data-rv-noprod~="' + id + '"] ';
+        return ['[data-needs-product~="' + id + '"]'].concat(PRODUCT_LINKS[id]).map(function (sel) { return on + sel; }).join(',\n') + '{display:none !important}';
+      }).join('\n');
+      document.head.appendChild(st);
+    }
+    try { document.dispatchEvent(new CustomEvent('rv-products', { detail: { products: myProducts.slice() } })); } catch (e) { /* an old browser: the page asks productOk itself */ }
   }
   function onCmsPage(pathname) {
     var p = String(pathname || '');
@@ -856,6 +928,13 @@
         var role = a && a.you && a.you.role;
         if (!role) return;
         if (role === 'books' && onCmsPage(location.pathname)) return sendToBooks();
+        applyProducts(a);
+        /* a page of a product this person was not given (a browser kept it; the server sends it on as well) */
+        var here = productOfUrl(location.pathname + location.search);
+        if (here && !productOk(here)) {
+          try { document.documentElement.style.visibility = 'hidden'; } catch (e) { /* no style: still leave */ }
+          return location.replace(landingFor(role, '', myProducts));
+        }
         document.documentElement.setAttribute('data-rv-role', role);
         applySections(a);
         if (role !== 'viewer' || document.getElementById('rv-view-only')) return;
@@ -881,7 +960,7 @@
   var SECTION_LABELS = {
     dashboard: 'Dashboard', content: 'Content', speakers: 'Speakers', agenda: 'Agenda', sponsors: 'Sponsors',
     design: 'Site editor', payment: 'Payment', marketing: 'Promotions', audience: 'Reporting', activity: 'Activity log',
-    settings: 'Settings', create: 'Create Event', library: 'Speaker & sponsor library',
+    settings: 'Settings', create: 'Create Event',
     'all-activity': 'Activity log (all events)', 'app-settings': 'Settings (access and approvals)', ai: 'ETB2B AI'
   };
   /* Every call to action that leads to a section or does its work (the owner, 17 Nov 2026: "If a section is not
@@ -906,7 +985,6 @@
     activity: ['a[href*="#activity"]', 'a[href*="#settings/history"]', '[data-goto="activity"]', '[data-goto="settings/history"]'],
     settings: ['a[href*="#settings/"]:not([href*="#settings/history"])', '[data-goto^="settings/"]:not([data-goto="settings/history"])'],
     create: ['a[href*="create-event.html"]', '[data-row-action="duplicate"]', '#create-drafts'],
-    library: ['a[href*="people.html"]'],
     'all-activity': ['a[href*="activity-log.html"]'],
     'app-settings': ['a[href*="settings.html"]'],
     /* the assistant (the owner, 17 Nov 2026: "I want to show AI bot on access based"): its button and panel (the chat
@@ -917,7 +995,7 @@
   var PAGE_SECTION = {
     'custom_editor.html': 'design', 'marketing.html': 'marketing', 'promo-mailer-studio.html': 'marketing',
     'promo-social-studio.html': 'marketing', 'mailer-performance.html': 'marketing',
-    'audience-registrations.html': 'audience', 'create-event.html': 'create', 'people.html': 'library',
+    'audience-registrations.html': 'audience', 'create-event.html': 'create',
     'activity-log.html': 'all-activity', 'settings.html': 'app-settings'
   };
   /* the section a console route (edit-event.html: dashboard, content/<tab>, settings/<tab>, design, marketing,
@@ -936,8 +1014,15 @@
     if (page === 'edit-event.html') return m[2] ? sectionOfRoute(m[2]) : null;
     return PAGE_SECTION[page] || null;
   }
-  /* may this person follow that address (true for one that is no section's) */
-  function urlOk(url) { var id = sectionOfUrl(url); return !id || sectionOk(id); }
+  /* may this person follow that address (true for one that is no section's and no product's) */
+  function urlOk(url) { var id = sectionOfUrl(url), p = productOfUrl(url); return (!id || sectionOk(id)) && (!p || productOk(p)); }
+  /* the name of what an address leads to and this person was not given: the section, else the product */
+  function labelOfUrl(url) {
+    var id = sectionOfUrl(url);
+    if (id && !sectionOk(id)) return SECTION_LABELS[id] || id;
+    var p = productOfUrl(url);
+    return p ? PRODUCT_NAMES[p] : (id ? SECTION_LABELS[id] || id : '');
+  }
   var mySections = null;
   function sectionOk(id) {
     if (!mySections) return true;
@@ -982,8 +1067,8 @@
   function applySections(a) {
     var you = a && a.you;
     if (!you) return;
-    /* Books only opens no section at all (the server keeps none for them) */
-    mySections = you.role === 'admin' ? ['*'] : you.role === 'books' ? [] : (Array.isArray(you.sections) && you.sections.length ? you.sections : ['*']);
+    /* Books only, or anyone without Events, opens no section at all (the sections are Events' parts) */
+    mySections = you.role === 'admin' ? ['*'] : noEvents(a) ? [] : (Array.isArray(you.sections) && you.sections.length ? you.sections : ['*']);
     var off = Object.keys(SECTION_LABELS).filter(function (id) { return !sectionOk(id); });
     document.documentElement.setAttribute('data-rv-nosec', off.join(' '));
     if (off.length && !document.getElementById('rv-nosec-style')) {
@@ -1007,6 +1092,10 @@
     urlOk: urlOk,
     landingFor: landingFor,
     booksOnly: booksOnly,
+    productOk: productOk,
+    productOfUrl: productOfUrl,
+    productLabel: function (id) { return PRODUCT_NAMES[id] || id; },
+    labelOfUrl: labelOfUrl,
     signInWithGoogle: signInWithGoogle,
     signOutUser: signOutUser,
     signOutAndLeave: signOutAndLeave,

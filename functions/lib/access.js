@@ -273,6 +273,28 @@ function toBooks(req, res, urlPath) {
   res.end();
 }
 
+/* PRODUCTS (lib/access-control.js; the owner, 1 Dec 2026): what a request belongs to — an /api/ route by its path, a
+   page of the app (or a preview) by its address; null for a script, a picture or any other file, which every page needs.
+   An address that is not already in its simplest form is checked as Events (the gate below refuses it anyway). */
+function productOfRequest(req, urlPath) {
+  const AC = require('./access-control');
+  if (urlPath.indexOf('/api/') === 0) return AC.productFor(req.method, urlPath);
+  const p = canonicalPath(urlPath);
+  if (p === null) return path.extname(urlPath).toLowerCase() === '.html' ? 'events' : null;
+  const q = String(req.url || '').split('?')[1] || '';
+  return AC.productOfPage(p, q.split('#')[0]);
+}
+/* …and the answer: an /api/ call 403 { code: 'no-product' } in words, a page sent to the person's own first product */
+function toOwnProduct(req, res, urlPath, access, product) {
+  const AC = require('./access-control');
+  if (urlPath.indexOf('/api/') === 0) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ error: AC.productSentence(product), code: 'no-product', product: product }));
+  }
+  res.writeHead(302, { Location: AC.landingOf(access), 'Cache-Control': 'no-store' });
+  res.end();
+}
+
 /* WHO MAY TAKE THINGS AWAY. Deleting an event and taking a live site offline are for approvers only (the
    owner's rule, 2026-11-03); team members draft, edit and ask for approval. An approver is someone with the
    Approver or Admin role in Settings › Access (lib/api.js approvalsConfig gives the list, which always holds an
@@ -296,6 +318,11 @@ function gate(req, res, next) {
     return accessFor(decoded).then(function (access) {
       if (access.denied) return deny(req, res, urlPath, access.denied);
       if (access.role === 'books' && !booksOnlyAllows(req, urlPath)) return toBooks(req, res, urlPath);
+      /* PRODUCTS (lib/access-control.js): a page of a product this person was not given goes to their own first
+         product's page, an /api/ call of one is refused in words — except Books, which says it itself (books.html
+         tells someone without a Books role so, and lib/api-books.js refuses its routes in its own words) */
+      const product = productOfRequest(req, urlPath);
+      if (product && product !== 'books' && !require('./access-control').productOk(access, product)) return toOwnProduct(req, res, urlPath, access, product);
       decoded.access = access;
       req.user = decoded;
       next();
@@ -307,4 +334,5 @@ function gate(req, res, next) {
 }
 
 module.exports = { ALLOWED_DOMAIN, isAllowedUser, deniedMessage, accessFor, gate, isServableFile, isPublic, notAnApprover, booksOnlyAllows, BOOKS_PAGE,
+  productOfRequest,
   verifySession, isReauth, SESSION_MAX_AGE_DAYS, REVOCATION_CHECK_MS, forgetSessions };

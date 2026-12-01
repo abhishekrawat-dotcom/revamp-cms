@@ -366,22 +366,25 @@
     /* the role the server gives this person (GET /api/access/me), or '' when it cannot be said in ROLE_WAIT_MS: then
        the usual place, and the server's gate still sends someone with Books only on to Books */
     var ROLE_WAIT_MS = 4000;
+    /* -> { role, products } (products: Settings › Access, null when not said) */
     function roleNow(){
-      var asked = RevampAuth.access().then(function(a){ return (a && a.you && a.you.role) || ''; }, function(){ return ''; });
-      var late = new Promise(function(resolve){ setTimeout(function(){ resolve(''); }, ROLE_WAIT_MS); });
+      var asked = RevampAuth.access().then(function(a){ var y = (a && a.you) || {}; return { role: y.role || '', products: Array.isArray(y.products) ? y.products : null }; },
+        function(){ return { role: '', products: null }; });
+      var late = new Promise(function(resolve){ setTimeout(function(){ resolve({ role: '', products: null }); }, ROLE_WAIT_MS); });
       return Promise.race([asked, late]);
     }
 
     /* writes the session cookie the server checks before leaving, so the next page isn't bounced back here; someone
-       with Books only lands on Books, whatever ?next= says (unless it is in Books): RevampAuth.landingFor */
+       with Books only lands on Books, whatever ?next= says (unless it is in Books), and someone without Events on their
+       first product (Settings › Access products): RevampAuth.landingFor */
     var entering = false;
     function enterApp(){
       if (entering) return;
       entering = true;
       setBusy('Signing you in…', false);
       RevampAuth.ensureSession().then(function(){
-        return roleNow().then(function(role){
-          var go = typeof RevampAuth.landingFor === 'function' ? RevampAuth.landingFor(role, destination()) : destination();
+        return roleNow().then(function(you){
+          var go = typeof RevampAuth.landingFor === 'function' ? RevampAuth.landingFor(you.role, destination(), you.products) : destination();
           /* replace: Back from the app must not land on a page that only forwards again */
           location.replace(location.origin + go);
         });

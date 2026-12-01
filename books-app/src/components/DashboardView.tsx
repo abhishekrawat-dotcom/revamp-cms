@@ -115,6 +115,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, []);
   const showEventsLink = access !== null && !access.booksOnly;
+  /* without Events, the way to their other products (Settings › Access products): the speaker or sponsor pages */
+  const otherProducts = access !== null && access.booksOnly
+    ? ([['speakers', 'Speakers', '/people.html?kind=speakers'], ['sponsors', 'Sponsors', '/people.html?kind=sponsors']] as const).filter(([id]) => access.products.includes(id))
+    : [];
   const firstName = firstNameOf(user);
   const inProgressCount = projects.filter((p) => p.status !== 'archived').length;
   const archivedCount = projects.length - inProgressCount;
@@ -155,6 +159,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <span className="font-display text-lg font-semibold tracking-wide text-[#ECEAE4]">
             BOOKSTUDIO
           </span>
+          {otherProducts.length > 0 && (
+            <nav aria-label="Your other products" className="flex items-center gap-1">
+              {otherProducts.map(([id, label, href]) => (
+                <a key={id} href={href} className="px-2 py-1 text-xs text-[#A19E95] hover:text-white hover:bg-white/[0.06] rounded">
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
           <span className="text-white/20">·</span>
           <span className="text-xs text-[#98958D]">
             InDesign-Class Book, Executive Report & Vector Infographic Publishing Studio

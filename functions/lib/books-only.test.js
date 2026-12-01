@@ -293,25 +293,40 @@ function isPublicApi(p) { return p === '/api/register' || p === '/api/track' || 
   var a5 = await runAuth('/Event_Listing.html', null);
   check('2 access that cannot be read: nothing is decided on it (the server\'s gate still decides)', a5.replaced.length === 0, a5.replaced);
   check('2 auth.js is ES5 where it matters: no arrow functions, let or const', !/=>|\blet\s|\bconst\s/.test(AUTH.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')));
-  check('2 the account menu: "Books only · Designer", and no Access & settings for Books only', /function roleWords\(a\)/.test(AUTH) && /if \(booksOnly\(a\) && settings\.parentNode\)/.test(AUTH) &&
-    /if \(!booksOnly\(knownAccess\)\) pop\.appendChild\(settings\)/.test(AUTH));
+  check('2 the account menu: "Books only · Designer", and no Access & settings for Books only (nor anyone without Events)', /function roleWords\(a\)/.test(AUTH) &&
+    /if \(noEvents\(a\) && settings\.parentNode\)/.test(AUTH) && /if \(!noEvents\(knownAccess\)\) pop\.appendChild\(settings\)/.test(AUTH) &&
+    /function noEvents\(a\) \{\s*if \(booksOnly\(a\)\) return true;/.test(AUTH));
+  /* PRODUCTS (the owner, 1 Dec 2026): someone without Events lands on, and is sent to, their first product */
+  check('2 landing by products: a next in one of them kept, else the first product\'s page; an admin, or an answer without products, as before',
+    L('editor', '/Event_Listing.html', ['speakers']) === '/people.html?kind=speakers' && L('editor', null, ['sponsors', 'books']) === '/people.html?kind=sponsors' &&
+    L('viewer', '/people.html?kind=sponsors', ['sponsors']) === '/people.html?kind=sponsors' && L('editor', '/books.html', ['speakers', 'books']) === '/books.html' &&
+    L('editor', '/edit-event.html?event=x', ['events']) === '/edit-event.html?event=x' && L('admin', '/x.html', ['speakers']) === '/x.html' && L('editor', '/x.html', null) === '/x.html');
+  var SP_ME = { you: { email: 'person@timesinternet.in', role: 'editor', label: 'Editor', books: '', portals: ['*'], sections: ['*'], products: ['speakers'] }, canManage: false };
+  var SO_ME = { you: { email: 'person@timesinternet.in', role: 'editor', label: 'Editor', books: '', portals: ['*'], sections: ['*'], products: ['sponsors', 'books'] }, canManage: false };
+  var p1 = await runAuth('/Event_Listing.html', SP_ME), p2 = await runAuth('/people.html', SP_ME), p3 = await runAuth('/people.html', SO_ME), p4 = await runAuth('/books.html', SO_ME);
+  check('2 a page of a product not given (one the browser kept): hidden and sent to their first product; their own pages stay',
+    p1.replaced[0] === '/people.html?kind=speakers' && p1.hidden && p2.replaced.length === 0 && p3.replaced[0] === '/people.html?kind=sponsors' && p4.replaced.length === 0,
+    [p1.replaced, p2.replaced, p3.replaced, p4.replaced]);
+  check('2 RevampAuth.productOk follows the answer', p2.RA.productOk('speakers') && !p2.RA.productOk('events') && !p2.RA.productOk('sponsors') &&
+    p2.RA.productOfUrl('/people.html?kind=sponsors') === 'sponsors' && p2.RA.labelOfUrl('/books.html') === 'Books');
 
   /* ================= 3. the sign-in page ================= */
   var INDEX = read('index.html');
-  check('3 the sign-in page asks the role after signing in and lands with landingFor (next kept for everyone else)', /function roleNow\(\)/.test(INDEX) && /RevampAuth\.access\(\)/.test(INDEX) &&
-    /RevampAuth\.landingFor\(role, destination\(\)\)/.test(INDEX) && /location\.replace\(location\.origin \+ go\)/.test(INDEX));
+  check('3 the sign-in page asks the role and products after signing in and lands with landingFor (next kept for everyone else)', /function roleNow\(\)/.test(INDEX) && /RevampAuth\.access\(\)/.test(INDEX) &&
+    /RevampAuth\.landingFor\(you\.role, destination\(\), you\.products\)/.test(INDEX) && /location\.replace\(location\.origin \+ go\)/.test(INDEX));
 
   /* ================= 4. Settings › Access ================= */
   var SA = read('settings-access.js');
   var admin = AC.accessOf(AC._test.normalise(DOCS['config/access']), { email: 'sachitanand.rai@timesinternet.in', email_verified: true, firebase: { sign_in_provider: 'google.com' } });
   var view = AC.publicView(AC._test.normalise(DOCS['config/access']), admin);
   var screen = (function () {
-    var html = '', sent = [], els = {}, nodes = { role: [], books: [], edit: [] };
+    var html = '', sent = [], els = {}, nodes = { role: [], product: [], books: [], edit: [] };
     var stub = function (id) { return els[id] || (els[id] = { id: id, hidden: false, checked: true, value: '', innerHTML: '', focus: function () {}, scrollIntoView: function () {}, setAttribute: function () {} }); };
-    var radio = function (name, value, checked) { return { name: name, value: value, checked: !!checked, disabled: false }; };
+    var box = function (name, value, checked) { return { name: name, value: value, checked: !!checked, disabled: false }; };
     var body = {
       querySelectorAll: function (s) {
-        if (s === 'input[name="ac-role"]') return nodes.role;
+        if (s === 'input[name="ac-role"], input[name="ac-product"]') return nodes.role.concat(nodes.product);
+        if (s === 'input[name="ac-product"]:checked') return nodes.product.filter(function (x) { return x.checked; });
         if (s === 'input[name="ac-books"]') return nodes.books;
         if (s === '[data-edit]') return nodes.edit;
         return [];
@@ -322,79 +337,79 @@ function isPublicApi(p) { return p === '/api/register' || p === '/api/track' || 
         return null;
       }
     };
-    /* each render: the radios as the page now draws them */
+    /* each render: the inputs as the page now draws them */
     Object.defineProperty(body, 'innerHTML', { get: function () { return html; }, set: function (v) {
       html = v; els = {};
-      nodes.role = ['admin', 'approver', 'editor', 'viewer', 'books', 'blocked'].map(function (r) { return radio('ac-role', r, new RegExp('name="ac-role" value="' + r + '" checked').test(v)); });
-      nodes.books = ['', 'designer', 'content'].map(function (b) { var x = radio('ac-books', b, new RegExp('name="ac-books" value="' + b + '" checked').test(v)); x.disabled = new RegExp('name="ac-books" value="' + b + '"[^>]* disabled').test(v); return x; });
+      nodes.role = ['admin', 'approver', 'editor', 'viewer', 'blocked'].map(function (r) { return box('ac-role', r, new RegExp('name="ac-role" value="' + r + '" checked').test(v)); });
+      nodes.product = ['events', 'speakers', 'sponsors', 'books'].map(function (p) { return box('ac-product', p, new RegExp('name="ac-product" value="' + p + '" checked').test(v)); });
+      nodes.books = ['designer', 'content'].map(function (b) { return box('ac-books', b, new RegExp('name="ac-books" value="' + b + '" checked').test(v)); });
       var m, re = /data-edit="([^"]+)"/g; nodes.edit = [];
       while ((m = re.exec(v))) (function (email) { nodes.edit.push({ getAttribute: function () { return email; } }); })(m[1]);
     } });
     var d = JSON.parse(JSON.stringify(view));
     d.portals = [{ slug: 'cio', name: 'ETCIO' }];
     d.members = [{ email: 'sachitanand.rai@timesinternet.in', role: 'admin', label: 'Admin', portals: ['*'], sections: ['*'], books: 'designer' },
-      { email: 'bo.designer@timesinternet.in', role: 'books', label: 'Books only', portals: [], sections: [], books: 'designer' },
-      { email: 'bo.content@gmail.com', role: 'books', label: 'Books only', portals: [], sections: [], books: 'content' },
-      { email: 'ed.itor@timesinternet.in', role: 'editor', label: 'Editor', portals: ['*'], sections: ['*'], books: 'designer' }];
+      { email: 'bo.designer@timesinternet.in', role: 'books', label: 'Books only', portals: [], sections: [], books: 'designer', products: ['books'] },
+      { email: 'bo.content@gmail.com', role: 'books', label: 'Books only', portals: [], sections: [], books: 'content', products: ['books'] },
+      { email: 'ed.itor@timesinternet.in', role: 'editor', label: 'Editor', portals: ['*'], sections: ['*'], books: 'designer', products: ['events', 'speakers', 'sponsors', 'books'] }];
     d.log = [{ action: 'changed', email: 'ed2@timesinternet.in', by: 'sachitanand.rai@timesinternet.in', at: '', before: { role: 'editor', portals: ['*'], sections: ['*'], books: 'designer' }, after: { role: 'books', portals: [], sections: [], books: 'designer' } },
       { action: 'added', email: 'bo.content@gmail.com', by: 'sachitanand.rai@timesinternet.in', at: '', before: null, after: { role: 'books', portals: [], sections: [], books: 'content' } },
       { action: 'changed', email: 'ed3@timesinternet.in', by: 'sachitanand.rai@timesinternet.in', at: '', before: { role: 'books', portals: [], sections: [], books: 'content' }, after: { role: 'editor', portals: ['*'], sections: ['*'], books: '' } }];
     var now = function (v) { return { then: function (ok) { ok(JSON.parse(JSON.stringify(v))); } }; };
     var Cb = { fmtDate: function () { return ''; }, errText: String, fetchAccess: function () { return now(d); }, saveAccessMember: function (m) { sent.push(m); return now(d); },
       renderLoadError: function () {} };
-    try { vm.runInNewContext(SA, { window: { RevampCore: Cb }, document: { getElementById: function (id) { return id === 'ac-body' ? body : stub(id); } }, JSON: JSON }); } catch (e) { return { err: String(e && e.stack) }; }
+    try { vm.runInNewContext(SA, { window: { RevampCore: Cb }, document: { getElementById: function (id) { return id === 'ac-body' ? body : stub(id); } }, JSON: JSON, Object: Object }); } catch (e) { return { err: String(e && e.stack) }; }
     var first = html;
     var row = function (email) { var k = html.indexOf('data-edit="' + email + '"'); var s0 = html.lastIndexOf('<li class="ac-row', k); return html.slice(s0, html.indexOf('</li>', s0)); };
     var rows = { designer: row('bo.designer@timesinternet.in'), content: row('bo.content@gmail.com'), editor: row('ed.itor@timesinternet.in') };
-    /* a new person: Books only chosen */
+    /* a new person: Books ticked alone */
     stub('ac-email').value = 'new.books@timesinternet.in';
-    var books = nodes.role.filter(function (x) { return x.value === 'books'; })[0];
-    nodes.role.forEach(function (x) { x.checked = x === books; });
-    books.onchange && books.onchange();
-    var shown = { portals: els['ac-portals'] && els['ac-portals'].hidden, sections: els['ac-sections'] && els['ac-sections'].hidden, why: els['ac-books-why'] && els['ac-books-why'].hidden,
-      note: els['ac-books-only-note'] && els['ac-books-only-note'].hidden, none: nodes.books[0].disabled, noneChecked: nodes.books[0].checked };
+    nodes.product.forEach(function (x) { x.checked = x.value === 'books'; });
+    nodes.product[3].onchange && nodes.product[3].onchange();
+    var shown = { portals: els['ac-portals'] && els['ac-portals'].hidden, note: els['ac-books-only-note'] && els['ac-books-only-note'].hidden, products: els['ac-products'] && els['ac-products'].hidden };
     els['ac-save'].onclick();
     var refusedMsg = els['ac-form-msg'].innerHTML, sentBefore = sent.length;
-    nodes.books[2].checked = true;   // Content editor
+    nodes.books[1].checked = true;   // Content editor
     els['ac-save'].onclick();
     var afterSave = html;
-    /* switching back to Editor gives "No access" back */
-    var editor = nodes.role.filter(function (x) { return x.value === 'editor'; })[0];
-    if (editor.onchange) editor.onchange();
-    var back = { portals: els['ac-portals'] && els['ac-portals'].hidden, none: nodes.books[0].disabled, why: els['ac-books-why'] && els['ac-books-why'].hidden };
-    /* changing a Books-only person: the form opens on Books only, "No access" not offered */
+    /* ticking Events again gives the portals back */
+    nodes.product.forEach(function (x) { x.checked = x.value === 'books' || x.value === 'events'; });
+    if (nodes.product[0].onchange) nodes.product[0].onchange();
+    var back = { portals: els['ac-portals'] && els['ac-portals'].hidden, note: els['ac-books-only-note'] && els['ac-books-only-note'].hidden };
+    /* changing a Books-only person: the form opens on Books alone */
     var editBtn = nodes.edit.filter(function (x) { return x.getAttribute() === 'bo.content@gmail.com'; })[0];
     if (editBtn) editBtn.onclick();
     var editForm = html;
     return { first: first, rows: rows, shown: shown, refusedMsg: refusedMsg, sentBefore: sentBefore, sent: sent, afterSave: afterSave, back: back, editForm: editForm };
   })();
   check('4 the screen ran', !screen.err, screen.err);
-  check('4 the role choice offers Books only, in words, between Viewer and No access', !screen.err && /name="ac-role" value="books"/.test(screen.first) &&
-    /<b>Books only<\/b> — Opens Books, the coffee table book editor, and nothing else — no events, speakers, sponsors or promotions\./.test(screen.first) &&
-    screen.first.indexOf('value="viewer"') < screen.first.indexOf('value="books"') && screen.first.indexOf('value="books"') < screen.first.indexOf('value="blocked"'));
+  check('4 Books only is no role to choose: it is Books ticked alone among the products (Events, Speakers, Sponsors, Books, in that order)', !screen.err && !/name="ac-role" value="books"/.test(screen.first) &&
+    /Products they can open/.test(screen.first) && screen.first.indexOf('value="events"') < screen.first.indexOf('value="speakers"') &&
+    screen.first.indexOf('value="sponsors"') < screen.first.indexOf('name="ac-product" value="books"'));
   check('4 the rows: "Books only · Designer", "Books only · Content editor" — no portals, sections or Books lines; others as before',
     !screen.err && /ac-chip ac-books">Books only · Designer</.test(screen.rows.designer) && /ac-chip ac-books">Books only · Content editor</.test(screen.rows.content) &&
     !/Sections:|Books:|every portal/.test(screen.rows.designer) && /Books: Designer/.test(screen.rows.editor) && /every portal/.test(screen.rows.editor), screen.rows);
-  check('4 choosing Books only: portals and sections hidden, its note shown, "No access" disabled and unticked with the line saying why',
-    !screen.err && screen.shown.portals === true && screen.shown.sections === true && screen.shown.why === false && screen.shown.note === false && screen.shown.none === true && screen.shown.noneChecked === false, screen.shown);
-  check('4 Save with no Books role: not sent, and says what to choose', !screen.err && screen.sentBefore === 0 && /Choose Designer or Content editor for someone with Books only\./.test(screen.refusedMsg), screen.refusedMsg);
-  check('4 Save with Content editor: sends role books, no portals or sections, the Books role', !screen.err && screen.sent.length === 1 &&
-    JSON.stringify(screen.sent[0]) === JSON.stringify({ email: 'new.books@timesinternet.in', name: '', role: 'books', portals: [], sections: [], books: 'content' }), screen.sent);
+  check('4 Books ticked alone: portals hidden, its note shown', !screen.err && screen.shown.portals === true && screen.shown.note === false && screen.shown.products === false, screen.shown);
+  check('4 Save with no Books role: not sent, and says what to choose', !screen.err && screen.sentBefore === 0 && /Choose Designer or Content editor for their Books role\./.test(screen.refusedMsg), screen.refusedMsg);
+  check('4 Save with Content editor: sends Books alone, no portals or sections, the Books role (the server makes it Books only)', !screen.err && screen.sent.length === 1 &&
+    JSON.stringify(screen.sent[0]) === JSON.stringify({ email: 'new.books@timesinternet.in', name: '', role: 'editor', portals: [], sections: [], books: 'content', products: ['books'] }), screen.sent);
   check('4 …and says so: "Gave … access: Books only · Content editor."', !screen.err && /Gave new\.books@timesinternet\.in access: Books only · Content editor\.</.test(screen.afterSave), screen.afterSave.slice(0, 300));
-  check('4 switching back to another role gives the portals and "No access" back', !screen.err && screen.back.portals === false && screen.back.none === false && screen.back.why === true, screen.back);
-  check('4 changing someone with Books only: the form opens on it, "No access" not offered, portals and sections hidden',
-    !screen.err && /name="ac-role" value="books" checked/.test(screen.editForm) && /name="ac-books" value="" disabled/.test(screen.editForm) && /name="ac-books" value="content" checked/.test(screen.editForm) &&
-    /id="ac-portals" hidden/.test(screen.editForm) && /id="ac-sections" hidden/.test(screen.editForm) && /id="ac-books-why">/.test(screen.editForm), screen.editForm.slice(0, 200));
+  check('4 ticking Events again gives the portals back and drops the note', !screen.err && screen.back.portals === false && screen.back.note === true, screen.back);
+  check('4 changing someone with Books only: the form opens on Books alone with their role, portals hidden, the note shown',
+    !screen.err && /name="ac-product" value="books" checked/.test(screen.editForm) && !/name="ac-product" value="events" checked/.test(screen.editForm) &&
+    /name="ac-books" value="content" checked/.test(screen.editForm) && /id="ac-portals" hidden/.test(screen.editForm) && /id="ac-books-only-note">/.test(screen.editForm), screen.editForm.slice(0, 200));
   check('4 the change log in words: to Books only, added as Books only, from Books only (Books given back to none)',
     !screen.err && /ed2@timesinternet\.in: Editor on every portal → Books only · Designer</.test(screen.first) && /Gave bo\.content@gmail\.com access: Books only · Content editor</.test(screen.first) &&
     /ed3@timesinternet\.in: Books only · Content editor → Editor on every portal \(Books: Content editor → No access\)</.test(screen.first), screen.first.slice(screen.first.indexOf('Changes to access'), screen.first.indexOf('Changes to access') + 900));
   var CSS = read('settings.css');
-  check('4 settings.css: the chip and the line', /\.ac-chip\.ac-books\{/.test(CSS) && /\.ac-books-why\{/.test(CSS));
+  check('4 settings.css: the chip, and the product blocks', /\.ac-chip\.ac-books\{/.test(CSS) && /\.ac-prod\.on\{/.test(CSS) && /\.ac-fbtn\[aria-pressed="true"\]\{/.test(CSS));
 
   /* ================= 5. the Books dashboard ================= */
   var DV = read('books-app/src/components/DashboardView.tsx'), APIT = read('books-app/src/services/api.ts');
   check('5 api.ts reads the EventSphere role from auth.js (RevampAuth.access, GET /api/access/me), null when unknown', /export async function loadAccess\(\)/.test(APIT) &&
-    /booksOnly: role === 'books'/.test(APIT) && /access\?\(\): Promise/.test(APIT));
+    /booksOnly: role === 'books' \|\| products\.indexOf\('events'\) === -1/.test(APIT) && /access\?\(\): Promise/.test(APIT));
+  check('5 the dashboard: without Events, links to the speaker or sponsor pages they have (Settings › Access products)',
+    /const otherProducts = access !== null && access\.booksOnly/.test(DV) && /aria-label="Your other products"/.test(DV) && /access\.products\.includes\(id\)/.test(DV));
   check('5 the dashboard: no way back to the events for Books only (and none until it is known)', /const showEventsLink = access !== null && !access\.booksOnly;/.test(DV) &&
     /\{showEventsLink && \(\s*<a\s+href="\/Event_Listing\.html"/.test(DV) && (DV.match(/href="\/Event_Listing\.html"/g) || []).length === 1);
   check('5 …a welcome block: "Welcome, <first name>", the role in plain words and one line of what it means',

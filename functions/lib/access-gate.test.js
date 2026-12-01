@@ -54,7 +54,9 @@ function run(url, token, opts) {
   DOCS['config/access'] = { stored: true, defaultRole: 'editor', members: {
     'sachitanand.rai@timesinternet.in': { role: 'admin', portals: ['*'] }, 'gone@timesinternet.in': { role: 'blocked', portals: ['*'] },
     'guest@gmail.com': { role: 'viewer', portals: ['cio'] },
-    'bo@timesinternet.in': { role: 'books', books: 'designer' }, 'bo2@gmail.com': { role: 'books', books: 'content', portals: ['*'] } } };
+    'bo@timesinternet.in': { role: 'books', books: 'designer' }, 'bo2@gmail.com': { role: 'books', books: 'content', portals: ['*'] },
+    'sp@timesinternet.in': { role: 'editor', portals: ['*'], products: ['speakers'] },
+    'so@timesinternet.in': { role: 'viewer', portals: ['*'], products: ['sponsors'], books: 'content' } } };
   AC.forget();
   var r = await run('/Event_Listing.html', 'member');
   check('a company account goes through, with its access on req.user', r.next === true && r.req.user.access.role === 'editor' && r.req.user.access.portals[0] === '*', r);
@@ -122,6 +124,30 @@ function run(url, token, opts) {
   check('people with an events role are not sent to Books', r.next === true && r.req.user.access.role === 'editor', r);
   r = await run('/books.html', 'member');
   check('…and may open books.html as before (Books itself says whether they have a Books role)', r.next === true, r);
+
+  /* PRODUCTS (the owner, 1 Dec 2026): a page of a product not given goes to the person's first one; an /api/ call of
+     one is 403 no-product in words; Books says it itself */
+  var sent = [];
+  for (var pg of [['/Event_Listing.html', 'sp', '/people.html?kind=speakers'], ['/edit-event.html?event=x#design', 'sp', '/people.html?kind=speakers'],
+    ['/people.html?kind=sponsors', 'sp', '/people.html?kind=speakers'], ['/preview/x', 'sp', '/people.html?kind=speakers'], ['/settings.html', 'so', '/people.html?kind=sponsors'],
+    ['/people.html', 'so', '/people.html?kind=sponsors']]) {
+    r = await run(pg[0], pg[1]);
+    sent.push(r.status === 302 && r.headers.Location === pg[2] ? 'sent' : pg.join(' ') + ' ' + (r.next ? 'next' : r.status + ' ' + (r.headers && r.headers.Location)));
+  }
+  check('products: a page of a product not given (Events, the other kind) is a 302 to their first product', sent.every(function (x) { return x === 'sent'; }), sent);
+  var own = [];
+  for (var pg2 of [['/people.html?kind=speakers', 'sp'], ['/people.html', 'sp'], ['/people.html?kind=sponsors', 'so'], ['/books.html', 'so'], ['/books.html', 'sp'], ['/auth.js', 'sp'], ['/edit-event-core.js', 'sp']]) {
+    r = await run(pg2[0], pg2[1]);
+    own.push(r.next === true ? 'next' : pg2.join(' ') + ' ' + r.status);
+  }
+  check('…their own pages, books.html (Books says it itself) and the scripts go through', own.every(function (x) { return x === 'next'; }), own);
+  r = await run('/api/events', 'sp', { bearer: true });
+  var pb = {}; try { pb = JSON.parse(r.body); } catch (e) { /* not JSON */ }
+  check('…an events route: 403 no-product, in words', r.status === 403 && pb.code === 'no-product' && pb.error === 'Your access does not include Events. Ask an admin if you need it.', r);
+  r = await run('/api/people/speakers', 'sp', { bearer: true });
+  check('…their own product\'s route goes through', r.next === true, r.status);
+  r = await run('/Event_Listing.html', 'member');
+  check('…a company account not on the list keeps Events, Speakers and Sponsors', r.next === true && r.req.user.access.products.join() === 'events,speakers,sponsors', r.req && r.req.user && r.req.user.access);
 
   noDb = true; AC.forget();
   r = await run('/Event_Listing.html', 'member');

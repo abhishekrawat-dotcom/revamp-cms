@@ -1046,7 +1046,7 @@
   function sectionRefusal(url) {
     var A = window.RevampAuth;
     if (!A || !A.urlOk || A.urlOk(url)) return '';
-    return (A.sectionLabel(A.sectionOfUrl(url)) || 'That part') + ' is not in your access, so ETB2B AI can’t open it for you. Ask an admin if you need it.';
+    return ((A.labelOfUrl ? A.labelOfUrl(url) : A.sectionLabel(A.sectionOfUrl(url))) || 'That part') + ' is not in your access, so ETB2B AI can’t open it for you. Ask an admin if you need it.';
   }
   function runNavigate(action, bubble, ctx) {
     var url = str(action.url);

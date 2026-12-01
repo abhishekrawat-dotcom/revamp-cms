@@ -32,12 +32,25 @@
                    (a company account not on the list has none). lib/api-books.js checks it on every /api/books/
                    route, so those routes need only 'books' here (needFor, rank 0): a Viewer may be a Books Designer,
                    and someone with Books only (ROLES above) gets in there and nowhere else.
+     PRODUCTS      (the owner, 1 Dec 2026: "In Access Management, categorised - Events, Sponsors, Speakers, Books as
+                   individual products and Whatever product I have selected for a user in the backend that will be only
+                   visible on their dashboard and not all") each person is given some of four products: Events (every
+                   event, its sites, promotions and reports — the sections above live in it), Speakers and Sponsors (the
+                   pages of every ETB2B portal, people.html) and Books (its own role, BOOKS above). Stored as `products`
+                   (the first three; Books is the Books role); a member saved before products existed has Events, and
+                   Speakers and Sponsors unless their sections left out the old 'Speaker & sponsor library'. A company
+                   account not on the list has Events, Speakers and Sponsors, as before; an admin has all four. Someone
+                   with Books alone is Books only (role 'books', ROLES above). The server refuses a request of a product
+                   someone was not given (productFor: lib/http.js, and the gate in lib/access.js, which sends a page of
+                   another product to the person's own first one, landingOf); the pages show only their products.
      FIRST ADMIN   sachitanand.rai@timesinternet.in
 
    The list lives in ACCESS_DOC (config/access):
      { defaultRole: 'editor' | 'viewer',
        members: { '<email>': { role: admin|approver|editor|viewer|books|blocked, portals: ['*'] | [slug…] ([] for books),
                                sections: ['*'] | [section id…] (SECTIONS; missing = all; [] for books),
+                               products: ['*'] | ['events' | 'speakers' | 'sponsors'…] (PRODUCTS; missing = from the
+                               sections, as said there; [] for books),
                                books: 'designer' | 'content' | '' (BOOKS; missing = none), name, addedBy, addedAt,
                                updatedBy, updatedAt } },
        updatedAt, updatedBy }
@@ -51,8 +64,17 @@
    on every portal, nobody from outside), so an outage of the database never locks the team out nor lets anyone in.
 
      readConfig(fb)                     -> Promise<cfg>
-     accessOf(cfg, decoded)             -> { email, role, portals, sections, books, member } | { denied: 'blocked' | 'outside' | 'signin' }
-                                           (books: 'designer' for an admin, the member's own for others, '' for none)
+     accessOf(cfg, decoded)             -> { email, role, portals, sections, products, books, member } | { denied: 'blocked' | 'outside' | 'signin' }
+                                           (books: 'designer' for an admin, the member's own for others, '' for none;
+                                           products: every product this person opens, Books included when they have a
+                                           Books role; someone left with none is refused as 'blocked')
+     productOk(access, id)              -> boolean: may this person open product id (PRODUCTS)
+     productFor(method, path)           -> the product an /api/ request belongs to, or null (one's own access)
+     productOfPage(path, query)         -> the product a page belongs to ('books' for books.html, the kind for
+                                           people.html, 'events' for any other page of the app or a preview), or null
+     productOfUrl(url)                  -> the same for an address (ETB2B AI's links)
+     landingOf(access)                  -> the first page of this person's first product
+     productSentence(id)                -> what a request refused for its product answers
      sectionOk(access, id)              -> boolean: may this person open section id (SECTIONS)
      sectionsFor(method, path)          -> [section id] any one of which a request needs, or null (no section)
      sectionSentence(id)                -> what a request refused for its section answers
@@ -71,11 +93,13 @@
      everywhereOnly(path)               -> true for the reports over every portal
      refusedSentence, outsideSentence, everywhereSentence -> what a refused request answers
      publicView(cfg, access)            -> what GET /api/access answers (all of it for an admin, one's own for others)
-     setMember(fb, actor, input)        -> Promise<cfg>  (input: { email, role, portals, sections, books, name };
-                                           sections or books left out (or null) keep what the person had; books '' is
-                                           none; an admin is always 'designer', a blocked person ''; Books only needs
-                                           'designer' or 'content' (400 'books-needs-role') and keeps no portals or
-                                           sections)
+     setMember(fb, actor, input)        -> Promise<cfg>  (input: { email, role, portals, sections, products, books, name };
+                                           sections, products or books left out (or null) keep what the person had;
+                                           books '' is none; an admin is always 'designer', a blocked person ''; Books
+                                           only needs 'designer' or 'content' (400 'books-needs-role') and keeps no
+                                           portals or sections. products lists any of events, speakers, sponsors and
+                                           books: Books ticked needs a Books role, Books left out is none; with Books
+                                           alone the role is Books only; with nothing, 400 'no-products')
      BOOKS_ROLES                        -> [{ id, label }] the Books roles Settings › Access offers
      removeMember(fb, actor, email)     -> Promise<cfg>
      setDefaultRole(fb, actor, role)    -> Promise<cfg>
@@ -110,7 +134,6 @@ var SECTIONS = [
   { id: 'activity', label: 'Activity log', group: 'event' },
   { id: 'settings', label: 'Settings', group: 'event' },
   { id: 'create', label: 'Create Event', group: 'main' },
-  { id: 'library', label: 'Speaker & sponsor library', group: 'main' },
   { id: 'all-activity', label: 'Activity log (all events)', group: 'main' },
   { id: 'app-settings', label: 'Settings (access and approvals)', group: 'main' },
   /* the assistant itself (the owner, 17 Nov 2026: "I want to show AI bot on access based"): its button and panel on
@@ -118,12 +141,50 @@ var SECTIONS = [
   { id: 'ai', label: 'ETB2B AI', group: 'ai' }
 ];
 var SECTION_IDS = SECTIONS.map(function (x) { return x.id; });
+/* The products (PRODUCTS above), in the order the pages list them. 'books' is not stored with the others: it is the
+   Books role (BOOKS). The speaker and sponsor pages were one section, 'library', before (17 Nov 2026): a member saved
+   with sections that left it out has neither (productsOf). */
+var PRODUCTS = [
+  { id: 'events', label: 'Events', about: 'Every event in their portals: its site, content, promotions and reports. The sections below are the parts of it they open.' },
+  { id: 'speakers', label: 'Speakers', about: 'The speaker pages of every ETB2B portal.' },
+  { id: 'sponsors', label: 'Sponsors', about: 'The sponsor pages of every ETB2B portal.' },
+  { id: 'books', label: 'Books', about: 'Books, the coffee table book editor.' }
+];
+var PRODUCT_IDS = PRODUCTS.map(function (x) { return x.id; });
+var SCOPED = ['events', 'speakers', 'sponsors'];
+var OLD_LIBRARY = 'library';
+/* where each product starts (landingOf) */
+var PRODUCT_HOME = { events: '/Event_Listing.html', speakers: '/people.html?kind=speakers', sponsors: '/people.html?kind=sponsors', books: '/books.html' };
+function productLabel(id) { var x = PRODUCTS.filter(function (p) { return p.id === id; })[0]; return x ? x.label : id; }
+/* the stored products (events, speakers, sponsors) as given: ['*'] for all three */
+function cleanProducts(v) {
+  var list = Array.isArray(v) ? v : [v];
+  if (list.indexOf(ALL) !== -1) return [ALL];
+  var out = SCOPED.filter(function (id) { return list.indexOf(id) !== -1; });
+  return out.length === SCOPED.length ? [ALL] : out;
+}
+/* a member's stored products, from what is stored: an admin or a blocked person ['*'], Books only none; saved before
+   products existed: Events, and Speakers and Sponsors unless the sections left out the old library */
+function productsOf(role, m) {
+  if (role === 'admin' || role === 'blocked') return [ALL];
+  if (role === 'books') return [];
+  if (m && Array.isArray(m.products)) return cleanProducts(m.products);
+  var secs = m && m.sections;
+  var lib = secs == null || !Array.isArray(secs) || secs.indexOf(ALL) !== -1 || secs.indexOf(OLD_LIBRARY) !== -1;
+  return lib ? [ALL] : ['events'];
+}
+/* every product someone opens, in PRODUCTS order: the stored ones and Books when they have a Books role */
+function productList(stored, books) {
+  var all = (stored || []).indexOf(ALL) !== -1;
+  return PRODUCT_IDS.filter(function (id) { return id === 'books' ? !!books : all || (stored || []).indexOf(id) !== -1; });
+}
 /* ready-made choices in Settings › Access (the owner's list for the developers, 17 Nov 2026) */
 var PRESETS = [
   { id: 'developer', label: 'Developer', sections: ['dashboard', 'content', 'speakers', 'agenda', 'sponsors', 'design', 'activity', 'settings'] }
 ];
 /* Books (BOOKS above): the roles an admin can give; '' is none */
 var BOOKS_NEEDS_ROLE = 'Choose Designer or Content editor for someone with Books only.';
+var BOOKS_PICK_ROLE = 'Choose Designer or Content editor for their Books role.';
 var BOOKS_ROLES = [{ id: 'designer', label: 'Designer' }, { id: 'content', label: 'Content editor' }];
 var BOOKS_IDS = BOOKS_ROLES.map(function (x) { return x.id; });
 /* the Books role a member has, from their access role and what is stored: an admin is always a Designer, a blocked
@@ -170,7 +231,8 @@ function normalise(raw) {
     var none = role === 'books';
     var portals = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : cleanPortals(m.portals);
     var sections = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : cleanSections(m.sections);
-    members[e] = { role: role, portals: none ? [] : portals.length ? portals : [ALL], sections: none ? [] : sections.length ? sections : [ALL], books: booksOf(role, m.books), name: String(m.name || '').slice(0, 120),
+    members[e] = { role: role, portals: none ? [] : portals.length ? portals : [ALL], sections: none ? [] : sections.length ? sections : [ALL],
+      products: productsOf(role, m), books: booksOf(role, m.books), name: String(m.name || '').slice(0, 120),
       addedBy: String(m.addedBy || ''), addedAt: m.addedAt || null, updatedBy: String(m.updatedBy || ''), updatedAt: m.updatedAt || null };
   });
   return { defaultRole: DEFAULT_ROLES.indexOf(raw.defaultRole) !== -1 ? raw.defaultRole : 'editor', members: members,
@@ -218,12 +280,17 @@ function accessOf(cfg, decoded) {
   var email = decoded.email.toLowerCase(), m = cfg && cfg.members ? cfg.members[email] : null;
   if (m) {
     if (m.role === 'blocked') return { denied: 'blocked' };
-    if (m.role === 'books') return { email: email, role: 'books', portals: [], sections: [], books: booksOf('books', m.books), member: true };
+    var books = booksOf(m.role, m.books);
+    if (m.role === 'books') return { email: email, role: 'books', portals: [], sections: [], products: productList([], books), books: books, member: true };
+    var products = productList(m.role === 'admin' ? [ALL] : (m.products || productsOf(m.role, m)), books);
+    /* nobody is let in to open nothing (the API never saves that: setMember refuses it) */
+    if (!products.length) return { denied: 'blocked' };
     return { email: email, role: m.role, portals: m.role === 'admin' ? [ALL] : m.portals,
-      sections: m.role === 'admin' ? [ALL] : (m.sections || [ALL]), books: booksOf(m.role, m.books), member: true };
+      sections: m.role === 'admin' ? [ALL] : (m.sections || [ALL]), products: products, books: books, member: true };
   }
-  /* a company account not on the list: the default role, and no Books (the owner: nobody has Books by default) */
-  if (isCompany(email)) return { email: email, role: (cfg && cfg.defaultRole) || 'editor', portals: [ALL], sections: [ALL], books: '', member: false };
+  /* a company account not on the list: the default role, Events, Speakers and Sponsors, and no Books (the owner:
+     nobody has Books by default) */
+  if (isCompany(email)) return { email: email, role: (cfg && cfg.defaultRole) || 'editor', portals: [ALL], sections: [ALL], products: SCOPED.slice(), books: '', member: false };
   return { denied: 'outside' };
 }
 /* an unknown role can do nothing, and an unknown need is never met (Books only's rank is 0, so `|| 0` must not be used) */
@@ -250,8 +317,56 @@ function eventOk(access, ev) {
 function sectionOk(access, id) {
   if (!access || access.denied || access.role === 'books') return false;
   if (access.role === 'admin') return true;
+  /* the sections are Events' parts: someone without Events opens none of them */
+  if (Array.isArray(access.products) && access.products.indexOf('events') === -1) return false;
   var list = access.sections || [ALL];
   return list.indexOf(ALL) !== -1 || list.indexOf(id) !== -1;
+}
+/* may this person open a product (an access from before products: Events, Speakers and Sponsors, Books by its role) */
+function productOk(access, id) {
+  if (!access || access.denied) return false;
+  if (access.role === 'admin') return true;
+  if (id === 'books') return !!access.books;
+  if (access.role === 'books') return false;
+  return Array.isArray(access.products) ? access.products.indexOf(id) !== -1 : SCOPED.indexOf(id) !== -1;
+}
+/* the product an /api/ request belongs to: Books' routes, the speaker or the sponsor pages', none for one's own
+   access (Settings › Access answers each person their own; its changes need an admin, who has every product), and
+   Events for every other route of the app */
+function productFor(method, path) {
+  path = String(path || '').split('?')[0];
+  if (path.indexOf('/api/') !== 0) return null;
+  if (path === '/api/access' || path.indexOf('/api/access/') === 0) return null;
+  if (path.indexOf('/api/books/') === 0 || path === '/api/books') return 'books';
+  if (path === '/api/people/speakers' || path.indexOf('/api/people/speakers/') === 0) return 'speakers';
+  if (path === '/api/people/sponsors' || path.indexOf('/api/people/sponsors/') === 0) return 'sponsors';
+  return 'events';
+}
+/* the product a page of the app belongs to: Books, the speaker or sponsor pages (people.html, speakers unless
+   ?kind=sponsors), and Events for any other page of the app's own (a top-level .html other than the sign-in page) or
+   a preview; null for anything else (a script, a picture, a published site's file) */
+function productOfPage(path, query) {
+  path = String(path || '');
+  if (path.indexOf('/preview/') === 0) return 'events';
+  var m = /^\/([^\/]+\.html)$/.exec(path);
+  if (!m || m[1] === 'index.html') return null;
+  if (m[1] === 'books.html') return 'books';
+  if (m[1] === 'people.html') return /(?:^|[?&])kind=sponsors(?:&|$)/.test(String(query || '')) ? 'sponsors' : 'speakers';
+  return 'events';
+}
+function productOfUrl(url) {
+  var m = /^(?:[a-z]+:\/\/[^\/]+)?(\/?[^?#]*)(\?[^#]*)?/i.exec(String(url || ''));
+  if (!m) return null;
+  var path = m[1].charAt(0) === '/' ? m[1] : '/' + m[1];
+  return productOfPage(path, (m[2] || '').slice(1));
+}
+/* the first page of this person's first product (every access let in has one) */
+function landingOf(access) {
+  var first = PRODUCT_IDS.filter(function (id) { return productOk(access, id); })[0];
+  return PRODUCT_HOME[first || 'events'];
+}
+function productSentence(id) {
+  return 'Your access does not include ' + productLabel(id) + '. Ask an admin if you need it.';
 }
 /* ---------- which section a request belongs to ----------
    A request that changes something belongs to the section whose screen makes it; a few reads carry what only that
@@ -279,7 +394,8 @@ var WRITE_SECTIONS = {
   '/api/generate-content': ['create'], '/api/generate/cancel': ['create'], '/api/brief-photos': ['create'],
   '/api/me/create-draft': ['create'], '/api/me/create-draft/file': ['create'], '/api/import-lovable': ['create'],
   '/api/event/clone': ['create'], '/api/event/ai-hero': ['create'],
-  '/api/library/build': ['library'],
+  /* the event's Speakers and Sponsors read the ETB2B library (edit-event.html) */
+  '/api/library/build': ['speakers', 'sponsors'],
   '/api/settings/approvals': ['app-settings']
 };
 var READ_SECTIONS = {
@@ -300,7 +416,8 @@ function sectionsFor(method, path) {
   if (read) return READ_SECTIONS[path] || null;
   /* POST /api/event makes a new event (Create Event); PATCH and DELETE on it are shared */
   if (path === '/api/event') return method === 'POST' ? ['create'] : null;
-  if (path.indexOf('/api/people/') === 0) return ['library'];
+  /* the speaker and sponsor pages are products of their own (productFor), not a section */
+  if (path.indexOf('/api/people/') === 0) return null;
   return WRITE_SECTIONS[path] || null;
 }
 /* the section an address belongs to, as the pages see it (auth.js sectionOfUrl, the same rules): a page that is one
@@ -309,7 +426,7 @@ function sectionsFor(method, path) {
 var PAGE_SECTION = {
   'custom_editor.html': 'design', 'marketing.html': 'marketing', 'promo-mailer-studio.html': 'marketing',
   'promo-social-studio.html': 'marketing', 'mailer-performance.html': 'marketing',
-  'audience-registrations.html': 'audience', 'create-event.html': 'create', 'people.html': 'library',
+  'audience-registrations.html': 'audience', 'create-event.html': 'create',
   'activity-log.html': 'all-activity', 'settings.html': 'app-settings'
 };
 function sectionOfRoute(route) {
@@ -403,13 +520,14 @@ function everywhereSentence() { return 'This covers every portal, so it is for p
 function publicView(cfg, access) {
   var only = booksOnly(access);
   var you = access && !access.denied ? { email: access.email, role: access.role, label: LABELS[access.role], portals: only ? [] : access.portals,
-    sections: access.role === 'admin' ? [ALL] : only ? [] : (access.sections || [ALL]), books: booksOf(access.role, access.books), member: !!access.member } : null;
+    sections: access.role === 'admin' ? [ALL] : only ? [] : (access.sections || [ALL]), books: booksOf(access.role, access.books),
+    products: PRODUCT_IDS.filter(function (id) { return productOk(access, id); }), member: !!access.member } : null;
   var roles = ROLES.concat('blocked').map(function (r) { return { id: r, label: LABELS[r] }; });
   var admins0 = Object.keys(cfg.members).filter(function (e) { return cfg.members[e].role === 'admin'; }).sort();
   /* Books only: their own access, the Books roles' names and who to ask — nothing of the events side's settings */
-  if (only) return { you: you, roles: roles, canManage: false, booksRoles: BOOKS_ROLES, domain: ALLOWED_DOMAIN, admins: admins0 };
+  if (only) return { you: you, roles: roles, canManage: false, products: PRODUCTS, booksRoles: BOOKS_ROLES, domain: ALLOWED_DOMAIN, admins: admins0 };
   var out = { you: you, roles: roles, canManage: can(access, 'admin'), defaultRole: cfg.defaultRole,
-    sections: SECTIONS, presets: PRESETS, booksRoles: BOOKS_ROLES,
+    sections: SECTIONS, presets: PRESETS, products: PRODUCTS, booksRoles: BOOKS_ROLES,
     domain: ALLOWED_DOMAIN, stored: !!cfg.stored,
     /* who to ask */
     admins: admins0 };
@@ -417,7 +535,12 @@ function publicView(cfg, access) {
     out.members = Object.keys(cfg.members).sort(function (a, b) {
       var ra = rankOf(cfg.members[a].role), rb = rankOf(cfg.members[b].role);
       return ra === rb ? (a < b ? -1 : 1) : rb - ra;
-    }).map(function (e) { return Object.assign({ email: e, label: LABELS[cfg.members[e].role], company: isCompany(e) }, cfg.members[e]); });
+    }).map(function (e) {
+      var m = cfg.members[e];
+      /* products: every product they open, Books included (the stored list holds the other three) */
+      return Object.assign({ email: e, label: LABELS[m.role], company: isCompany(e) }, m,
+        { products: m.role === 'blocked' ? [] : productList(m.role === 'admin' ? [ALL] : (m.products || productsOf(m.role, m)), booksOf(m.role, m.books)) });
+    });
   }
   return out;
 }
@@ -459,35 +582,59 @@ function setMember(fb, actor, input) {
   if (!email) return Promise.reject(httpErr(400, 'Give a full e-mail address, like name@company.com.', 'bad-email'));
   var role = ROLES.indexOf(input.role) !== -1 || input.role === 'blocked' ? input.role : '';
   if (!role) return Promise.reject(httpErr(400, 'Choose a role: Admin, Approver, Editor, Viewer, Books only or No access.', 'bad-role'));
+  var wide = role === 'admin' || role === 'blocked';
+  /* products (PRODUCTS): left out (or null) keeps what the person had; else any of events, speakers, sponsors and
+     books. An admin has them all and a blocked person none, whatever is sent. */
+  var givenProducts = input.products == null ? null : (Array.isArray(input.products) ? input.products : [input.products]).map(String);
+  if (givenProducts && givenProducts.some(function (id) { return id !== ALL && PRODUCT_IDS.indexOf(id) === -1; })) {
+    return Promise.reject(httpErr(400, 'Choose products from Events, Speakers, Sponsors and Books.', 'bad-products'));
+  }
+  var wantsBooks = givenProducts && !wide && role !== 'books' ? givenProducts.indexOf('books') !== -1 || givenProducts.indexOf(ALL) !== -1 : null;
+  var scopedGiven = wantsBooks !== null ? cleanProducts(givenProducts.filter(function (id) { return id !== 'books'; })) : null;
+  /* Books ticked alone is Books only; nothing ticked at all is refused */
+  if (scopedGiven && !scopedGiven.length) {
+    if (!wantsBooks) return Promise.reject(httpErr(400, 'Choose at least one product for them: Events, Speakers, Sponsors or Books.', 'no-products'));
+    role = 'books';
+  }
   /* Books only keeps no portals and no sections: whatever is sent for them is not used */
   var none = role === 'books';
-  var portals = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : cleanPortals(input.portals);
+  var portals = wide ? [ALL] : none ? [] : cleanPortals(input.portals);
   if (!none && !portals.length) return Promise.reject(httpErr(400, 'Choose the portals this person works in, or All portals.', 'no-portals'));
-  var given = none ? [] : input.sections === undefined ? null : (role === 'admin' || role === 'blocked' ? [ALL] : cleanSections(input.sections));
+  var given = none ? [] : input.sections === undefined ? null : (wide ? [ALL] : cleanSections(input.sections));
   if (!none && given && !given.length) return Promise.reject(httpErr(400, 'Choose the sections this person can open, or All sections.', 'no-sections'));
-  /* books: left out (or null) keeps what the person had; '' is none; anything else must be one of BOOKS_ROLES */
+  /* books: left out (or null) keeps what the person had; '' is none; anything else must be one of BOOKS_ROLES; Books
+     not ticked among the products is none */
   var givenBooks = input.books == null ? null : input.books;
   if (givenBooks !== null && givenBooks !== '' && BOOKS_IDS.indexOf(givenBooks) === -1) {
     return Promise.reject(httpErr(400, 'Choose a Books role: Designer, Content editor, or none.', 'bad-books'));
   }
+  if (wantsBooks === false) givenBooks = '';
   if (none && givenBooks === '') return Promise.reject(httpErr(400, BOOKS_NEEDS_ROLE, 'books-needs-role'));
+  if (wantsBooks && givenBooks === '') return Promise.reject(httpErr(400, BOOKS_PICK_ROLE, 'books-needs-role'));
   return change(fb, actor, function (next, cfg, now, by) {
     var before = next.members[email] || null;
     if (email === by && role !== 'admin') throw httpErr(400, 'You can\'t take away your own admin access. Ask another admin.', 'self');
     /* sections left out keep what the person had — none from Books only, which keeps none: then all of them */
     var kept = before && before.role !== 'books' && Array.isArray(before.sections) && before.sections.length ? before.sections : null;
-    var sections = role === 'admin' || role === 'blocked' ? [ALL] : none ? [] : (given || kept || [ALL]);
+    var sections = wide ? [ALL] : none ? [] : (given || kept || [ALL]);
     var books = booksOf(role, givenBooks !== null ? givenBooks : (before && before.books) || '');
-    /* Books only without a Books role would open nothing at all: refused (books left out and none kept) */
+    /* Books only, or Books ticked, without a Books role: refused (books left out and none kept) */
     if (none && !books) throw httpErr(400, BOOKS_NEEDS_ROLE, 'books-needs-role');
-    var m = { role: role, portals: portals, sections: sections, books: books, name: String(input.name != null ? input.name : (before && before.name) || '').trim().slice(0, 120),
+    if (wantsBooks && !books) throw httpErr(400, BOOKS_PICK_ROLE, 'books-needs-role');
+    /* the other three products: as ticked, else as they were (from Books only or No access: all three, as a new member) */
+    var keptProducts = before && before.role !== 'books' && before.role !== 'blocked' ? (before.products || productsOf(before.role, before)) : null;
+    var products = wide ? [ALL] : none ? [] : (scopedGiven || keptProducts || [ALL]);
+    var m = { role: role, portals: portals, sections: sections, products: products, books: books,
+      name: String(input.name != null ? input.name : (before && before.name) || '').trim().slice(0, 120),
       addedBy: before ? before.addedBy : by, addedAt: before ? before.addedAt : now, updatedBy: by, updatedAt: now };
+    var beforeProducts = before ? before.products || productsOf(before.role, before) : null;
     if (before && before.role === m.role && JSON.stringify(before.portals) === JSON.stringify(m.portals) &&
-      JSON.stringify(before.sections || [ALL]) === JSON.stringify(m.sections) && (before.books || '') === m.books && before.name === m.name) return null;
+      JSON.stringify(before.sections || [ALL]) === JSON.stringify(m.sections) && JSON.stringify(beforeProducts) === JSON.stringify(m.products) &&
+      (before.books || '') === m.books && before.name === m.name) return null;
     next.members[email] = m;
     return { action: before ? 'changed' : 'added', email: email,
-      before: before ? { role: before.role, portals: before.portals, sections: before.sections || [ALL], books: before.books || '' } : null,
-      after: { role: m.role, portals: m.portals, sections: m.sections, books: m.books } };
+      before: before ? { role: before.role, portals: before.portals, sections: before.sections || [ALL], products: beforeProducts, books: before.books || '' } : null,
+      after: { role: m.role, portals: m.portals, sections: m.sections, products: m.products, books: m.books } };
   });
 }
 function removeMember(fb, actor, email) {
@@ -498,7 +645,7 @@ function removeMember(fb, actor, email) {
     if (!before) return null;
     if (email === by) throw httpErr(400, 'You can\'t remove yourself. Ask another admin.', 'self');
     delete next.members[email];
-    return { action: 'removed', email: email, before: { role: before.role, portals: before.portals, books: before.books || '' },
+    return { action: 'removed', email: email, before: { role: before.role, portals: before.portals, products: before.products || productsOf(before.role, before), books: before.books || '' },
       after: isCompany(email) ? { role: next.defaultRole, portals: [ALL], books: '', note: 'company default' } : null };
   });
 }
@@ -528,5 +675,8 @@ module.exports = {
   sectionLabel: sectionLabel, sectionOfUrl: sectionOfUrl, sectionOfRoute: sectionOfRoute, aiRoute: aiRoute,
   setMember: setMember, removeMember: removeMember, setDefaultRole: setDefaultRole, readLog: readLog,
   BOOKS_ROLES: BOOKS_ROLES, booksOf: booksOf,
-  _test: { normalise: normalise, startingPoint: startingPoint, cleanPortals: cleanPortals, cleanSections: cleanSections, docPath: docPath }
+  PRODUCTS: PRODUCTS, PRODUCT_IDS: PRODUCT_IDS, productOk: productOk, productFor: productFor, productOfPage: productOfPage,
+  productOfUrl: productOfUrl, landingOf: landingOf, productSentence: productSentence, productLabel: productLabel,
+  _test: { normalise: normalise, startingPoint: startingPoint, cleanPortals: cleanPortals, cleanSections: cleanSections, docPath: docPath,
+    cleanProducts: cleanProducts, productsOf: productsOf }
 };
