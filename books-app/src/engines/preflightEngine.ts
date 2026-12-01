@@ -4,7 +4,7 @@ import { auditProjectFonts } from './fontEngine';
 import { countWords, measureTextOverflow } from './textEngine';
 import { groupOfFrame, isBookLabel, isPlaceholderText } from './pourEngine';
 import { isMissingPhoto, missingPhotoText } from './exportGate';
-import { coverPreflightChecks } from './coverWrap';
+import { coverPreflightChecks, setCoverTextMeasure } from './coverWrap';
 import { isSpreadFrame, spreadPreflightChecks, spreadSideOf } from './spreadFrames';
 
 /* The pre-export check (Books Phase 4, 27 Nov 2026: it is the print-ready PDF's gate, exportGate.ts).
@@ -28,6 +28,9 @@ import { isSpreadFrame, spreadPreflightChecks, spreadSideOf } from './spreadFram
      - empty text frames and frames still holding a template's sample words;
      - sewn hardcovers not in multiples of 8, saddle stitching over 64 pages, and books under 4 pages.
    notes — fonts outside the design system and colours outside its palette (design consistency, not print). */
+
+/* the cover's pages are checked with the same measure as the book's (coverWrap.ts keeps free of the text engine) */
+setCoverTextMeasure((el) => measureTextOverflow(el).isOverflowing);
 
 export interface PreflightOptions {
   /** the template's own words (pourEngine.collectPlaceholderTexts): frames still holding them are listed */

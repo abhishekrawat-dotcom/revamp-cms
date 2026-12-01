@@ -27,7 +27,8 @@ import {
 } from '../engines/pageTurn';
 import { pageGrid } from '../engines/layoutSuggest';
 import { drawnPage, findPage, pageRef, readingSequence, type DrawnFrame, type DrawnPage } from '../engines/pageFaces';
-import { coverSnapLines } from '../engines/coverWrap';
+import { COVER_SLOT_LABEL, coverGridBook, coverSnapLines } from '../engines/coverWrap';
+import { CoverGuides } from './CoverGuides';
 import { isSpreadFrame, spreadOf, spreadSnapLines } from '../engines/spreadFrames';
 import {
   buildSnapContext,
@@ -817,7 +818,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     const me = spreadGeom.pages.find((p) => p.pageId === pageId);
     if (!me) return null;
     const other = spreadGeom.pages.find((p) => p.pageId !== pageId);
-    return buildSnapContext(project, me.pageIndex, {
+    /* a cover page is not one of the book's pages: its size, margins and frames come from coverWrap's stand-in */
+    const asCover = coverGridBook(project, pageId);
+    return buildSnapContext(asCover ? asCover.book : project, asCover ? asCover.index : me.pageIndex, {
       exclude,
       facing: other ? { pageIndex: other.pageIndex, offsetXMm: other.leftMm - me.leftMm, offsetYMm: other.topMm - me.topMm } : null,
       smart: snapToObjects,
@@ -1418,7 +1421,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             const isActivePage = page.id === activePageId;
             /* the margins as they fall on this page (a right-hand page has its inside margin on the left), as Smart
                Snap, the design check and layout suggestions take them: layoutSuggest's pageGrid */
-            const grid = pageGrid(project, pageNumber - 1);
+            const asCover = coverGridBook(project, page.id);
+            const grid = asCover ? pageGrid(asCover.book, asCover.index) : pageGrid(project, pageNumber - 1);
             const leftMarginMm = grid.margins.left;
             const rightMarginMm = grid.margins.right;
             const colW = grid.columns.length ? grid.columns[0].rightMm - grid.columns[0].leftMm : 0;
@@ -1499,8 +1503,11 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                   />
                 )}
 
+                {/* the cover's folds, spine, hinges, safe zones and glue area (CoverGuides.tsx) */}
+                {showGuides && !previewMode && asCover && <CoverGuides project={project} pageId={page.id} pxPerMm={pxPerMm} />}
+
                 {/* Margin & Column Guides */}
-                {showGuides && !previewMode && (
+                {showGuides && !previewMode && asCover?.slot !== 'outside' && (
                   <div
                     style={{
                       top: `${dim.margins.top * pxPerMm}px`,
@@ -1687,7 +1694,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     data-page-caption=""
                   >
                     <span className="min-w-0 truncate">
-                      Page {pageNumber} · {page.label}
+                      {asCover?.slot ? COVER_SLOT_LABEL[asCover.slot] : `Page ${pageNumber} · ${page.label}`}
                     </span>
                     <span className="ml-auto min-w-0 truncate font-mono-tabular" style={{ flexShrink: 100 }}>
                       {formatMeasurement(dim.widthMm, project.unit, 0)} ×{' '}

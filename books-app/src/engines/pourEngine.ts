@@ -575,16 +575,25 @@ const BACK_MATTER_LABEL =
 /** a text frame that belongs to the book's furniture, whatever its kind: never poured into, never a photo's caption */
 export const FURNITURE_FRAME_NAME = /\b(barcode|isbn|publisher|imprint|credits?|copyright|colophon|page numbers?|folio|running head)\b/i;
 
+/* an empty blank page at the end of the book: where the back cover was before the cover had its own section */
+function isEndBlank(p: Pick<BookPage, 'role'> & { elements?: unknown[] }): boolean {
+  return p.role === 'blank' && !(Array.isArray(p.elements) && p.elements.length > 0);
+}
+
 function isBackMatter(p: Pick<BookPage, 'role' | 'label'>): boolean {
   return BACK_MATTER_ROLES.has(p.role) || BACK_MATTER_LABEL.test(p.label || '');
 }
 
 /** where pages a flow adds go (Auto-Flow and the pour alike): before the back cover, and before the back matter
     (acknowledgements, a closing page, an index, credits, a list of works) just before it; with no back cover, before
-    the back matter at the end; else at the end */
+    the empty blank pages that end the book (the back cover's place in a book with a softcover, Books batch 2) and the
+    back matter before them; else at the end */
 export function insertionIndex(pages: Array<Pick<BookPage, 'role'> & { label?: string }>): number {
   let at = pages.findIndex((p) => p.role === 'back_cover');
-  if (at < 0) at = pages.length;
+  if (at < 0) {
+    at = pages.length;
+    while (at > 1 && isEndBlank(pages[at - 1])) at -= 1;
+  }
   while (at > 1 && isBackMatter(pages[at - 1] as Pick<BookPage, 'role' | 'label'>)) at -= 1;
   return Math.max(Math.min(1, pages.length), at);
 }

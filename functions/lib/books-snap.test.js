@@ -63,7 +63,7 @@ check('1.3 the trim and the bleed edges, and the page centre lines',
   has(ys(R, 'bleed'), -3) && has(ys(R, 'bleed'), 303) && has(xs(R, 'page-centre'), 120) && has(ys(R, 'page-centre'), 150));
 check('1.4 the margin and column maths are layoutSuggest\'s pageGrid (exported, not copied), and BookCanvas draws its margin guides from the same',
   /import \{ pageGrid \} from '\.\/layoutSuggest';/.test(fs.readFileSync(path.join(APP, 'src', 'engines', 'snap.ts'), 'utf8')) &&
-  /const grid = pageGrid\(project, pageNumber - 1\);/.test(fs.readFileSync(path.join(APP, 'src', 'components', 'BookCanvas.tsx'), 'utf8')));
+  /const grid = asCover \? pageGrid\(asCover\.book, asCover\.index\) : pageGrid\(project, pageNumber - 1\);/.test(fs.readFileSync(path.join(APP, 'src', 'components', 'BookCanvas.tsx'), 'utf8')));
 var book2 = makeBook([el('a', 30, 40, 50, 20), el('hid', 100, 100, 10, 10, { hidden: true }), el('me', 60, 200, 40, 30)], [el('f', 30, 77, 60, 20)]);
 var C2 = ctxOf(book2, 1, { exclude: ['me'], facing: { pageIndex: 2, offsetXMm: 240, offsetYMm: 0 } });
 check('1.5 other visible frames: their edges and centres (a hidden frame, and the frames being moved, are no targets)',

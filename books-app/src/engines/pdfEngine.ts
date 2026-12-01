@@ -950,6 +950,8 @@ export interface SheetLook {
   progress?: (what: string) => void;
   /** a page is drawn */
   pageDone?: () => void;
+  /** the slug line's middle part (default "Page 3" or "Pages 2–3"; the cover's PDF names its sheet) */
+  slugPart?: (sheet: Sheet) => string;
 }
 
 /**
@@ -1074,7 +1076,8 @@ export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promis
   }
   if (print && anyMark) {
     const nums = sheet.pages.map((p) => p.number);
-    const slug = `${look.bookName} · ${nums.length > 1 ? `Pages ${nums[0]}–${nums[1]}` : `Page ${nums[0]}`} · ${look.date} · RGB`;
+    const part = look.slugPart ? look.slugPart(sheet) : nums.length > 1 ? `Pages ${nums[0]}–${nums[1]}` : `Page ${nums[0]}`;
+    const slug = `${look.bookName} · ${part} · ${look.date} · RGB`;
     drawMarks(d, sheet, bleed, margin, marks, slug, job, nums[0]);
   }
   d.commit();

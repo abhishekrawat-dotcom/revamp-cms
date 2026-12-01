@@ -3,6 +3,7 @@ import { BUILTIN_BOOK_TEMPLATES } from './bookTemplates';
 import { CURATED_IMAGE_ASSETS, EDITORIAL_PHOTOS } from './curatedAssets';
 import { applyPremiumTemplate } from './premiumTemplates';
 import { migrateBook } from '../services/bookCover';
+import { dressTemplateCover } from '../engines/coverKit';
 
 export function createDefaultMasterPages(project: {
   paper: string;
@@ -318,8 +319,9 @@ export function createProjectFromBookTemplate(
   const now = new Date().toISOString();
 
   /* a Premium Editorial template brings its own master pages, chapters and photos (premiumTemplates.ts); the book is
-     in the current format, as a stored one is (services/bookCover.ts migrateBook) */
-  return migrateBook(applyPremiumTemplate({
+     in the current format, as a stored one is (services/bookCover.ts migrateBook: the template's covers become its
+     softcover), its cover dressed where it is bare (engines/coverKit.ts: the spine, a half-title on page 1) */
+  return dressTemplateCover(migrateBook(applyPremiumTemplate({
     id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name: customName || tpl.name,
     subtitle: tpl.description,
@@ -394,7 +396,7 @@ export function createProjectFromBookTemplate(
     customDimensionPresets: [],
     createdAt: now,
     updatedAt: now,
-  }, tpl.id));
+  }, tpl.id)));
 }
 
 export function createInitialSampleProject(): BookProject {

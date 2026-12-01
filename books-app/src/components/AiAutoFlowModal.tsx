@@ -100,6 +100,8 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
   const [imageMode, setImageMode] = useState<'placeholders' | 'keep_photos'>('keep_photos');
   const [autoExtendPages, setAutoExtendPages] = useState(true);
   const [updateDocumentTitle, setUpdateDocumentTitle] = useState(false);
+  /* the cover's words are never written unless asked for (Books batch 2: off by default) */
+  const [fillCover, setFillCover] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [reading, setReading] = useState(false);
@@ -123,8 +125,8 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
   const placeholders = useMemo(() => collectPlaceholderTexts(project, BUILTIN_BOOK_TEMPLATES), [project.masterPages, project.designSystem]);
   const layoutSchema = useMemo(() => {
     void fonts;
-    return extractLayoutSchemaForAutoFlow(project, { placeholders });
-  }, [project, placeholders, fonts]);
+    return extractLayoutSchemaForAutoFlow(project, { placeholders, includeCover: fillCover });
+  }, [project, placeholders, fonts, fillCover]);
   const budget = useMemo(() => schemaWithinBudget(layoutSchema), [layoutSchema]);
 
   const layoutCounts = useMemo(() => {
@@ -231,13 +233,14 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
     return planAutoFlow(project, autoExtendPages ? plan : { ...plan, additionalPages: [] }, {
       imageMode,
       updateDocumentTitle,
+      includeCover: fillCover,
       keepFrameNames: !canDesign,
       ...(sent.mode === 'blocks' ? { blocks: sent.blocks } : { sourceText: sent.text }),
       unsentText: sent.rest,
       placeholders,
       fit: fitTextToFrame,
     });
-  }, [plan, sent, project, imageMode, updateDocumentTitle, canDesign, placeholders, autoExtendPages, fonts]);
+  }, [plan, sent, project, imageMode, updateDocumentTitle, fillCover, canDesign, placeholders, autoExtendPages, fonts]);
 
   /* the guard's own question, asked first: a Content editor's flow must leave the design as it is */
   const refusal = useMemo(() => (result && !canDesign ? designChanges(project, result.project) : []), [result, canDesign, project]);
@@ -389,6 +392,19 @@ export const AiAutoFlowModal: React.FC<AiAutoFlowModalProps> = ({ project, canDe
                   <div className="text-[11px] text-[#8F8C84]">The title and subtitle in your text become the book's name.</div>
                 </div>
               </label>
+
+              {project.cover && (
+                <label className="p-2.5 bg-[#19191E] border border-white/[0.07] rounded flex items-start gap-2 cursor-pointer">
+                  <input type="checkbox" checked={fillCover} onChange={(e) => setFillCover(e.target.checked)} className="mt-0.5 accent-[#C6A26B]" />
+                  <div>
+                    <div className="text-[11px] font-medium text-[#ECEAE4]">Also fill the cover text</div>
+                    <div className="text-[11px] text-[#8F8C84]">
+                      Off: the cover stays as it is. On: the cover's title, subtitle and back-cover words can come from your text too
+                      (its photos and layout stay).
+                    </div>
+                  </div>
+                </label>
+              )}
             </div>
 
             {error && (

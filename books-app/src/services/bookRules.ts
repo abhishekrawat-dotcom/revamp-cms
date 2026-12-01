@@ -6,7 +6,8 @@ import type { BookProject } from '../types/bookstudio';
 
 export interface MergeConflict {
   id: string;
-  kind: 'book' | 'page' | 'frame' | 'contentSections' | 'imageAssets' | 'masterPages';
+  /** 'cover': one of the cover's settings, or an inside page turned on or off (book-rules.js mergeCover) */
+  kind: 'book' | 'page' | 'frame' | 'cover' | 'contentSections' | 'imageAssets' | 'masterPages';
   pageId?: string;
   elementId?: string;
   itemId?: string;

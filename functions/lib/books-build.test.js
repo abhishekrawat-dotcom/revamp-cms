@@ -221,7 +221,7 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
     /resolvePageRange\(\{ all: rangeAll, from: rangeFrom, to: rangeTo \}, pageCount\)/.test(EXPM6) && /pages: range\.pages/.test(EXPM6));
   check('6.4 the gate: the check (with the template\'s words) runs again when fonts load; its errors stop the print-ready PDF, warnings wait for "I\'ve checked these warnings"; the button says what to fix; review and images are never stopped',
     /runPreflightCheck\(project, \{ placeholders \}\), \[project, placeholders, fontsVersion\]/.test(EXPM6) && /const gate = exportGate\(issues, kind, ticked\);/.test(EXPM6) &&
-    /disabled=\{busy \|\| !gate\.canExport \|\| !range\.ok\}/.test(EXPM6) && /\{TICK_LABEL\} \(\{warnings\.length\}\)/.test(EXPM6) &&
+    /disabled=\{busy \|\| !gate\.canExport \|\| \(which !== 'cover' && !range\.ok\)\}/.test(EXPM6) && /\{TICK_LABEL\} \(\{warnings\.length\}\)/.test(EXPM6) &&
     /if \(!exportGate\(issues, m, ticked\)\.canExport\) return;/.test(EXPM6) && /buttonLabel: `Fix \$\{plural\(errors\.length, 'problem'\)\} to export`/.test(GATE) &&
     /if \(kind !== 'print'\) \{/.test(GATE) && /const ticked = tickedFor !== null && tickedFor === signature;/.test(EXPM6));
   check('6.5 …each problem with "Go to" (the existing jump), never while an export runs',
@@ -297,7 +297,7 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
     /\{ label: 'Save Book as Template\.\.\.', design: true, action: \(\) => onSaveAsTemplate\('book'\) \}/.test(layoutMenu) &&
     /canSaveSpread=\{canSaveSpread\}\n\s*onSaveAsTemplate=\{openSaveAsTemplate\}/.test(APPX));
   check('7.2 …the page navigator has the same, for Designers only, in a small menu (page, spread, the whole book)',
-    /\{canDesign && onSaveAsTemplate && \(/.test(NAV7) && /role="menu"/.test(NAV7) && /\['page', 'This page', true\]/.test(NAV7) &&
+    /\{canDesign && onSaveAsTemplate && \(/.test(NAV7) && /role="menu"/.test(NAV7) && /\['page', onCover \? 'This page \(the cover is saved with the book\)' : 'This page', !onCover\]/.test(NAV7) &&
     /\['spread', canSaveSpread \? 'This spread \(2 pages\)'/.test(NAV7) && /\['book', 'The whole book', true\]/.test(NAV7) &&
     /canDesign=\{canDesign\}\n\s*canSaveSpread=\{canSaveSpread\}\n\s*onSaveAsTemplate=\{openSaveAsTemplate\}/.test(APPX));
   check('7.3 saving: Designers only (said plainly, and the dialog is never drawn for anyone else); the page(s) as they are or the whole book; checked against 900 KB before it is sent; kept through PUT /template',

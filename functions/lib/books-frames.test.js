@@ -445,7 +445,7 @@ check('7.22 a right-click on a resize or rotate handle opens the frame\'s menu (
 var caption = CANVAS.slice(CANVAS.indexOf('data-page-caption'), CANVAS.indexOf('data-page-caption') + 700);
 check('7.23 the page captions: within their own page\'s width, no wrapping, each part shortened with an ellipsis; the page number and name first, the size gives way',
   /className="absolute left-0 right-0 px-1\.5 flex items-center gap-3 overflow-hidden whitespace-nowrap text-\[11px\][^"]*"\n\s*style=\{\{ bottom: -24 - shownBleedPx \}\}\n\s*data-page-caption=""/.test(CANVAS) &&
-  /<span className="min-w-0 truncate">\n\s*Page \{pageNumber\} · \{page\.label\}/.test(caption) && /<span className="ml-auto min-w-0 truncate font-mono-tabular" style=\{\{ flexShrink: 100 \}\}>/.test(caption) && !/justify-between/.test(caption));
+  /<span className="min-w-0 truncate">\n\s*\{asCover\?\.slot \? COVER_SLOT_LABEL\[asCover\.slot\] : `Page \$\{pageNumber\} · \$\{page\.label\}`\}/.test(caption) && /<span className="ml-auto min-w-0 truncate font-mono-tabular" style=\{\{ flexShrink: 100 \}\}>/.test(caption) && !/justify-between/.test(caption));
 check('7.24 nothing under 11 px and no bare "ET" in the new parts', !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(caption + overlay) &&
   !/[^A-Za-z]ET[^A-Za-z0-9]/.test((src('engines/keyLabels.ts') + EDITOR + FTS).replace(/ETB2B/g, '')));
 

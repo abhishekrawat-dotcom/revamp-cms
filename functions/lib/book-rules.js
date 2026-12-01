@@ -13,6 +13,13 @@
    it is a copy of a frame the book already has); a page's label and chapter; the text in a frame; the photo in a frame
    and where it sits in it (src, zoom, focal point, fit, caption); an infographic's data, labels, titles and chart type.
    Anything not named as content is design: a field added later is locked until it is named here.
+   THE COVER (docs/bookstudio/BATCH2-PLAN.md A): design is its kind, the spine it is laid out for (layoutSpineMm), the
+   printer's spine width, the hinge and glue widths, turning its inside pages on or off, and its pages' backgrounds and
+   frames' places and looks; content is the words, photos (with their crop) and chart data in its frames. The spine's
+   width is neither: it is never stored, but worked out from the inner pages, so adding pages changes no design.
+   formatVersion is neither: it is the stored format (book-cover.js migrateBook). When only one side of a comparison is
+   in the current format, both are moved onto it first, so a book saved before the cover existed and its migrated copy
+   are the same.
 
      designChanges(before, after)         -> [sentence]  the design changes `after` makes to `before` ([] = content only)
      mergeBooks(base, mine, theirs)        -> { merged, conflicts: [conflict] }   a three-way merge: what only one side
@@ -24,11 +31,13 @@
                                               its settings and its frames; `name` names it in the sentences
      mergePage(base, mine, theirs, name, conflict) -> page  one page merged three ways (all three present), each
                                               conflict handed to conflict(c) (it numbers them); `name` labels them
-     pagesOf(book)                         -> [page]  every page of the book a conflict can be on (the pages list; the
-                                              cover's pages join it with the cover, docs/bookstudio/BATCH2-PLAN.md)
+     pagesOf(book)                         -> [page]  every page of the book a conflict can be on: the pages list, then the
+                                              cover's outside wrap and inside pages
+     coverChanges(before, after)           -> [sentence]  the cover's design changes (both BookCover, null or absent)
      DESIGN_BOOK_KEYS, CONTENT_BOOK_KEYS, CONTENT_PAGE_KEYS, CONTENT_ELEMENT_KEYS, CONTENT_IMAGE_KEYS, CONTENT_INFOGRAPHIC_KEYS */
 'use strict';
 
+var COVER = require('./book-cover');
 var CONTENT_BOOK_KEYS = ['id', 'name', 'subtitle', 'category', 'status', 'unit', 'coverThumbnail', 'chapters', 'contentSections', 'imageAssets', 'pages',
   'createdAt', 'updatedAt', 'ownerId'];
 var DESIGN_BOOK_KEYS = ['dimensions', 'designSystem', 'masterPages', 'printSettings', 'customDimensionPresets', 'templateReport'];
@@ -36,6 +45,13 @@ var CONTENT_PAGE_KEYS = ['id', 'orderIndex', 'label', 'chapterId', 'elements'];
 var CONTENT_ELEMENT_KEYS = ['id', 'text', 'contentSectionId', 'image', 'infographic'];
 var CONTENT_IMAGE_KEYS = ['src', 'assetId', 'alt', 'fit', 'zoom', 'focalX', 'focalY', 'naturalWidth', 'naturalHeight', 'captionText', 'originalCrop'];
 var CONTENT_INFOGRAPHIC_KEYS = ['templateId', 'variant', 'title', 'subtitle', 'categoryLabel', 'sourceNote', 'items', 'showLegend', 'showValues'];
+/* the book's keys that are neither content nor design as a whole: the cover (its own rules, coverChanges) and the stored
+   format */
+var OWN_RULE_BOOK_KEYS = ['cover', 'formatVersion'];
+/* a cover's own settings (all design), and its pages */
+var COVER_SETTING_WORDS = { kind: 'kind', layoutSpineMm: 'layout (the spine it is laid out for)', spineOverrideMm: 'printer\'s spine width', hingeMm: 'hinge width',
+  glueMm: 'glue area' };
+var COVER_PAGES = [['outside', 'the cover'], ['insideFront', 'the inside front cover'], ['insideBack', 'the inside back cover']];
 /* ids that a copied frame is given anew: not part of what a frame looks like */
 var COPY_IDS = ['id', 'groupId', 'masterElementId', 'overriddenFromMaster', 'zIndex'];
 
@@ -76,13 +92,17 @@ var WHAT = { xMm: 'position', yMm: 'position', widthMm: 'size', heightMm: 'size'
 function designChanges(before, after) {
   var out = [];
   before = before || {}; after = after || {};
+  /* a book saved before the cover existed and one in the current format: both in the current format (book-cover.js
+     migrateBook), so the stored book and its migrated copy are the same; two books in one format compare as they are */
+  if ((before.cover === undefined) !== (after.cover === undefined)) { before = COVER.migrateBook(before); after = COVER.migrateBook(after); }
   DESIGN_BOOK_KEYS.forEach(function (k) {
     if (!same(before[k], after[k])) out.push({ dimensions: 'the page size', designSystem: 'the design system (colours, fonts, styles)', masterPages: 'the master pages',
       printSettings: 'the print settings', customDimensionPresets: 'the saved page sizes', templateReport: 'the approved template design' }[k] + ' changed');
   });
   Object.keys(after).forEach(function (k) {
-    if (CONTENT_BOOK_KEYS.indexOf(k) === -1 && DESIGN_BOOK_KEYS.indexOf(k) === -1 && !same(before[k], after[k])) out.push('the book\'s ' + k + ' changed');
+    if (CONTENT_BOOK_KEYS.indexOf(k) === -1 && DESIGN_BOOK_KEYS.indexOf(k) === -1 && OWN_RULE_BOOK_KEYS.indexOf(k) === -1 && !same(before[k], after[k])) out.push('the book\'s ' + k + ' changed');
   });
+  Array.prototype.push.apply(out, coverChanges(before.cover, after.cover));
   var oldPages = Array.isArray(before.pages) ? before.pages : [], newPages = Array.isArray(after.pages) ? after.pages : [];
   var oldById = {};
   oldPages.forEach(function (p) { if (p && p.id) oldById[p.id] = p; });
@@ -145,6 +165,29 @@ function pageChanges(was, p, name) {
   return out;
 }
 
+/* the cover's design changes: added or taken away; its settings; an inside page turned on or off; and each of its pages
+   as a page (pageChanges: its background and frames; words, photos and chart data are content) */
+function coverChanges(c0, c1) {
+  var out = [];
+  var a = isObj(c0) && isObj(c0.outside) ? c0 : null, b = isObj(c1) && isObj(c1.outside) ? c1 : null;
+  if (!a && !b) return out;
+  if (!a) { out.push('a cover was added'); return out; }
+  if (!b) { out.push('the cover was taken away'); return out; }
+  Object.keys(Object.assign({}, a, b)).forEach(function (k) {
+    if (k === 'outside' || k === 'insideFront' || k === 'insideBack') return;
+    if (!same(a[k], b[k])) out.push('the cover\'s ' + (COVER_SETTING_WORDS[k] || k) + ' changed');
+  });
+  COVER_PAGES.forEach(function (x) {
+    var k = x[0], name = x[1], p0 = isObj(a[k]) ? a[k] : null, p1 = isObj(b[k]) ? b[k] : null;
+    if (!p0 && !p1) return;
+    if (!p0) { out.push(name + ' was turned on'); return; }
+    if (!p1) { out.push(name + ' was turned off'); return; }
+    if (p0.id !== p1.id) { out.push(name + ' was replaced'); return; }
+    Array.prototype.push.apply(out, pageChanges(p0, p1, name));
+  });
+  return out;
+}
+
 /* ---------- merging two saves of one book ---------- */
 function byId(list) { var m = {}; (Array.isArray(list) ? list : []).forEach(function (x) { if (x && x.id != null) m[x.id] = x; }); return m; }
 function ids(list) { return (Array.isArray(list) ? list : []).filter(function (x) { return x && x.id != null; }).map(function (x) { return x.id; }); }
@@ -190,7 +233,7 @@ function mergeBooks(base, mine, theirs) {
   var conflicts = [], merged = {};
   function conflict(c) { c.id = 'c' + (conflicts.length + 1); conflicts.push(c); }
   Object.keys(Object.assign({}, base, mine, theirs)).forEach(function (k) {
-    if (k === 'pages' || k === 'contentSections' || k === 'imageAssets' || k === 'masterPages') return;
+    if (k === 'pages' || k === 'contentSections' || k === 'imageAssets' || k === 'masterPages' || k === 'cover') return;
     /* the times the editor stamps on every change: the later one, never a question */
     if (k === 'updatedAt' || k === 'createdAt') {
       var times = [mine[k], theirs[k]].filter(Boolean).sort();
@@ -230,7 +273,45 @@ function mergeBooks(base, mine, theirs) {
     return mergePage(b, m, t, pageName(m, idx), conflict);
   }).filter(Boolean);
   merged.pages.forEach(function (p, i) { p.orderIndex = i; });
+  if (base.cover !== undefined || mine.cover !== undefined || theirs.cover !== undefined) {
+    var cv = mergeCover(base.cover, mine.cover, theirs.cover, conflict);
+    if (cv !== undefined) merged.cover = cv;
+  }
   return { merged: merged, conflicts: conflicts };
+}
+
+/* the cover merged three ways: added or taken away on one side, the other's as it was (both differently: a conflict on
+   the whole cover, kind 'book'); else its settings one by one and each of its pages as a page (mergePage), an inside
+   page turned on or off as a whole (a conflict of kind 'cover', field the page's slot) */
+function mergeCover(b, m, t, conflict) {
+  var whole = function (x) { return isObj(x) && isObj(x.outside); };
+  if (!(whole(b) && whole(m) && whole(t)) || b.outside.id !== m.outside.id || b.outside.id !== t.outside.id) {
+    var r = mergeValue(b, m, t);
+    if (r.conflict) conflict({ kind: 'book', field: 'cover', label: 'The cover', mine: m, theirs: t });
+    return r.value;
+  }
+  var cover = {};
+  Object.keys(Object.assign({}, b, m, t)).forEach(function (k) {
+    if (k === 'outside' || k === 'insideFront' || k === 'insideBack') return;
+    var r = mergeValue(b[k], m[k], t[k]);
+    if (r.conflict) conflict({ kind: 'cover', field: k, label: 'The cover — its ' + (COVER_SETTING_WORDS[k] || k), mine: m[k], theirs: t[k] });
+    if (r.value !== undefined) cover[k] = r.value;
+  });
+  COVER_PAGES.forEach(function (x) {
+    var k = x[0], name = x[1].charAt(0).toUpperCase() + x[1].slice(1);
+    var pb = b[k], pm = m[k], pt = t[k];
+    if (isObj(pb) && isObj(pm) && isObj(pt) && pb.id === pm.id && pb.id === pt.id) {
+      var page = mergePage(pb, pm, pt, name, conflict);
+      page.orderIndex = pm.orderIndex;
+      if (page.orderIndex === undefined) delete page.orderIndex;
+      cover[k] = page;
+      return;
+    }
+    var r = mergeValue(pb, pm, pt);
+    if (r.conflict) conflict({ kind: 'cover', field: k, label: name, mine: pm, theirs: pt });
+    if (r.value !== undefined) cover[k] = r.value;
+  });
+  return cover;
 }
 
 /* one page merged three ways: b, m and t are its base, mine and theirs (all three present, one id). Each field and
@@ -269,9 +350,13 @@ function mergePage(b, m, t, name, conflict) {
   return page;
 }
 
-/* every page of the book a conflict can be on: its pages (the cover's pages join them with the cover) */
+/* every page of the book a conflict can be on: its pages, then the cover's (the outside wrap, the inside pages) */
 function pagesOf(book) {
-  return book && Array.isArray(book.pages) ? book.pages : [];
+  var pages = book && Array.isArray(book.pages) ? book.pages : [];
+  var c = book && isObj(book.cover) ? book.cover : null;
+  if (!c) return pages;
+  var extra = [c.outside, c.insideFront, c.insideBack].filter(isObj);
+  return extra.length ? pages.concat(extra) : pages;
 }
 
 /* merged + the person's choice for each conflict ('mine' | 'theirs'; theirs is already in merged) -> the book to save */
@@ -280,6 +365,11 @@ function resolveConflicts(merged, conflicts, choices) {
   (conflicts || []).forEach(function (c) {
     if ((choices || {})[c.id] !== 'mine') return;
     if (c.kind === 'book') { book[c.field] = c.mine; return; }
+    if (c.kind === 'cover') {
+      if (!isObj(book.cover)) return;
+      if (c.mine === undefined) delete book.cover[c.field]; else book.cover[c.field] = c.mine;
+      return;
+    }
     if (c.kind === 'contentSections' || c.kind === 'imageAssets' || c.kind === 'masterPages') {
       book[c.kind] = (book[c.kind] || []).map(function (x) { return x && x.id === c.itemId ? c.mine : x; }); return;
     }
@@ -293,6 +383,6 @@ function resolveConflicts(merged, conflicts, choices) {
 }
 
 module.exports = { designChanges: designChanges, mergeBooks: mergeBooks, resolveConflicts: resolveConflicts, same: same,
-  pageChanges: pageChanges, mergePage: mergePage, pagesOf: pagesOf,
+  pageChanges: pageChanges, mergePage: mergePage, pagesOf: pagesOf, coverChanges: coverChanges,
   DESIGN_BOOK_KEYS: DESIGN_BOOK_KEYS, CONTENT_BOOK_KEYS: CONTENT_BOOK_KEYS, CONTENT_PAGE_KEYS: CONTENT_PAGE_KEYS,
   CONTENT_ELEMENT_KEYS: CONTENT_ELEMENT_KEYS, CONTENT_IMAGE_KEYS: CONTENT_IMAGE_KEYS, CONTENT_INFOGRAPHIC_KEYS: CONTENT_INFOGRAPHIC_KEYS };

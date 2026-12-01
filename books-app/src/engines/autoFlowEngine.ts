@@ -19,6 +19,9 @@
        gallery: pourEngine.plainBodyCapacity), with their master page links; every text frame on them is filled or
        emptied, and their running heads say the chapter they are in (the pages before them), not their layout's;
      - running heads, headers, footers and page numbers are never sent and never written;
+     - the cover (Books batch 2) is never sent and never written, unless the person ticks "Also fill the cover text"
+       (off by default): then only its text frames are sent (no photos, no charts), and only their words are written,
+       the cover's frames kept where they are;
      - text frames whose words don't fit are measured with the real font before Apply.
    Pure: no network, no React. The editor passes the real-font fit (textEngine.fitTextToFrame) and the template's
    sample words (pourEngine.collectPlaceholderTexts); a test passes its own. */
@@ -35,6 +38,8 @@ import { getEffectivePageDimensions } from './dimensionEngine';
 import { newPageLook } from './masterPageEngine';
 import { frameCapacityWords } from './textEngine';
 import { manuscriptBlocks, type ManuscriptKind } from './manuscriptText';
+import { coverPagesOf } from './coverWrap';
+import { mapPage } from './pageFaces';
 import {
   BACK_MATTER_ROLES,
   FURNITURE_FRAME_NAME,
@@ -111,12 +116,34 @@ function estimateFrameWordCapacity(el: BookElement): number {
  * The book's frames as ETB2B AI is sent them: per page, its text frames (not running heads, headers, footers or page
  * numbers), photo frames and charts. A text frame says how many words it holds and whether it holds sample words.
  */
-export function extractLayoutSchemaForAutoFlow(project: BookProject, opts: { placeholders?: Set<string> } = {}): AutoFlowPageSchema[] {
+export function extractLayoutSchemaForAutoFlow(project: BookProject, opts: { placeholders?: Set<string>; includeCover?: boolean } = {}): AutoFlowPageSchema[] {
   /* the closing pages (back matter and the back cover) are never filled: new pages go in before them, so words written
      there would print after the pages added for the text before them (browser re-test, 30 Nov 2026: the end of chapter
      three printed after chapters four to six) */
   const closingAt = insertionIndex(project.pages);
-  return project.pages.map((page, idx) => {
+  /* the cover's text frames, only when asked for ("Also fill the cover text"): first, as a reader meets them */
+  const cover: AutoFlowPageSchema[] = opts.includeCover
+    ? coverPagesOf(project).map(({ slot, page }) => ({
+        pageId: page.id,
+        pageNumber: 0,
+        label: slot === 'outside' ? 'Cover (back, spine and front)' : slot === 'insideFront' ? 'Inside front cover' : 'Inside back cover',
+        role: page.role,
+        textFrames: readingOrder(page.elements.filter((el) => isFlowableText(el))).map((el) => {
+          const sample = isPlaceholderText(el.text, opts.placeholders, el) && !isBookLabel(el, page);
+          return {
+            elementId: el.id,
+            name: el.name,
+            textRole: el.textRole || 'body',
+            approxWords: estimateFrameWordCapacity(el),
+            currentSnippet: (el.text || '').slice(0, 90),
+            ...(sample ? { sample: true } : wordsIn(el.text) > 0 ? { hasWords: true } : {}),
+          };
+        }),
+        imageFrames: [],
+        infographicFrames: [],
+      })).filter((p) => p.textFrames.length > 0)
+    : [];
+  return [...cover, ...project.pages.map((page, idx) => {
     const closing = idx >= closingAt;
     const textFrames = readingOrder(page.elements.filter((el) => !closing && isFlowableText(el))).map((el) => {
       const sample = isPlaceholderText(el.text, opts.placeholders, el) && !isBookLabel(el, page);
@@ -146,7 +173,7 @@ export function extractLayoutSchemaForAutoFlow(project: BookProject, opts: { pla
         currentTitle: el.infographic!.title,
       }));
     return { pageId: page.id, pageNumber: idx + 1, label: page.label, role: page.role, textFrames, imageFrames, infographicFrames };
-  });
+  })];
 }
 
 /** the pages that fit the budget, whole (a page is never cut in two), and how many were left out */
@@ -366,6 +393,9 @@ export interface ApplyAutoFlowOptions {
   updateDocumentTitle: boolean;
   /** a Content editor's flow: frames keep their names (a frame's name is part of the design) */
   keepFrameNames?: boolean;
+  /** "Also fill the cover text" (off by default): the words the plan names for the cover's text frames are written, and
+      nothing else on the cover; without it the cover is never written */
+  includeCover?: boolean;
   /** by reference ("Keep my exact words"): the blocks sent. The plan names them by id; each frame's words are its
       blocks' own words, exactly, and the words not placed are the blocks the flow did not place */
   blocks?: FlowBlock[];
@@ -944,6 +974,16 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
 
   const byKey = new Map<string, { page: BookPage; el: BookElement }>();
   project.pages.forEach((page) => page.elements.forEach((el) => byKey.set(`${page.id}::${el.id}`, { page, el })));
+  /* the cover's text frames, only when asked for: words only (its photos and charts are never named here) */
+  const coverPages = options.includeCover ? coverPagesOf(project) : [];
+  const coverFrame = new Set<string>();
+  coverPages.forEach(({ page }) =>
+    page.elements.forEach((el) => {
+      if (!isFlowableText(el)) return;
+      byKey.set(`${page.id}::${el.id}`, { page, el });
+      coverFrame.add(`${page.id}::${el.id}`);
+    })
+  );
 
   /* by reference: the blocks sent, each placed at most once (the server's answer is already so; checked again here) */
   const byRef = Array.isArray(options.blocks);
@@ -976,6 +1016,8 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
   /* the book's frames in reading order: page by page, and on a page as it is read */
   const readAt = new Map<string, number>();
   project.pages.forEach((page, pi) => readingOrder(page.elements).forEach((el, k) => readAt.set(`${page.id}::${el.id}`, pi * 100000 + k)));
+  /* the cover is read first */
+  coverPages.forEach(({ page }, ci) => readingOrder(page.elements).forEach((el, k) => readAt.set(`${page.id}::${el.id}`, -1e9 + ci * 100000 + k)));
   const reading = <T extends { pageId: string; elementId: string }>(list: T[]): T[] =>
     list
       .map((u, k) => ({ u, k }))
@@ -1035,6 +1077,7 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
   }
   const chartFor = new Map<string, AutoFlowInfographicPayload>();
   for (const u of plan.infographicUpdates || []) {
+    if (coverFrame.has(`${u.pageId}::${u.elementId}`)) continue;
     const hit = byKey.get(`${u.pageId}::${u.elementId}`);
     if (hit && hit.el.type === 'infographic') chartFor.set(hit.el.id, u);
   }
@@ -1153,6 +1196,22 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
   allPages = allPages.map((p, i) => (newIds.has(p.id) && !p.label ? { ...p, label: `Page ${i + 1}` } : p));
   let next: BookProject = renumberPageLabels(project, { ...project, pages: allPages }, new Set());
   allPages = next.pages;
+  /* the cover's words, when asked for: written into its text frames by id (engines/pageFaces.ts mapPage; the cover keeps
+     its frames' places) */
+  const coverWritten: BookElement[] = [];
+  for (const { page } of coverPages) {
+    if (!page.elements.some((el) => coverFrame.has(`${page.id}::${el.id}`) && textFor.has(el.id))) continue;
+    next = mapPage(next, page.id, (p) => ({
+      ...p,
+      elements: p.elements.map((el) => {
+        if (!coverFrame.has(`${page.id}::${el.id}`) || !textFor.has(el.id)) return el;
+        const now = { ...el, text: textFor.get(el.id)! };
+        written.add(el.id);
+        coverWritten.push(now);
+        return now;
+      }),
+    }));
+  }
   const photoFramesToFill = newPages.reduce((a, p) => a + p.elements.filter((e) => e.type === 'image' && !e.hidden && !String(e.image?.src || '').trim()).length, 0);
 
   /* 5 the manuscript: a section for what each filled frame (or run of body frames) holds, linked to its frames */
@@ -1221,7 +1280,7 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
   });
 
   /* 6 the words given and the words placed. By reference exactly: the blocks on no page */
-  const placedTexts: string[] = [];
+  const placedTexts: string[] = coverWritten.map((el) => String(el.text || '')).filter(Boolean);
   allPages.forEach((p) =>
     p.elements.forEach((el) => {
       if (written.has(el.id) && el.text) placedTexts.push(el.text);

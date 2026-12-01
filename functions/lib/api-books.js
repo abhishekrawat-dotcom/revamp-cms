@@ -171,7 +171,10 @@ function partOf(key, value, tooBig) {
   return { key: key, id: partId(key, data), data: data };
 }
 function chunks(list, n) { var out = []; for (var i = 0; i < list.length; i += n) out.push(list.slice(i, i + n)); return out; }
-var CORE_KEYS = ['subtitle', 'category', 'unit', 'coverThumbnail', 'dimensions', 'designSystem', 'chapters', 'templateReport', 'printSettings', 'customDimensionPresets'];
+var CORE_KEYS = ['subtitle', 'category', 'unit', 'coverThumbnail', 'dimensions', 'designSystem', 'chapters', 'templateReport', 'printSettings', 'customDimensionPresets',
+  'formatVersion'];
+/* the softcover's pages (BookCover: the outside wrap, and the inside front and back pages when they are printed) */
+var COVER_SLOTS = [['outside', 'The cover'], ['insideFront', 'The inside front cover'], ['insideBack', 'The inside back cover']];
 
 /* book (the editor's BookProject) -> { name, status, core, summary, parts } or throws a 400 / 413 with the sentence */
 function splitBook(book) {
@@ -204,8 +207,25 @@ function splitBook(book) {
   chunks(Array.isArray(book.imageAssets) ? book.imageAssets : [], ASSETS_PER_PART).forEach(function (list, i) {
     parts.push(partOf('assets:' + i, list, function (b) { return 'The photo list is too large to save (' + sizeText(b) + '). A photo must be uploaded, not pasted into the book.'; }));
   });
+  /* the cover: one part of its own (its pages are not pages of the book: the page count and the spine are the inner
+     pages'); a book with no cover keeps cover: null in its core, so it is never moved onto the cover format again */
+  var cover = book.cover;
+  if (cover !== undefined && cover !== null) {
+    if (typeof cover !== 'object' || Array.isArray(cover) || !cover.outside || typeof cover.outside !== 'object') throw httpErr(400, 'The book\'s cover could not be read.');
+    COVER_SLOTS.forEach(function (x) {
+      var p = cover[x[0]];
+      if (p === undefined || p === null) { if (x[0] === 'outside') throw httpErr(400, 'The book\'s cover could not be read.'); return; }
+      if (typeof p !== 'object' || !ID_RE.test(String(p.id || ''))) throw httpErr(400, x[1] + ' has no valid id.');
+      if (seen['page:' + p.id]) throw httpErr(400, x[1] + ' shares its id with another page (' + p.id + ').');
+      seen['page:' + p.id] = 1;
+      var n = Array.isArray(p.elements) ? p.elements.length : 0;
+      if (n > MAX_ELEMENTS) throw httpErr(413, x[1] + ' has ' + n + ' items; a page can hold up to ' + MAX_ELEMENTS + '.', { code: 'too-large' });
+    });
+    parts.push(partOf('cover', cover, function (b) { return 'The cover is too large to save (' + sizeText(b) + '). Move some of its text to the book\'s pages.'; }));
+  }
   var core = {};
   CORE_KEYS.forEach(function (k) { if (book[k] !== undefined) core[k] = book[k]; });
+  if (cover === null) core.cover = null;
   /* the dashboard's picture is an address; a picture pasted in as data would make every list heavy */
   if (typeof core.coverThumbnail !== 'string' || core.coverThumbnail.length > 2048) core.coverThumbnail = '';
   var coreJson = JSON.stringify(core);
@@ -238,6 +258,7 @@ function assemble(id, root, dataById) {
     else if (kind === 'master') book.masterPages.push(value);
     else if (kind === 'sections') book.contentSections = book.contentSections.concat(value);
     else if (kind === 'assets') book.imageAssets = book.imageAssets.concat(value);
+    else if (kind === 'cover') book.cover = value;
   });
   return COVER.migrateBook(book);
 }
@@ -363,7 +384,7 @@ function pick(o, keys) { var out = {}; if (o && typeof o === 'object') keys.forE
 var MAX_COUNTED = 2000;
 function emptyCounts() {
   return { text: [], photos: [], charts: [], added: [], deleted: [], pageDetails: [], reordered: false, renamed: false, details: false,
-    status: '', manuscript: false, library: false, design: false };
+    status: '', manuscript: false, library: false, design: false, cover: false };
 }
 /* before, after: books as assemble makes them; designChanges: BR.designChanges(before, after) -> the counts a log
    entry keeps (frames as 'pageId/elementId', pages as { id, label }) */
@@ -396,6 +417,8 @@ function saveCounts(before, after, designChanges) {
   c.status = before.status !== after.status ? after.status : '';
   c.manuscript = !BR.same(before.contentSections, after.contentSections);
   c.library = !BR.same(before.imageAssets, after.imageAssets);
+  /* the cover (its words, photos or design): named on its own, its pages are not the book's pages */
+  c.cover = !BR.same(before.cover, after.cover);
   c.design = designChanges.length > 0;
   ['text', 'photos', 'charts', 'added', 'deleted', 'pageDetails'].forEach(function (k) { c[k] = c[k].slice(0, MAX_COUNTED); });
   return c;
@@ -412,7 +435,7 @@ function foldCounts(a, b) {
   (b.deleted || []).forEach(function (p) { var i = at(added, p.id); if (i !== -1) added.splice(i, 1); else if (at(deleted, p.id) === -1) deleted.push(p); });
   (b.added || []).forEach(function (p) { var i = at(deleted, p.id); if (i !== -1) deleted.splice(i, 1); else if (at(added, p.id) === -1) added.push(p); });
   c.added = added.slice(0, MAX_COUNTED); c.deleted = deleted.slice(0, MAX_COUNTED);
-  ['reordered', 'renamed', 'details', 'manuscript', 'library', 'design'].forEach(function (k) { c[k] = !!(a[k] || b[k]); });
+  ['reordered', 'renamed', 'details', 'manuscript', 'library', 'design', 'cover'].forEach(function (k) { c[k] = !!(a[k] || b[k]); });
   c.status = b.status || a.status || '';
   return c;
 }
@@ -437,7 +460,8 @@ function saveSentence(c) {
     c.pageDetails.length ? 'changed the name or chapter of ' + plural(c.pageDetails.length, 'page', 'pages') : '',
     c.renamed ? 'renamed the book' : '', c.details ? 'changed the book\'s details' : '',
     c.status ? 'changed the status to ' + (STATUS_LABELS[c.status] || c.status) : '',
-    c.manuscript ? 'changed the manuscript' : '', c.library ? 'changed the photo library' : '', c.design ? 'changed the design' : ''].filter(Boolean);
+    c.manuscript ? 'changed the manuscript' : '', c.library ? 'changed the photo library' : '', c.cover ? 'changed the cover' : '',
+    c.design ? 'changed the design' : ''].filter(Boolean);
   var text = parts.length ? parts.join('; ') : 'saved with no changes';
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -54,7 +54,7 @@ const FindingRow: React.FC<{
       <button
         onClick={() => onGoTo(f.pageId, f.elementId)}
         className="px-2 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[#ECEAE4] text-[11px] cursor-pointer"
-        aria-label={`Go to page ${f.pageNumber}`}
+        aria-label={f.pageNumber > 0 ? `Go to page ${f.pageNumber}` : 'Go to the cover'}
       >
         Go to
       </button>

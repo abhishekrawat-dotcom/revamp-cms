@@ -18,6 +18,8 @@ import { calculateSpineWidthMm, formatMeasurement } from '../engines/dimensionEn
 import { downloadBlob, exportProjectBackupPackage, exportSinglePageImage, exportSpreadImage } from '../engines/exportEngine';
 import { defaultPdfOptions, exportBookPdf, PdfFontError, type PdfExportOptions } from '../engines/pdfEngine';
 import { runPreflightCheck } from '../engines/preflightEngine';
+import { exportCoverPdf, summarizeCoverPdf } from '../engines/coverPdf';
+import { spineOf } from '../services/bookCover';
 import { collectPlaceholderTexts } from '../engines/pourEngine';
 import {
   exportGate,
@@ -62,7 +64,7 @@ type RunState =
   | { phase: 'idle' }
   | { phase: 'running'; mode: PdfMode; label: string; fraction: number }
   | { phase: 'working'; what: string }
-  | { phase: 'done'; summary: PdfSummary; blob: Blob }
+  | { phase: 'done'; summary: PdfSummary; blob: Blob; cover?: { summary: PdfSummary; blob: Blob } }
   | { phase: 'saved'; text: string }
   | { phase: 'cancelled' }
   | { phase: 'fonts'; lines: string[]; fix: string }
@@ -151,7 +153,7 @@ const IssueGroup: React.FC<{
                 <button
                   onClick={() => onGoTo(iss)}
                   disabled={goToDisabled}
-                  aria-label={`Go to page ${iss.pageNumber ?? ''}: ${iss.title}`}
+                  aria-label={iss.pageNumber ? `Go to page ${iss.pageNumber}: ${iss.title}` : `Go to: ${iss.title}`}
                   className="px-2 py-1 text-[11px] bg-[#25252B] hover:bg-[#31313A] disabled:opacity-40 disabled:cursor-not-allowed text-[#ECEAE4] rounded shrink-0 cursor-pointer"
                 >
                   Go to
@@ -238,9 +240,12 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
   const mode = pdfMode ? opts[pdfMode] : null;
 
   const spine = useMemo(
-    () => calculateSpineWidthMm(project.pages.length, project.printSettings),
-    [project.pages.length, project.printSettings]
+    () => (project.cover ? { spineMm: spineOf(project) } : calculateSpineWidthMm(project.pages.length, project.printSettings)),
+    [project]
   );
+  /* a book with a cover (Books batch 2): the inner pages, the cover's own PDF (coverPdf.ts), or both as two files */
+  const [part, setPart] = useState<'inner' | 'cover' | 'both'>('inner');
+  const which = project.cover ? part : 'inner';
 
   /* never closed while an export runs: Cancel first */
   const close = () => {
@@ -275,36 +280,53 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
   };
 
   const exportPdf = async (m: PdfMode) => {
-    if (busy || !range.ok) return;
+    if (busy || (which !== 'cover' && !range.ok)) return;
     if (!exportGate(issues, m, ticked).canExport) return;
     const controller = new AbortController();
     abortRef.current = controller;
     const options: PdfExportOptions = { ...opts[m], mode: m, pages: range.pages };
+    const onStep = (prefix: string) => (done: number, total: number, what: string) => {
+      if (controller.signal.aborted) return;
+      setRun({ phase: 'running', mode: m, label: `${prefix}${progressLabel(done, total, what)}`, fraction: progressFraction(done, total) });
+    };
     setRun({ phase: 'running', mode: m, label: progressLabel(0, 0), fraction: 0 });
     try {
-      const result = await exportBookPdf(
-        project,
-        options,
-        (done, total, what) => {
-          if (controller.signal.aborted) return;
-          setRun({ phase: 'running', mode: m, label: progressLabel(done, total, what), fraction: progressFraction(done, total) });
-        },
-        controller.signal
-      );
-      if (controller.signal.aborted) {
-        setRun({ phase: 'cancelled' });
-        return;
+      let inner: { summary: PdfSummary; blob: Blob } | null = null;
+      let cover: { summary: PdfSummary; blob: Blob } | null = null;
+      if (which !== 'cover') {
+        const result = await exportBookPdf(
+          project,
+          options,
+          onStep(which === 'both' ? 'Inner pages: ' : ''),
+          controller.signal
+        );
+        if (controller.signal.aborted) {
+          setRun({ phase: 'cancelled' });
+          return;
+        }
+        const summary = summarizePdf(result, {
+          bookName: project.name,
+          mode: m,
+          targetPpi: options.targetPpi,
+          pages: options.pages,
+          spreads: options.spreads,
+          bookPages: pageCount,
+        });
+        downloadBlob(result.blob, summary.fileName);
+        inner = { summary, blob: result.blob };
       }
-      const summary = summarizePdf(result, {
-        bookName: project.name,
-        mode: m,
-        targetPpi: options.targetPpi,
-        pages: options.pages,
-        spreads: options.spreads,
-        bookPages: pageCount,
-      });
-      downloadBlob(result.blob, summary.fileName);
-      setRun({ phase: 'done', summary, blob: result.blob });
+      if (which !== 'inner') {
+        const result = await exportCoverPdf(project, { ...opts[m], mode: m }, onStep('The cover: '), controller.signal);
+        if (controller.signal.aborted) {
+          setRun({ phase: 'cancelled' });
+          return;
+        }
+        const summary = summarizeCoverPdf(result, { bookName: project.name, mode: m, targetPpi: options.targetPpi, spineMm: spine.spineMm });
+        downloadBlob(result.blob, summary.fileName);
+        cover = { summary, blob: result.blob };
+      }
+      const first = inner || cover;
+      if (first) setRun({ phase: 'done', summary: first.summary, blob: first.blob, ...(inner && cover ? { cover } : {}) });
     } catch (err) {
       const e = err as { name?: string; message?: string; fonts?: unknown };
       if (controller.signal.aborted || e?.name === 'AbortError') {
@@ -497,8 +519,29 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
             {/* the PDF's options */}
             {pdfMode && mode && (
               <fieldset disabled={busy} className="p-3 bg-[#141417] border border-white/[0.08] rounded-md space-y-3">
+                {project.cover && (
+                  <div className="space-y-1.5" role="radiogroup" aria-label="What the PDF holds">
+                    <div className="text-[11px] font-semibold text-[#D7D4CC]">What to make</div>
+                    {(
+                      [
+                        ['inner', 'Inner pages', `Pages 1 to ${pageCount}, page 1 on a right-hand page`],
+                        ['cover', 'Cover', 'The softcover wrap: back, spine and front on one sheet, with the fold marks'],
+                        ['both', 'Both', 'The inner pages and the cover, as two files (printers take them apart)'],
+                      ] as const
+                    ).map(([id, title, hint]) => (
+                      <label key={id} className="flex items-start gap-2 text-xs text-[#D7D4CC] cursor-pointer">
+                        <input type="radio" name="export-part" checked={part === id} onChange={() => setPart(id)} className="mt-0.5 accent-[#C6A26B]" />
+                        <span>
+                          <span className="block">{title}</span>
+                          <span className="block text-[11px] text-[#A19E95]">{hint}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {which !== 'cover' && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-[#D7D4CC]">Pages</div>
+                  <div className="text-[11px] font-semibold text-[#D7D4CC]">{which === 'both' ? 'Inner pages' : 'Pages'}</div>
                   <label className="flex items-center gap-2 text-xs text-[#D7D4CC] cursor-pointer">
                     <input type="radio" name="export-range" checked={rangeAll} onChange={() => setRangeAll(true)} className="accent-[#C6A26B]" />
                     <span>
@@ -532,10 +575,13 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
                   </div>
                   {!range.ok && <div className="text-[11px] text-[#F5A08C]">{range.error}</div>}
                 </div>
+                )}
 
-                <Check checked={mode.spreads} onChange={(v) => setOpt(pdfMode, { spreads: v })}>
-                  As spreads (facing pages side by side)
-                </Check>
+                {which !== 'cover' && (
+                  <Check checked={mode.spreads} onChange={(v) => setOpt(pdfMode, { spreads: v })}>
+                    As spreads (facing pages side by side)
+                  </Check>
+                )}
 
                 {pdfMode === 'print' && (
                   <>
@@ -641,7 +687,7 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
 
             {pdfMode && (
               <button
-                disabled={busy || !gate.canExport || !range.ok}
+                disabled={busy || !gate.canExport || (which !== 'cover' && !range.ok)}
                 onClick={() => void exportPdf(pdfMode)}
                 className={`w-full py-2.5 px-4 text-xs font-semibold rounded flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
                   pdfMode === 'print'
@@ -650,7 +696,15 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
                 }`}
               >
                 {pdfMode === 'print' ? <FileDown className="w-4 h-4" /> : <Download className="w-4 h-4 text-[#C6A26B]" />}
-                <span>{gate.canExport && !range.ok ? 'Choose the pages to export' : gate.buttonLabel}</span>
+                <span>
+                  {gate.canExport && which !== 'cover' && !range.ok
+                    ? 'Choose the pages to export'
+                    : !gate.canExport || which === 'inner'
+                      ? gate.buttonLabel
+                      : which === 'cover'
+                        ? `Export the cover's ${pdfMode === 'print' ? 'print-ready' : 'review'} PDF`
+                        : `Export ${pdfMode === 'print' ? 'print-ready' : 'review'} PDFs: pages and cover`}
+                </span>
               </button>
             )}
 
@@ -790,11 +844,36 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
                     </ul>
                   </div>
                 )}
+                {run.cover && (
+                  <div className="pt-2 border-t border-[#8AA678]/25 space-y-1">
+                    <div className="text-xs font-semibold text-[#CDE2BF]">{run.cover.summary.heading}</div>
+                    <div className="text-[11px] text-[#B5CDA7] break-words">Downloaded as "{run.cover.summary.fileName}"</div>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
+                      {run.cover.summary.facts.map((f) => (
+                        <React.Fragment key={f.label}>
+                          <dt className="text-[#A19E95]">{f.label}</dt>
+                          <dd className="text-[#ECEAE4]">{f.value}</dd>
+                        </React.Fragment>
+                      ))}
+                    </dl>
+                    {run.cover.summary.warnings.length > 0 && (
+                      <ul className="text-[11px] text-[#F2DDB3] list-disc pl-4 space-y-0.5">
+                        {run.cover.summary.warnings.map((l) => (
+                          <li key={l}>{l}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 <button
-                  onClick={() => run.phase === 'done' && downloadBlob(run.blob, run.summary.fileName)}
+                  onClick={() => {
+                    if (run.phase !== 'done') return;
+                    downloadBlob(run.blob, run.summary.fileName);
+                    if (run.cover) downloadBlob(run.cover.blob, run.cover.summary.fileName);
+                  }}
                   className="px-2.5 py-1 text-[11px] bg-[#25252B] hover:bg-[#31313A] text-[#ECEAE4] rounded cursor-pointer"
                 >
-                  Download again
+                  {run.cover ? 'Download both again' : 'Download again'}
                 </button>
               </div>
             )}

@@ -69,7 +69,10 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
   var bad = [];
   BOOKS.forEach(function (b, bi) {
     var seq = X.readingSequence(b);
-    if (json(seq.map(function (r) { return r.pageId; })) !== json(b.pages.map(function (p) { return p.id; })) || seq.some(function (r) { return r.panel; })) bad.push(['sequence', bi]);
+    /* (A: the cover's faces before page 1 and after the last page; the inner pages in order between them) */
+    var before0 = X.coverFacesBefore(b).length;
+    if (json(seq.slice(before0, before0 + b.pages.length).map(function (r) { return r.pageId; })) !== json(b.pages.map(function (p) { return p.id; })) || before0 % 2 !== 0 ||
+      seq.slice(before0, before0 + b.pages.length).some(function (r) { return r.panel; })) bad.push(['sequence', bi]);
     b.pages.forEach(function (p, i) {
       var d = X.drawnPage(b, X.pageRef(p.id));
       /* B (books-spread.test.js): a right-hand page also draws its left page's spread frames, after its own, as ghosts */
@@ -77,16 +80,16 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
       var spanning = left ? left.elements.filter(function (el) { return el.spread === true; }) : [];
       var own = d && d.frames.length === p.elements.length + spanning.length && d.frames.slice(0, p.elements.length).every(function (f, k) { return f.el === p.elements[k] && f.ownerPageId === p.id && f.dxMm === 0 && f.ghost === false; }) &&
         d.frames.slice(p.elements.length).every(function (f) { return f.ghost === true && f.ownerPageId === left.id && f.dxMm === -b.dimensions.widthMm && spanning.some(function (el) { return el.id === f.el.id; }); });
-      if (!d || d.page !== p || d.number !== i + 1 || d.readingIndex !== i || d.side !== (i % 2 === 0 ? 'right' : 'left') ||
+      if (!d || d.page !== p || d.number !== i + 1 || d.readingIndex !== before0 + i || d.side !== (i % 2 === 0 ? 'right' : 'left') ||
         d.dim !== X.getEffectivePageDimensions(p, b.dimensions) || !own || d.ref.pageId !== p.id) bad.push(['drawn', bi, i]);
       /* drawn again: the same frames (a memoised drawer is not drawn again for nothing) */
       if (X.drawnPage(b, X.pageRef(p.id)).frames !== d.frames || (!spanning.length && X.ownFrames(p) !== d.frames)) bad.push(['stable', bi, i]);
-      if (X.findPage(b, p.id) !== p || X.readingIndexOf(b, p.id) !== i) bad.push(['find', bi, i]);
+      if (X.findPage(b, p.id) !== p || X.readingIndexOf(b, p.id) !== before0 + i) bad.push(['find', bi, i]);
     });
   });
   check('1.1 drawnPage on every page of every template book: the page itself, its number, reading index (= page index), side (index 0 and even on the right), its size, and its own frames in order (held by it, not moved; a right-hand page then its left page\'s spread frames as ghosts, B); the same list when drawn again',
     bad.length === 0, bad.slice(0, 10));
-  check('1.2 readingSequence is the book\'s pages in order (no cover faces); findPage and readingIndexOf find each page', !bad.some(function (x) { return x[0] === 'sequence' || x[0] === 'find'; }));
+  check('1.2 readingSequence is the book\'s pages in order (after the cover\'s two faces, so every page keeps its side); findPage and readingIndexOf find each page', !bad.some(function (x) { return x[0] === 'sequence' || x[0] === 'find'; }));
 
   var b = BOOKS[5], p2 = b.pages[2];
   var change = function (p) { return Object.assign({}, p, { label: 'Changed', elements: p.elements.slice(1) }); };
@@ -112,14 +115,14 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
   /* the stubs: nothing of the cover or of spread photos yet */
   var anyCover = false, anySpread = false;
   BOOKS.forEach(function (bk) {
-    if (X.coverFacesBefore(bk).length || X.coverFacesAfter(bk).length || bk.pages.some(function (p) { return X.findCoverPage(bk, p.id) || X.drawnCoverPage(bk, X.pageRef(p.id)) || X.mapCoverPage(bk, p.id, function (q) { return q; }) || X.coverSnapLines(bk, p.id).length; })) anyCover = true;
+    if (X.coverFacesBefore(bk).length !== 2 || X.coverFacesAfter(bk).length < 2 || bk.pages.some(function (p) { return X.findCoverPage(bk, p.id) || X.drawnCoverPage(bk, X.pageRef(p.id)) || X.mapCoverPage(bk, p.id, function (q) { return q; }) || X.coverSnapLines(bk, p.id).length; })) anyCover = true;
     /* B: only a right-hand page facing spread frames draws more; a page with no facing page has no spread snap lines */
     bk.pages.forEach(function (p, i) {
       var own = X.ownFrames(p), faces = i % 2 === 0 && i > 0 && bk.pages[i - 1].elements.some(function (el) { return el.spread === true; });
       if ((!faces && X.spreadFrames(bk, i, p, own) !== own) || (i === 0 && X.spreadSnapLines(bk, p.id).length)) anySpread = true;
     });
   });
-  check('1.8 coverWrap.ts: no cover faces, pages, panels, changes or snap lines for any book', !anyCover);
+  check('1.8 coverWrap.ts: two cover faces before page 1 and the cover\'s after the last page for every template book; no cover page, panel, change or snap line for any inner page', !anyCover);
   check('1.9 spreadFrames.ts: each page\'s own frames, the very list it was given, but a right-hand page facing spread frames (B); no snap lines on page 1', !anySpread);
 })();
 
@@ -135,13 +138,14 @@ check('0.2 the template books are real: ' + BOOKS.length + ' books, ' + PAGES + 
     json(plain) === json(none) && extra.x.some(function (l) { return l.pos === 123.4 && l.kind === 'trim'; }) && extra.y.some(function (l) { return l.pos === 77.7 && json(l.span) === '[1,2]'; }) &&
     extra.x.length === plain.x.length + 1 && extra.y.length === plain.y.length + 1 && !off.x.some(function (l) { return l.pos === 123.4; }));
   var dm = X.extraDesignChecks(), pm = X.extraPreflightChecks();
-  check('2.2 the design check\'s extra modules: the cover\'s (no kinds yet) and spread frames\' (one kind, B), no findings on this book',
-    dm.length === 2 && dm[0] === X.coverDesignChecks && dm[1] === X.spreadDesignChecks && X.coverDesignChecks.kinds.length === 0 && json(X.spreadDesignChecks.kinds.map(function (k) { return k.kind; })) === '["spread"]' &&
-    dm.every(function (m) { return json(m.check(b)) === '[]'; }));
-  check('2.3 …so the panel\'s headings are the six built-in kinds, then spread frames\'', json(X.groupFindings(X.checkDesign(b)).map(function (g) { return g.kind; })) === json(X.DESIGN_CHECK_KINDS.map(function (k) { return k.kind; }).concat(['spread'])) &&
+  check('2.2 the design check\'s extra modules: the cover\'s (A: one kind, "The cover") and spread frames\' (one kind, B); on this book, only the cover\'s own kind of finding, none of spread frames\'',
+    dm.length === 2 && dm[0] === X.coverDesignChecks && dm[1] === X.spreadDesignChecks && json(X.coverDesignChecks.kinds.map(function (k) { return k.kind; })) === '["cover"]' &&
+    json(X.spreadDesignChecks.kinds.map(function (k) { return k.kind; })) === '["spread"]' && dm[0].check(b).every(function (f) { return f.kind === 'cover'; }) && json(dm[1].check(b)) === '[]');
+  check('2.3 …so the panel\'s headings are the six built-in kinds, then the cover\'s, then spread frames\'', json(X.groupFindings(X.checkDesign(b)).map(function (g) { return g.kind; })) === json(X.DESIGN_CHECK_KINDS.map(function (k) { return k.kind; }).concat(['cover', 'spread'])) &&
     X.DESIGN_CHECK_KINDS.length === 6);
-  check('2.4 the pre-export check\'s extra modules: the cover\'s and spread frames\', no issues yet',
-    pm.length === 2 && pm[0] === X.coverPreflightChecks && pm[1] === X.spreadPreflightChecks && BOOKS.every(function (bk) { return pm.every(function (m) { return m.check(bk, {}).length === 0; }); }));
+  check('2.4 the pre-export check\'s extra modules: the cover\'s (A: its own issues only) and spread frames\' (no issues yet)',
+    pm.length === 2 && pm[0] === X.coverPreflightChecks && pm[1] === X.spreadPreflightChecks &&
+    BOOKS.every(function (bk) { return pm[0].check(bk, {}).every(function (i) { return /^pf_cover_/.test(i.id); }) && pm[1].check(bk, {}).length === 0; }));
   var DC = src('engines/designCheck.ts'), PF = src('engines/preflightEngine.ts');
   check('2.5 …and both checks run them after their own', /for \(const m of extraDesignChecks\(\)\) out\.push\(\.\.\.m\.check\(project\)\);\n\n  return out;\n\}/.test(DC) &&
     /\[\.\.\.DESIGN_CHECK_KINDS, \.\.\.extraDesignChecks\(\)\.flatMap\(\(m\) => m\.kinds\)\]/.test(DC) &&
@@ -223,10 +227,10 @@ function oldSpine(pageCount, print) {
   var bad = [];
   BOOKS.forEach(function (b, i) {
     var before = json(b), once = COVER.migrateBook(b), twice = COVER.migrateBook(once), bundled = X.bundledMigrate(b);
-    if (once !== b || twice !== b || bundled !== b || json(b) !== before || 'cover' in b || 'formatVersion' in b) bad.push(i);
+    if (once !== b || twice !== b || bundled !== b || json(b) !== before || !b.cover || b.formatVersion !== COVER.FORMAT_VERSION) bad.push(i);
   });
   var odd = [null, undefined, 'x', 7, [], {}];
-  check('4.1 migrateBook returns every template book itself, unchanged, once and twice (the bundled copy too): no cover, no formatVersion yet', bad.length === 0, bad);
+  check('4.1 migrateBook returns every template book itself, unchanged, once and twice (the bundled copy too): made in the current format (A: a cover, the format version)', bad.length === 0, bad);
   check('4.2 …and anything that is not a book as it is', odd.every(function (v) { return COVER.migrateBook(v) === v; }) && typeof COVER.FORMAT_VERSION === 'number' && X.FORMAT_VERSION === COVER.FORMAT_VERSION);
 
   /* the server: assemble() and saveBook() */
@@ -246,13 +250,14 @@ function oldSpine(pageCount, print) {
     /function saveBook\(fb, who, book, baseRev, opts\) \{\n\s*opts = opts \|\| \{\};\n[\s\S]{0,240}book = COVER\.migrateBook\(book\);\n\s*var split;\n\s*try \{ split = splitBook\(book\); \}/.test(API));
   var SAMPLE = src('data/sampleProject.ts'), UNL = src('engines/unlimitedTemplateEngine.ts'), LIB = src('engines/templateLibrary.ts'), APPX = src('App.tsx'), HIST = src('components/VersionHistoryModal.tsx');
   check('4.4 the editor runs it on each book made from a template (built-in, generated, saved) and on a version restored; a version keeps the cover when the book has one',
-    /return migrateBook\(applyPremiumTemplate\(\{/.test(SAMPLE) && /\}, tpl\.id\)\);\n\}\n\nexport function createInitialSampleProject/.test(SAMPLE) &&
-    /return migrateBook\(applyPremiumTemplate\(\{/.test(UNL) && /export function bookFromTemplate\([^)]*\): BookProject \{\n\s*const b = clone\(saved\);\n\s*return migrateBook\(\{/.test(LIB) &&
+    /return dressTemplateCover\(migrateBook\(applyPremiumTemplate\(\{/.test(SAMPLE) && /\}, tpl\.id\)\)\);\n\}\n\nexport function createInitialSampleProject/.test(SAMPLE) &&
+    /return dressTemplateCover\(migrateBook\(applyPremiumTemplate\(\{/.test(UNL) && /export function bookFromTemplate\([^)]*\): BookProject \{\n\s*const b = clone\(saved\);\n\s*return dressTemplateCover\(migrateBook\(\{/.test(LIB) &&
     /if \(ver\.snapshot\.cover !== undefined\) restored\.cover = structuredClone\(ver\.snapshot\.cover\);\n\s*else delete restored\.cover;\n\s*return migrateBook\(restored\);/.test(APPX) &&
     /\.\.\.\(project\.cover !== undefined \? \{ cover: project\.cover \} : \{\}\),/.test(HIST));
   var saved = X.bookPayload(BOOKS[4]);
   var made = X.bookFromTemplate(saved.book, { id: 'proj_qa', now: '2026-12-01T00:00:00.000Z', name: 'QA' });
-  check('4.5 a book made from a saved template is as before (no cover key, no format version)', made.id === 'proj_qa' && made.pages.length === BOOKS[4].pages.length && !('cover' in made) && !('formatVersion' in made));
+  check('4.5 a book made from a saved template is as before, its cover and format version kept (A: SavedBook carries the cover)', made.id === 'proj_qa' && made.pages.length === BOOKS[4].pages.length &&
+    json(made.cover) === json(BOOKS[4].cover) && made.formatVersion === COVER.FORMAT_VERSION);
 })();
 
 /* ---------- 5 book-rules.js: pageChanges, mergePage, pagesOf ---------- */

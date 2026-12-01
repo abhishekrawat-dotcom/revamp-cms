@@ -977,7 +977,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono-tabular text-[11px] text-[#C6A26B]">
-                        P.{String(idx + 1).padStart(2, '0')} · {idx === 0 ? 'Cover' : idx % 2 === 1 ? 'Verso (L)' : 'Recto (R)'}
+                        P.{String(idx + 1).padStart(2, '0')} · {idx % 2 === 1 ? 'Verso (L)' : 'Recto (R)'}
                       </span>
                       {p.dimensionsOverride && (
                         <span className="text-[11px] text-[#C6A26B]">Custom Size</span>

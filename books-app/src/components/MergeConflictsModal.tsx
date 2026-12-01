@@ -58,6 +58,7 @@ export function previewOf(c: MergeConflict, v: unknown): string {
       const rows = Array.isArray(o.items) ? o.items.length : 0;
       return clip(`${String(o.title || 'Infographic')} · ${rows} row${rows === 1 ? '' : 's'}${o.variant ? ' · ' + String(o.variant).replace(/_/g, ' ') : ''}`, 180);
     }
+    if (c.kind === 'book' && c.field === 'cover') return 'A softcover (its outside wrap and inside pages)';
     if (c.kind === 'contentSections') return clip(`${String(o.title || 'Section')}: ${String(o.body || '')}`, 180);
     if (c.kind === 'imageAssets') {
       const tags = Array.isArray(o.tags) && o.tags.length ? ` · tags: ${o.tags.join(', ')}` : '';

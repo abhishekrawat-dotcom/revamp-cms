@@ -61,9 +61,11 @@ import { BUILTIN_INFOGRAPHIC_TEMPLATES } from './data/infographicTemplates';
 import { BUILTIN_BOOK_TEMPLATES } from './data/bookTemplates';
 import { ensureProjectFontsLoaded } from './engines/fontEngine';
 import { getEffectivePageDimensions } from './engines/dimensionEngine';
-import { findPage, mapPage, readingIndexOf } from './engines/pageFaces';
+import { drawnPage, findPage, mapPage, pageRef, readingIndexOf, readingSequence } from './engines/pageFaces';
 import { canSpan, moveFramesToPage, setSpread, spreadOf } from './engines/spreadFrames';
 import { migrateBook } from './services/bookCover';
+import { coverSlotOf, faceName, readingGroupAt } from './engines/coverWrap';
+import { dressTemplateCover, withCover } from './engines/coverKit';
 import { clampZoom, fitZoomFor, stepZoom, zoomCommandOf } from './engines/zoom';
 import { finishGesture, gestureBaseAfter, UNDO_LIMIT } from './engines/gestureHistory';
 import {
@@ -781,7 +783,15 @@ export default function App() {
     return idx >= 0 ? idx : 0;
   }, [activeProject.pages, activePageId]);
 
-  const activePage = activeProject.pages[activePageIndex] || activeProject.pages[0];
+  /* the cover's pages (Books batch 2): the outside wrap or an inside page is worked on like a page, found by its id; it
+     is not one of the book's pages (no page number, no place among the spreads) */
+  const activeCoverSlot = useMemo(
+    () => coverSlotOf({ pages: activeProject.pages, cover: activeProject.cover }, activePageId),
+    [activeProject.pages, activeProject.cover, activePageId]
+  );
+  const activePage = (activeCoverSlot ? findPage(activeProject, activePageId) : undefined) || activeProject.pages[activePageIndex] || activeProject.pages[0];
+  /* the page a dialog that works on the book's pages starts from: the page open, or page 1 while the cover is open */
+  const activeInnerPage = activeCoverSlot ? activeProject.pages[0] || activePage : activePage;
 
   const selectedElement = useMemo(() => {
     if (selectedElementIds.length !== 1) return null;
@@ -1393,9 +1403,34 @@ export default function App() {
   // Compute visible pages for Facing-Page Spread vs Single-Page View
   /* each with where the reader meets it (engines/pageFaces.ts: today its page index; the cover's faces come first and
      keep every page's side) */
+  /* Preview with a cover reads the book as a reader meets it (engines/coverWrap.ts): the front cover alone, the inside
+     front cover facing page 1, … the inside back cover, the back cover alone; `readingAt` is where the reader is */
+  const [readingAt, setReadingAt] = useState(0);
+  const readingFaces = useMemo(() => (activeProject.cover ? readingSequence(activeProject) : null), [activeProject]);
+  useEffect(() => {
+    if (previewMode) setReadingAt(Math.max(0, readingIndexOf(activeProject, activePage.id)));
+    // where the preview opens: the page being worked on when it is turned on
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewMode]);
   const visiblePages = useMemo((): VisiblePage[] => {
     const book = { pages: activeProject.pages, cover: activeProject.cover };
     const at = (page: BookPage) => readingIndexOf(book, page.id);
+    if (previewMode && readingFaces) {
+      const group = readingGroupAt(readingFaces.length, readingAt, viewMode !== 'single');
+      const shown: VisiblePage[] = [];
+      group.forEach((i) => {
+        const d = drawnPage(activeProject, readingFaces[i]);
+        if (d) shown.push({ page: d.page, pageNumber: d.number ?? 0, side: 'single', readingIndex: i, ref: readingFaces[i] });
+      });
+      if (shown.length === 2) {
+        shown[0].side = 'left';
+        shown[1].side = 'right';
+      }
+      if (shown.length) return shown;
+    }
+    if (activeCoverSlot) {
+      return [{ page: activePage, pageNumber: 0, side: 'single' as const, readingIndex: Math.max(0, at(activePage)), ref: pageRef(activePage.id) }];
+    }
     if (viewMode === 'single' || activePageIndex === 0) {
       return [{ page: activePage, pageNumber: activePageIndex + 1, side: 'single' as const, readingIndex: at(activePage) }];
     }
@@ -1406,7 +1441,7 @@ export default function App() {
     if (left) list.push({ page: left, pageNumber: leftIdx + 1, side: right ? 'left' : 'single', readingIndex: at(left) });
     if (right) list.push({ page: right, pageNumber: leftIdx + 2, side: 'right', readingIndex: at(right) });
     return list;
-  }, [viewMode, activePage, activePageIndex, activeProject.pages, activeProject.cover]);
+  }, [viewMode, activePage, activePageIndex, activeProject, previewMode, readingFaces, readingAt, activeCoverSlot]);
 
   /* The zoom: fitted so the page or spread is wholly visible when a book opens and when the view switches between
      single pages and spreads; while the person hasn't chosen a zoom it follows the canvas's size (a panel opened or
@@ -2092,6 +2127,10 @@ export default function App() {
   const openSaveAsTemplate = (kind: SavedKind) => {
     if (!requireBook('save it as a template')) return;
     if (!requireDesigner('Only Designers can save templates.')) return;
+    if (kind !== 'book' && activeCoverSlot) {
+      setNotice({ kind: 'info', text: 'The cover is saved with the whole book: choose "The whole book".' });
+      return;
+    }
     if (kind === 'spread' && !canSaveSpread) {
       setNotice({ kind: 'info', text: 'This page has no facing page (the cover, or a last page on its own). Save it as a page instead.' });
       return;
@@ -2274,6 +2313,18 @@ export default function App() {
     (step: 1 | -1 | 'first' | 'last') => {
       const pages = activeProject.pages;
       if (!pages.length) return;
+      /* Preview with a cover: the reading order, the cover's faces included */
+      if (previewMode && readingFaces) {
+        const n = readingFaces.length;
+        const group = readingGroupAt(n, readingAt, viewMode !== 'single');
+        const target = step === 'first' ? 0 : step === 'last' ? n - 1 : step === 1 ? group[group.length - 1] + 1 : group[0] - 1;
+        if (target < 0 || target >= n) return;
+        setReadingAt(target);
+        const ref = readingFaces[target];
+        if (!ref.panel && pages.some((p) => p.id === ref.pageId)) setActivePageId(ref.pageId);
+        setSelectedElementIds([]);
+        return;
+      }
       const shown = visiblePages.map((v) => v.pageNumber - 1);
       const first = Math.min(...shown), last = Math.max(...shown);
       const target = step === 'first' ? 0 : step === 'last' ? pages.length - 1 : step === 1 ? last + 1 : first - 1;
@@ -2281,7 +2332,7 @@ export default function App() {
       setActivePageId(pages[target].id);
       setSelectedElementIds([]);
     },
-    [activeProject.pages, visiblePages]
+    [activeProject.pages, visiblePages, previewMode, readingFaces, readingAt, viewMode]
   );
   useEffect(() => {
     if (previewMode) setSelectedElementIds([]);
@@ -2527,14 +2578,19 @@ export default function App() {
 
   const handleCreateBlankBook = async () => {
     if (!requireDesigner('Only Designers can start a new book.')) return;
-    const base = createProjectFromBookTemplate('tpl_01_luxury_monograph', 'New Custom Coffee Table Book');
-    base.pages = [
+    /* the template's book, its own cover set aside: these pages are the new book's, moved onto the cover format once
+       they are set (a front cover page becomes the softcover's outside wrap, a blank page 1 in its place) */
+    const { cover: _tplCover, formatVersion: _tplFormat, ...tplBook } = createProjectFromBookTemplate('tpl_01_luxury_monograph', 'New Custom Coffee Table Book');
+    void _tplCover;
+    void _tplFormat;
+    const draft: BookProject = { ...tplBook };
+    draft.pages = [
       {
         id: `pg_blank_1_${Date.now()}`,
         orderIndex: 0,
         label: 'Front Cover',
         role: 'front_cover',
-        backgroundColor: base.designSystem.colors.paper,
+        backgroundColor: draft.designSystem.colors.paper,
         elements: [],
       },
       {
@@ -2542,20 +2598,21 @@ export default function App() {
         orderIndex: 1,
         label: 'Page 2 (Verso)',
         role: 'editorial_text',
-        masterPageId: base.masterPages[0]?.id,
-        backgroundColor: base.designSystem.colors.paper,
-        elements: structuredClone(base.masterPages[0]?.elements || []),
+        masterPageId: draft.masterPages[0]?.id,
+        backgroundColor: draft.designSystem.colors.paper,
+        elements: structuredClone(draft.masterPages[0]?.elements || []),
       },
       {
         id: `pg_blank_3_${Date.now()}`,
         orderIndex: 2,
         label: 'Page 3 (Recto)',
         role: 'editorial_text',
-        masterPageId: base.masterPages[0]?.id,
-        backgroundColor: base.designSystem.colors.paper,
-        elements: structuredClone(base.masterPages[0]?.elements || []),
+        masterPageId: draft.masterPages[0]?.id,
+        backgroundColor: draft.designSystem.colors.paper,
+        elements: structuredClone(draft.masterPages[0]?.elements || []),
       },
     ];
+    const base = migrateBook(draft);
     setProjects((prev) => [base, ...prev]);
     setActiveProjectId(base.id);
     setActivePageId(base.pages[0].id);
@@ -2666,14 +2723,35 @@ export default function App() {
      "Add page" and "Insert spread" first ask which layout (NewPageLayoutPicker): a master page, or a copy of the current
      page (Designers also: an empty page like it); pourEngine.pageFromLayout makes it with new frame ids, and it goes in
      after the current page. */
+  /* the cover holds no pages: pages are added after a page of the book */
+  const COVER_HOLDS_NO_PAGES = 'New pages go after the page you are on, and the cover is not one of the book\'s pages. Open a page of the book first.';
   const handleAddPage = () => {
     if (!requireBook('add a page to it')) return;
+    if (activeCoverSlot) {
+      setNotice({ kind: 'info', text: COVER_HOLDS_NO_PAGES });
+      return;
+    }
     setPagePicker({ count: 1 });
   };
 
   const handleInsertSpread = () => {
     if (!requireBook('add pages to it')) return;
+    if (activeCoverSlot) {
+      setNotice({ kind: 'info', text: COVER_HOLDS_NO_PAGES });
+      return;
+    }
     setPagePicker({ count: 2 });
+  };
+
+  /* "Add a cover" (a Designer): an empty softcover, its spine dressed (engines/coverKit.ts), opened */
+  const handleAddCover = () => {
+    if (!requireBook('give it a cover')) return;
+    if (!requireDesigner('Only a Designer can add a cover.')) return;
+    if (activeProject.cover) return;
+    const made = withCover(activeProject);
+    commitProjectUpdate((proj) => withCover(proj));
+    if (made.cover) setActivePageId(made.cover.outside.id);
+    setSelectedElementIds([]);
   };
 
   const handleAddPagesFromLayout = (choiceId: string, count: 1 | 2) => {
@@ -2697,6 +2775,10 @@ export default function App() {
   };
 
   const handleDuplicatePage = (pageId: string) => {
+    if (coverSlotOf(activeProject, pageId)) {
+      setNotice({ kind: 'info', text: 'The cover is not one of the book\'s pages, so it can\'t be duplicated.' });
+      return;
+    }
     const idx = activeProject.pages.findIndex((p) => p.id === pageId);
     if (idx < 0) return;
     const copy: BookPage = {
@@ -2720,6 +2802,10 @@ export default function App() {
   };
 
   const handleDeletePage = (pageId: string) => {
+    if (coverSlotOf(activeProject, pageId)) {
+      setNotice({ kind: 'info', text: 'The cover is not one of the book\'s pages, so it can\'t be deleted here.' });
+      return;
+    }
     if (activeProject.pages.length <= 1) return;
     const idx = activeProject.pages.findIndex((p) => p.id === pageId);
     commitProjectUpdate((proj) => {
@@ -3069,6 +3155,16 @@ export default function App() {
             <PreviewSpreadNav
               shown={visiblePages.map((v) => v.pageNumber)}
               total={activeProject.pages.length}
+              faces={
+                readingFaces
+                  ? {
+                      names: visiblePages.map((v) => faceName(activeProject, v.ref || pageRef(v.page.id))),
+                      first: visiblePages.length ? visiblePages[0].readingIndex : 0,
+                      last: visiblePages.length ? visiblePages[visiblePages.length - 1].readingIndex : 0,
+                      count: readingFaces.length,
+                    }
+                  : null
+              }
               onPrevious={() => goSpread(-1)}
               onNext={() => goSpread(1)}
             />
@@ -3095,6 +3191,7 @@ export default function App() {
               canDesign={canDesign}
               canSaveSpread={canSaveSpread}
               onSaveAsTemplate={openSaveAsTemplate}
+              onAddCover={handleAddCover}
             />
           )}
 
@@ -3136,8 +3233,10 @@ export default function App() {
       {activeModal === 'upload_template' && canDesign && (
         <TemplateUploadModal
           onClose={() => setActiveModal(null)}
-          onCreateProjectFromApprovedReport={async (newProj) => {
+          onCreateProjectFromApprovedReport={async (made) => {
             if (!requireDesigner('Only Designers can start a new book.')) return;
+            /* a book made from an uploaded template: in the current format, its cover dressed where it is bare */
+            const newProj = dressTemplateCover(migrateBook(made));
             setProjects((prev) => [newProj, ...prev]);
             setActiveProjectId(newProj.id);
             setActivePageId(newProj.pages[0]?.id || '');
@@ -3215,7 +3314,7 @@ export default function App() {
       {activeModal === 'dimensions' && canDesign && (
         <PageDimensionsModal
           project={activeProject}
-          activePage={activePage}
+          activePage={activeInnerPage}
           canvasViewRotation={canvasViewRotation}
           onRotateCanvasView={handleRotateCanvasView}
           onUpdateProject={(updated) => commitProjectUpdate(() => updated)}
@@ -3266,8 +3365,8 @@ export default function App() {
         <ExportPreflightModal
           project={activeProject}
           canDesign={canDesign}
-          activePage={activePage}
-          activePageIndex={activePageIndex}
+          activePage={activeInnerPage}
+          activePageIndex={activeCoverSlot ? 0 : activePageIndex}
           onJumpToPage={(pageId, elId) => {
             setActivePageId(pageId);
             setSelectedElementIds(elId ? [elId] : []);
@@ -3362,20 +3461,40 @@ export default function App() {
 }
 
 /** Preview's way between spreads: Previous, which pages are shown, Next (the keys do the same; see goSpread) */
-function PreviewSpreadNav({ shown, total, onPrevious, onNext }: { shown: number[]; total: number; onPrevious: () => void; onNext: () => void }) {
-  const first = Math.min(...shown), last = Math.max(...shown);
-  const label = first === last ? `Page ${first} of ${total}` : `Pages ${first}–${last} of ${total}`;
+function PreviewSpreadNav({
+  shown,
+  total,
+  faces,
+  onPrevious,
+  onNext,
+}: {
+  shown: number[];
+  total: number;
+  /** a book with a cover: the faces shown, by name, and where they are in the reading order */
+  faces: { names: string[]; first: number; last: number; count: number } | null;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  const inner = faces ? shown.every((n) => n > 0) : true;
+  const first = faces && !inner ? faces.first + 1 : Math.min(...shown);
+  const last = faces && !inner ? faces.last + 1 : Math.max(...shown);
+  const atEnd = faces ? faces.last >= faces.count - 1 : last >= total;
+  const label = faces && !inner
+    ? faces.names.join(' · ')
+    : first === last
+      ? `Page ${first} of ${total}`
+      : `Pages ${first}–${last} of ${total}`;
   const btn =
     'px-3 py-1.5 text-xs rounded border border-white/[0.15] bg-[#18181B]/90 text-[#ECEAE4] hover:bg-[#232328] disabled:opacity-40 disabled:cursor-default cursor-pointer';
   return (
     <nav aria-label="Move between spreads" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3">
-      <button type="button" className={btn} onClick={onPrevious} disabled={first <= 1} title="Previous spread (← or Page Up)">
+      <button type="button" className={btn} onClick={onPrevious} disabled={faces ? faces.first <= 0 : first <= 1} title="Previous spread (← or Page Up)">
         ‹ Previous
       </button>
       <span className="text-xs text-[#D7D4CC] tabular-nums" aria-live="polite">
         {label}
       </span>
-      <button type="button" className={btn} onClick={onNext} disabled={last >= total} title="Next spread (→ or Page Down)">
+      <button type="button" className={btn} onClick={onNext} disabled={atEnd} title="Next spread (→ or Page Down)">
         Next ›
       </button>
     </nav>

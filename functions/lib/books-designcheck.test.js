@@ -194,7 +194,8 @@ check('1.13 a caption 1.4 mm off where the other gallery pages have it is listed
 var kinds = new Set(F.map(function (f) { return f.kind; }));
 check('1.14 all six kinds are found', ['fonts', 'sizes', 'colours', 'alignment', 'furniture', 'spacing'].every(function (k) { return kinds.has(k); }), Array.from(kinds));
 var grouped = D.groupFindings(F);
-check('1.15 the findings group by kind, in a fixed order, with labels (the six, then spread frames\' own: books-spread)', grouped.length === 7 && grouped[0].kind === 'fonts' && grouped[6].kind === 'spread' && grouped.every(function (g) { return g.label && g.about; }) &&
+check('1.15 the findings group by kind, in a fixed order, with labels (the six, then the cover\'s and spread frames\' own: books-cover, books-spread)', grouped.length === 8 && grouped[0].kind === 'fonts' && grouped[6].kind === 'cover' && grouped[7].kind === 'spread' &&
+  grouped.length === 6 + D.extraDesignChecks().reduce(function (n, m) { return n + m.kinds.length; }, 0) && grouped.every(function (g) { return g.label && g.about; }) &&
   grouped.reduce(function (n, g) { return n + g.findings.length; }, 0) === F.length);
 
 /* ---------- 2 what looks meant is not flagged ---------- */

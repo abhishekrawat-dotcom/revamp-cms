@@ -127,10 +127,10 @@ function planFor(book) {
   check('1.1 photos: by default no photo in the book changes, covers included (the old default blanked every photo)', photosBefore.join() === photosAfter.join() && r.photosCleared === 0, r.photosCleared);
   var named = planFor(book).imageUpdates[0].elementId;
   var r2 = E.planAutoFlow(book, planFor(book), { imageMode: 'placeholders', updateDocumentTitle: false, sourceText: SOURCE, placeholders: ph, newId: ids });
-  var cleared = elOf(r2.project, named), coverPhoto = first(r2.project.pages[0], function (e) { return e.type === 'image'; });
+  var cleared = elOf(r2.project, named), coverPhoto = first(r2.project.cover.outside, function (e) { return e.type === 'image'; });
   check('1.2 …"take out the photos it names" empties only the named frame, its photo and library link together (src, assetId, size, caption), with the brief as its description',
     cleared.image.src === '' && cleared.image.assetId === undefined && cleared.image.naturalWidth === undefined && cleared.image.captionText === undefined &&
-    cleared.image.alt === 'A substation at dawn' && r2.photosCleared === 1 && coverPhoto.image.src === first(book.pages[0], function (e) { return e.type === 'image'; }).image.src, cleared.image);
+    cleared.image.alt === 'A substation at dawn' && r2.photosCleared === 1 && coverPhoto.image.src === first(book.cover.outside, function (e) { return e.type === 'image'; }).image.src, cleared.image);
   check('1.3 captionText is never stored on a photo; the caption from the content goes into the caption frame beside the photo',
     !outB.pages.some(function (p) { return p.elements.some(function (e) { return e.image && e.image.captionText; }); }) &&
     first(outB.pages[6], isText('caption')).text === CAPTION && r.captionsPlaced === 1, first(outB.pages[6], isText('caption')).text);
@@ -158,7 +158,7 @@ function planFor(book) {
   var at = E.insertionIndex(book.pages);
   var added = outB.pages.slice(at, at + r.pagesAdded);
   check('1.7 new pages go before the back matter and the back cover (List of works, then the back cover, still last), four for three entries: always in pairs',
-    at === 16 && r.pagesAdded === 4 && r.emptyPagesAdded === 1 && outB.pages.length === 22 && outB.pages[20].label === 'List of works' && outB.pages[21].role === 'back_cover' &&
+    at === 16 && r.pagesAdded === 4 && r.emptyPagesAdded === 1 && outB.pages.length === 22 && outB.pages[20].label === 'List of works' && outB.pages[21].id === 'page_blank_back_cover' &&
     outB.pages.every(function (p, i) { return p.orderIndex === i; }), outB.pages.map(function (p) { return p.label; }));
   var protos = E.bodyPagePrototypes(book), protoRoles = protos.map(function (p) { return p.role; });
   var NOT_PLAIN = ['front_cover', 'inside_front_cover', 'title_page', 'copyright', 'table_of_contents', 'back_cover', 'closing_page', 'acknowledgements',
@@ -595,7 +595,7 @@ function frameOf(book, id) { return elOf(book, id); }
       { pageId: 'made-up', elementId: 'made-up', blockIds: [id(16)] },
     ],
     imageUpdates: [{ pageId: archive.id, elementId: first(archive, function (e) { return e.type === 'image'; }).id, placeholderTitle: 'The first workshop', suggestedPhotoBrief: 'The workshop by the river in 1952', captionBlockId: id(8) },
-      { pageId: P[0].id, elementId: first(P[0], function (e) { return e.type === 'image'; }).id, placeholderTitle: 'Cover', suggestedPhotoBrief: 'The river at dawn' }],
+      { pageId: bookB.cover.outside.id, elementId: first(bookB.cover.outside, function (e) { return e.type === 'image'; }).id, placeholderTitle: 'Cover', suggestedPhotoBrief: 'The river at dawn' }],
     infographicUpdates: [],
     additionalPages: [{ label: 'Growth', blockIds: [id(10), id(11), id(12)] }, { label: 'Today', blockIds: [id(13), id(14), id(15)] }],
   };
@@ -621,7 +621,7 @@ function frameOf(book, id) { return elOf(book, id); }
   var at = E.insertionIndex(bookB.pages), newOnes = applied.pages.slice(at, at + res.pagesAdded);
   var heads = newOnes.map(function (p) { return (first(p, isText('heading')) || {}).text; });
   check('8.6b …new pages by blocks: the heading block opens its page in the heading frame, the body blocks fill the body frames; before the closing page and the back cover; a Content editor\'s flow is content only',
-    res.pagesAdded === 2 && heads[0] === 'Chapter Two: Growth' && heads[1] === 'Chapter Three: Today' && applied.pages[at + 2].label === 'The next chapter' && applied.pages[applied.pages.length - 1].role === 'back_cover' &&
+    res.pagesAdded === 2 && heads[0] === 'Chapter Two: Growth' && heads[1] === 'Chapter Three: Today' && applied.pages[at + 2].label === 'The next chapter' && applied.pages[applied.pages.length - 1].id === 'page_blank_back_cover' &&
     rules.designChanges(bookB, E.planAutoFlow(bookB, plan, Object.assign({}, opts, { keepFrameNames: true, newId: seqId() })).project).length === 0, heads);
 
   /* 8.7 a 12,000-word pass: the request and the answer stay small */
@@ -725,15 +725,16 @@ async function serverRunChecks() {
   var book = legacyBook(), ph = E.collectPlaceholderTexts(book, LEGACY_TEMPLATES), P = book.pages;
   var photo = function (p) { return first(p, function (e) { return e.type === 'image'; }); };
   var plan = { summary: 's', textUpdates: [], infographicUpdates: [], additionalPages: [], imageUpdates: [
-    { pageId: P[0].id, elementId: photo(P[0]).id, placeholderTitle: 'Cover', suggestedPhotoBrief: 'b', caption: 'A caption for the cover photograph.' },
+    { pageId: book.cover.outside.id, elementId: photo(book.cover.outside).id, placeholderTitle: 'Cover', suggestedPhotoBrief: 'b', caption: 'A caption for the cover photograph.' },
     { pageId: P[3].id, elementId: photo(P[3]).id, placeholderTitle: 'Contents', suggestedPhotoBrief: 'b', caption: 'A caption for the contents photograph.' },
     { pageId: P[11].id, elementId: photo(P[11]).id, placeholderTitle: 'Corridor', suggestedPhotoBrief: 'b', caption: 'The corridor of the new building, 1971.' },
   ] };
   var r = E.planAutoFlow(book, plan, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });
-  var kind = first(r.project.pages[0], function (e) { return e.name === 'Kind of book'; }), nums = first(r.project.pages[3], function (e) { return e.name === 'Contents page numbers'; });
+  var kind = first(r.project.cover.outside, function (e) { return e.name === 'Kind of book'; }), nums = first(r.project.pages[3], function (e) { return e.name === 'Contents page numbers'; });
   check('10.1 QA: captions for the cover and contents photos no longer replace the cover\'s "Kind of book" or the contents page\'s page numbers; the corridor\'s goes into the caption frame below it',
-    kind.text === first(P[0], function (e) { return e.name === 'Kind of book'; }).text && nums.text === first(P[3], function (e) { return e.name === 'Contents page numbers'; }).text &&
-    first(r.project.pages[11], isText('caption')).text === 'The corridor of the new building, 1971.' && r.captionsPlaced === 1 && r.captionsNotPlaced === 2, { kind: kind.text, nums: nums.text });
+    kind.text === first(book.cover.outside, function (e) { return e.name === 'Kind of book'; }).text && nums.text === first(P[3], function (e) { return e.name === 'Contents page numbers'; }).text &&
+    first(r.project.pages[11], isText('caption')).text === 'The corridor of the new building, 1971.' && r.captionsPlaced === 1 && r.captionsNotPlaced === 1 &&
+    JSON.stringify(r.project.cover) === JSON.stringify(book.cover), { kind: kind.text, nums: nums.text });
   var typed = legacyBook();
   first(typed.pages[11], isText('caption')).text = 'A caption someone wrote.';
   var r2 = E.planAutoFlow(typed, { summary: 's', textUpdates: [], infographicUpdates: [], additionalPages: [], imageUpdates: [plan.imageUpdates[2]] }, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, newId: ids });

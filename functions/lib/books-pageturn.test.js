@@ -184,7 +184,7 @@ check('9.3 one spread at a time from what is shown (single view: one page), stop
   /const shown = visiblePages\.map\(\(v\) => v\.pageNumber - 1\);/.test(APPSRC) && /step === 1 \? last \+ 1 : first - 1/.test(APPSRC) &&
   /if \(target < 0 \|\| target >= pages\.length \|\| shown\.includes\(target\)\) return;/.test(APPSRC));
 check('9.4 Preview shows Previous / the pages shown / Next below the book, disabled at the ends; entering Preview drops the selection (no nudge or delete there)',
-  /\{previewMode && realBookOpen && \(\s*<PreviewSpreadNav/.test(APPSRC) && /disabled=\{first <= 1\}/.test(APPSRC) && /disabled=\{last >= total\}/.test(APPSRC) &&
+  /\{previewMode && realBookOpen && \(\s*<PreviewSpreadNav/.test(APPSRC) && /disabled=\{faces \? faces\.first <= 0 : first <= 1\}/.test(APPSRC) && /const atEnd = faces \? faces\.last >= faces\.count - 1 : last >= total;/.test(APPSRC) && /disabled=\{atEnd\}/.test(APPSRC) &&
   /if \(previewMode\) setSelectedElementIds\(\[\]\);/.test(APPSRC) && /`Pages \$\{first\}–\$\{last\} of \$\{total\}`/.test(APPSRC));
 
 process.stdout.write('books-pageturn: ' + passed + ' passed, ' + failed + ' failed\n');

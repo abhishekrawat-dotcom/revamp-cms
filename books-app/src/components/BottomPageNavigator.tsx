@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookmarkPlus, BookPlus, Copy, FileX2, Plus, Trash2 } from 'lucide-react';
 import type { BookPage, BookProject } from '../types/bookstudio';
 import { getEffectivePageDimensions } from '../engines/dimensionEngine';
+import { COVER_SLOT_LABEL, coverPagesOf, coverSlotOf, coverSpineLabel, type CoverSlot } from '../engines/coverWrap';
 import { initialsOf } from '../services/people';
 
 interface BottomPageNavigatorProps {
@@ -26,6 +27,8 @@ interface BottomPageNavigatorProps {
   canSaveSpread?: boolean;
   /** "Save page / spread / book as template" (Books Phase 5) */
   onSaveAsTemplate?: (kind: 'page' | 'spread' | 'book') => void;
+  /** "Add a cover" on a book with none (a Designer's, Books batch 2) */
+  onAddCover?: () => void;
 }
 
 export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
@@ -43,7 +46,10 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
   canDesign = false,
   canSaveSpread = false,
   onSaveAsTemplate,
+  onAddCover,
 }) => {
+  /* the cover open: it is not one of the book's pages (no duplicate, delete or reorder; saved with the whole book) */
+  const onCover = coverSlotOf(project, activePageId) !== null;
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   /* "Save as template": a small menu of page, spread or the whole book */
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
@@ -72,11 +78,16 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
     return m;
   }, [othersHere]);
 
-  // Group pages into realistic book spreads: Page 1 (Front Cover) solo, then pairs (2-3, 4-5, ...)
-  const spreadGroups: Array<{ label: string; items: Array<{ page: BookPage; index: number }> }> = [];
+  /* The cover first (Books batch 2: its outside wrap, back | spine | front, and its printed inside pages), then the
+     book's spreads: page 1 alone (a right-hand page), then pairs (2–3, 4–5, …) */
+  const spreadGroups: Array<{ label: string; items: Array<{ page: BookPage; index: number; slot?: CoverSlot }> }> = [];
+  const coverPages = coverPagesOf(project);
+  if (coverPages.length) {
+    spreadGroups.push({ label: 'Cover', items: coverPages.map(({ slot, page }) => ({ page, index: -1, slot })) });
+  }
   if (project.pages.length > 0) {
     spreadGroups.push({
-      label: 'Cover',
+      label: '1',
       items: [{ page: project.pages[0], index: 0 }],
     });
     for (let i = 1; i < project.pages.length; i += 2) {
@@ -121,15 +132,16 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
           </button>
           <button
             onClick={() => onDuplicatePage(activePageId)}
-            title="Duplicate Active Page"
-            className="p-1 bg-[#1E1E22] hover:bg-[#2A2A30] text-[#C8C5BC] rounded cursor-pointer"
+            disabled={onCover}
+            title={onCover ? 'The cover is not one of the book\'s pages' : 'Duplicate Active Page'}
+            className="p-1 bg-[#1E1E22] hover:bg-[#2A2A30] text-[#C8C5BC] disabled:opacity-30 rounded cursor-pointer"
           >
             <Copy className="w-3 h-3" />
           </button>
           <button
             onClick={() => onDeletePage(activePageId)}
-            disabled={project.pages.length <= 1}
-            title="Delete Active Page"
+            disabled={project.pages.length <= 1 || onCover}
+            title={onCover ? 'The cover is not one of the book\'s pages' : 'Delete Active Page'}
             className="p-1 bg-[#1E1E22] hover:bg-[#3A2220] text-[#C8C5BC] hover:text-[#E07A5F] disabled:opacity-30 rounded cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
@@ -159,7 +171,7 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
                   <div className="px-3 py-1 text-[11px] text-[#8F8C84]">Save as template</div>
                   {(
                     [
-                      ['page', 'This page', true],
+                      ['page', onCover ? 'This page (the cover is saved with the book)' : 'This page', !onCover],
                       ['spread', canSaveSpread ? 'This spread (2 pages)' : 'This spread (this page has no facing page)', canSaveSpread],
                       ['book', 'The whole book', true],
                     ] as const
@@ -186,6 +198,20 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
 
       {/* Horizontal Spread Thumbnail Strip */}
       <div className="flex-1 overflow-x-auto flex items-center gap-3 pb-1">
+        {project.cover === null && canDesign && onAddCover && (
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onAddCover}
+              title="This book has no cover. Add a softcover: the back, the spine and the front on one wrap"
+              className="h-[70px] w-[84px] rounded border border-dashed border-white/[0.22] hover:border-[#C6A26B]/70 text-[11px] text-[#C8C5BC] hover:text-[#ECEAE4] flex flex-col items-center justify-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#C6A26B]" />
+              <span>Add a cover</span>
+            </button>
+            <span className="font-mono-tabular text-[11px] text-[#8F8C84]">Cover</span>
+          </div>
+        )}
         {spreadGroups.map((group, gIdx) => {
           const isGroupActive = group.items.some((it) => it.page.id === activePageId);
           return (
@@ -197,7 +223,7 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
                     : 'border-white/[0.06] bg-[#141417] hover:border-white/[0.18]'
                 }`}
               >
-                {group.items.map(({ page, index }) => {
+                {group.items.map(({ page, index, slot }) => {
                   const dim = getEffectivePageDimensions(page, project.dimensions);
                   const ratio = dim.widthMm / Math.max(1, dim.heightMm);
                   const thumbH = 62;
@@ -208,11 +234,13 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
                   return (
                     <div
                       key={page.id}
-                      draggable
-                      onDragStart={() => setDragIdx(index)}
+                      draggable={!slot}
+                      onDragStart={() => {
+                        if (!slot) setDragIdx(index);
+                      }}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => {
-                        if (dragIdx !== null && dragIdx !== index) {
+                        if (!slot && dragIdx !== null && dragIdx !== index) {
                           onReorderPages(dragIdx, index);
                         }
                         setDragIdx(null);
@@ -223,9 +251,13 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
                         height: `${thumbH}px`,
                         backgroundColor: page.backgroundColor || project.designSystem.colors.paper,
                       }}
-                      title={`Page ${index + 1}: ${page.label}${page.dimensionsOverride ? ' (Mixed-Format Custom Size)' : ''}${
-                        here.length ? ` — also here: ${here.map((h) => h.name).join(', ')}` : ''
-                      } — Drag to reorder`}
+                      title={
+                        slot
+                          ? `${COVER_SLOT_LABEL[slot]}${slot === 'outside' ? ` · ${coverSpineLabel(project)}` : ''}${here.length ? ` — also here: ${here.map((h) => h.name).join(', ')}` : ''}`
+                          : `Page ${index + 1}: ${page.label}${page.dimensionsOverride ? ' (Mixed-Format Custom Size)' : ''}${
+                              here.length ? ` — also here: ${here.map((h) => h.name).join(', ')}` : ''
+                            } — Drag to reorder`
+                      }
                       className={`relative overflow-hidden cursor-pointer border ${
                         isActive ? 'border-[#C6A26B]' : 'border-black/25'
                       }`}
@@ -284,8 +316,21 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
                           );
                         })}
 
-                      {page.dimensionsOverride && (
+                      {page.dimensionsOverride && !slot && (
                         <div className="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-[#C6A26B]" />
+                      )}
+                      {/* the wrap's two spine folds */}
+                      {slot === 'outside' && project.dimensions.widthMm > 0 && (
+                        <>
+                          <div
+                            className="absolute top-0 bottom-0 border-l border-dashed border-[#C6A26B]/70 pointer-events-none"
+                            style={{ left: `${(project.dimensions.widthMm / dim.widthMm) * 100}%` }}
+                          />
+                          <div
+                            className="absolute top-0 bottom-0 border-l border-dashed border-[#C6A26B]/70 pointer-events-none"
+                            style={{ left: `${((dim.widthMm - project.dimensions.widthMm) / dim.widthMm) * 100}%` }}
+                          />
+                        </>
                       )}
 
                       {here.length > 0 && (
@@ -318,6 +363,7 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
       {/* Right Summary */}
       <div className="hidden md:flex flex-col items-end text-[11px] text-[#8F8C84] font-mono-tabular shrink-0 pl-2 border-l border-white/[0.08]">
         <span className="text-[#ECEAE4]">{project.pages.length} Pages</span>
+        {project.cover && <span title="The spine, worked out from the pages and the print settings">{coverSpineLabel(project)}</span>}
         <span>{project.chapters.length} Chapters</span>
       </div>
     </footer>

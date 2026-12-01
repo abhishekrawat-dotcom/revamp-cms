@@ -412,7 +412,7 @@ check('4.6 …and their books have no spread finding in Design Check or the pre-
 (function () {
   var groups = X.groupFindings([]);
   var g = groups.filter(function (x) { return x.kind === 'spread'; })[0];
-  check('7.1 Design Check lists them under "Photos across a spread", after its own six', !!g && groups.indexOf(g) === 6 && g.label === 'Photos across a spread' && g.about.length > 40);
+  check('7.1 Design Check lists them under "Photos across a spread", after its own six and the cover\'s (books-cover)', !!g && groups.indexOf(g) === 7 && groups[6].kind === 'cover' && g.label === 'Photos across a spread' && g.about.length > 40);
   var find = function (bk, id) { return X.checkDesign(bk).filter(function (f) { return f.kind === 'spread' && f.elementId === id; }); };
 
   /* an ordinary frame crossing the spine */
@@ -476,7 +476,8 @@ check('4.6 …and their books have no spread finding in Design Check or the pre-
   check('7.11 …never for two different photos, halves that don\'t line up, or a gap at the spine', find(otherPhoto, 'half_l').length === 0 && find(notLined, 'half_l').length === 0 && find(gap, 'half_l').length === 0);
 
   /* the pre-export check */
-  var pf = function (bk) { return X.runPreflightCheck(bk).filter(function (i) { return /spread|spine|off the page/i.test(i.title); }); };
+  /* (the cover's own issues, "Words across a spine fold" and the like, are the cover's: books-cover) */
+  var pf = function (bk) { return X.runPreflightCheck(bk).filter(function (i) { return /spread|spine|off the page/i.test(i.title) && !/^pf_cover_/.test(i.id); }); };
   var onRightHalf = book([pg('p1'), pg('p2', [photo('q', [W + 20, 30, 60, 40], { spread: true })]), pg('p3')]);
   var atTrim = book([pg('p1'), pg('p2', [photo('q', [-B, -B, 2 * W + B, H + 2 * B], { spread: true })]), pg('p3')]);
   check('7.12 the pre-export check: a spread frame on the right half of its spread is not "off the page"; one stopping at the spread\'s far trim is warned of (bleed)',

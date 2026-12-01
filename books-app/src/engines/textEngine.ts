@@ -538,10 +538,12 @@ const browserMetrics: FontMetricsFn = (font) => {
   return out;
 };
 
-/** the words a frame shows: a page number frame its page's number, two digits at least, as BookCanvas draws it */
-export function drawnTextOf(el: BookElement, pageNumber?: number): string {
+/** the words a frame shows: a page number frame its page's number, two digits at least, as BookCanvas draws it; on the
+    cover's pages (page number 0, or null: they have none, Books batch 2) a page number frame draws nothing */
+export function drawnTextOf(el: BookElement, pageNumber?: number | null): string {
   const text = el.text || '';
   if (el.type !== 'pageNumber') return text;
+  if (pageNumber === null || (pageNumber !== undefined && !(pageNumber > 0))) return '';
   return (text || '{{page}}').replace('{{page}}', pageNumber === undefined ? '00' : String(pageNumber).padStart(2, '0'));
 }
 

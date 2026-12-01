@@ -32,6 +32,9 @@ import {
   transformPageElementsForResize,
   unitToMm,
 } from '../engines/dimensionEngine';
+import { CoverSetupSection } from './CoverSetupSection';
+import { applyCoverSettings, coverSettingsOf } from '../engines/coverKit';
+import { resizeCover } from '../engines/coverWrap';
 
 interface PageDimensionsModalProps {
   project: BookProject;
@@ -66,6 +69,9 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
   const [draftPrint, setDraftPrint] = useState<PrintSettings>(
     structuredClone(project.printSettings)
   );
+  /* the Cover section (Books batch 2): applied with the rest, the cover resized with the book */
+  const [coverDraft, setCoverDraft] = useState(() => coverSettingsOf(project));
+  const applyWithCover = (updated: BookProject) => onUpdateProject(applyCoverSettings(updated, coverDraft));
 
   const handleScopeSwitch = (nextScope: 'book' | 'active_page') => {
     setScope(nextScope);
@@ -186,7 +192,7 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
           elements: transformPageElementsForResize(p.elements, oldDim, finalDim, strategy),
         };
       });
-      onUpdateProject({
+      applyWithCover({
         ...project,
         unit,
         printSettings: draftPrint,
@@ -201,7 +207,7 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
           elements: transformPageElementsForResize(p.elements, oldBookDim, finalDim, strategy),
         };
       });
-      onUpdateProject({
+      applyWithCover(resizeCover({
         ...project,
         unit,
         dimensions: finalDim,
@@ -215,7 +221,7 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
         },
         printSettings: draftPrint,
         pages: updatedPages,
-      });
+      }, oldBookDim, finalDim, strategy));
     }
     onClose();
   };
@@ -701,6 +707,8 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
                   </label>
                 </div>
               </div>
+
+              <CoverSetupSection project={project} print={draftPrint} unit={unit} draft={coverDraft} onChange={setCoverDraft} />
             </div>
           </div>
         </div>

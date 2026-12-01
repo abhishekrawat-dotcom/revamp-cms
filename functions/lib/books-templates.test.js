@@ -252,7 +252,9 @@ TEMPLATES.forEach(function (tpl) {
     var assetUrls = b.imageAssets.map(function (a) { return a.url; });
     var usedSrcs = [];
     b.pages.concat(b.masterPages).forEach(function (p) { p.elements.forEach(function (e) { if (e.type === 'image' && e.image.src) usedSrcs.push(e.image.src); }); });
-    check(N + ': a book made from it (' + how + ') has its pages, page size and design system', b.pages.length === pages.length && b.dimensions.widthMm === W && b.designSystem.typography.bodyFont === ds.typography.bodyFont && b.category === tpl.category);
+    /* (Books batch 2: the template's front and back covers are the book's softcover, a page 1 in the front cover's place
+       and the back cover's place kept only to keep the count even, BATCH2-PLAN.md A) */
+    check(N + ': a book made from it (' + how + ') has its pages, page size and design system', b.pages.length === pages.length - (pages.length % 2) && b.cover && b.cover.outside.id === pages[0].id && b.dimensions.widthMm === W && b.designSystem.typography.bodyFont === ds.typography.bodyFont && b.category === tpl.category);
     check(N + ': …its own master pages, which its pages link to', JSON.stringify(b.masterPages) === JSON.stringify(masters) && pageMasters.every(function (id) { return masterIds.indexOf(id) !== -1; }));
     check(N + ': …chapters its pages belong to', b.pages.every(function (p) { return !p.chapterId || chapterIds.indexOf(p.chapterId) !== -1; }) && chapterIds.length >= 3);
     check(N + ': …every photo it uses in its photo library, once', usedSrcs.every(function (s) { return assetUrls.indexOf(s) !== -1; }) && new Set(assetUrls).size === assetUrls.length, usedSrcs.filter(function (s) { return assetUrls.indexOf(s) === -1; }));

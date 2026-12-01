@@ -12,6 +12,7 @@
      has no use for (its manuscript links, and master pages or chapters this book doesn't have). */
 import type {
   BookChapter,
+  BookCover,
   BookElement,
   BookPage,
   BookProject,
@@ -26,6 +27,7 @@ import type {
   PrintSettings,
 } from '../types/bookstudio';
 import { migrateBook } from '../services/bookCover';
+import { dressTemplateCover } from './coverKit';
 
 /* The 32 basic layouts are one 7-page layout in different colours and fonts: said in one plain line */
 export const BASIC_LAYOUTS_LINE = 'These share one 7-page layout, in different colours and fonts.';
@@ -355,6 +357,9 @@ export interface SavedBook {
   pages: BookPage[];
   imageAssets: ImageAsset[];
   customDimensionPresets: DimensionPreset[];
+  /** the book's softcover (Books batch 2); absent in a book saved before the cover existed (bookFromTemplate moves it
+      on, as a stored book is) */
+  cover?: BookCover | null;
 }
 export interface BookPayload {
   book: SavedBook;
@@ -374,7 +379,8 @@ export function pagesPayload(project: BookProject, pageIds: string[]): PagesPayl
 function usedAssets(project: BookProject): ImageAsset[] {
   const srcs = new Set<string>();
   const ids = new Set<string>();
-  [...project.pages, ...(project.masterPages || [])].forEach((p) =>
+  const cover = project.cover ? [project.cover.outside, project.cover.insideFront, project.cover.insideBack].filter((p): p is BookPage => !!p) : [];
+  [...project.pages, ...(project.masterPages || []), ...cover].forEach((p) =>
     p.elements.forEach((el) => {
       if (el.type === 'image' && el.image?.src) srcs.add(el.image.src);
       if (el.image?.assetId) ids.add(el.image.assetId);
@@ -400,6 +406,7 @@ export function bookPayload(project: BookProject): BookPayload {
       pages: project.pages,
       imageAssets: usedAssets(project),
       customDimensionPresets: project.customDimensionPresets || [],
+      ...(project.cover !== undefined ? { cover: project.cover } : {}),
     }),
   };
 }
@@ -597,11 +604,12 @@ export function pagesForInsert(
   return { pages, detached };
 }
 
-/** a new book from a saved one: complete (pages, master pages, design system, size, print settings), a draft, its own id,
-    in the current format (services/bookCover.ts migrateBook) */
+/** a new book from a saved one: complete (pages, master pages, design system, size, print settings, its cover), a draft,
+    its own id, in the current format (services/bookCover.ts migrateBook), its cover dressed where it is bare
+    (engines/coverKit.ts) */
 export function bookFromTemplate(saved: SavedBook, opts: { id: string; now: string; name?: string }): BookProject {
   const b = clone(saved);
-  return migrateBook({
+  return dressTemplateCover(migrateBook({
     id: opts.id,
     name: String(opts.name || b.name || 'Untitled book').slice(0, 160),
     subtitle: b.subtitle || '',
@@ -621,5 +629,6 @@ export function bookFromTemplate(saved: SavedBook, opts: { id: string; now: stri
     customDimensionPresets: b.customDimensionPresets || [],
     createdAt: opts.now,
     updatedAt: opts.now,
-  });
+    ...(b.cover !== undefined ? { cover: b.cover } : {}),
+  }));
 }
