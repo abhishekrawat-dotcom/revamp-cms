@@ -1,6 +1,7 @@
 /* The export's gate and its small sums (Books Phase 4, 27 Nov 2026), used by ExportPreflightModal.tsx:
      - what stops a print-ready PDF (the pre-export check's errors), what waits for one tick ("I've checked these
-       warnings"), and that a review PDF, the page and spread images and the backup are never stopped;
+       warnings"), and that a review PDF, the page and spread images, the InDesign package and the backup are never
+       stopped (the InDesign package keeps the pages as they are, for the design team to finish in InDesign);
      - a template's empty photo frames ("Portrait — drop a photo here") are missing photos;
      - the page range, the file names, the progress line and the summary shown after a PDF.
    Pure functions only, with no run-time imports, so functions/lib/books-export.test.js bundles this file alone. */
@@ -8,7 +9,7 @@ import type { BookElement, PreflightIssue } from '../types/bookstudio';
 
 /* ---------- the gate ---------- */
 
-export type ExportKind = 'print' | 'review' | 'images' | 'backup';
+export type ExportKind = 'print' | 'review' | 'images' | 'idml' | 'backup';
 
 export interface GateState {
   kind: ExportKind;
@@ -36,6 +37,7 @@ const EXPORT_LABEL: Record<ExportKind, string> = {
   print: 'Export print-ready PDF',
   review: 'Export review PDF',
   images: 'Export image',
+  idml: 'Export InDesign package (.zip)',
   backup: 'Download backup (.bookstudio.zip)',
 };
 
@@ -49,7 +51,11 @@ export function exportGate(issues: PreflightIssue[], kind: ExportKind, warningsC
   const warnings = issues.filter((i) => i.severity === 'warning');
   if (kind !== 'print') {
     let note = '';
-    if (errors.length && kind !== 'backup') {
+    if (errors.length && kind === 'idml') {
+      /* the IDML rule: never stopped; the package keeps what the check found (an empty frame stays an empty graphic
+         frame, text that doesn't fit is overset in InDesign) and README.txt lists it */
+      note = `${plural(errors.length, 'problem')} would stop a print-ready PDF. The InDesign package keeps the pages as they are now, and its README.txt lists what to check.`;
+    } else if (errors.length && kind !== 'backup') {
       note = `${plural(errors.length, 'problem')} would stop a print-ready PDF. ${
         kind === 'review' ? 'A review PDF' : 'An image'
       } shows the pages as they are now.`;
@@ -208,6 +214,21 @@ export function imageFileName(bookName: string, firstPage: number, lastPage: num
 /** "<Book name>.bookstudio.zip" */
 export function backupFileName(bookName: string): string {
   return `${safeFileBase(bookName)}.bookstudio.zip`;
+}
+
+/** the InDesign package: "<Book name>-InDesign.zip" */
+export function idmlPackageFileName(bookName: string): string {
+  return `${safeFileBase(bookName)}-InDesign.zip`;
+}
+
+/** the inner pages in the package: "<Book name>.idml" */
+export function idmlFileName(bookName: string): string {
+  return `${safeFileBase(bookName)}.idml`;
+}
+
+/** the cover in the package: "<Book name>-cover.idml" */
+export function idmlCoverFileName(bookName: string): string {
+  return `${safeFileBase(bookName)}-cover.idml`;
 }
 
 /* ---------- while the PDF is made ---------- */

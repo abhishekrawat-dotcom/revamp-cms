@@ -37,6 +37,7 @@ import {
 } from '../engines/exportGate';
 import { useFontsVersion } from '../engines/textMeasure';
 import { BUILTIN_BOOK_TEMPLATES } from '../data/bookTemplates';
+import { IdmlExportPanel } from './IdmlExportPanel';
 
 /* The export dialog (Books Phase 4, 27 Nov 2026). Left: the pre-export check (preflightEngine.ts), problems first, each
    with "Go to". Right: what to export, its options, and the button.
@@ -44,6 +45,8 @@ import { BUILTIN_BOOK_TEMPLATES } from '../data/bookTemplates';
        every problem of the check; waits for one tick when there are warnings (exportGate.ts).
      - Review PDF: the trim size, no marks, for reading on screen. Never stopped.
      - Page and spread images (PNG, JPG) and the backup (.bookstudio.zip). Never stopped.
+     - InDesign package (IDML, batch 2): the book for InDesign 2024 with its links, fonts and a README
+       (IdmlExportPanel.tsx, engines/idml/). Never stopped: the package keeps the pages as they are.
    While a PDF is made: a progress bar, and Cancel is the only way out. Afterwards: a short summary, and the file is
    downloaded as "<Book name> – print-ready.pdf" or "<Book name> – review.pdf". The export's choices are for this
    export only: nothing in the dialog changes the book, so both roles use it the same way. */
@@ -74,6 +77,7 @@ const KINDS: Array<{ id: ExportKind; title: string; detail: string }> = [
   { id: 'print', title: 'Print-ready PDF', detail: 'For the printer: sharp text with its fonts embedded, bleed and crop marks.' },
   { id: 'review', title: 'Review PDF', detail: 'For reading on screen: the trim size, no marks.' },
   { id: 'images', title: 'Page and spread images', detail: 'PNG or JPG of this page or this spread.' },
+  { id: 'idml', title: 'InDesign package (IDML)', detail: 'For the design team: the book as an InDesign file, with its photos, charts and fonts.' },
   { id: 'backup', title: 'Backup', detail: 'The whole book as a .bookstudio.zip, to keep or move.' },
 ];
 
@@ -232,7 +236,9 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
 
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const abortRef = useRef<AbortController | null>(null);
-  const busy = run.phase === 'running' || run.phase === 'working';
+  /* the InDesign package runs in its own panel, which says when it is busy */
+  const [packageBusy, setPackageBusy] = useState(false);
+  const busy = run.phase === 'running' || run.phase === 'working' || packageBusy;
 
   const gate = exportGate(issues, kind, ticked);
   const range = resolvePageRange({ all: rangeAll, from: rangeFrom, to: rangeTo }, pageCount);
@@ -707,6 +713,8 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
                 </span>
               </button>
             )}
+
+            {kind === 'idml' && <IdmlExportPanel project={project} gate={gate} onBusyChange={setPackageBusy} />}
 
             {kind === 'backup' && (
               <button
