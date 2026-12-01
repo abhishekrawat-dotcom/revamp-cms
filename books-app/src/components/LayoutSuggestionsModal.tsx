@@ -6,6 +6,7 @@ import { applySuggestion, pageForAi, type LayoutSuggestion } from '../engines/la
 import { useFontsVersion } from '../engines/textMeasure';
 import { suggestLayoutsWithAi } from '../services/aiService';
 import { errorText } from '../services/api';
+import { drawnPage, pageRef } from '../engines/pageFaces';
 import { PagePreview } from './PagePreview';
 
 /* "Suggest layouts for this page" (Books Phase 6, 30 Nov 2026; a Designer's): ETB2B AI suggests up to 3 other
@@ -167,13 +168,13 @@ export const LayoutSuggestionsModal: React.FC<LayoutSuggestionsModalProps> = ({ 
                     <div className="flex gap-3 shrink-0">
                       <figure className="space-y-1">
                         <div className="ring-1 ring-black/40 shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
-                          <PagePreview page={page} widthMm={dim.widthMm} heightMm={dim.heightMm} pxPerMm={pxPerMm} pageNumber={index + 1} />
+                          <PagePreview page={page} widthMm={dim.widthMm} heightMm={dim.heightMm} pxPerMm={pxPerMm} pageNumber={index + 1} frames={drawnPage(project, pageRef(page.id), page)?.frames} />
                         </div>
                         <figcaption className="text-[11px] text-[#A19E95] text-center">Now</figcaption>
                       </figure>
                       <figure className="space-y-1">
                         <div className="ring-1 ring-[#C6A26B]/60 shadow-[0_6px_18px_rgba(0,0,0,0.45)]">
-                          <PagePreview page={after} widthMm={dim.widthMm} heightMm={dim.heightMm} pxPerMm={pxPerMm} pageNumber={index + 1} />
+                          <PagePreview page={after} widthMm={dim.widthMm} heightMm={dim.heightMm} pxPerMm={pxPerMm} pageNumber={index + 1} frames={drawnPage(suggested, pageRef(after.id), after)?.frames} />
                         </div>
                         <figcaption className="text-[11px] text-[#F2DDB3] text-center">Suggested</figcaption>
                       </figure>

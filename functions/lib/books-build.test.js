@@ -99,7 +99,7 @@ check('4.5 …the inspector keeps words, photo, crop and infographic data but no
   ['upload_template', 'typography', 'dimensions', 'design_system'].every(function (m) { return new RegExp("\\{activeModal === '" + m + "' && canDesign && \\(").test(APPX); }) &&
   /\(activeModal === 'templates' \|\| \(activeModal === 'infographics' && canDesign\)\) && \(/.test(APPX) &&
   /\{canRestoreVersion && \(/.test(HIST) && /canRestoreVersion=\{canDesign\}/.test(APPX) && !/onUpdateProject/.test(EXPM) &&
-  /if \(!canDesign\) \{\n\s*onSelectElements\(page\.id, \[el\.id\]\);\n\s*return;/.test(CANVAS) && /isSelected && canDesign && !el\.locked/.test(CANVAS));
+  /if \(!canDesign\) \{\n\s*onSelectElements\(ownerPageId, \[el\.id\]\);\n\s*return;/.test(CANVAS) && /isSelected && canDesign && !el\.locked/.test(CANVAS));
 check('4.6 designer-only actions are said plainly instead of tried (new book, copy, archive, delete, templates)',
   ['Only Designers can start a new book.', 'Only Designers can archive a book.', 'Only Designers can delete a book.', 'Only Designers can save templates.'].every(function (t) { return APPX.indexOf("requireDesigner('" + t + "')") !== -1; }));
 check('4.7 merging: the base is kept per book (load and each save), the newest copy is loaded, mergeBooks(base, mine, latest); conflicts open the dialog; autosave and edits wait; history moves onto the merge',

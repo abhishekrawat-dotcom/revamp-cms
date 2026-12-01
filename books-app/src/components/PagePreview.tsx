@@ -3,9 +3,18 @@ import type { BookElement, BookPage, BookTemplate } from '../types/bookstudio';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
 import { FRAME_TEXT_CLASS, frameTextBoxStyle, frameTextStyle, shownTextOf, textBlocksOf } from '../engines/frameText';
 import { useFontsVersion } from '../engines/textMeasure';
+import { drawnPage, ownFrames, pageRef, type DrawnFrame } from '../engines/pageFaces';
 
 /* A page drawn as the editor's preview draws it (photos with their crop, text with its styles, live charts): the
-   template library's cards, its full preview and My Templates all use it. */
+   template library's cards, its full preview and My Templates all use it. What a page shows is its DrawnPage's frames
+   (engines/pageFaces.ts), worked out from the whole template where the caller has it (a spread frame shows on both of
+   its pages). */
+
+/** the frames page `index` of `pages` shows (pageFaces.drawnPage, with the template's pages as the book) */
+function framesIn(pages: BookPage[], index: number): DrawnFrame[] {
+  const page = pages[index];
+  return (drawnPage({ pages }, pageRef(page.id), page) || { frames: ownFrames(page) }).frames;
+}
 
 /* ---------- page previews ---------- */
 
@@ -18,10 +27,10 @@ function fittedInfographicSvg(el: BookElement): string {
   );
 }
 
-function PreviewElement({ el, pxPerMm, pageNumber }: { el: BookElement; pxPerMm: number; pageNumber: number }) {
+function PreviewElement({ el, dxMm = 0, pxPerMm, pageNumber }: { el: BookElement; dxMm?: number; pxPerMm: number; pageNumber: number }) {
   const box: React.CSSProperties = {
     position: 'absolute',
-    left: el.xMm * pxPerMm,
+    left: (el.xMm + dxMm) * pxPerMm,
     top: el.yMm * pxPerMm,
     width: el.widthMm * pxPerMm,
     height: el.heightMm * pxPerMm,
@@ -108,22 +117,26 @@ function PreviewElement({ el, pxPerMm, pageNumber }: { el: BookElement; pxPerMm:
   return null;
 }
 
-/** one page drawn as the editor's preview draws it: photos with their crop, text with its styles, live charts */
+/** one page drawn as the editor's preview draws it: photos with their crop, text with its styles, live charts.
+    `frames`: what it shows (pageFaces.drawnPage); without them, the page alone (drawnPage with only this page). */
 export const PagePreview = React.memo(function PagePreview({
   page,
   widthMm,
   heightMm,
   pxPerMm,
   pageNumber,
+  frames,
 }: {
   page: BookPage;
   widthMm: number;
   heightMm: number;
   pxPerMm: number;
   pageNumber: number;
+  frames?: DrawnFrame[];
 }) {
   // words that don't fit are drawn as the PDF prints them, measured with the real font: drawn again once it arrives
   useFontsVersion();
+  const shown = frames || framesIn([page], 0);
   return (
     <div
       style={{
@@ -135,11 +148,11 @@ export const PagePreview = React.memo(function PagePreview({
         flexShrink: 0,
       }}
     >
-      {[...page.elements]
-        .filter((e) => !e.hidden)
-        .sort((a, b) => a.zIndex - b.zIndex)
-        .map((el) => (
-          <PreviewElement key={el.id} el={el} pxPerMm={pxPerMm} pageNumber={pageNumber} />
+      {shown
+        .filter((f) => !f.el.hidden)
+        .sort((a, b) => a.el.zIndex - b.el.zIndex)
+        .map(({ el, dxMm }) => (
+          <PreviewElement key={el.id} el={el} dxMm={dxMm} pxPerMm={pxPerMm} pageNumber={pageNumber} />
         ))}
     </div>
   );
@@ -169,7 +182,7 @@ export function TemplateShowcase({
       {groups.map((g) => (
         <div key={g.join('-')} className="flex shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
           {g.map((i) => (
-            <PagePreview key={pages[i].id} page={pages[i]} widthMm={W} heightMm={H} pxPerMm={pxPerMm} pageNumber={i + 1} />
+            <PagePreview key={pages[i].id} page={pages[i]} widthMm={W} heightMm={H} pxPerMm={pxPerMm} pageNumber={i + 1} frames={framesIn(pages, i)} />
           ))}
         </div>
       ))}
@@ -177,24 +190,29 @@ export function TemplateShowcase({
   );
 }
 
-/** pages side by side (a spread, or one page), each drawn at `pxPerMm`, numbered from `firstNumber` */
+/** pages side by side (a spread, or one page), each drawn at `pxPerMm`, numbered from `firstNumber`. `book`: all the
+    template's pages, when the caller has them (pages[i] is book[firstNumber − 1 + i]), so what a page shows is worked
+    out with its facing page; without it, from these pages alone. */
 export function SpreadPreview({
   pages,
   widthMm,
   heightMm,
   pxPerMm,
   firstNumber,
+  book,
 }: {
   pages: BookPage[];
   widthMm: number;
   heightMm: number;
   pxPerMm: number;
   firstNumber: number;
+  book?: BookPage[];
 }) {
+  const all = book && pages.every((p, i) => book[firstNumber - 1 + i] === p) ? book : null;
   return (
     <div className="flex shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
       {pages.map((p, i) => (
-        <PagePreview key={p.id} page={p} widthMm={widthMm} heightMm={heightMm} pxPerMm={pxPerMm} pageNumber={firstNumber + i} />
+        <PagePreview key={p.id} page={p} widthMm={widthMm} heightMm={heightMm} pxPerMm={pxPerMm} pageNumber={firstNumber + i} frames={all ? framesIn(all, firstNumber - 1 + i) : framesIn(pages, i)} />
       ))}
     </div>
   );

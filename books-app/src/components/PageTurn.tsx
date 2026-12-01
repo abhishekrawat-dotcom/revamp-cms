@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import type { BookPage } from '../types/bookstudio';
+import type { PageRef } from '../engines/pageFaces';
 import {
   LEAF_SHADE_MAX,
   SLIDE_EASING,
@@ -30,6 +31,11 @@ export interface VisiblePage {
   page: BookPage;
   pageNumber: number;
   side: 'single' | 'left' | 'right';
+  /** where the reader meets it (engines/pageFaces.ts readingSequence): its side of the spine and its place in a turn
+      (today its page index; the cover's faces come before page 1, keeping every page's side) */
+  readingIndex: number;
+  /** which face of the book it is, when it is not simply `page` itself (a panel of the cover's wrap) */
+  ref?: PageRef;
 }
 
 export interface ActiveTurn {

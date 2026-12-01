@@ -9,7 +9,8 @@
      - every other visible frame's edges and centres, on this page and, in spread view, on the facing page (a turned
        frame by its turned bounding box);
      - equal spacing: as far from its neighbour as that neighbour is from the next, or halfway between two;
-     - the baseline grid, counted from the top margin, only when Snap to Grid is on.
+     - the baseline grid, counted from the top margin, only when Snap to Grid is on;
+     - a feature's own lines handed in (SnapContextOptions.extraLines: the cover's folds, a spread's spine).
    The moving box's left, centre and right (top, middle, bottom) are all tried; the nearest target within about 6 screen
    pixels wins (the tolerance in mm is 6 px over the zoom). Holding Cmd/Ctrl while dragging turns snapping off.
 
@@ -158,6 +159,9 @@ export interface SnapContextOptions {
   /** the canvas's scale, for the tolerance */
   pxPerMm: number;
   screenPx?: number;
+  /** more lines to snap to with Smart Guides on, in this page's mm (a feature's own guides: the cover's folds, hinge
+      and glue area, a spread's spine and its spread frames' edges); each snaps as its kind does */
+  extraLines?: SnapLine[];
 }
 
 /** what a frame on page `pageIndex` can snap to */
@@ -203,6 +207,10 @@ export function buildSnapContext(project: BookProject, pageIndex: number, opts: 
     }
     addX(W / 2, 'page-centre');
     addY(H / 2, 'page-centre');
+    for (const l of opts.extraLines || []) {
+      if (l && l.axis === 'x') addX(l.pos, l.kind, l.span);
+      else if (l && l.axis === 'y') addY(l.pos, l.kind, l.span);
+    }
 
     /* every other visible frame: its edges and centres (this page's, and the facing page's moved into this page's mm) */
     const addFrames = (els: BookElement[], ox: number, oy: number) => {

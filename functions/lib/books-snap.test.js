@@ -197,23 +197,23 @@ check('6.1 BookCanvas has the optional onGestureEnd prop, and ends every gesture
   /onGestureEnd\?\.\(\);/.test(resizeFn) && /\(\) => onGestureEnd\?\.\(\)/.test(rotateFn) && /onGestureEnd\?\.\(\);/.test(drawFn) &&
   /* the typing session: the on-page editor (TextFrameEditor, design team feedback 30 Nov) ends it once, on blur or Esc */
   /onGestureEnd=\{onGestureEnd\}/.test(CANVAS) && /cb\.current\.onGestureEnd\?\.\(\);/.test(EDITOR) && /if \(!dirtyRef\.current\) return;/.test(EDITOR));
-check('6.2 every on-canvas change during a gesture is unrecorded (false), so the gesture is one step', (dragFn.match(/, false\)/g) || []).length >= 2 && /onUpdateElement\(page\.id, el\.id, patch, false\);/.test(resizeFn) &&
+check('6.2 every on-canvas change during a gesture is unrecorded (false), so the gesture is one step', (dragFn.match(/, false\)/g) || []).length >= 2 && /onUpdateElement\(ownerPageId, el\.id, patch, false\);/.test(resizeFn) &&
   /\{ rotation: \(snapped \+ 360\) % 360 \}, false\)/.test(rotateFn));
 check('6.3 App keeps the gesture\'s base on the first unrecorded change and records one step at its end (nothing for no change); the canvas\'s updates are gestures',
   /\} else if \(gesture\) \{\s*gestureBaseRef\.current = gestureBaseAfter\(gestureBaseRef\.current, current\);/.test(APPX) &&
   /const stack = finishGesture\(base, list\.find\(\(p\) => p\.id === base\.id\), \[\], UNDO_LIMIT\);/.test(APPX) && /onGestureEnd=\{handleGestureEnd\}/.test(APPX) &&
   /recordHistory,\s*\/\/ an unrecorded change is the canvas's, part of a gesture: one undo step when it ends \(handleGestureEnd\)\s*!recordHistory/.test(APPX));
 check('6.4 an arrow-key nudge burst is one step: unrecorded gesture changes, ended after the keys are let go (or a pause)',
-  /nudgeGestureRef\.current\(\);\s*commitProjectUpdate\(\(proj\) => \(\{/.test(APPX) && /\}\), false, true\);/.test(APPX) &&
+  /nudgeGestureRef\.current\(\);\s*commitProjectUpdate\(\(proj\) => mapPage\(proj, activePage\.id, \(p\) => \(\{/.test(APPX) && /\}\)\), false, true\);/.test(APPX) &&
   /if \(e\.key\.startsWith\('Arrow'\) && nudgeTimerRef\.current !== null\) endNudgeBurstInRef\.current\(NUDGE_PAUSE_MS\);/.test(APPX) && /const NUDGE_PAUSE_MS = 450;/.test(APPX));
 check('6.5 Undo during an open gesture takes it back as one step; Redo records it first; a merge rebases (or drops) the base',
   /const pending = gestureBaseRef\.current;\s*if \(pending\) \{/.test(APPX) && /if \(gestureBaseRef\.current\) \{\s*handleGestureEnd\(\);\s*return;\s*\}/.test(APPX) &&
   (APPX.match(/gestureBaseRef\.current = rebaseOnto\(/g) || []).length === 2 && (APPX.match(/setRedoStack\(\[\]\);\s*gestureBaseRef\.current = null;/g) || []).length === 4);
 check('6.6 a selection or group moves together (one change for all of them), locked frames stay, a click never moves (3 px), Cmd/Ctrl turns snapping off',
-  /o\.groupId && groups\.has\(o\.groupId\)/.test(dragFn) && /!isFrozen\(o\)/.test(dragFn) && /onUpdateElements\(page\.id, patches, false\)/.test(dragFn) &&
+  /o\.groupId && groups\.has\(o\.groupId\)/.test(dragFn) && /!isFrozen\(o\)/.test(dragFn) && /onUpdateElements\(ownerPageId, patches, false\)/.test(dragFn) &&
   /const DRAG_THRESHOLD_PX = 3;/.test(CANVAS) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(dragFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(resizeFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(drawFn));
 check('6.7 a Content editor\'s canvas stays locked: a frame is selected, never dragged; no resize, turn or drawing',
-  /if \(!canDesign\) \{\n\s*onSelectElements\(page\.id, \[el\.id\]\);\n\s*return;/.test(dragFn) && /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(resizeFn) &&
+  /if \(!canDesign\) \{\n\s*onSelectElements\(ownerPageId, \[el\.id\]\);\n\s*return;/.test(dragFn) && /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(resizeFn) &&
   /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(rotateFn) && /const isDrawTool = canDesign && DRAW_TOOLS\.has\(activeTool\);/.test(CANVAS) &&
   /isSelected && canDesign && !el\.locked/.test(CANVAS));
 check('6.8 the View menu has Smart Guides and Snap to Grid (checked), the same switches as the canvas strip\'s',

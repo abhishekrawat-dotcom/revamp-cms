@@ -61,6 +61,8 @@ import { BUILTIN_INFOGRAPHIC_TEMPLATES } from './data/infographicTemplates';
 import { BUILTIN_BOOK_TEMPLATES } from './data/bookTemplates';
 import { ensureProjectFontsLoaded } from './engines/fontEngine';
 import { getEffectivePageDimensions } from './engines/dimensionEngine';
+import { findPage, mapPage, readingIndexOf } from './engines/pageFaces';
+import { migrateBook } from './services/bookCover';
 import { clampZoom, fitZoomFor, stepZoom, zoomCommandOf } from './engines/zoom';
 import { finishGesture, gestureBaseAfter, UNDO_LIMIT } from './engines/gestureHistory';
 import {
@@ -106,6 +108,7 @@ import { InDesignControlBar } from './components/InDesignControlBar';
 import { InDesignToolPalette } from './components/InDesignToolPalette';
 import { LeftSidebar, type ComponentDragKind } from './components/LeftSidebar';
 import { BookCanvas } from './components/BookCanvas';
+import type { VisiblePage } from './components/PageTurn';
 import { RightPropertiesPanel } from './components/RightPropertiesPanel';
 import { BottomPageNavigator } from './components/BottomPageNavigator';
 import { DashboardView } from './components/DashboardView';
@@ -791,7 +794,7 @@ export default function App() {
 
   // Ensure activePageId is always valid
   useEffect(() => {
-    if (activeProject && (!activePageId || !activeProject.pages.some((p) => p.id === activePageId))) {
+    if (activeProject && (!activePageId || !findPage(activeProject, activePageId))) {
       setActivePageId(activeProject.pages[0]?.id || '');
     }
   }, [activeProject, activePageId]);
@@ -1385,18 +1388,22 @@ export default function App() {
   };
 
   // Compute visible pages for Facing-Page Spread vs Single-Page View
-  const visiblePages = useMemo(() => {
+  /* each with where the reader meets it (engines/pageFaces.ts: today its page index; the cover's faces come first and
+     keep every page's side) */
+  const visiblePages = useMemo((): VisiblePage[] => {
+    const book = { pages: activeProject.pages, cover: activeProject.cover };
+    const at = (page: BookPage) => readingIndexOf(book, page.id);
     if (viewMode === 'single' || activePageIndex === 0) {
-      return [{ page: activePage, pageNumber: activePageIndex + 1, side: 'single' as const }];
+      return [{ page: activePage, pageNumber: activePageIndex + 1, side: 'single' as const, readingIndex: at(activePage) }];
     }
     const leftIdx = activePageIndex % 2 === 1 ? activePageIndex : activePageIndex - 1;
     const left = activeProject.pages[leftIdx];
     const right = activeProject.pages[leftIdx + 1];
-    const list: Array<{ page: BookPage; pageNumber: number; side: 'single' | 'left' | 'right' }> = [];
-    if (left) list.push({ page: left, pageNumber: leftIdx + 1, side: right ? 'left' : 'single' });
-    if (right) list.push({ page: right, pageNumber: leftIdx + 2, side: 'right' });
+    const list: VisiblePage[] = [];
+    if (left) list.push({ page: left, pageNumber: leftIdx + 1, side: right ? 'left' : 'single', readingIndex: at(left) });
+    if (right) list.push({ page: right, pageNumber: leftIdx + 2, side: 'right', readingIndex: at(right) });
     return list;
-  }, [viewMode, activePage, activePageIndex, activeProject.pages]);
+  }, [viewMode, activePage, activePageIndex, activeProject.pages, activeProject.cover]);
 
   /* The zoom: fitted so the page or spread is wholly visible when a book opens and when the view switches between
      single pages and spreads; while the person hasn't chosen a zoom it follows the canvas's size (a panel opened or
@@ -1478,23 +1485,16 @@ export default function App() {
   const zoomActualSize = () => setZoomByPerson(1);
   const zoomStepBy = (dir: 1 | -1) => setZoomByPerson((z) => stepZoom(z, dir));
 
-  // Element CRUD Handlers
+  /* Element CRUD Handlers: a page is changed by its id through mapPage and found with findPage (engines/pageFaces.ts),
+     so a cover page is changed the same way as an inner page */
   const handleUpdateElement = useCallback(
     (pageId: string, elementId: string, patch: Partial<BookElement>, recordHistory = true) => {
       commitProjectUpdate(
-        (proj) => ({
-          ...proj,
-          pages: proj.pages.map((p) =>
-            p.id !== pageId
-              ? p
-              : {
-                  ...p,
-                  elements: p.elements.map((el) =>
-                    el.id === elementId ? { ...el, ...patch } : el
-                  ),
-                }
-          ),
-        }),
+        (proj) =>
+          mapPage(proj, pageId, (p) => ({
+            ...p,
+            elements: p.elements.map((el) => (el.id === elementId ? { ...el, ...patch } : el)),
+          })),
         recordHistory,
         // an unrecorded change is the canvas's, part of a gesture: one undo step when it ends (handleGestureEnd)
         !recordHistory
@@ -1508,14 +1508,8 @@ export default function App() {
       if (!patches.length) return;
       const byId = new Map(patches.map((p) => [p.id, p.patch]));
       commitProjectUpdate(
-        (proj) => ({
-          ...proj,
-          pages: proj.pages.map((p) =>
-            p.id !== pageId
-              ? p
-              : { ...p, elements: p.elements.map((el) => (byId.has(el.id) ? { ...el, ...byId.get(el.id) } : el)) }
-          ),
-        }),
+        (proj) =>
+          mapPage(proj, pageId, (p) => ({ ...p, elements: p.elements.map((el) => (byId.has(el.id) ? { ...el, ...byId.get(el.id) } : el)) })),
         recordHistory,
         !recordHistory
       );
@@ -1527,15 +1521,10 @@ export default function App() {
     (pageId: string, ids: string[]) => {
       if (ids.length === 0) return;
       const idSet = new Set(ids);
-      commitProjectUpdate((proj) => ({
-        ...proj,
-        pages: proj.pages.map((p) =>
-          p.id !== pageId
-            ? p
-            : // a group left with one frame is no group (engines/layerOrder)
-              { ...p, elements: tidyGroups(p.elements.filter((el) => !idSet.has(el.id))) }
-        ),
-      }));
+      commitProjectUpdate((proj) =>
+        // a group left with one frame is no group (engines/layerOrder)
+        mapPage(proj, pageId, (p) => ({ ...p, elements: tidyGroups(p.elements.filter((el) => !idSet.has(el.id))) }))
+      );
       setSelectedElementIds([]);
     },
     [commitProjectUpdate]
@@ -1545,10 +1534,8 @@ export default function App() {
     (pageId: string, ids: string[]) => {
       if (ids.length === 0) return;
       const newIds: string[] = [];
-      commitProjectUpdate((proj) => ({
-        ...proj,
-        pages: proj.pages.map((p) => {
-          if (p.id !== pageId) return p;
+      commitProjectUpdate((proj) =>
+        mapPage(proj, pageId, (p) => {
           const clones = regroupCopies(
             p.elements
               .filter((el) => ids.includes(el.id))
@@ -1569,8 +1556,8 @@ export default function App() {
             () => `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
           );
           return { ...p, elements: [...p.elements, ...clones] };
-        }),
-      }));
+        })
+      );
       setSelectedElementIds(newIds);
     },
     [commitProjectUpdate]
@@ -1582,13 +1569,10 @@ export default function App() {
      (engines/layerOrder.ts). The order is the design: a Content editor is told so (the server refuses it too). */
   const commitLayerOrder = (pageId: string, reorder: (elements: BookElement[]) => BookElement[] | null) => {
     if (!requireDesigner(LAYER_ORDER_REASON)) return;
-    const page = activeProject.pages.find((p) => p.id === pageId);
+    const page = findPage(activeProject, pageId);
     // already in that order: no change and no undo step
     if (!page || !reorder(page.elements)) return;
-    commitProjectUpdate((proj) => ({
-      ...proj,
-      pages: proj.pages.map((p) => (p.id === pageId ? { ...p, elements: reorder(p.elements) || p.elements } : p)),
-    }));
+    commitProjectUpdate((proj) => mapPage(proj, pageId, (p) => ({ ...p, elements: reorder(p.elements) || p.elements })));
   };
 
   /** Bring to Front, Bring Forward, Send Backward, Send to Back: the selected frames (or `ids`) on the page shown */
@@ -1610,22 +1594,16 @@ export default function App() {
   const handleGroupSelected = () => {
     if (!groupFrames(activePage.elements, selectedElementIds, 'grp')) return;
     const gid = `grp_${Date.now()}`;
-    commitProjectUpdate((proj) => ({
-      ...proj,
-      pages: proj.pages.map((p) =>
-        p.id !== activePage.id ? p : { ...p, elements: groupFrames(p.elements, selectedElementIds, gid) || p.elements }
-      ),
-    }));
+    commitProjectUpdate((proj) =>
+      mapPage(proj, activePage.id, (p) => ({ ...p, elements: groupFrames(p.elements, selectedElementIds, gid) || p.elements }))
+    );
   };
 
   const handleUngroupSelected = () => {
     if (!ungroupFrames(activePage.elements, selectedElementIds)) return;
-    commitProjectUpdate((proj) => ({
-      ...proj,
-      pages: proj.pages.map((p) =>
-        p.id !== activePage.id ? p : { ...p, elements: ungroupFrames(p.elements, selectedElementIds) || p.elements }
-      ),
-    }));
+    commitProjectUpdate((proj) =>
+      mapPage(proj, activePage.id, (p) => ({ ...p, elements: ungroupFrames(p.elements, selectedElementIds) || p.elements }))
+    );
   };
 
   /** "Edit myself" and the frame menu's "Edit text on the page": the frame's words typed on the page, when it can be
@@ -1641,12 +1619,9 @@ export default function App() {
   /** what the frame menu does, on the frames it was opened for */
   const handleFrameMenu = (action: FrameMenuAction, pageId: string, ids: string[]) => {
     const setOn = (patch: Partial<BookElement>) =>
-      commitProjectUpdate((proj) => ({
-        ...proj,
-        pages: proj.pages.map((p) =>
-          p.id !== pageId ? p : { ...p, elements: p.elements.map((el) => (ids.includes(el.id) ? { ...el, ...patch } : el)) }
-        ),
-      }));
+      commitProjectUpdate((proj) =>
+        mapPage(proj, pageId, (p) => ({ ...p, elements: p.elements.map((el) => (ids.includes(el.id) ? { ...el, ...patch } : el)) }))
+      );
     if (action === 'edit_text') {
       editTextOnCanvas(ids[0]);
       return;
@@ -1673,7 +1648,7 @@ export default function App() {
     dropPos?: { pageId: string; xMm: number; yMm: number }
   ) => {
     const targetPageId = dropPos?.pageId || activePage.id;
-    const targetPage = activeProject.pages.find((p) => p.id === targetPageId) || activePage;
+    const targetPage = findPage(activeProject, targetPageId) || activePage;
     const dim = getEffectivePageDimensions(targetPage, activeProject.dimensions);
     const xMm = dropPos ? dropPos.xMm : dim.margins.outer;
     const yMm = dropPos ? dropPos.yMm : dim.margins.top + 12;
@@ -1686,12 +1661,7 @@ export default function App() {
       customPayload
     );
 
-    commitProjectUpdate((proj) => ({
-      ...proj,
-      pages: proj.pages.map((p) =>
-        p.id === targetPageId ? { ...p, elements: [...p.elements, newEl] } : p
-      ),
-    }));
+    commitProjectUpdate((proj) => mapPage(proj, targetPageId, (p) => ({ ...p, elements: [...p.elements, newEl] })));
     setActivePageId(targetPageId);
     setSelectedElementIds([newEl.id]);
   };
@@ -1709,10 +1679,8 @@ export default function App() {
       setNotice({ kind: 'info', text: 'Drop the photo on a photo frame to put it in. Only a Designer can add new frames.' });
       return;
     }
-    commitProjectUpdate((proj) => ({
-      ...proj,
-      pages: proj.pages.map((p) => {
-        if (p.id !== pageId) return p;
+    commitProjectUpdate((proj) =>
+      mapPage(proj, pageId, (p) => {
         const target = targetElementId
           ? p.elements.find((e) => e.id === targetElementId && e.type === 'image')
           : null;
@@ -1764,8 +1732,8 @@ export default function App() {
           },
         };
         return { ...p, elements: [...p.elements, newImgEl] };
-      }),
-    }));
+      })
+    );
   };
 
   const handlePlaceOrReplaceImage = (asset: ImageAsset) => {
@@ -1854,12 +1822,7 @@ export default function App() {
         secondaryColor: ds.colors.secondaryAccent,
       },
     };
-    commitProjectUpdate((proj) => ({
-      ...proj,
-      pages: proj.pages.map((p) =>
-        p.id === activePage.id ? { ...p, elements: [...p.elements, el] } : p
-      ),
-    }));
+    commitProjectUpdate((proj) => mapPage(proj, activePage.id, (p) => ({ ...p, elements: [...p.elements, el] })));
     setSelectedElementIds([el.id]);
     setView('studio');
   };
@@ -1893,17 +1856,12 @@ export default function App() {
     (action: AlignAction) => {
       if (selectedElementIds.length === 0) return;
       const dim = getEffectivePageDimensions(activePage, activeProject.dimensions);
-      commitProjectUpdate((proj) => ({
-        ...proj,
-        pages: proj.pages.map((p) =>
-          p.id !== activePage.id
-            ? p
-            : {
-                ...p,
-                elements: alignAndDistributeElements(p.elements, selectedElementIds, action, dim),
-              }
-        ),
-      }));
+      commitProjectUpdate((proj) =>
+        mapPage(proj, activePage.id, (p) => ({
+          ...p,
+          elements: alignAndDistributeElements(p.elements, selectedElementIds, action, dim),
+        }))
+      );
     },
     [activePage, activeProject.dimensions, selectedElementIds, commitProjectUpdate]
   );
@@ -1915,7 +1873,7 @@ export default function App() {
       tool: InDesignTool,
       rectMm: { xMm: number; yMm: number; widthMm: number; heightMm: number }
     ) => {
-      const targetPage = activeProject.pages.find((p) => p.id === pageId) || activePage;
+      const targetPage = findPage(activeProject, pageId) || activePage;
       const ds = activeProject.designSystem;
       const zIndex = targetPage.elements.length + 2;
       let newEl: BookElement;
@@ -1967,12 +1925,7 @@ export default function App() {
         }
       }
 
-      commitProjectUpdate((proj) => ({
-        ...proj,
-        pages: proj.pages.map((p) =>
-          p.id === pageId ? { ...p, elements: [...p.elements, newEl] } : p
-        ),
-      }));
+      commitProjectUpdate((proj) => mapPage(proj, pageId, (p) => ({ ...p, elements: [...p.elements, newEl] })));
       setActivePageId(pageId);
       setSelectedElementIds([newEl.id]);
     },
@@ -2368,10 +2321,8 @@ export default function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clipboardElements.length > 0) {
         e.preventDefault();
         const pastedIds: string[] = [];
-        commitProjectUpdate((proj) => ({
-          ...proj,
-          pages: proj.pages.map((p) => {
-            if (p.id !== activePage.id) return p;
+        commitProjectUpdate((proj) =>
+          mapPage(proj, activePage.id, (p) => {
             // copies of a group are a new group of their own; a copy of one member alone is not grouped
             const clones = regroupCopies(
               clipboardElements.map((el, i) => {
@@ -2388,8 +2339,8 @@ export default function App() {
               () => `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
             );
             return { ...p, elements: [...p.elements, ...clones] };
-          }),
-        }));
+          })
+        );
         setSelectedElementIds(pastedIds);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElementIds.length > 0) {
         e.preventDefault();
@@ -2404,25 +2355,18 @@ export default function App() {
         const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
         // a burst of nudges is one undo step (canvasKeys below ends it)
         nudgeGestureRef.current();
-        commitProjectUpdate((proj) => ({
-          ...proj,
-          pages: proj.pages.map((p) =>
-            p.id !== activePage.id
-              ? p
-              : {
-                  ...p,
-                  elements: p.elements.map((el) =>
-                    selectedElementIds.includes(el.id) && !el.locked
-                      ? {
-                          ...el,
-                          xMm: Number((el.xMm + dx).toFixed(1)),
-                          yMm: Number((el.yMm + dy).toFixed(1)),
-                        }
-                      : el
-                  ),
+        commitProjectUpdate((proj) => mapPage(proj, activePage.id, (p) => ({
+          ...p,
+          elements: p.elements.map((el) =>
+            selectedElementIds.includes(el.id) && !el.locked
+              ? {
+                  ...el,
+                  xMm: Number((el.xMm + dx).toFixed(1)),
+                  yMm: Number((el.yMm + dy).toFixed(1)),
                 }
+              : el
           ),
-        }), false, true);
+        })), false, true);
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         // Adobe InDesign Single-Key Tool & Screen Mode Shortcuts
         const k = e.key.toLowerCase();
@@ -2934,12 +2878,9 @@ export default function App() {
                 onApplyMaster={(pageId, masterId) => {
                   const master = activeProject.masterPages.find((m) => m.id === masterId);
                   if (!master) return;
-                  commitProjectUpdate((proj) => ({
-                    ...proj,
-                    pages: proj.pages.map((p) =>
-                      p.id === pageId ? applyMasterToPage(p, master, false, { masters: proj.masterPages }) : p
-                    ),
-                  }));
+                  commitProjectUpdate((proj) =>
+                    mapPage(proj, pageId, (p) => applyMasterToPage(p, master, false, { masters: proj.masterPages }))
+                  );
                 }}
                 onCreateMasterFromPage={(name, desc) => {
                   const master = createMasterFromPage(activePage, name, desc);
@@ -2955,14 +2896,7 @@ export default function App() {
                     syncMasterChangesAcrossBook(proj, { ...existing, backgroundColor: bg })
                   );
                 }}
-                onDetachMaster={(pageId) =>
-                  commitProjectUpdate((proj) => ({
-                    ...proj,
-                    pages: proj.pages.map((p) =>
-                      p.id === pageId ? detachPageFromMaster(p) : p
-                    ),
-                  }))
-                }
+                onDetachMaster={(pageId) => commitProjectUpdate((proj) => mapPage(proj, pageId, (p) => detachPageFromMaster(p)))}
                 onSelectPage={(pageId) => {
                   setActivePageId(pageId);
                   setSelectedElementIds([]);
@@ -2981,12 +2915,7 @@ export default function App() {
                     ],
                   }))
                 }
-                onUpdatePageMeta={(pageId, patch) =>
-                  commitProjectUpdate((proj) => ({
-                    ...proj,
-                    pages: proj.pages.map((p) => (p.id === pageId ? { ...p, ...patch } : p)),
-                  }))
-                }
+                onUpdatePageMeta={(pageId, patch) => commitProjectUpdate((proj) => mapPage(proj, pageId, (p) => ({ ...p, ...patch })))}
                 onOpenInfographicsModal={() => openModal('infographics')}
               />
             )}
@@ -3043,12 +2972,7 @@ export default function App() {
                 selectedCount={selectedElementIds.length}
                 canDesign={canDesign}
                 onUpdateElement={(pageId, elId, patch) => handleUpdateElement(pageId, elId, patch)}
-                onUpdatePage={(pageId, patch) =>
-                  commitProjectUpdate((proj) => ({
-                    ...proj,
-                    pages: proj.pages.map((p) => (p.id === pageId ? { ...p, ...patch } : p)),
-                  }))
-                }
+                onUpdatePage={(pageId, patch) => commitProjectUpdate((proj) => mapPage(proj, pageId, (p) => ({ ...p, ...patch })))}
                 onAlignElements={handleAlignElements}
                 onJumpToElement={(pageId, elId) => {
                   setActivePageId(pageId);
@@ -3138,7 +3062,7 @@ export default function App() {
           {frameMenu &&
             !previewMode &&
             (() => {
-              const page = activeProject.pages.find((p) => p.id === frameMenu.pageId);
+              const page = findPage(activeProject, frameMenu.pageId);
               const frame = page?.elements.find((e) => e.id === frameMenu.elementId);
               if (!page || !frame) return null;
               const ids = selectedElementIds.includes(frame.id) ? selectedElementIds : [frame.id];
@@ -3344,15 +3268,22 @@ export default function App() {
           onRestorePage={handleRestoreDeletedPage}
           onRestoreVersion={(ver: ProjectVersion) => {
             if (!requireDesigner('Only a Designer can restore a whole version, because it brings back its design too.')) return;
-            commitProjectUpdate((proj) => ({
-              ...proj,
-              dimensions: structuredClone(ver.snapshot.dimensions),
-              designSystem: structuredClone(ver.snapshot.designSystem),
-              pages: structuredClone(ver.snapshot.pages),
-              masterPages: structuredClone(ver.snapshot.masterPages),
-              chapters: structuredClone(ver.snapshot.chapters),
-              contentSections: structuredClone(ver.snapshot.contentSections),
-            }));
+            commitProjectUpdate((proj) => {
+              const restored: BookProject = {
+                ...proj,
+                dimensions: structuredClone(ver.snapshot.dimensions),
+                designSystem: structuredClone(ver.snapshot.designSystem),
+                pages: structuredClone(ver.snapshot.pages),
+                masterPages: structuredClone(ver.snapshot.masterPages),
+                chapters: structuredClone(ver.snapshot.chapters),
+                contentSections: structuredClone(ver.snapshot.contentSections),
+              };
+              /* the version's cover; one kept before the cover existed has none, and its pages are moved on as a stored
+                 book's are (services/bookCover.ts migrateBook) */
+              if (ver.snapshot.cover !== undefined) restored.cover = structuredClone(ver.snapshot.cover);
+              else delete restored.cover;
+              return migrateBook(restored);
+            });
           }}
           onClose={() => setActiveModal(null)}
         />

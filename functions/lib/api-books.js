@@ -79,6 +79,8 @@ var crypto = require('crypto');
 var zlib = require('zlib');
 var H = require('./http');
 var BR = require('./book-rules');
+/* the cover rules: every book is moved onto the current format as it is put together and before it is saved */
+var COVER = require('./book-cover');
 var sendJson = H.sendJson;
 
 var ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -224,7 +226,7 @@ function splitBook(book) {
   };
 }
 
-/* the stored book -> the editor's BookProject */
+/* the stored book -> the editor's BookProject, in the current format (book-cover.js migrateBook) */
 function assemble(id, root, dataById) {
   var core = {};
   try { core = JSON.parse(root.core || '{}') || {}; } catch (e) { core = {}; }
@@ -237,7 +239,7 @@ function assemble(id, root, dataById) {
     else if (kind === 'sections') book.contentSections = book.contentSections.concat(value);
     else if (kind === 'assets') book.imageAssets = book.imageAssets.concat(value);
   });
-  return book;
+  return COVER.migrateBook(book);
 }
 
 /* writes in batches Firestore takes: at most BATCH_WRITES writes and about BATCH_BYTES in each */
@@ -489,6 +491,9 @@ function keepDeletedPages(fb, id, who, at, before, after) {
    -> Promise<{ rev, updatedAt, book (as stored) }> */
 function saveBook(fb, who, book, baseRev, opts) {
   opts = opts || {};
+  /* a book from an older editor is saved in the current format, so it compares with the stored one (assembled, so
+     moved on too) field for field */
+  book = COVER.migrateBook(book);
   var split;
   try { split = splitBook(book); } catch (err) { return Promise.reject(err); }
   if (opts.contentOnly && baseRev == null) return Promise.reject(designerOnly('start a new book'));

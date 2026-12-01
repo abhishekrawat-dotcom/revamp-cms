@@ -131,7 +131,7 @@ export const MyTemplatesSection: React.FC<MyTemplatesSectionProps> = ({
                   className="relative h-36 bg-[#0E0E10] flex items-center justify-center overflow-hidden cursor-pointer"
                 >
                   <span className="pointer-events-none">
-                    <SpreadPreview pages={first.map((i) => view.pages[i]).filter(Boolean)} widthMm={view.widthMm} heightMm={view.heightMm} pxPerMm={thumbPx} firstNumber={first[0] + 1} />
+                    <SpreadPreview pages={first.map((i) => view.pages[i]).filter(Boolean)} widthMm={view.widthMm} heightMm={view.heightMm} pxPerMm={thumbPx} firstNumber={first[0] + 1} book={view.pages} />
                   </span>
                   <span className="absolute top-2 left-2 px-1.5 py-0.5 bg-black/70 text-[11px] text-[#E6CFA5] rounded">
                     {kindWord}

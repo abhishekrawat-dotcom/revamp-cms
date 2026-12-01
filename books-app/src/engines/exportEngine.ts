@@ -7,7 +7,8 @@
 import JSZip from 'jszip';
 import { imagePlacement } from './pdf/images';
 import type { BookElement, BookPage, BookProject } from '../types/bookstudio';
-import { getEffectivePageDimensions, MM_PER_INCH } from './dimensionEngine';
+import { MM_PER_INCH } from './dimensionEngine';
+import { drawnPage, pageRef } from './pageFaces';
 import { renderInfographicToSvgString } from './infographicEngine';
 import { layoutTextLines } from './textEngine';
 import { cssFont, PT_TO_MM, type FontSpec } from './textMeasure';
@@ -63,7 +64,8 @@ async function loadPageFonts(page: BookPage): Promise<void> {
 }
 
 /**
- * Draws one page on a canvas at `dpi`: the page's colour, then its visible frames in their stacking order.
+ * Draws one page on a canvas at `dpi`: the page's colour, then its visible frames in their stacking order (the page as
+ * it is drawn, engines/pageFaces.ts drawnPage: its own frames and what the book adds to it).
  * Never drawn: word counts, editorial notes, guides, outlines.
  */
 export async function renderPageToCanvas(
@@ -72,7 +74,8 @@ export async function renderPageToCanvas(
   project: BookProject,
   dpi = 180
 ): Promise<HTMLCanvasElement> {
-  const dim = getEffectivePageDimensions(page, project.dimensions);
+  const drawn = drawnPage(project, pageRef(page.id), page)!;
+  const dim = drawn.dim;
   const pxPerMm = dpi / MM_PER_INCH;
   const widthPx = Math.round(dim.widthMm * pxPerMm);
   const heightPx = Math.round(dim.heightMm * pxPerMm);
@@ -87,10 +90,21 @@ export async function renderPageToCanvas(
   ctx.fillRect(0, 0, widthPx, heightPx);
 
   await loadPageFonts(page);
-  const sorted = [...page.elements].filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
+  const sorted = drawn.frames.filter((f) => !f.el.hidden).sort((a, b) => a.el.zIndex - b.el.zIndex);
 
-  for (const el of sorted) {
-    await drawElementOnCanvas(ctx, el, pageNumber, pxPerMm);
+  for (const { el, dxMm } of sorted) {
+    /* a frame another page holds is drawn where this page shows it */
+    if (!dxMm) {
+      await drawElementOnCanvas(ctx, el, pageNumber, pxPerMm);
+      continue;
+    }
+    ctx.save();
+    ctx.translate(dxMm * pxPerMm, 0);
+    try {
+      await drawElementOnCanvas(ctx, el, pageNumber, pxPerMm);
+    } finally {
+      ctx.restore();
+    }
   }
 
   return canvas;

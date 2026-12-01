@@ -217,6 +217,7 @@ export const TemplatePreview: React.FC<TemplatePreviewProps> = ({
               heightMm={heightMm}
               pxPerMm={pxPerMm}
               firstNumber={group[0] + 1}
+              book={pages}
             />
           )}
           <p className="text-[11px] text-[#A19E95] font-mono-tabular text-center" aria-live="polite">
@@ -248,7 +249,7 @@ export const TemplatePreview: React.FC<TemplatePreviewProps> = ({
             }`}
           >
             <span className="pointer-events-none">
-              <SpreadPreview pages={g.map((i) => pages[i])} widthMm={widthMm} heightMm={heightMm} pxPerMm={thumbPx} firstNumber={g[0] + 1} />
+              <SpreadPreview pages={g.map((i) => pages[i])} widthMm={widthMm} heightMm={heightMm} pxPerMm={thumbPx} firstNumber={g[0] + 1} book={pages} />
             </span>
             <span className="text-[11px] text-[#A19E95] font-mono-tabular">{g.map((i) => i + 1).join('–')}</span>
           </button>

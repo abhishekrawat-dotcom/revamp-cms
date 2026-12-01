@@ -4,6 +4,8 @@ import { auditProjectFonts } from './fontEngine';
 import { countWords, measureTextOverflow } from './textEngine';
 import { groupOfFrame, isBookLabel, isPlaceholderText } from './pourEngine';
 import { isMissingPhoto, missingPhotoText } from './exportGate';
+import { coverPreflightChecks } from './coverWrap';
+import { spreadPreflightChecks } from './spreadFrames';
 
 /* The pre-export check (Books Phase 4, 27 Nov 2026: it is the print-ready PDF's gate, exportGate.ts).
    Errors stop a print-ready PDF; warnings wait for one tick ("I've checked these warnings"); notes (info) never stop
@@ -30,6 +32,18 @@ import { isMissingPhoto, missingPhotoText } from './exportGate';
 export interface PreflightOptions {
   /** the template's own words (pourEngine.collectPlaceholderTexts): frames still holding them are listed */
   placeholders?: Set<string>;
+}
+
+/** A pre-export check that lives with its own feature (Books batch 2: the cover, coverWrap.ts; spread frames,
+    spreadFrames.ts): its issues are listed after the built-in ones, and gate the print-ready PDF the same way. */
+export interface PreflightModule {
+  check: (project: BookProject, options: PreflightOptions) => PreflightIssue[];
+}
+
+/** The extra check modules, in the order they are listed: the cover's, then spread frames'. Read each time the check
+    runs (never while the files load), so a module may use this file's own helpers. */
+export function extraPreflightChecks(): PreflightModule[] {
+  return [coverPreflightChecks, spreadPreflightChecks].filter(Boolean);
 }
 
 /** the largest side a PDF page may have: 200 inches (14,400 points) */
@@ -399,6 +413,9 @@ export function runPreflightCheck(project: BookProject, options: PreflightOption
       }
     }
   });
+
+  /* ---------- the features' own checks (the cover, spread frames) ---------- */
+  for (const m of extraPreflightChecks()) issues.push(...m.check(project, options));
 
   return issues;
 }

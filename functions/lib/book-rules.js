@@ -19,6 +19,12 @@
                                               is a conflict { id, kind, pageId, elementId, field, label, mine, theirs },
                                               and `merged` holds theirs there until it is resolved
      resolveConflicts(merged, conflicts, choices)  -> book   choices: { [conflict.id]: 'mine' | 'theirs' }
+     pageChanges(before, after, name)      -> [sentence]  one page's design changes (the same page id, before and after):
+                                              its settings and its frames; `name` names it in the sentences
+     mergePage(base, mine, theirs, name, conflict) -> page  one page merged three ways (all three present), each
+                                              conflict handed to conflict(c) (it numbers them); `name` labels them
+     pagesOf(book)                         -> [page]  every page of the book a conflict can be on (the pages list; the
+                                              cover's pages join it with the cover, docs/bookstudio/BATCH2-PLAN.md)
      DESIGN_BOOK_KEYS, CONTENT_BOOK_KEYS, CONTENT_PAGE_KEYS, CONTENT_ELEMENT_KEYS, CONTENT_IMAGE_KEYS, CONTENT_INFOGRAPHIC_KEYS */
 'use strict';
 
@@ -106,24 +112,34 @@ function designChanges(before, after) {
       });
       return;
     }
-    var pd0 = pageDesign(was), pd1 = pageDesign(p);
-    Object.keys(Object.assign({}, pd0, pd1)).forEach(function (k) {
-      if (!same(pd0[k], pd1[k])) out.push(pageName(p, i) + ': its ' + ({ role: 'layout type', masterPageId: 'master page', detachedFromMaster: 'master link', backgroundColor: 'background', dimensionsOverride: 'size' }[k] || k) + ' changed');
-    });
-    var oldEls = {}, newIds = {};
-    (was.elements || []).forEach(function (el) { if (el && el.id) oldEls[el.id] = el; });
-    (p.elements || []).forEach(function (el) {
-      if (!el) return;
-      newIds[el.id] = 1;
-      var e0 = oldEls[el.id];
-      if (!e0) { out.push(pageName(p, i) + ': a frame ' + frameName(el) + ' was added'); return; }
-      var d0 = elementDesign(e0, false), d1 = elementDesign(el, false), changed = {};
-      Object.keys(Object.assign({}, d0, d1)).forEach(function (k) { if (!same(d0[k], d1[k])) changed[WHAT[k] || k] = 1; });
-      var what = Object.keys(changed);
-      if (what.length) out.push(pageName(p, i) + ': frame ' + frameName(e0) + ' — its ' + what.join(', ') + ' changed');
-    });
-    Object.keys(oldEls).forEach(function (id) { if (!newIds[id]) out.push(pageName(p, i) + ': frame ' + frameName(oldEls[id]) + ' was removed'); });
+    Array.prototype.push.apply(out, pageChanges(was, p, pageName(p, i)));
   });
+  return out;
+}
+
+/* one page's design changes: `was` and `p` are the same page (one id) before and after; `name` names it in each
+   sentence ('"Contents"', 'page 3'). Its settings (layout type, master page, background, size …) and its frames: one
+   added, removed, or changed in how it looks (position, size, style …); words, photos and chart data are content. */
+function pageChanges(was, p, name) {
+  var out = [];
+  was = was || {}; p = p || {};
+  var pd0 = pageDesign(was), pd1 = pageDesign(p);
+  Object.keys(Object.assign({}, pd0, pd1)).forEach(function (k) {
+    if (!same(pd0[k], pd1[k])) out.push(name + ': its ' + ({ role: 'layout type', masterPageId: 'master page', detachedFromMaster: 'master link', backgroundColor: 'background', dimensionsOverride: 'size' }[k] || k) + ' changed');
+  });
+  var oldEls = {}, newIds = {};
+  (was.elements || []).forEach(function (el) { if (el && el.id) oldEls[el.id] = el; });
+  (p.elements || []).forEach(function (el) {
+    if (!el) return;
+    newIds[el.id] = 1;
+    var e0 = oldEls[el.id];
+    if (!e0) { out.push(name + ': a frame ' + frameName(el) + ' was added'); return; }
+    var d0 = elementDesign(e0, false), d1 = elementDesign(el, false), changed = {};
+    Object.keys(Object.assign({}, d0, d1)).forEach(function (k) { if (!same(d0[k], d1[k])) changed[WHAT[k] || k] = 1; });
+    var what = Object.keys(changed);
+    if (what.length) out.push(name + ': frame ' + frameName(e0) + ' — its ' + what.join(', ') + ' changed');
+  });
+  Object.keys(oldEls).forEach(function (id) { if (!newIds[id]) out.push(name + ': frame ' + frameName(oldEls[id]) + ' was removed'); });
   return out;
 }
 
@@ -209,36 +225,51 @@ function mergeBooks(base, mine, theirs) {
     if (!m) return t;
     if (!t) return m;
     if (!b) return t;   // added on both sides with one id: theirs
-    var page = {};
-    Object.keys(Object.assign({}, b, m, t)).forEach(function (k) {
-      if (k === 'elements' || k === 'orderIndex') return;
-      var r = mergeValue(b[k], m[k], t[k]);
-      if (r.conflict) conflict({ kind: 'page', pageId: pid, field: k, label: pageName(m, idx) + ' — its ' + k, mine: m[k], theirs: t[k] });
-      if (r.value !== undefined) page[k] = r.value;
-    });
-    var BE = byId(b.elements), ME = byId(m.elements), TE = byId(t.elements);
-    var elOrder = mergeOrder(ids(b.elements), ids(m.elements), ids(t.elements), function (id, deletedBy) {
-      var other = deletedBy === 'mine' ? TE[id] : ME[id];
-      return other && !same(other, BE[id]);
-    });
-    page.elements = elOrder.map(function (eid) {
-      var be = BE[eid], me = ME[eid], te = TE[eid];
-      if (!me) return te;
-      if (!te) return me;
-      if (!be) return te;
-      var el = {};
-      Object.keys(Object.assign({}, be, me, te)).forEach(function (k) {
-        var r = mergeValue(be[k], me[k], te[k]);
-        if (r.conflict) conflict({ kind: 'frame', pageId: pid, elementId: eid, field: k,
-          label: pageName(m, idx) + ', frame ' + frameName(me) + (k === 'text' ? '' : ' — its ' + (WHAT[k] || k)), mine: me[k], theirs: te[k] });
-        if (r.value !== undefined) el[k] = r.value;
-      });
-      return el;
-    }).filter(Boolean);
-    return page;
+    return mergePage(b, m, t, pageName(m, idx), conflict);
   }).filter(Boolean);
   merged.pages.forEach(function (p, i) { p.orderIndex = i; });
   return { merged: merged, conflicts: conflicts };
+}
+
+/* one page merged three ways: b, m and t are its base, mine and theirs (all three present, one id). Each field and
+   each frame (in the frames' merged order) is taken from the side that changed it; the same thing changed differently
+   on both sides is handed to conflict(c) with { kind: 'page' | 'frame', pageId, elementId?, field, label, mine,
+   theirs } (conflict gives it its id), and the page holds theirs there. `name` labels the conflicts. Its orderIndex is
+   the caller's (mergeBooks numbers the pages afterwards). */
+function mergePage(b, m, t, name, conflict) {
+  var pid = (m && m.id != null ? m : b).id;
+  var page = {};
+  Object.keys(Object.assign({}, b, m, t)).forEach(function (k) {
+    if (k === 'elements' || k === 'orderIndex') return;
+    var r = mergeValue(b[k], m[k], t[k]);
+    if (r.conflict) conflict({ kind: 'page', pageId: pid, field: k, label: name + ' — its ' + k, mine: m[k], theirs: t[k] });
+    if (r.value !== undefined) page[k] = r.value;
+  });
+  var BE = byId(b.elements), ME = byId(m.elements), TE = byId(t.elements);
+  var elOrder = mergeOrder(ids(b.elements), ids(m.elements), ids(t.elements), function (id, deletedBy) {
+    var other = deletedBy === 'mine' ? TE[id] : ME[id];
+    return other && !same(other, BE[id]);
+  });
+  page.elements = elOrder.map(function (eid) {
+    var be = BE[eid], me = ME[eid], te = TE[eid];
+    if (!me) return te;
+    if (!te) return me;
+    if (!be) return te;
+    var el = {};
+    Object.keys(Object.assign({}, be, me, te)).forEach(function (k) {
+      var r = mergeValue(be[k], me[k], te[k]);
+      if (r.conflict) conflict({ kind: 'frame', pageId: pid, elementId: eid, field: k,
+        label: name + ', frame ' + frameName(me) + (k === 'text' ? '' : ' — its ' + (WHAT[k] || k)), mine: me[k], theirs: te[k] });
+      if (r.value !== undefined) el[k] = r.value;
+    });
+    return el;
+  }).filter(Boolean);
+  return page;
+}
+
+/* every page of the book a conflict can be on: its pages (the cover's pages join them with the cover) */
+function pagesOf(book) {
+  return book && Array.isArray(book.pages) ? book.pages : [];
 }
 
 /* merged + the person's choice for each conflict ('mine' | 'theirs'; theirs is already in merged) -> the book to save */
@@ -250,7 +281,7 @@ function resolveConflicts(merged, conflicts, choices) {
     if (c.kind === 'contentSections' || c.kind === 'imageAssets' || c.kind === 'masterPages') {
       book[c.kind] = (book[c.kind] || []).map(function (x) { return x && x.id === c.itemId ? c.mine : x; }); return;
     }
-    var page = (book.pages || []).filter(function (p) { return p && p.id === c.pageId; })[0];
+    var page = pagesOf(book).filter(function (p) { return p && p.id === c.pageId; })[0];
     if (!page) return;
     if (c.kind === 'page') { page[c.field] = c.mine; return; }
     var el = (page.elements || []).filter(function (e) { return e && e.id === c.elementId; })[0];
@@ -260,5 +291,6 @@ function resolveConflicts(merged, conflicts, choices) {
 }
 
 module.exports = { designChanges: designChanges, mergeBooks: mergeBooks, resolveConflicts: resolveConflicts, same: same,
+  pageChanges: pageChanges, mergePage: mergePage, pagesOf: pagesOf,
   DESIGN_BOOK_KEYS: DESIGN_BOOK_KEYS, CONTENT_BOOK_KEYS: CONTENT_BOOK_KEYS, CONTENT_PAGE_KEYS: CONTENT_PAGE_KEYS,
   CONTENT_ELEMENT_KEYS: CONTENT_ELEMENT_KEYS, CONTENT_IMAGE_KEYS: CONTENT_IMAGE_KEYS, CONTENT_INFOGRAPHIC_KEYS: CONTENT_INFOGRAPHIC_KEYS };

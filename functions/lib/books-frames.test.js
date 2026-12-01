@@ -83,7 +83,7 @@ check('1.6 the template previews (PagePreview): the tint shows, the empty frame 
 var withPhoto = html(h(CANVAS_M.FrameArt, { el: Object.assign({}, empty, { image: Object.assign({}, empty.image, { src: '/books/samples/x.jpg' }) }), pageNumber: 3, pxPerMm: 2 }));
 check('1.7 a frame with its photo draws the photo (and still no fill behind it)', /<img[^>]*src="\/books\/samples\/x\.jpg"/.test(withPhoto) && !/background/i.test(withPhoto), withPhoto);
 check('1.8 a photo still drops onto an empty frame (the frame takes the drag)',
-  /onDragOver=\{\(e\) => \{\n\s*if \(el\.type === 'image'\) \{\n\s*e\.preventDefault\(\);/.test(CANVAS) && /onDropImageOnPage\(page\.id, asset, el\.xMm, el\.yMm, el\.id\)/.test(CANVAS));
+  /onDragOver=\{\(e\) => \{\n\s*if \(el\.type === 'image'\) \{\n\s*e\.preventDefault\(\);/.test(CANVAS) && /onDropImageOnPage\(ownerPageId, asset, el\.xMm, el\.yMm, el\.id\)/.test(CANVAS));
 
 /* ---------- 2 layer order ---------- */
 function page() {
@@ -147,7 +147,7 @@ check('3.3 Cmd/Ctrl+click cycles behind: nothing selected there → the one behi
 check('3.4 one frame under the point: it; none: nothing', L.nextFrameBehind(['only'], []) === 'only' && L.nextFrameBehind([], ['x']) === null);
 check('3.5 the canvas: Cmd/Ctrl+click with the selection tools selects behind (locked frames left out for a Designer), the point turned back with the canvas view',
   /\(e\.metaKey \|\| e\.ctrlKey\) && !e\.altKey && \(activeTool === 'select' \|\| activeTool === 'direct_select'\)/.test(CANVAS) &&
-  /const hits = framesAtPoint\(page\.elements\.filter\(\(f\) => !isFrozen\(f\)\), xMm, yMm\);/.test(CANVAS) && /const next = nextFrameBehind\(hits, selectedElementIds\);/.test(CANVAS) &&
+  /const hits = framesAtPoint\(placed\.filter\(\(f\) => !isFrozen\(f\)\), xMm, yMm\);/.test(CANVAS) && /const drawnHere = framesShownOn\(page\.id\);/.test(CANVAS) && /const next = nextFrameBehind\(hits, selectedElementIds\);/.test(CANVAS) &&
   /const a = \(-canvasViewRotation \* Math\.PI\) \/ 180;/.test(CANVAS));
 
 /* ---------- 4 the selection never changes the stacking ---------- */
@@ -157,8 +157,8 @@ check('4.2 the page\'s frames are their own stacking, clipped, never scrolled (t
 var ov = CANVAS.slice(CANVAS.indexOf('data-selection-overlay'), CANVAS.indexOf('data-selection-overlay') + 4000);
 check('4.3 outline and handles are drawn in an overlay above every frame; only the handles take the pointer; they resize and rotate',
   /<div className="absolute inset-0 pointer-events-none z-30" data-selection-overlay="">/.test(CANVAS) && /ring-\[#C6A26B\]/.test(ov) &&
-  /isSelected && canDesign && !el\.locked && !isEditingText && !isCropping/.test(ov) && /onMouseDown=\{\(e\) => startResize\(e, page, el, h\)\}/.test(ov) &&
-  /pointer-events-auto/.test(ov) && /onMouseDown=\{\(e\) => startRotate\(e, page, el\)\}/.test(ov));
+  /isSelected && canDesign && !el\.locked && !isEditingText && !isCropping/.test(ov) && /onMouseDown=\{\(e\) => startResize\(e, page, el, h, ownerPageId, dxMm\)\}/.test(ov) &&
+  /pointer-events-auto/.test(ov) && /onMouseDown=\{\(e\) => startRotate\(e, page, el, ownerPageId, dxMm\)\}/.test(ov));
 check('4.4 frames may overlap freely (nothing refuses or nudges an overlap)', !/overlap/i.test(CANVAS.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '')));
 
 /* ---------- 5 the text editor ---------- */
@@ -218,7 +218,7 @@ check('5.12 one style builder: the page (FrameArt), the editor and the template 
 check('5.13 the stylesheet draws each later paragraph\'s empty line and its gap (and while typing after everything was deleted)',
   /\.bs-frame-text > div \+ div,\n\.bs-frame-text\[data-lead-inline\] > div \{\n\s*margin-top: var\(--bs-para-gap, 0px\);/.test(CSS) && /\.bs-frame-text > div \+ div::before,\n\.bs-frame-text\[data-lead-inline\] > div::before \{\n\s*content: "\\A";/.test(CSS));
 check('5.14 the editor: typing goes back to the frame without an undo step each time, one undo step when the typing ends (onGestureEnd), Escape/away ends it',
-  /onUpdateElement\(\n\s*page\.id,\n\s*el\.id,[\s\S]{0,500}: \{ text: next \},\n\s*false\n\s*\)/.test(CANVAS) && /onGestureEnd\?: \(\) => void;/.test(CANVAS) && /onGestureEnd=\{onGestureEnd\}/.test(CANVAS) &&
+  /onUpdateElement\(\n\s*ownerPageId,\n\s*el\.id,[\s\S]{0,500}: \{ text: next \},\n\s*false\n\s*\)/.test(CANVAS) && /onGestureEnd\?: \(\) => void;/.test(CANVAS) && /onGestureEnd=\{onGestureEnd\}/.test(CANVAS) &&
   /cb\.current\.onGestureEnd\?\.\(\);/.test(EDITOR) && /if \(e\.key === 'Escape'\) \{[\s\S]{0,120}ref\.current\?\.blur\(\);/.test(EDITOR) && /commit\(\);\n\s*cb\.current\.onExit\(\);/.test(EDITOR));
 check('5.15 the editor: paste is plain words; bold, italic and drags refused; its keys never reach the editor\'s shortcuts but Save and Export; the browser\'s own undo',
   /e\.clipboardData\.getData\('text\/plain'\)/.test(EDITOR) && /REFUSED_INPUT = \/\^\(format\|/.test(EDITOR) && /addEventListener\('beforeinput', onBeforeInput\)/.test(EDITOR) &&
@@ -233,7 +233,7 @@ check('6.1 "Edit myself" opens the frame\'s words on the page (the Properties bo
   /setCanvasTextRequest\(\(r\) => \(\{ elementId, seq: \(r\?\.seq \|\| 0\) \+ 1 \}\)\);/.test(APPX) && /editTextRequest=\{canvasTextRequest\}/.test(APPX) &&
   /if \(!editTextRequest\) return;[\s\S]{0,500}setEditingTextId\(el\.id\);[\s\S]{0,200}\}, \[editTextRequest\?\.seq\]\);/.test(CANVAS) && /copyRef\.current\?\.focus\(\);/.test(RIGHT));
 check('6.2 the Type tool on a text frame types into it where clicked (never a new frame over it); double-click and A as before',
-  /activeTool === 'type' &&\n\s*canDesign &&\n\s*TEXT_EDIT_TYPES\.has\(el\.type\)/.test(CANVAS) && /onMouseDown=\{\(e\) => pressFrame\(e, page, dim, el\)\}/.test(CANVAS) &&
+  /activeTool === 'type' &&\n\s*canDesign &&\n\s*TEXT_EDIT_TYPES\.has\(el\.type\)/.test(CANVAS) && /onMouseDown=\{\(e\) => pressFrame\(e, page, dim, el, ownerPageId, dxMm\)\}/.test(CANVAS) &&
   /caretPoint=\{caretPointFor\(el\.id\)\}/.test(CANVAS) && /caretPositionFromPoint|caretRangeFromPoint/.test(EDITOR));
 check('6.3 Arrange in the Object menu (with the keys shown), off for a Content editor with the reason',
   /\.\.\.ARRANGE_ITEMS\.map\(\(a\) => \(\{\n\s*label: a\.label,\n\s*shortcut: a\.shortcut,\n\s*disabled: !canDesign \|\| selectedCount === 0,\n\s*action: \(\) => onArrange\(a\.action\),/.test(BAR) &&
@@ -241,7 +241,7 @@ check('6.3 Arrange in the Object menu (with the keys shown), off for a Content e
   L.ARRANGE_ITEMS.map(function (a) { return a.label + ' ' + a.shortcut; }).join('|') === 'Bring to Front Shift+Ctrl+]|Bring Forward Ctrl+]|Send Backward Ctrl+[|Send to Back Shift+Ctrl+[');
 check('6.4 the right-click menu: Arrange and duplicate, delete, lock or unlock, hide, group or ungroup; off for a Content editor with the reason',
   ['duplicate', 'delete', "'unlock' : 'lock'", 'hide', 'group', 'ungroup'].every(function (a) { return MENU.indexOf(a) !== -1; }) && /\.\.\.ARRANGE_ITEMS\.map\(\(a\) => \(\{ action: a\.action, label: a\.label, shortcut: a\.shortcut, disabled: !canDesign \}\)\)/.test(MENU) &&
-  /\{!canDesign && \(\n\s*<p[^>]*>\n\s*\{FRAME_MENU_DESIGN_REASON\}/.test(MENU) && /onContextMenu=\{\(e\) => openFrameMenu\(e, page, el\)\}/.test(CANVAS) &&
+  /\{!canDesign && \(\n\s*<p[^>]*>\n\s*\{FRAME_MENU_DESIGN_REASON\}/.test(MENU) && /onContextMenu=\{\(e\) => openFrameMenu\(e, page, el, ownerPageId\)\}/.test(CANVAS) &&
   /onFrameContextMenu=\{setFrameMenu\}/.test(APPX) && /onAction=\{\(action\) => handleFrameMenu\(action, page\.id, ids\)\}/.test(APPX) &&
   /removeEventListener\('mousedown', away, true\)/.test(MENU) && /removeEventListener\('keydown', key, true\)/.test(MENU));
 check('6.5 the keys: one listener of its own, never while typing, Cmd+[ and ] kept from the browser\'s Back and Forward (everywhere: section 7)',
@@ -252,7 +252,7 @@ check('6.6 the Layers panel: a Designer drags a row (top = front) with a clear d
   /onMoveLayer\(activePage\.id, id, el\.id, place\)/.test(LEFT) && /\{dropHere && \(/.test(LEFT) && /Layer order is part of the design: a Designer changes it\./.test(LEFT) &&
   /onMoveLayer=\{handleMoveLayer\}/.test(APPX));
 check('6.7 every reorder is one undo step (commitProjectUpdate with history), and none when nothing moves',
-  /commitProjectUpdate\(\(proj\) => \(\{\n\s*\.\.\.proj,\n\s*pages: proj\.pages\.map\(\(p\) => \(p\.id === pageId \? \{ \.\.\.p, elements: reorder\(p\.elements\) \|\| p\.elements \} : p\)\),\n\s*\}\)\);/.test(APPX));
+  /commitProjectUpdate\(\(proj\) => mapPage\(proj, pageId, \(p\) => \(\{ \.\.\.p, elements: reorder\(p\.elements\) \|\| p\.elements \}\)\)\);/.test(APPX));
 var small = [CANVAS, EDITOR, MENU, LEFT, BAR].join('\n').match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/g) || [];
 check('6.8 nothing under 11 px; no bare "ET" in what the new parts say', small.length === 0 && !/[^A-Za-z]ET[^A-Za-z0-9]/.test((MENU + EDITOR + FTS + src('engines/layerOrder.ts')).replace(/ETB2B/g, '')), small);
 
@@ -440,7 +440,7 @@ check('7.21 one helper for every menu\'s keys: the menu bar (File, Edit, Object,
 /* the frame menu from a handle; captions within their page */
 var overlay = CANVAS.slice(CANVAS.indexOf('data-selection-overlay'), CANVAS.indexOf('data-selection-overlay') + 4000);
 check('7.22 a right-click on a resize or rotate handle opens the frame\'s menu (a thin rule\'s handles cover its middle); the handles still resize only with the main button',
-  (overlay.match(/onContextMenu=\{\(e\) => openFrameMenu\(e, page, el\)\}/g) || []).length === 2 && /onMouseDown=\{\(e\) => startResize\(e, page, el, h\)\}\n\s*onContextMenu=\{\(e\) => openFrameMenu\(e, page, el\)\}/.test(overlay) &&
+  (overlay.match(/onContextMenu=\{\(e\) => openFrameMenu\(e, page, el, ownerPageId\)\}/g) || []).length === 2 && /onMouseDown=\{\(e\) => startResize\(e, page, el, h, ownerPageId, dxMm\)\}\n\s*onContextMenu=\{\(e\) => openFrameMenu\(e, page, el, ownerPageId\)\}/.test(overlay) &&
   /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(CANVAS));
 var caption = CANVAS.slice(CANVAS.indexOf('data-page-caption'), CANVAS.indexOf('data-page-caption') + 700);
 check('7.23 the page captions: within their own page\'s width, no wrapping, each part shortened with an ellipsis; the page number and name first, the size gives way',

@@ -141,6 +141,8 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({
           masterPages: project.masterPages,
           chapters: project.chapters,
           contentSections: project.contentSections,
+          // the cover, when the book has one (or has none: null); a book saved before the cover existed keeps no key
+          ...(project.cover !== undefined ? { cover: project.cover } : {}),
         }),
       };
       const kept = await saveProjectVersion(ver);

@@ -29,6 +29,8 @@ export type PageRole =
   | 'acknowledgements'
   | 'closing_page'
   | 'back_cover'
+  /** the inside of the back cover (Books batch 2, the softcover cover: BookCover.insideBack) */
+  | 'inside_back_cover'
   | 'blank'
   | 'section_divider'
   | 'custom';
@@ -237,6 +239,10 @@ export interface BookElement {
   image?: ImageProps;
   shape?: ShapeProps;
   infographic?: InfographicData;
+  /** one photo (or shape, or line) across both pages of a spread (Books batch 2): kept on the left-hand page, its xMm
+      from that page's trim-left, so it can run to twice the page's width and the bleed; the right-hand page draws it
+      at x − W (engines/spreadFrames.ts). Absent on every other frame. */
+  spread?: true;
 }
 
 export interface BookPage {
@@ -413,6 +419,31 @@ export interface PrintSettings {
   colorSpace: 'RGB' | 'CMYK_SIMULATED';
   targetDpi: number;
   exportSpreads: boolean;
+  /** a spread photo's crossover in perfect binding: how far each half is pulled away from the spine (gutter creep),
+      mm; 0 when absent (the owner, 30 Nov 2026) */
+  crossoverMm?: number;
+  /** how far each half of a spread photo runs past the spine into the other page's half, mm; 0 when absent */
+  spreadOverlapMm?: number;
+}
+
+/** The softcover cover (Books batch 2, docs/bookstudio/BATCH2-PLAN.md A): ONE outside wrap page (back | spine | front),
+    its frames in mm from the back panel's trim-left, and the inside front and back pages (W × H). Folds, safe zones,
+    the hinge and the glue area are worked out from the size (functions/lib/book-cover.js coverGeometry), never stored;
+    so is the spine width (spineWidthMm, from the inner page count and the print settings). */
+export interface BookCover {
+  kind: 'softcover';
+  /** the outside wrap: (2W + S) × H */
+  outside: BookPage;
+  insideFront?: BookPage;
+  insideBack?: BookPage;
+  /** the spine width the cover's frames were laid out for (drawing moves them to the spine as it is now) */
+  layoutSpineMm: number;
+  /** the printer's own spine width, when it differs from the calculated one */
+  spineOverrideMm?: number;
+  /** the hinge score's distance from each spine fold, mm (book-cover.js has the default) */
+  hingeMm?: number;
+  /** the glue's reach past each spine fold on the inside of the cover, mm (book-cover.js has the default) */
+  glueMm?: number;
 }
 
 export interface BookProject {
@@ -436,6 +467,11 @@ export interface BookProject {
   customDimensionPresets: DimensionPreset[];
   createdAt: string;
   updatedAt: string;
+  /** the softcover cover (Books batch 2); null: a book with no cover, which a Designer can give one ("Add a cover");
+      absent: a book saved before the cover existed (functions/lib/book-cover.js migrateBook moves it on) */
+  cover?: BookCover | null;
+  /** the book's stored format, set by migrateBook; absent on a book saved before batch 2 */
+  formatVersion?: number;
 }
 
 /** One book as the dashboard lists it (GET /api/books/list): the studio loads the whole book when it is opened. */
@@ -473,6 +509,8 @@ export interface ProjectVersion {
     masterPages: MasterPage[];
     chapters: BookChapter[];
     contentSections: ContentSection[];
+    /** the cover as it was (absent in a version kept before the cover existed) */
+    cover?: BookCover | null;
   };
 }
 

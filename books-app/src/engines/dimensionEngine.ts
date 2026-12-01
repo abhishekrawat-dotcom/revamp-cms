@@ -9,6 +9,7 @@ import type {
   PrintSettings,
   ResizeStrategy,
 } from '../types/bookstudio';
+import { spineWidthMm } from '../services/bookCover';
 
 export const MM_PER_INCH = 25.4;
 export const PT_PER_INCH = 72;
@@ -102,7 +103,8 @@ export const BINDING_LABELS: Record<BindingType, string> = {
 
 /**
  * Calculates spine width strictly from page count, printer-supplied paper caliper (mm per sheet / 2 pages),
- * hardcover board caliper (if casebound), and printer adhesive/fold tolerance.
+ * hardcover board caliper (if casebound), and printer adhesive/fold tolerance. The one copy is the shared cover rules'
+ * (functions/lib/book-cover.js spineWidthMm, which the server and the cover use too); this keeps the editor's name.
  */
 export function calculateSpineWidthMm(pageCount: number, print: PrintSettings): {
   spineMm: number;
@@ -110,27 +112,7 @@ export function calculateSpineWidthMm(pageCount: number, print: PrintSettings): 
   boardsMm: number;
   warning?: string;
 } {
-  const leafCount = Math.ceil(Math.max(2, pageCount) / 2);
-  const textBlockMm = leafCount * Math.max(0.05, print.paperCaliperMm);
-  const boardsMm =
-    print.bindingType === 'smyth_hardcover' || print.bindingType === 'layflat'
-      ? Math.max(0, print.coverBoardCaliperMm) * 2
-      : 0;
-  const spineMm =
-    print.bindingType === 'saddle_stitch'
-      ? 0
-      : Number((textBlockMm + boardsMm + Math.max(0, print.printerToleranceMm)).toFixed(2));
-
-  let warning: string | undefined;
-  if (print.bindingType === 'saddle_stitch' && pageCount > 64) {
-    warning = 'Saddle stitching typically requires ≤ 64 pages and multiples of 4.';
-  } else if (print.bindingType === 'saddle_stitch' && pageCount % 4 !== 0) {
-    warning = 'Saddle stitching requires total page count to be a multiple of 4.';
-  } else if (print.bindingType === 'smyth_hardcover' && pageCount % 8 !== 0) {
-    warning = 'Smyth-sewn signatures print most economically in multiples of 8 or 16 pages.';
-  }
-
-  return { spineMm, textBlockMm: Number(textBlockMm.toFixed(2)), boardsMm: Number(boardsMm.toFixed(2)), warning };
+  return spineWidthMm(pageCount, print);
 }
 
 export function getEffectivePageDimensions(

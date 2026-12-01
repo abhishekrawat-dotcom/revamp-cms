@@ -22,8 +22,8 @@
    book does not fill the browser's memory. */
 import { PDFDocument } from 'pdf-lib';
 import type { BookElement, BookPage, BookProject, PageDimensions, PageRole } from '../types/bookstudio';
-import { getEffectivePageDimensions } from './dimensionEngine';
 import { renderInfographicToSvgString } from './infographicEngine';
+import { drawnPage, pageRef, type DrawnFrame, type DrawnPage } from './pageFaces';
 import { drawnTextOf, layoutTextLines } from './textEngine';
 import { parseColor, type Rgba } from './pdf/color';
 import { Draw, PT_PER_MM } from './pdf/draw';
@@ -174,7 +174,8 @@ function env(): PdfEnvironment {
 /* =====================================================================================================================
    Sheets: which pages, on which PDF page, where
    ===================================================================================================================== */
-interface PlacedPage {
+/** One page on a sheet: which, where, and what it draws. */
+export interface PlacedPage {
   index: number;
   number: number;
   page: BookPage;
@@ -182,11 +183,17 @@ interface PlacedPage {
   side: 'single' | 'left' | 'right';
   /** the page's trim left within the sheet's trim, mm */
   ox: number;
+  /** what it draws: the page as it is drawn (engines/pageFaces.ts drawnPage), each frame dxMm right of its own place */
+  frames: DrawnFrame[];
 }
-interface Sheet {
+/** One PDF page: a page alone, or two facing pages sharing the spine (a spread); the cover's wrap is one page that
+    folds. */
+export interface Sheet {
   pages: PlacedPage[];
   trimW: number;
   trimH: number;
+  /** where the sheet folds, mm from its trim's left (the cover's spine): marked as the crop marks are, dashed */
+  folds?: number[];
 }
 
 const ALONE: PageRole[] = ['front_cover', 'back_cover'];
@@ -200,10 +207,11 @@ function chosenIndexes(project: BookProject, pages: PdfExportOptions['pages']): 
 }
 
 function planSheets(project: BookProject, indexes: number[], spreads: boolean, warn: (w: string) => void): Sheet[] {
-  const dimOf = (i: number) => getEffectivePageDimensions(project.pages[i], project.dimensions);
+  /* each page as it is drawn: its size, and its frames (engines/pageFaces.ts) */
+  const drawnAt = (i: number) => drawnPage(project, pageRef(project.pages[i].id), project.pages[i]) as DrawnPage;
   const single = (i: number): Sheet => {
-    const dim = dimOf(i);
-    return { pages: [{ index: i, number: i + 1, page: project.pages[i], dim, side: 'single', ox: 0 }], trimW: dim.widthMm, trimH: dim.heightMm };
+    const { dim, frames } = drawnAt(i);
+    return { pages: [{ index: i, number: i + 1, page: project.pages[i], dim, side: 'single', ox: 0, frames }], trimW: dim.widthMm, trimH: dim.heightMm };
   };
   if (!spreads) return indexes.map(single);
   const chosen = new Set(indexes);
@@ -216,8 +224,10 @@ function planSheets(project: BookProject, indexes: number[], spreads: boolean, w
       out.push(single(i));
       continue;
     }
-    const a = dimOf(i);
-    const b = dimOf(i + 1);
+    const da = drawnAt(i);
+    const db = drawnAt(i + 1);
+    const a = da.dim;
+    const b = db.dim;
     if (Math.abs(a.heightMm - b.heightMm) > 0.05) {
       warn(`Pages ${i + 1} and ${i + 2} are different heights, so they are on separate sheets`);
       out.push(single(i));
@@ -225,8 +235,8 @@ function planSheets(project: BookProject, indexes: number[], spreads: boolean, w
     }
     out.push({
       pages: [
-        { index: i, number: i + 1, page: project.pages[i], dim: a, side: 'left', ox: 0 },
-        { index: i + 1, number: i + 2, page: project.pages[i + 1], dim: b, side: 'right', ox: a.widthMm },
+        { index: i, number: i + 1, page: project.pages[i], dim: a, side: 'left', ox: 0, frames: da.frames },
+        { index: i + 1, number: i + 2, page: project.pages[i + 1], dim: b, side: 'right', ox: a.widthMm, frames: db.frames },
       ],
       trimW: a.widthMm + b.widthMm,
       trimH: a.heightMm,
@@ -261,7 +271,9 @@ function checkAbort(signal?: AbortSignal): void {
   if (signal?.aborted) throw new Abort();
 }
 
-interface Job {
+/** A PDF being made: the document, its fonts and environment, and what it has learned while drawing (photos, charts,
+    warnings). createJob makes one; drawSheet and drawChart draw with it. */
+export interface Job {
   doc: PDFDocument;
   fonts: FontBook;
   env: PdfEnvironment;
@@ -639,7 +651,9 @@ function emitPath(d: Draw, item: ShapeItem): void {
   }
 }
 
-async function drawChart(d: Draw, el: BookElement, pageNumber: number, job: Job): Promise<void> {
+/** A chart frame as vectors (its compiled SVG, in its own font), or, when that can't be done, a 300 ppi picture with a
+    warning; clipped to the frame and turned with it, at the frame's place in `d`'s millimetres. */
+export async function drawChart(d: Draw, el: BookElement, pageNumber: number, job: Job): Promise<void> {
   const data = el.infographic;
   if (!data) return;
   const op = el.opacity ?? 1;
@@ -772,6 +786,16 @@ function drawMarks(d: Draw, sheet: Sheet, bleed: number, margin: number, marks: 
       line(sx, ty - off, sx, ty - off - MARK_LEN_MM);
       line(sx, ty + th + off, sx, ty + th + off + MARK_LEN_MM);
     }
+    /* where the sheet folds (the cover's spine), top and bottom, dashed so it is never taken for a cut */
+    if (sheet.folds && sheet.folds.length) {
+      d.dash([1, 0.75], 0);
+      for (const fx of sheet.folds) {
+        if (!Number.isFinite(fx)) continue;
+        line(tx + fx, ty - off, tx + fx, ty - off - MARK_LEN_MM);
+        line(tx + fx, ty + th + off, tx + fx, ty + th + off + MARK_LEN_MM);
+      }
+      d.dash([], 0);
+    }
   }
   if (marks.bleed && bleed > 0) {
     const bx = tx - bleed;
@@ -834,21 +858,178 @@ function drawMarks(d: Draw, sheet: Sheet, bleed: number, margin: number, marks: 
 /* =====================================================================================================================
    The export
    ===================================================================================================================== */
-function collectFaces(project: BookProject, indexes: number[], job: Pick<Job, 'charts'>): FaceRequest[] {
+/* the faces every frame on the sheets draws with, in the order they are drawn */
+function collectFaces(sheets: Sheet[], job: Pick<Job, 'charts'>): FaceRequest[] {
   const out: FaceRequest[] = [];
-  for (const i of indexes) {
-    const page = project.pages[i];
-    for (const el of page.elements) {
-      if (el.hidden) continue;
-      if (TEXT_TYPES.has(el.type) && el.textStyle && drawnTextOf(el, i + 1).trim()) {
-        out.push({ family: el.textStyle.fontFamily, weight: Number(el.textStyle.fontWeight) || 400, italic: el.textStyle.fontStyle === 'italic' });
-      } else if (el.type === 'infographic' && el.infographic) {
-        const chart = chartOf(el, job as Job);
-        if (!(chart instanceof SvgUnsupported)) out.push(...svgFaces(chart, el.infographic.fontFamily || 'Plus Jakarta Sans'));
+  for (const sheet of sheets) {
+    for (const placed of sheet.pages) {
+      for (const { el } of placed.frames) {
+        if (el.hidden) continue;
+        if (TEXT_TYPES.has(el.type) && el.textStyle && drawnTextOf(el, placed.number).trim()) {
+          out.push({ family: el.textStyle.fontFamily, weight: Number(el.textStyle.fontWeight) || 400, italic: el.textStyle.fontStyle === 'italic' });
+        } else if (el.type === 'infographic' && el.infographic) {
+          const chart = chartOf(el, job as Job);
+          if (!(chart instanceof SvgUnsupported)) out.push(...svgFaces(chart, el.infographic.fontFamily || 'Plus Jakarta Sans'));
+        }
       }
     }
   }
   return out;
+}
+
+/**
+ * A new job on `doc`, its fonts ready for every frame on `sheets`: the browser loads them (so the layout is measured
+ * with them), then each is fetched and embedded. A print job whose fonts can't all be embedded is refused
+ * (PdfFontError) before anything is drawn. exportBookPdf makes one; the cover's PDF and a chart's own one-page PDF make
+ * theirs the same way. `warnings` collects what the drawing has to say.
+ */
+export async function createJob(
+  doc: PDFDocument,
+  options: PdfExportOptions,
+  sheets: Sheet[],
+  signal?: AbortSignal,
+  warnings: string[] = []
+): Promise<Job> {
+  const E = env();
+  const job: Job = {
+    doc,
+    fonts: new FontBook(doc, E.fonts),
+    env: E,
+    options,
+    signal,
+    warnings,
+    images: { count: 0, belowTarget: 0 },
+    embedded: new Map(),
+    sizes: new Map(),
+    emptyPhotos: [],
+    failedPhotos: [],
+    rasterCharts: [],
+    narrowed: new Map(),
+    fallbackText: new Set(),
+    charts: new Map(),
+  };
+  const requests = collectFaces(sheets, job);
+  await E.prepareFonts(requests);
+  checkAbort(signal);
+  await job.fonts.load(requests, signal);
+  checkAbort(signal);
+  const failures = job.fonts.failures();
+  if (failures.length && options.mode === 'print') throw new PdfFontError(failures);
+  return job;
+}
+
+/** What drawing a sheet needs besides its job: the paper under a page without its own colour, the slug line's book
+    name and date, and the progress line. */
+export interface SheetLook {
+  paper: string;
+  bookName: string;
+  date: string;
+  /** how the progress line names a page ("Page 3 of 120") */
+  pageLabel: (placed: PlacedPage) => string;
+  /** each step drawn: the page and its part ("Page 3 of 120: photos") */
+  progress?: (what: string) => void;
+  /** a page is drawn */
+  pageDone?: () => void;
+}
+
+/**
+ * One sheet as a new page of the job's PDF: its boxes (media, crop, bleed and trim; print mode has the bleed and room
+ * for the marks), each page's background and frames (as the page is drawn, clipped to its trim and bleed, never past a
+ * spread's spine), then the marks (with the sheet's folds) and the slug line. The page is committed; the caller
+ * flushes it.
+ */
+export async function drawSheet(job: Job, sheet: Sheet, look: SheetLook): Promise<void> {
+  const { doc, options: opts, signal } = job;
+  const print = opts.mode === 'print';
+  const marks = print
+    ? { crop: !!opts.marks?.crop, bleed: !!opts.marks?.bleed, registration: !!opts.marks?.registration, slug: !!opts.marks?.slug }
+    : { crop: false, bleed: false, registration: false, slug: false };
+  const bleed = print ? Math.max(0, ...sheet.pages.map((p) => Math.max(0, Number(p.dim.bleedMm) || 0))) : 0;
+  const anyMark = marks.crop || marks.bleed || marks.registration || marks.slug;
+  const slugMm = print && anyMark ? SLUG_MM : 0;
+  const margin = bleed + slugMm;
+  const W = sheet.trimW + 2 * margin;
+  const H = sheet.trimH + 2 * margin;
+  const pdfPage = doc.addPage([W * PT_PER_MM, H * PT_PER_MM]);
+  const k = PT_PER_MM;
+  pdfPage.setMediaBox(0, 0, W * k, H * k);
+  pdfPage.setCropBox(0, 0, W * k, H * k);
+  pdfPage.setBleedBox(slugMm * k, slugMm * k, (sheet.trimW + 2 * bleed) * k, (sheet.trimH + 2 * bleed) * k);
+  pdfPage.setTrimBox(margin * k, margin * k, sheet.trimW * k, sheet.trimH * k);
+  const d = new Draw(doc, pdfPage);
+  /* millimetres from the sheet's top-left, y down, as the canvas */
+  d.cm(k, 0, 0, -k, 0, H * k);
+
+  for (const placed of sheet.pages) {
+    const n = placed.number;
+    const label = look.pageLabel(placed);
+    look.progress?.(label);
+    const { page, dim } = placed;
+    /* the page's own area: its trim and its bleed, except at a spread's spine */
+    const left = placed.side === 'right' ? 0 : bleed;
+    const right = placed.side === 'left' ? 0 : bleed;
+    const area: Rect = { x: -left, y: -bleed, w: dim.widthMm + left + right, h: dim.heightMm + 2 * bleed };
+    d.save();
+    d.translate(margin + placed.ox, margin);
+    d.rect(area.x, area.y, area.w, area.h);
+    d.clip();
+    const bg = parseColor(page.backgroundColor || look.paper);
+    if (bg) {
+      d.alpha(bg.a, bg.a);
+      d.fillColor(bg);
+      d.rect(area.x, area.y, area.w, area.h);
+      d.fill();
+      d.alpha(1, 1);
+    }
+    const frames = placed.frames.filter((f) => !f.el.hidden).sort((a, b) => a.el.zIndex - b.el.zIndex);
+    const opened = new Map<string, OpenedImage>();
+    let saidPhotos = false;
+    let saidCharts = false;
+    try {
+      for (const { el, dxMm } of frames) {
+        /* a frame another page holds is drawn where this page shows it: moved, with the page's area moved back to it */
+        const clip: Rect = dxMm ? { ...area, x: area.x - dxMm } : area;
+        if (dxMm) {
+          d.save();
+          d.translate(dxMm, 0);
+        }
+        try {
+          if (el.type === 'image') {
+            if (!saidPhotos) {
+              look.progress?.(`${label}: photos`);
+              saidPhotos = true;
+            }
+            checkAbort(signal);
+            await drawPhoto(d, el, n, clip, job, opened);
+          } else if (el.type === 'infographic') {
+            if (!saidCharts) {
+              look.progress?.(`${label}: charts`);
+              saidCharts = true;
+            }
+            await drawChart(d, el, n, job);
+          } else if (TEXT_TYPES.has(el.type) && el.textStyle) {
+            await drawTextFrame(d, el, n, job);
+          } else if (SHAPE_TYPES.has(el.type) && el.shape) {
+            drawShape(d, el);
+          }
+        } finally {
+          if (dxMm) d.restore();
+        }
+      }
+    } finally {
+      /* the photos this page opened are let go now */
+      opened.forEach((img) => job.env.images.close(img));
+      opened.clear();
+    }
+    d.restore();
+    look.pageDone?.();
+  }
+  if (print && anyMark) {
+    const nums = sheet.pages.map((p) => p.number);
+    const slug = `${look.bookName} · ${nums.length > 1 ? `Pages ${nums[0]}–${nums[1]}` : `Page ${nums[0]}`} · ${look.date} · RGB`;
+    drawMarks(d, sheet, bleed, margin, marks, slug, job, nums[0]);
+  }
+  d.commit();
 }
 
 function safeDate(d: Date): string {
@@ -867,7 +1048,6 @@ export async function exportBookPdf(
     ...(options || {}),
   } as PdfExportOptions;
   const print = opts.mode === 'print';
-  const marks = print ? { crop: !!opts.marks?.crop, bleed: !!opts.marks?.bleed, registration: !!opts.marks?.registration, slug: !!opts.marks?.slug } : { crop: false, bleed: false, registration: false, slug: false };
   const progress = (done: number, total: number, what: string) => {
     try {
       onProgress?.(done, total, what);
@@ -892,116 +1072,27 @@ export async function exportBookPdf(
   doc.setCreationDate(now);
   doc.setModificationDate(now);
 
-  const job: Job = {
-    doc,
-    fonts: new FontBook(doc, E.fonts),
-    env: E,
-    options: opts,
-    signal,
-    warnings,
-    images: { count: 0, belowTarget: 0 },
-    embedded: new Map(),
-    sizes: new Map(),
-    emptyPhotos: [],
-    failedPhotos: [],
-    rasterCharts: [],
-    narrowed: new Map(),
-    fallbackText: new Set(),
-    charts: new Map(),
-  };
-
   /* 1. fonts: the browser loads them (so the layout is measured with them), then each is fetched and embedded */
   progress(0, total, 'Fonts');
-  const requests = collectFaces(project, indexes, job);
-  await E.prepareFonts(requests);
-  checkAbort(signal);
-  await job.fonts.load(requests, signal);
-  checkAbort(signal);
-  const failures = job.fonts.failures();
-  if (failures.length && print) throw new PdfFontError(failures);
+  const job = await createJob(doc, opts, sheets, signal, warnings);
 
   /* 2. the sheets, a page at a time, each written out when done */
   const writer = new StreamingPdfWriter(doc);
   let done = 0;
   const bookPages = project.pages.length;
+  const look: SheetLook = {
+    paper: project.designSystem?.colors?.paper || '#FBF9F5',
+    bookName: project.name || 'Book',
+    date: safeDate(now),
+    pageLabel: (placed) => `Page ${placed.number} of ${bookPages}`,
+    progress: (what) => progress(done, total, what),
+    pageDone: () => {
+      done += 1;
+    },
+  };
   for (const sheet of sheets) {
     checkAbort(signal);
-    const bleed = print ? Math.max(0, ...sheet.pages.map((p) => Math.max(0, Number(p.dim.bleedMm) || 0))) : 0;
-    const anyMark = marks.crop || marks.bleed || marks.registration || marks.slug;
-    const slugMm = print && anyMark ? SLUG_MM : 0;
-    const margin = bleed + slugMm;
-    const W = sheet.trimW + 2 * margin;
-    const H = sheet.trimH + 2 * margin;
-    const pdfPage = doc.addPage([W * PT_PER_MM, H * PT_PER_MM]);
-    const k = PT_PER_MM;
-    pdfPage.setMediaBox(0, 0, W * k, H * k);
-    pdfPage.setCropBox(0, 0, W * k, H * k);
-    pdfPage.setBleedBox(slugMm * k, slugMm * k, (sheet.trimW + 2 * bleed) * k, (sheet.trimH + 2 * bleed) * k);
-    pdfPage.setTrimBox(margin * k, margin * k, sheet.trimW * k, sheet.trimH * k);
-    const d = new Draw(doc, pdfPage);
-    /* millimetres from the sheet's top-left, y down, as the canvas */
-    d.cm(k, 0, 0, -k, 0, H * k);
-
-    for (const placed of sheet.pages) {
-      const n = placed.number;
-      const label = `Page ${n} of ${bookPages}`;
-      progress(done, total, label);
-      const { page, dim } = placed;
-      /* the page's own area: its trim and its bleed, except at a spread's spine */
-      const left = placed.side === 'right' ? 0 : bleed;
-      const right = placed.side === 'left' ? 0 : bleed;
-      const area: Rect = { x: -left, y: -bleed, w: dim.widthMm + left + right, h: dim.heightMm + 2 * bleed };
-      d.save();
-      d.translate(margin + placed.ox, margin);
-      d.rect(area.x, area.y, area.w, area.h);
-      d.clip();
-      const bg = parseColor(page.backgroundColor || project.designSystem?.colors?.paper || '#FBF9F5');
-      if (bg) {
-        d.alpha(bg.a, bg.a);
-        d.fillColor(bg);
-        d.rect(area.x, area.y, area.w, area.h);
-        d.fill();
-        d.alpha(1, 1);
-      }
-      const els = page.elements.filter((e) => !e.hidden).sort((a, b) => a.zIndex - b.zIndex);
-      const opened = new Map<string, OpenedImage>();
-      let saidPhotos = false;
-      let saidCharts = false;
-      try {
-        for (const el of els) {
-          if (el.type === 'image') {
-            if (!saidPhotos) {
-              progress(done, total, `${label}: photos`);
-              saidPhotos = true;
-            }
-            checkAbort(signal);
-            await drawPhoto(d, el, n, area, job, opened);
-          } else if (el.type === 'infographic') {
-            if (!saidCharts) {
-              progress(done, total, `${label}: charts`);
-              saidCharts = true;
-            }
-            await drawChart(d, el, n, job);
-          } else if (TEXT_TYPES.has(el.type) && el.textStyle) {
-            await drawTextFrame(d, el, n, job);
-          } else if (SHAPE_TYPES.has(el.type) && el.shape) {
-            drawShape(d, el);
-          }
-        }
-      } finally {
-        /* the photos this page opened are let go now */
-        opened.forEach((img) => E.images.close(img));
-        opened.clear();
-      }
-      d.restore();
-      done += 1;
-    }
-    if (print && anyMark) {
-      const nums = sheet.pages.map((p) => p.number);
-      const slug = `${project.name || 'Book'} · ${nums.length > 1 ? `Pages ${nums[0]}–${nums[1]}` : `Page ${nums[0]}`} · ${safeDate(now)} · RGB`;
-      drawMarks(d, sheet, bleed, margin, marks, slug, job, nums[0]);
-    }
-    d.commit();
+    await drawSheet(job, sheet, look);
     writer.flushStreams();
   }
   checkAbort(signal);

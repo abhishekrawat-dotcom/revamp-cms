@@ -1,5 +1,7 @@
 import type { BookElement, BookPage, BookProject, MasterPage, PageDimensions, TextRole, TextStyle, TypographySystem } from '../types/bookstudio';
 import { getEffectivePageDimensions } from './dimensionEngine';
+import { coverDesignChecks } from './coverWrap';
+import { spreadDesignChecks } from './spreadFrames';
 
 /* The design check (Books Phase 6, 30 Nov 2026; no AI). The owner's brief asks for "a design consistency checker
    identifying inconsistent fonts, incorrect font sizes, unapproved colours, misaligned elements, irregular margins,
@@ -28,7 +30,7 @@ import { getEffectivePageDimensions } from './dimensionEngine';
    sit exactly where the rest of the book has them (the master's layout is the master's, and is not checked frame by
    frame on every page). */
 
-export type DesignFindingKind = 'fonts' | 'sizes' | 'colours' | 'alignment' | 'furniture' | 'spacing';
+export type DesignFindingKind = 'fonts' | 'sizes' | 'colours' | 'alignment' | 'furniture' | 'spacing' | 'cover' | 'spread';
 
 export interface DesignFix {
   /** the button's words, e.g. "Use #1C1917" */
@@ -59,6 +61,20 @@ export const DESIGN_CHECK_KINDS: Array<{ kind: DesignFindingKind; label: string;
   { kind: 'furniture', label: 'Running heads and page numbers', about: "Running heads and page numbers placed or styled differently from their master page." },
   { kind: 'spacing', label: 'Spacing', about: 'Frames stacked in a column with gaps that are nearly, but not quite, the same.' },
 ];
+
+/** A design check that lives with its own feature (Books batch 2: the cover, coverWrap.ts; spread frames,
+    spreadFrames.ts): its findings are listed with the rest, each of its kinds under its own heading after the six
+    built-in ones (DESIGN_CHECK_KINDS). The same rules hold: a pure function of the book, and a fix changes only design. */
+export interface DesignCheckModule {
+  kinds: Array<{ kind: DesignFindingKind; label: string; about: string }>;
+  check: (project: BookProject) => DesignFinding[];
+}
+
+/** The extra check modules, in the order they are listed: the cover's, then spread frames'. Read each time the check
+    runs (never while the files load), so a module may use this file's own helpers. */
+export function extraDesignChecks(): DesignCheckModule[] {
+  return [coverDesignChecks, spreadDesignChecks].filter(Boolean);
+}
 
 export const THRESHOLDS = {
   /** a size closer than this to a design-system size, but not on it, is a slip */
@@ -1005,6 +1021,9 @@ export function checkDesign(project: BookProject): DesignFinding[] {
     }
   }
 
+  /* ---- the features' own checks (the cover, spread frames) ---- */
+  for (const m of extraDesignChecks()) out.push(...m.check(project));
+
   return out;
 }
 
@@ -1023,9 +1042,9 @@ function styleKey(s: TextStyle): string {
   return [String(s.fontFamily || '').toLowerCase(), s.fontSizePt, s.fontWeight, s.fontStyle || 'normal', s.letterSpacingEm, s.lineHeight, s.textTransform || 'none', s.textAlign, normaliseColour(s.color)?.hex || ''].join('|');
 }
 
-/** the findings by kind, in DESIGN_CHECK_KINDS order */
+/** the findings by kind, in DESIGN_CHECK_KINDS order, then the extra modules' kinds */
 export function groupFindings(findings: DesignFinding[]): Array<{ kind: DesignFindingKind; label: string; about: string; findings: DesignFinding[] }> {
-  return DESIGN_CHECK_KINDS.map((k) => ({
+  return [...DESIGN_CHECK_KINDS, ...extraDesignChecks().flatMap((m) => m.kinds)].map((k) => ({
     ...k,
     findings: findings.filter((f) => f.kind === k.kind).sort((a, b) => a.pageNumber - b.pageNumber),
   }));

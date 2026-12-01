@@ -9,7 +9,7 @@ import type {
   PageDimensions,
   PageRotation,
 } from '../types/bookstudio';
-import { formatMeasurement, getEffectivePageDimensions, mmToUnit } from '../engines/dimensionEngine';
+import { formatMeasurement, mmToUnit } from '../engines/dimensionEngine';
 import { renderInfographicToSvgString } from '../engines/infographicEngine';
 import { measureTextOverflow } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
@@ -26,6 +26,9 @@ import {
   type PlanPage,
 } from '../engines/pageTurn';
 import { pageGrid } from '../engines/layoutSuggest';
+import { drawnPage, findPage, pageRef, readingSequence, type DrawnFrame, type DrawnPage } from '../engines/pageFaces';
+import { coverSnapLines } from '../engines/coverWrap';
+import { spreadSnapLines } from '../engines/spreadFrames';
 import {
   buildSnapContext,
   guidesForRect,
@@ -212,23 +215,31 @@ export function FrameArt({
 }
 
 /* A page drawn clean, as in preview (no guides, rulers, outlines, handles or caption): the turning leaf's faces and
-   the pages under it. Drawn once per turn (memoised); isolated, so a frame's own stacking order stays inside it. */
+   the pages under it. Drawn once per turn (memoised); isolated, so a frame's own stacking order stays inside it.
+   `frames` and `dim`: what the page draws and its size (its DrawnPage, engines/pageFaces.ts); without them, the page
+   alone, at its own size in the book. */
 export const CleanPage = React.memo(function CleanPage({
   page,
   pageNumber,
   pxPerMm,
   paper,
   bookDimensions,
+  frames,
+  dim: drawnDim,
 }: {
   page: BookPage;
   pageNumber: number;
   pxPerMm: number;
   paper: string;
   bookDimensions: PageDimensions;
+  frames?: DrawnFrame[];
+  dim?: PageDimensions;
 }) {
   // words that don't fit are drawn as the PDF prints them, measured with the real font: drawn again once it arrives
   useFontsVersion();
-  const dim = getEffectivePageDimensions(page, bookDimensions);
+  const alone = frames && drawnDim ? null : drawnPage({ pages: [page], dimensions: bookDimensions }, pageRef(page.id), page);
+  const dim = drawnDim || alone.dim;
+  const shown = frames || alone.frames;
   return (
     <div
       style={{
@@ -240,15 +251,15 @@ export const CleanPage = React.memo(function CleanPage({
       }}
     >
       <div className="absolute inset-0 overflow-hidden">
-        {[...page.elements]
-          .filter((e) => !e.hidden)
-          .sort((a, b) => a.zIndex - b.zIndex)
-          .map((el) => (
+        {shown
+          .filter((f) => !f.el.hidden)
+          .sort((a, b) => a.el.zIndex - b.el.zIndex)
+          .map(({ el, dxMm }) => (
             <div
               key={el.id}
               className="absolute"
               style={{
-                left: `${el.xMm * pxPerMm}px`,
+                left: `${(el.xMm + dxMm) * pxPerMm}px`,
                 top: `${el.yMm * pxPerMm}px`,
                 width: `${el.widthMm * pxPerMm}px`,
                 height: `${el.heightMm * pxPerMm}px`,
@@ -267,7 +278,8 @@ export const CleanPage = React.memo(function CleanPage({
 
 interface BookCanvasProps {
   project: BookProject;
-  visiblePages: Array<{ page: BookPage; pageNumber: number; side: 'single' | 'left' | 'right' }>;
+  /** the pages shown, each with where the reader meets it (and, for a panel of the cover's wrap, which face it is) */
+  visiblePages: VisiblePage[];
   /** the editor's view; when it is not given it is worked out from the pages shown (only the cover, or a last page
       alone, is ambiguous: the mode seen before is kept) */
   viewMode?: 'spread' | 'single';
@@ -394,6 +406,17 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   const pxPerMm = BASE_PX_PER_MM * zoom;
   // fit is measured with each frame's real font: once a font has loaded, every frame is measured again
   useFontsVersion();
+  /* what each page shown draws (engines/pageFaces.ts): its size and its frames, each with the page that holds it and how
+     far from its place there it is drawn; a page as the caller holds it (a turning leaf's face) is drawn as held */
+  const drawnOf = useCallback(
+    (vp: VisiblePage): DrawnPage => drawnPage(project, vp.ref || pageRef(vp.page.id), vp.page) as DrawnPage,
+    [project]
+  );
+  const shownPages = useMemo(() => visiblePages.map(drawnOf), [visiblePages, drawnOf]);
+  /** the frames drawn on a page shown */
+  const framesShownOn = (pageId: string): DrawnFrame[] => shownPages.find((d) => d.page.id === pageId)?.frames || [];
+  /** how many pages a reader meets, the cover's faces included (the view's mode at the last one) */
+  const readingCount = useMemo(() => readingSequence(project).length, [project]);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [croppingImageId, setCroppingImageId] = useState<string | null>(null);
   const [panMode, setPanMode] = useState(false);
@@ -414,16 +437,16 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   const [turn, setTurn] = useState<ActiveTurn | null>(null);
   const turnSeqRef = useRef(0);
   const shownRef = useRef<{ view: PageView; pages: VisiblePage[] } | null>(null);
-  const firstShownIndex = visiblePages.length ? visiblePages[0].pageNumber - 1 : -1;
+  const firstShownIndex = visiblePages.length ? visiblePages[0].readingIndex : -1;
   const orderKey = useMemo(() => orderKeyOf(project.pages.map((p) => p.id)), [project.pages]);
   const viewKey = `${project.id}|${viewMode ?? ''}|${firstShownIndex}|${visiblePages.map((v) => v.page.id).join(',')}|${orderKey}`;
   const sizesOf = useCallback(
     (list: VisiblePage[]): PlanPage[] =>
       list.map((vp) => {
-        const d = getEffectivePageDimensions(vp.page, project.dimensions);
-        return { index: vp.pageNumber - 1, w: d.widthMm * pxPerMm, h: d.heightMm * pxPerMm };
+        const d = drawnOf(vp).dim;
+        return { index: vp.readingIndex, w: d.widthMm * pxPerMm, h: d.heightMm * pxPerMm };
       }),
-    [project.dimensions, pxPerMm]
+    [drawnOf, pxPerMm]
   );
   /* a zoom changes every size a running turn was planned with: it ends at once (declared before the turn's own effect,
      so a zoom and a turn in the same moment still turn, at the new size) */
@@ -435,7 +458,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   }, [pxPerMm]);
   useLayoutEffect(() => {
     const prev = shownRef.current;
-    const mode = viewMode ?? viewModeOf(visiblePages.length, firstShownIndex, project.pages.length, prev?.view.mode);
+    const mode = viewMode ?? viewModeOf(visiblePages.length, firstShownIndex, readingCount, prev?.view.mode);
     const view: PageView = { firstPageIndex: firstShownIndex, count: visiblePages.length, mode, bookId: project.id, orderKey };
     shownRef.current = { view, pages: visiblePages };
     const t = turnOf(prev?.view, view);
@@ -488,21 +511,23 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     turn && turnPlan && turnPlan.hiddenTo !== null ? turn.to[turnPlan.hiddenTo]?.page.id ?? null : null;
   const paperColor = project.designSystem.colors.paper;
   const renderCleanPage = useCallback(
-    (vp: VisiblePage) => (
-      <CleanPage
-        page={vp.page}
-        pageNumber={vp.pageNumber}
-        pxPerMm={pxPerMm}
-        paper={paperColor}
-        bookDimensions={project.dimensions}
-      />
-    ),
-    [pxPerMm, paperColor, project.dimensions]
+    (vp: VisiblePage) => {
+      const d = drawnOf(vp);
+      return (
+        <CleanPage
+          page={vp.page}
+          pageNumber={vp.pageNumber}
+          pxPerMm={pxPerMm}
+          paper={paperColor}
+          bookDimensions={project.dimensions}
+          frames={d.frames}
+          dim={d.dim}
+        />
+      );
+    },
+    [pxPerMm, paperColor, project.dimensions, drawnOf]
   );
-  const spinePx =
-    visiblePages.length === 2
-      ? getEffectivePageDimensions(visiblePages[0].page, project.dimensions).widthMm * pxPerMm
-      : 0;
+  const spinePx = visiblePages.length === 2 ? shownPages[0].dim.widthMm * pxPerMm : 0;
 
   /* ---------- the viewport: real scrolling, zoom about the pointer, pan (design team feedback, 30 Nov 2026) ----------
      <main> is a fixed frame (the canvas strip, the HUD and the rulers are pinned in it); inside it the viewport scrolls
@@ -525,7 +550,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   /* where each page shown sits in the spread (mm from the spread's top-left trim; pages of different heights are
      centred, as the row draws them) */
   const spreadGeom = useMemo(() => {
-    const dims = visiblePages.map((vp) => getEffectivePageDimensions(vp.page, project.dimensions));
+    const dims = shownPages.map((d) => d.dim);
     const heightMm = dims.reduce((m, d) => Math.max(m, d.heightMm), 0);
     let x = 0;
     const pages = visiblePages.map((vp, i) => {
@@ -536,7 +561,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     });
     const bleedMm = dims.reduce((m, d) => Math.max(m, Number(d.bleedMm) || 0), 0);
     return { pages, widthMm: x, heightMm, bleedMm };
-  }, [visiblePages, project.dimensions]);
+  }, [visiblePages, shownPages]);
   const turnedView = canvasViewRotation === 90 || canvasViewRotation === 270;
   const bleedBoxPx = spreadGeom.bleedMm * pxPerMm;
   const boxW = spreadGeom.widthMm * pxPerMm + bleedBoxPx * 2;
@@ -775,16 +800,18 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   }, [canvasViewRotation, stage.offX, stage.offY, rotW, rotH, boxW, boxH, spreadGeom, bleedBoxPx, pxPerMm]);
 
   /* ---------- Smart Snap (engines/snap.ts) ---------- */
-  /** what a frame on `page` can snap to: this page's guides and frames, and the facing page's frames in spread view */
-  const snapContextFor = (page: BookPage, exclude: Iterable<string>): SnapContext | null => {
-    const me = spreadGeom.pages.find((p) => p.pageId === page.id);
+  /** what a frame on page `pageId` can snap to: this page's guides and frames, the facing page's frames in spread
+      view, and the lines the cover and spread frames add (coverWrap.ts, spreadFrames.ts) */
+  const snapContextFor = (pageId: string, exclude: Iterable<string>): SnapContext | null => {
+    const me = spreadGeom.pages.find((p) => p.pageId === pageId);
     if (!me) return null;
-    const other = spreadGeom.pages.find((p) => p.pageId !== page.id);
+    const other = spreadGeom.pages.find((p) => p.pageId !== pageId);
     return buildSnapContext(project, me.pageIndex, {
       exclude,
       facing: other ? { pageIndex: other.pageIndex, offsetXMm: other.leftMm - me.leftMm, offsetYMm: other.topMm - me.topMm } : null,
       smart: snapToObjects,
       grid: snapToGrid,
+      extraLines: [...coverSnapLines(project, pageId), ...spreadSnapLines(project, pageId)],
       pxPerMm,
     });
   };
@@ -808,13 +835,13 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
   /* typing stops when its frame is no longer on the pages shown, or for Preview */
   useEffect(() => {
     if (!editingTextId) return;
-    const shown = !previewMode && visiblePages.some((vp) => vp.page.elements.some((e) => e.id === editingTextId && !e.hidden));
+    const shown = !previewMode && shownPages.some((d) => d.frames.some((f) => f.el.id === editingTextId && !f.el.hidden));
     if (!shown) setEditingTextId(null);
-  }, [editingTextId, previewMode, visiblePages]);
+  }, [editingTextId, previewMode, shownPages]);
   /* "Edit myself": the frame's words are typed on the page, the caret after the last word */
   useEffect(() => {
     if (!editTextRequest) return;
-    const el = visiblePages.flatMap((vp) => vp.page.elements).find((e) => e.id === editTextRequest.elementId);
+    const el = shownPages.flatMap((d) => d.frames.map((f) => f.el)).find((e) => e.id === editTextRequest.elementId);
     if (!el || previewMode || el.hidden || !el.textStyle || !TEXT_EDIT_TYPES.has(el.type) || isFrozen(el)) return;
     lastPressRef.current = null;
     setCroppingImageId(null);
@@ -823,9 +850,20 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editTextRequest?.seq]);
 
+  /* A frame's handlers get the page it is drawn on (`page`, `dim`: where the pointer is) and the frame's owner
+     (`ownerPageId`, `dxMm`: engines/pageFaces.ts DrawnFrame): the page that holds it, where its changes, its selection
+     and its guides go, and how far right of its place there it is drawn here. A page's own frames: (page.id, 0). */
+
   /** a press on a frame: Cmd/Ctrl+click selects the frame underneath; the Type tool on a text frame places the caret;
       anything else is the frame's own drag (startElementDrag) */
-  const pressFrame = (e: React.MouseEvent<HTMLDivElement>, page: BookPage, dim: PageDimensions, el: BookElement) => {
+  const pressFrame = (
+    e: React.MouseEvent<HTMLDivElement>,
+    page: BookPage,
+    dim: PageDimensions,
+    el: BookElement,
+    ownerPageId: string,
+    dxMm: number
+  ) => {
     lastPressRef.current = { id: el.id, x: e.clientX, y: e.clientY, at: Date.now() };
     if (!previewMode && e.button === 0 && (e.metaKey || e.ctrlKey) && !e.altKey && (activeTool === 'select' || activeTool === 'direct_select')) {
       e.stopPropagation();
@@ -837,13 +875,17 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       const dy = e.clientY - (box.top + box.height / 2);
       const xMm = (dx * Math.cos(a) - dy * Math.sin(a)) / pxPerMm + dim.widthMm / 2;
       const yMm = (dx * Math.sin(a) + dy * Math.cos(a)) / pxPerMm + dim.heightMm / 2;
-      const hits = framesAtPoint(page.elements.filter((f) => !isFrozen(f)), xMm, yMm);
+      // the frames as this page draws them (one held by another page where it is drawn here)
+      const drawnHere = framesShownOn(page.id);
+      const placed = drawnHere.map((f) => (f.dxMm ? { ...f.el, xMm: f.el.xMm + f.dxMm } : f.el));
+      const hits = framesAtPoint(placed.filter((f) => !isFrozen(f)), xMm, yMm);
       const next = nextFrameBehind(hits, selectedElementIds);
-      onSelectPage(page.id);
+      const nextOwner = drawnHere.find((f) => f.el.id === next)?.ownerPageId || page.id;
+      onSelectPage(next ? nextOwner : ownerPageId);
       if (next) {
         setEditingTextId(null);
         setCroppingImageId(null);
-        onSelectElements(page.id, [next]);
+        onSelectElements(nextOwner, [next]);
       }
       return;
     }
@@ -860,26 +902,26 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       // the Type tool on a text frame types into it, where it was clicked (it never draws a new frame over it)
       e.stopPropagation();
       e.preventDefault();
-      onSelectPage(page.id);
-      onSelectElements(page.id, [el.id]);
+      onSelectPage(ownerPageId);
+      onSelectElements(ownerPageId, [el.id]);
       setCroppingImageId(null);
       setEditingTextId(el.id);
       return;
     }
-    startElementDrag(e, page, dim, el);
+    startElementDrag(e, page, dim, el, ownerPageId, dxMm);
   };
 
-  /** a right-click on a frame: it is selected (unless it already is) and the frame menu opens */
-  const openFrameMenu = (e: React.MouseEvent, page: BookPage, el: BookElement) => {
+  /** a right-click on a frame: it is selected (unless it already is) and the frame menu opens, on its owner's page */
+  const openFrameMenu = (e: React.MouseEvent, page: BookPage, el: BookElement, ownerPageId: string) => {
     if (previewMode || !onFrameContextMenu) return;
     e.preventDefault();
     e.stopPropagation();
-    onSelectPage(page.id);
+    onSelectPage(ownerPageId);
     if (!selectedElementIds.includes(el.id)) {
       setEditingTextId(null);
-      onSelectElements(page.id, [el.id]);
+      onSelectElements(ownerPageId, [el.id]);
     }
-    onFrameContextMenu({ pageId: page.id, elementId: el.id, x: e.clientX, y: e.clientY });
+    onFrameContextMenu({ pageId: ownerPageId, elementId: el.id, x: e.clientX, y: e.clientY });
   };
   /* ---------- end of frames ---------- */
 
@@ -925,7 +967,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       const bleed = Math.max(0, Number(dim.bleedMm) || 0);
       const clampX = (v: number) => Math.max(-bleed, Math.min(dim.widthMm + bleed, v));
       const clampY = (v: number) => Math.max(-bleed, Math.min(dim.heightMm + bleed, v));
-      const ctx = snapContextFor(page, []);
+      const ctx = snapContextFor(page.id, []);
       /* the first corner snaps too (Cmd/Ctrl held: no snapping) */
       const s0 = ctx ? snapPoint((e.clientX - rect.left) / pxPerMm, (e.clientY - rect.top) / pxPerMm, ctx, { bypass: e.metaKey || e.ctrlKey }) : null;
       const startXMm = clampX(s0 ? s0.x : (e.clientX - rect.left) / pxPerMm);
@@ -978,17 +1020,23 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     e: React.MouseEvent,
     page: BookPage,
     dim: PageDimensions,
-    el: BookElement
+    el: BookElement,
+    ownerPageId: string,
+    dxMm: number
   ) => {
     if (previewMode || isFrozen(el) || editingTextId === el.id || isDrawTool || isPanActive || activeTool === 'zoom') return;
     // only the main button moves a frame (the middle one pans, the other one is the browser's)
     if (e.button !== 0) return;
     e.stopPropagation();
 
+    /* the page that holds the frame: what moves with it (the selection, its group) and whose guides it snaps to; a drag
+       moves the frame by the pointer's distance, the same on its owner as where it is drawn (dxMm from it) */
+    const owner = ownerPageId === page.id ? page : findPage(project, ownerPageId) || page;
+
     // Direct Selection Tool (A): immediately enters text edit or image crop pan
     if (activeTool === 'direct_select') {
-      onSelectPage(page.id);
-      onSelectElements(page.id, [el.id]);
+      onSelectPage(ownerPageId);
+      onSelectElements(ownerPageId, [el.id]);
       if (el.type === 'text' || el.type === 'header' || el.type === 'footer' || el.type === 'logo') {
         setEditingTextId(el.id);
         setCroppingImageId(null);
@@ -1011,7 +1059,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
           const dxPct = ((me.clientX - startX) / Math.max(20, el.widthMm * pxPerMm)) * 100;
           const dyPct = ((me.clientY - startY) / Math.max(20, el.heightMm * pxPerMm)) * 100;
           onUpdateElement(
-            page.id,
+            ownerPageId,
             el.id,
             {
               image: {
@@ -1028,33 +1076,33 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       return;
     }
 
-    onSelectPage(page.id);
+    onSelectPage(ownerPageId);
     // a Content editor selects a frame (to edit its words, photo or data) but never drags it
     if (!canDesign) {
-      onSelectElements(page.id, [el.id]);
+      onSelectElements(ownerPageId, [el.id]);
       return;
     }
     let selection = selectedElementIds;
     if (e.shiftKey) {
       const exists = selectedElementIds.includes(el.id);
       selection = exists ? selectedElementIds.filter((i) => i !== el.id) : [...selectedElementIds, el.id];
-      onSelectElements(page.id, selection);
+      onSelectElements(ownerPageId, selection);
       // a Shift-click that takes a frame out of the selection doesn't move anything
       if (exists) return;
     } else if (!selectedElementIds.includes(el.id)) {
       selection = [el.id];
-      onSelectElements(page.id, selection);
+      onSelectElements(ownerPageId, selection);
     }
 
     /* what moves: the selection on this page (when the frame pressed is in it) and every frame grouped with any of
        them; locked frames stay put. They move as one box, and that box snaps. */
     const chosen = new Set(selection.includes(el.id) ? selection : [el.id]);
-    const groups = new Set(page.elements.filter((o) => chosen.has(o.id) && o.groupId).map((o) => o.groupId as string));
-    const movers = page.elements.filter((o) => (chosen.has(o.id) || (o.groupId && groups.has(o.groupId))) && !o.hidden && !isFrozen(o));
+    const groups = new Set(owner.elements.filter((o) => chosen.has(o.id) && o.groupId).map((o) => o.groupId as string));
+    const movers = owner.elements.filter((o) => (chosen.has(o.id) || (o.groupId && groups.has(o.groupId))) && !o.hidden && !isFrozen(o));
     if (!movers.some((o) => o.id === el.id)) movers.push(el);
     const starts = movers.map((o) => ({ id: o.id, x: o.xMm, y: o.yMm, master: !!o.masterElementId, overridden: o.overriddenFromMaster }));
     const startBox = unionBox(movers.map((o) => rotatedBounds(o)))!;
-    const ctx = snapContextFor(page, new Set(movers.map((o) => o.id)));
+    const ctx = snapContextFor(ownerPageId, new Set(movers.map((o) => o.id)));
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
     const drift = scrollDrift();
@@ -1073,7 +1121,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
         // a snapped move is exact (to 0.01 mm, so edges line up); a free one moves in tenths of a mm
         const dx = snap?.snappedX ? rawDx + snap.dx : r1(rawDx);
         const dy = snap?.snappedY ? rawDy + snap.dy : r1(rawDy);
-        if (snap) showGuidesOf(page.id, snap.guides, snap.spacing);
+        if (snap) showGuidesOf(ownerPageId, snap.guides, snap.spacing);
         const only = starts.length === 1 ? movers[0] : null;
         setDragHud(
           only
@@ -1084,8 +1132,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
           id: st.id,
           patch: { xMm: r2(st.x + dx), yMm: r2(st.y + dy), overriddenFromMaster: st.master ? true : st.overridden } as Partial<BookElement>,
         }));
-        if (patches.length > 1 && onUpdateElements) onUpdateElements(page.id, patches, false);
-        else for (const p of patches) onUpdateElement(page.id, p.id, p.patch, false);
+        if (patches.length > 1 && onUpdateElements) onUpdateElements(ownerPageId, patches, false);
+        else for (const p of patches) onUpdateElement(ownerPageId, p.id, p.patch, false);
       },
       () => {
         setGuideView(null);
@@ -1099,7 +1147,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     e: React.MouseEvent,
     page: BookPage,
     el: BookElement,
-    handle: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+    handle: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w',
+    ownerPageId: string,
+    dxMm: number
   ) => {
     if (el.locked || !canDesign || isPanActive || e.button !== 0) return;
     e.stopPropagation();
@@ -1111,7 +1161,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     const edges = { left: handle.includes('w'), right: handle.includes('e'), top: handle.includes('n'), bottom: handle.includes('s') };
     /* a turned frame is resized in its own direction: its edges don't snap */
     const turned = (((Number(el.rotation) || 0) % 360) + 360) % 360 !== 0;
-    const ctx = turned ? null : snapContextFor(page, [el.id]);
+    // the frame's edges in its owner's mm, against its owner's guides (on `page` it is drawn dxMm from there)
+    const ctx = turned ? null : snapContextFor(ownerPageId, [el.id]);
     const drift = scrollDrift();
 
     followPointer(
@@ -1158,7 +1209,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
           if (edges.top) ny = yMm + heightMm - nh;
           snappedY = false;
         }
-        showGuidesOf(page.id, guides, []);
+        showGuidesOf(ownerPageId, guides, []);
 
         const patch = {
           xMm: snappedX ? r2(nx) : r1(nx),
@@ -1168,7 +1219,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
           overriddenFromMaster: el.masterElementId ? true : el.overriddenFromMaster,
         };
         setDragHud({ xMm: patch.xMm, yMm: patch.yMm, wMm: patch.widthMm, hMm: patch.heightMm });
-        onUpdateElement(page.id, el.id, patch, false);
+        onUpdateElement(ownerPageId, el.id, patch, false);
       },
       () => {
         setDragHud(null);
@@ -1178,10 +1229,11 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     );
   };
 
-  const startRotate = (e: React.MouseEvent, page: BookPage, el: BookElement) => {
+  const startRotate = (e: React.MouseEvent, page: BookPage, el: BookElement, ownerPageId: string, dxMm: number) => {
     if (el.locked || !canDesign || isPanActive || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
+    // turned about its centre as drawn (the handle's frame box), the same turn on its owner
     const rect = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -1189,22 +1241,17 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
       (me) => {
         const angle = (Math.atan2(me.clientY - cy, me.clientX - cx) * 180) / Math.PI + 90;
         const snapped = me.shiftKey ? Math.round(angle / 15) * 15 : Math.round(angle);
-        onUpdateElement(page.id, el.id, { rotation: (snapped + 360) % 360 }, false);
+        onUpdateElement(ownerPageId, el.id, { rotation: (snapped + 360) % 360 }, false);
       },
       () => onGestureEnd?.()
     );
   };
 
   const spreadSummary = useMemo(() => {
-    const totalW = visiblePages.reduce(
-      (sum, vp) => sum + getEffectivePageDimensions(vp.page, project.dimensions).widthMm,
-      0
-    );
-    const maxH = Math.max(
-      ...visiblePages.map((vp) => getEffectivePageDimensions(vp.page, project.dimensions).heightMm)
-    );
+    const totalW = shownPages.reduce((sum, d) => sum + d.dim.widthMm, 0);
+    const maxH = Math.max(...shownPages.map((d) => d.dim.heightMm));
     return `${formatMeasurement(totalW, project.unit)} × ${formatMeasurement(maxH, project.unit)}`;
-  }, [visiblePages, project.dimensions, project.unit]);
+  }, [shownPages, project.unit]);
 
   return (
     <main
@@ -1265,8 +1312,10 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             className="absolute inset-0 pointer-events-none shadow-[0_28px_70px_rgba(0,0,0,0.65)]"
             style={{ transformOrigin: '0 0' }}
           />
-          {visiblePages.map(({ page, pageNumber }) => {
-            const dim = getEffectivePageDimensions(page, project.dimensions);
+          {visiblePages.map(({ page, pageNumber }, shownAt) => {
+            /* the page as it is drawn (engines/pageFaces.ts): its size, and the frames on it with their owners */
+            const drawn = shownPages[shownAt];
+            const dim = drawn.dim;
             const pageW = dim.widthMm * pxPerMm;
             const pageH = dim.heightMm * pxPerMm;
             const bleedPx = dim.bleedMm * pxPerMm;
@@ -1384,10 +1433,10 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                 {/* Clipped Page Content Layer: its own stacking (each frame keeps its layer, always; the selection is
                     drawn above it) and clipped, never scrolled (the caret of words past the page's edge moves nothing) */}
                 <div className="absolute inset-0 overflow-clip isolate">
-                  {[...page.elements]
-                    .filter((e) => !e.hidden)
-                    .sort((a, b) => a.zIndex - b.zIndex)
-                    .map((el) => {
+                  {drawn.frames
+                    .filter((f) => !f.el.hidden)
+                    .sort((a, b) => a.el.zIndex - b.el.zIndex)
+                    .map(({ el, ownerPageId, dxMm }) => {
                       const isSelected = !previewMode && selectedElementIds.includes(el.id);
                       const isEditingText = editingTextId === el.id;
                       const isCropping = croppingImageId === el.id;
@@ -1397,8 +1446,8 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                         <div
                           key={el.id}
                           data-frame-id={el.id}
-                          onMouseDown={(e) => pressFrame(e, page, dim, el)}
-                          onContextMenu={(e) => openFrameMenu(e, page, el)}
+                          onMouseDown={(e) => pressFrame(e, page, dim, el, ownerPageId, dxMm)}
+                          onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
                           onDoubleClick={(e) => {
                             if (previewMode || isFrozen(el)) return;
                             e.stopPropagation();
@@ -1429,13 +1478,13 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             e.stopPropagation();
                             try {
                               const asset = JSON.parse(imgJson) as ImageAsset;
-                              onDropImageOnPage(page.id, asset, el.xMm, el.yMm, el.id);
+                              onDropImageOnPage(ownerPageId, asset, el.xMm, el.yMm, el.id);
                             } catch {
                               // ignore
                             }
                           }}
                           style={{
-                            left: `${el.xMm * pxPerMm}px`,
+                            left: `${(el.xMm + dxMm) * pxPerMm}px`,
                             top: `${el.yMm * pxPerMm}px`,
                             width: `${el.widthMm * pxPerMm}px`,
                             height: `${el.heightMm * pxPerMm}px`,
@@ -1472,7 +1521,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                                   caretPoint={caretPointFor(el.id)}
                                   onChange={(next) =>
                                     onUpdateElement(
-                                      page.id,
+                                      ownerPageId,
                                       el.id,
                                       // the master link is the design's: a Content editor's edit changes the words only
                                       canDesign
@@ -1529,9 +1578,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     frame never changes the order frames are drawn in); only the handles take the pointer */}
                 {!previewMode && (
                   <div className="absolute inset-0 pointer-events-none z-30" data-selection-overlay="">
-                    {page.elements
-                      .filter((el) => !el.hidden && (selectedElementIds.includes(el.id) || croppingImageId === el.id))
-                      .map((el) => {
+                    {drawn.frames
+                      .filter((f) => !f.el.hidden && (selectedElementIds.includes(f.el.id) || croppingImageId === f.el.id))
+                      .map(({ el, ownerPageId, dxMm }) => {
                         const isSelected = selectedElementIds.includes(el.id);
                         const isEditingText = editingTextId === el.id;
                         const isCropping = croppingImageId === el.id;
@@ -1540,7 +1589,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                             key={el.id}
                             className={`absolute ${isCropping ? 'ring-2' : 'ring-1'} ring-[#C6A26B]`}
                             style={{
-                              left: `${el.xMm * pxPerMm}px`,
+                              left: `${(el.xMm + dxMm) * pxPerMm}px`,
                               top: `${el.yMm * pxPerMm}px`,
                               width: `${el.widthMm * pxPerMm}px`,
                               height: `${el.heightMm * pxPerMm}px`,
@@ -1566,14 +1615,14 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                                 ).map(([h, cls]) => (
                                   <div
                                     key={h}
-                                    onMouseDown={(e) => startResize(e, page, el, h)}
-                                    onContextMenu={(e) => openFrameMenu(e, page, el)}
+                                    onMouseDown={(e) => startResize(e, page, el, h, ownerPageId, dxMm)}
+                                    onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
                                     className={`absolute w-2 h-2 bg-white border border-[#C6A26B] pointer-events-auto ${cls}`}
                                   />
                                 ))}
                                 <div
-                                  onMouseDown={(e) => startRotate(e, page, el)}
-                                  onContextMenu={(e) => openFrameMenu(e, page, el)}
+                                  onMouseDown={(e) => startRotate(e, page, el, ownerPageId, dxMm)}
+                                  onContextMenu={(e) => openFrameMenu(e, page, el, ownerPageId)}
                                   title="Drag to rotate element (Shift snaps 15°)"
                                   className="absolute -top-5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#18181B] border border-[#C6A26B] cursor-grab pointer-events-auto"
                                 />

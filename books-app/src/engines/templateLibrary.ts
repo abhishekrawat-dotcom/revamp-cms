@@ -25,6 +25,7 @@ import type {
   PageDimensions,
   PrintSettings,
 } from '../types/bookstudio';
+import { migrateBook } from '../services/bookCover';
 
 /* The 32 basic layouts are one 7-page layout in different colours and fonts: said in one plain line */
 export const BASIC_LAYOUTS_LINE = 'These share one 7-page layout, in different colours and fonts.';
@@ -596,10 +597,11 @@ export function pagesForInsert(
   return { pages, detached };
 }
 
-/** a new book from a saved one: complete (pages, master pages, design system, size, print settings), a draft, its own id */
+/** a new book from a saved one: complete (pages, master pages, design system, size, print settings), a draft, its own id,
+    in the current format (services/bookCover.ts migrateBook) */
 export function bookFromTemplate(saved: SavedBook, opts: { id: string; now: string; name?: string }): BookProject {
   const b = clone(saved);
-  return {
+  return migrateBook({
     id: opts.id,
     name: String(opts.name || b.name || 'Untitled book').slice(0, 160),
     subtitle: b.subtitle || '',
@@ -619,5 +621,5 @@ export function bookFromTemplate(saved: SavedBook, opts: { id: string; now: stri
     customDimensionPresets: b.customDimensionPresets || [],
     createdAt: opts.now,
     updatedAt: opts.now,
-  };
+  });
 }

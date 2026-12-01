@@ -16,6 +16,7 @@ import { CURATED_IMAGE_ASSETS, EDITORIAL_PHOTOS } from '../data/curatedAssets';
 import { BUILTIN_INFOGRAPHIC_TEMPLATES } from '../data/infographicTemplates';
 import { createDefaultMasterPages } from '../data/sampleProject';
 import { applyPremiumTemplate } from '../data/premiumTemplates';
+import { migrateBook } from '../services/bookCover';
 import { inferOrientation } from './dimensionEngine';
 
 // ---------------------------------------------------------------------------
@@ -913,8 +914,9 @@ export function createProjectFromBookTemplateObject(tpl: BookTemplate): BookProj
   });
 
   const now = new Date().toISOString();
-  /* a Premium Editorial template brings its own master pages, chapters and photos (premiumTemplates.ts) */
-  return applyPremiumTemplate({
+  /* a Premium Editorial template brings its own master pages, chapters and photos (premiumTemplates.ts); the book is
+     in the current format, as a stored one is (services/bookCover.ts migrateBook) */
+  return migrateBook(applyPremiumTemplate({
     id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name: tpl.name,
     subtitle: tpl.description,
@@ -970,5 +972,5 @@ export function createProjectFromBookTemplateObject(tpl: BookTemplate): BookProj
     customDimensionPresets: [],
     createdAt: now,
     updatedAt: now,
-  }, tpl.id);
+  }, tpl.id));
 }
