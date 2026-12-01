@@ -1,6 +1,6 @@
 /* "InDesign package (IDML)": Name-InDesign.zip, made in the browser (Books batch 2, C; docs/bookstudio/BATCH2-PLAN.md).
      Name.idml          the inner pages (book.ts), for InDesign 2024 (19.x) or newer;
-     Name-cover.idml    the cover wrap, when the book has one of its own (cover.ts; none until the cover section lands);
+     Name-cover.idml    the cover wrap, when the book has one (cover.ts: the outside wrap, and the inside of the cover);
      Links/             each photo's print copy at 72 ppi (links.ts) and each chart as a one-page PDF;
      Document fonts/    the Google font files the text uses (optional; Google Fonts are free to share);
      README.txt         what is inside, how to open it, and what to check (readme.ts).
@@ -147,6 +147,13 @@ function placedFrames(project: BookProject, coverEls: BookElement[]): Placed[] {
   return out;
 }
 
+/** every frame the package draws: the master pages', the pages', and the cover's as it prints */
+export function idmlFramesOf(project: BookProject): BookElement[] {
+  const cover = coverInputOf(project);
+  const coverEls = cover ? [...(cover.outside.elements || []), ...(cover.inside?.elements || [])] : [];
+  return placedFrames(project, coverEls).map((p) => p.el);
+}
+
 function abortIf(signal?: AbortSignal): void {
   if (signal?.aborted) throw Object.assign(new Error('The export was cancelled.'), { name: 'AbortError' });
 }
@@ -163,7 +170,7 @@ export function estimateIdmlPackageBytes(project: BookProject, includeFonts: boo
   let charts = 0;
   const families = new Set<string>();
   const assets = Array.isArray(project.imageAssets) ? project.imageAssets : [];
-  for (const { el } of placedFrames(project, [])) {
+  for (const el of idmlFramesOf(project)) {
     const k = el.type === 'image' ? photoKey(el) : '';
     if (k && !keys.has(k)) {
       const a = assets.find((x) => x.url === el.image?.src || x.printUrl === el.image?.src);
@@ -342,6 +349,7 @@ export async function exportIdmlPackage(
     bookName: String(project.name || 'Book'),
     idmlName,
     coverName: coverEntry ? coverEntry.name : null,
+    cover: coverEntry && cover ? { spineMm: cover.spineMm, inside: !!cover.inside, binding: cover.notes.binding, glue: cover.notes.glue } : null,
     madeOn: now,
     pages: n.pages,
     spreads: n.spreads,

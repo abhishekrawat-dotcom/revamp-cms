@@ -46,7 +46,9 @@ var built = esbuild.buildSync({
       "export { setPdfEnvironment } from './src/engines/pdfEngine';",
       "export { imagePlacement, jpegInfo } from './src/engines/pdf/images';",
       "export { exportGate, idmlPackageFileName, idmlFileName, idmlCoverFileName } from './src/engines/exportGate';",
-      "export { slimIdml } from './src/engines/referencePages';"
+      "export { slimIdml } from './src/engines/referencePages';",
+      "export { migrateBook, spineOf, coverGeometryOf } from './src/services/bookCover';",
+      "export { drawnPage } from './src/engines/pageFaces';"
     ].join('\n'),
     resolveDir: APP, sourcefile: 'books-idml-entry.ts', loader: 'ts'
   },
@@ -757,35 +759,116 @@ function relaxNg(pk) {
     Object.keys(slimZip.files).length === Object.keys(pk.zip.files).length, back2);
 
   /* =================================================================================================================
-     the cover's entry point: (2W+S) × H, guides at the folds, the inside covers as page 2
+     the cover (A): Name-cover.idml
      ================================================================================================================= */
+  /* the writer on its own: a made-up wrap */
   var S = 14.2, wrapW = 2 * 200 + S;
-  var coverIn = { widthMm: wrapW, heightMm: 250, bleedMm: 3, foldsMm: [200, 200 + S],
-    outside: { backgroundColor: '#1F2E82', elements: [text('Cover title', [200 + S + 20, 40, 160, 30], 'THE COAST HOUSE', { fontFamily: 'Playfair Display', fontWeight: 700, fontSizePt: 28 }), text('Spine title', [200 + 2, 20, 210, 10], 'The Coast House', {}, { rotation: 90 }), photo('Wrap photo', [-3, -3, wrapW + 6, 256], '/qa/p1.jpg')] },
-    inside: { backgroundColor: '#FFFFFF', elements: [text('Inside note', [20, 20, 100, 20], 'Inside the front cover')] } };
+  var coverIn = { widthMm: wrapW, heightMm: 250, bleedMm: 3, spineMm: S, notes: { binding: null, glue: [] },
+    outside: { backgroundColor: '#1F2E82', guidesMm: [200, 200 + S, 194, 200 + S + 6], elements: [text('Cover title', [200 + S + 20, 40, 160, 30], 'THE COAST HOUSE', { fontFamily: 'Playfair Display', fontWeight: 700, fontSizePt: 28 }), text('Spine title', [200 + 2, 20, 210, 10], 'The Coast House', {}, { rotation: 90 }), photo('Wrap photo', [-3, -3, wrapW + 6, 256], '/qa/p1.jpg')] },
+    inside: { backgroundColor: null, guidesMm: [200, 200 + S], elements: [text('Inside note', [20, 20, 100, 20], 'Inside the front cover')] } };
   var linkOf = { photo: function () { return { file: 'Links/wrap.jpg', widthPx: 1200, heightPx: 800 }; }, chart: function () { return null; } };
   var cv = E.buildCoverIdml(B, coverIn, linkOf, { now: NOW, title: 'QA Coast House-cover.idml' });
-  var cvBytes = await E.idmlZip(cv.parts, NOW);
-  var cpk = await readIdml(cvBytes);
+  var cpk = await readIdml(await E.idmlZip(cv.parts, NOW));
   var cprobs = packageProblems(cpk, ['Links/wrap.jpg']);
-  check('C.1 Name-cover.idml: a whole, valid package', cprobs.length === 0, cprobs);
-  var cdp = tags(cpk.parts['Resources/Preferences.xml'], 'DocumentPreference')[0];
-  var cSpreads = (cpk.parts['designmap.xml'].match(/<idPkg:Spread src="[^"]+"/g) || []).map(function (s) { return s.slice(19, -1); });
-  var cPages = cSpreads.map(function (n) { return tags(cpk.parts[n], 'Page')[0]; });
-  var guides = tags(cpk.parts[cSpreads[0]], 'Guide');
-  check('C.2 the wrap is one (2W+S) × H page with vertical guides at the folds; the inside covers are page 2',
-    close(+cdp.PageWidth, pt(wrapW), 1e-5) && close(nums(cPages[0].GeometricBounds)[3], pt(wrapW), 1e-5) && cPages.length === 2 && +cdp.PagesPerDocument === 2 &&
-    guides.length === 2 && guides.every(function (g) { return g.Orientation === 'Vertical'; }) && close(+guides[0].Location, pt(200), 1e-5) && close(+guides[1].Location, pt(200 + S), 1e-5) &&
-    tags(cpk.parts[cSpreads[0]], 'Spread')[0].BindingLocation === '0' && close(nums(cPages[1].ItemTransform)[4], -pt(wrapW), 1e-5), [cdp.PageWidth, guides]);
-  var cw = 0;
-  itemsOf(cpk.parts[cSpreads[0]]).concat(itemsOf(cpk.parts[cSpreads[1]])).forEach(function (it) {
-    var e = [].concat(coverIn.outside.elements, coverIn.inside.elements).filter(function (x) { return x.name === it.attrs.Name; })[0];
-    if (!e) return;
-    var page2 = coverIn.inside.elements.indexOf(e) !== -1, o = { x: page2 ? -pt(wrapW) : 0, y: -H / 2 }, m = nums(it.attrs.ItemTransform), w = pt(e.widthMm), h = pt(e.heightMm);
-    cw = Math.max(cw, Math.abs((m[0] * w / 2 + m[2] * h / 2 + m[4] - o.x) * MM - e.widthMm / 2 - e.xMm), Math.abs((m[1] * w / 2 + m[3] * h / 2 + m[5] - o.y) * MM - e.heightMm / 2 - e.yMm),
-      Math.abs(Math.atan2(m[1], m[0]) * 180 / Math.PI - (e.rotation || 0)));
-  });
-  check('C.3 frames on the wrap back to mm within 0.01 mm (the spine title turned 90°; a photo over the whole wrap with its bleed)', cw < 0.01, cw);
+  check('C.1 the cover writer: a whole, valid package', cprobs.length === 0, cprobs);
+
+  /* a real cover: a book with a front cover, an inside front cover and a back cover, moved onto the cover format */
+  function coverBook(extraPrint) {
+    var pages = [
+      { id: 'cv_front', orderIndex: 0, label: 'Front', role: 'front_cover', backgroundColor: '#1F2E82', elements: [
+        text('C front title', [20, 40, 160, 30], 'THE COAST HOUSE', { fontFamily: 'Playfair Display', fontWeight: 700, fontSizePt: 28, color: '#FFFFFF' }),
+        photo('C front photo', [20, 90, 160, 120], '/qa/p1.jpg'),
+        shape('C front turned', [60, 220, 80, 12], { fill: '#C6A26B' }, { rotation: 12 }),
+        el('pageNumber', 'C front folio', [90, 238, 20, 6], { text: '{{page}}', textStyle: style({ fontSizePt: 8 }), textRole: 'folio' })
+      ] },
+      { id: 'cv_inside_front', orderIndex: 1, label: 'Inside front', role: 'inside_front_cover', backgroundColor: '#F4F1EA', elements: [
+        text('C inside note', [20, 20, 120, 20], 'Printed in India on FSC paper.'),
+        shape('C inside glue band', [190, 100, 9, 40], { fill: '#336699' })
+      ] }
+    ];
+    for (var i = 2; i < 10; i++) pages.push({ id: 'cv_p' + i, orderIndex: i, label: String(i), role: 'editorial_text', backgroundColor: '#FAF7F0', elements: [text('C inner ' + i, [20, 20, 160, 20], 'Inner page ' + i)] });
+    pages.push({ id: 'cv_back', orderIndex: 10, label: 'Back', role: 'back_cover', backgroundColor: '#1F2E82', elements: [text('C back blurb', [20, 60, 160, 40], 'A house on the coast, and the people who built it.', { color: '#FFFFFF' })] });
+    var bk = book(pages, { id: 'qa_idml_cover', name: 'QA Cover Book' });
+    bk.printSettings = Object.assign({}, bk.printSettings, extraPrint || {});
+    return E.migrateBook(bk);
+  }
+  var CB = coverBook();
+  var cin = E.coverInputOf(CB);
+  var g = E.coverGeometryOf(CB), spine = E.spineOf(CB);
+  check('C.2 a book with a cover: its wrap as it prints, (2W + S) × H, the spine as it is now, the inside cover as page 2',
+    !!CB.cover && !!cin && close(cin.widthMm, 400 + spine, 1e-9) && close(cin.spineMm, spine, 1e-9) && cin.heightMm === 250 && !!cin.inside && CB.pages.every(function (pg) { return !/cover/.test(pg.role); }), cin && [cin.widthMm, spine]);
+  var cres = await E.exportIdmlPackage(CB, { includeFonts: false });
+  var couter = await readZip(Buffer.from(await cres.blob.arrayBuffer()));
+  var centries = Object.keys(couter.files);
+  check('C.3 the package holds Name.idml (the inner pages only) and Name-cover.idml', centries[0] === 'QA Cover Book.idml' && centries[1] === 'QA Cover Book-cover.idml', centries);
+  var ipk = await readIdml(await couter.file('QA Cover Book.idml').async('uint8array'));
+  var iback = await parseIdml(Buffer.from(ipk.bytes), 'QA Cover Book.idml');
+  check('C.4 …the inner file has the book\'s pages and nothing of the cover', iback.pageCount === CB.pages.length && !/C front title|C back blurb|C inside note/.test(Object.keys(ipk.parts).map(function (n) { return ipk.parts[n]; }).join('')) &&
+    packageProblems(ipk, centries.filter(function (n) { return /^Links\//.test(n); })).length === 0, [iback.pageCount, CB.pages.length]);
+  var kpk = await readIdml(await couter.file('QA Cover Book-cover.idml').async('uint8array'));
+  var kprobs = packageProblems(kpk, centries.filter(function (n) { return /^Links\//.test(n); }));
+  check('C.5 the cover file: a whole, valid package', kprobs.length === 0, kprobs);
+  var kSpreads = (kpk.parts['designmap.xml'].match(/<idPkg:Spread src="[^"]+"/g) || []).map(function (x) { return x.slice(19, -1); });
+  var kPages = kSpreads.map(function (n) { return tags(kpk.parts[n], 'Page')[0]; });
+  var kdp = tags(kpk.parts['Resources/Preferences.xml'], 'DocumentPreference')[0];
+  check('C.6 page sizes: both pages (2W + S) × H, the document\'s size too, the bleed all round',
+    kPages.length === 2 && kPages.every(function (pg) { return close(nums(pg.GeometricBounds)[3], pt(400 + spine), 1e-5) && close(nums(pg.GeometricBounds)[2], H, 1e-5); }) &&
+    close(+kdp.PageWidth, pt(400 + spine), 1e-5) && close(+kdp.DocumentBleedTopOffset, pt(3), 1e-5) && +kdp.PagesPerDocument === 2 &&
+    close(nums(kPages[0].ItemTransform)[4], 0) && close(nums(kPages[1].ItemTransform)[4], -pt(400 + spine), 1e-5), kPages);
+  var g1 = tags(kpk.parts[kSpreads[0]], 'Guide').map(function (x) { return +x.Location; }), g2 = tags(kpk.parts[kSpreads[1]], 'Guide').map(function (x) { return +x.Location; });
+  check('C.7 guides: the outside wrap at both folds and both hinge scores; the inside at the folds and the glue area\'s edges',
+    g1.length === 4 && [g.folds[0], g.folds[1], g.hinges[0], g.hinges[1]].every(function (x, i) { return close(g1[i], pt(x), 1e-5); }) &&
+    g2.length === 4 && [g.folds[0], g.folds[1], g.glue.x, g.glue.x + g.glue.w].every(function (x, i) { return close(g2[i], pt(x), 1e-5); }) &&
+    tags(kpk.parts[kSpreads[0]], 'Guide').every(function (x) { return x.Orientation === 'Vertical'; }), [g1, g2]);
+  /* every frame back to where it prints (drawnPage), within 0.01 mm */
+  function coverWorst(bookObj, pk2) {
+    var sps = (pk2.parts['designmap.xml'].match(/<idPkg:Spread src="[^"]+"/g) || []).map(function (x) { return x.slice(19, -1); });
+    var wrapW2 = E.coverGeometryOf(bookObj).widthMm, gi = E.coverGeometryOf(bookObj).inside;
+    var want = {};
+    E.drawnPage(bookObj, { pageId: bookObj.cover.outside.id }).frames.forEach(function (f) { want[f.el.name] = { el: f.el, dx: f.dxMm, page: 0 }; });
+    if (bookObj.cover.insideFront) E.drawnPage(bookObj, { pageId: bookObj.cover.insideFront.id }).frames.forEach(function (f) { want[f.el.name] = { el: f.el, dx: f.dxMm + gi.insideFront.x, page: 1 }; });
+    var worst = 0, n = 0, missing = [];
+    sps.forEach(function (sn, pi) {
+      var o = { x: pi === 0 ? 0 : -pt(wrapW2), y: -H / 2 };
+      itemsOf(pk2.parts[sn]).forEach(function (it) {
+        var w0 = want[it.attrs.Name];
+        if (!w0) return;
+        var e = w0.el, m = nums(it.attrs.ItemTransform), w = pt(e.widthMm), h = pt(e.heightMm);
+        worst = Math.max(worst, Math.abs((m[0] * w / 2 + m[2] * h / 2 + m[4] - o.x) * MM - e.widthMm / 2 - (e.xMm + w0.dx)), Math.abs((m[1] * w / 2 + m[3] * h / 2 + m[5] - o.y) * MM - e.heightMm / 2 - e.yMm),
+          Math.abs(Math.atan2(m[1], m[0]) * 180 / Math.PI - (e.rotation || 0)), pi !== w0.page ? 99 : 0);
+        n++;
+      });
+    });
+    Object.keys(want).forEach(function (k) { if (want[k].el.type !== 'pageNumber' && pk2.names.every(function (nm) { return (pk2.parts[nm] || '').indexOf('Name="' + k + '"') === -1; })) missing.push(k); });
+    return { worst: worst, n: n, missing: missing };
+  }
+  var cw1 = coverWorst(CB, kpk);
+  check('C.8 every cover frame back to where it prints (drawnPage) within 0.01 mm: the front panel, a turned frame, the back panel, the inside front cover at its place on the inside wrap',
+    cw1.worst < 0.01 && cw1.n >= 6 && cw1.missing.length === 0, cw1);
+  var front = CB.cover.outside.elements.filter(function (e) { return e.name === 'C front title'; })[0];
+  var CB2 = Object.assign({}, CB, { printSettings: Object.assign({}, CB.printSettings, { paperCaliperMm: CB.printSettings.paperCaliperMm * 4 }) });
+  var drawn2 = E.drawnPage(CB2, { pageId: CB2.cover.outside.id }).frames.filter(function (f) { return f.el.name === 'C front title'; })[0].el;
+  var cres2 = await E.exportIdmlPackage(CB2, { includeFonts: false });
+  var kpk2 = await readIdml(await (await readZip(Buffer.from(await cres2.blob.arrayBuffer()))).file('QA Cover Book-cover.idml').async('uint8array'));
+  var cw2 = coverWorst(CB2, kpk2);
+  check('C.9 …after the spine changes (more paper): the front panel moves with it, read as it prints and never from the stored positions',
+    E.spineOf(CB2) > spine + 1 && Math.abs(drawn2.xMm - front.xMm) > 1 && cw2.worst < 0.01 && cw2.n >= 6 && packageProblems(kpk2, null).length === 0 &&
+    close(+tags(kpk2.parts['Resources/Preferences.xml'], 'DocumentPreference')[0].PageWidth, pt(400 + E.spineOf(CB2)), 1e-5), { cw2: cw2, spine2: E.spineOf(CB2), drawn: drawn2.xMm, stored: front.xMm });
+  var kAll = kpk.names.map(function (n) { return kpk.parts[n]; }).join('');
+  var kInside = itemsOf(kpk.parts[kSpreads[1]]).map(function (i) { return i.attrs.Name; });
+  check('C.10 no page numbers on the cover (a page number frame there draws nothing); the inside front cover\'s colour to its fold, the inside back left empty',
+    !/<\?ACE 18\?>/.test(kAll) && !/C front folio/.test(kAll) && kInside[0] === 'Inside front cover colour' && kInside.indexOf('Inside back cover colour') === -1 &&
+    (function () { var it = itemsOf(kpk.parts[kSpreads[1]])[0], m = nums(it.attrs.ItemTransform), a = anchorsOf(it.node); return close((m[4] + pt(400 + spine)) * MM, -3, 1e-6) && close(Math.max.apply(null, a.map(function (q) { return q[0]; })) * MM, 203, 1e-6); })(), kInside);
+  check('C.11 README.txt: a line on the cover file, and what sits in the glue area', /- QA Cover Book-cover\.idml: the cover\. Page 1 is the outside wrap \(back, spine \d+\.\d mm and front\) with guides at the folds and the hinge scores; page 2 is the inside of the cover\./.test(cres.readme) &&
+    /In the cover's glue area: the inside front cover's background colour runs into the glue area/.test(cres.readme) && /In the cover's glue area: "C inside glue band" on the inside front cover reaches into the glue area/.test(cres.readme) && !/binding is set to/.test(cres.readme), cres.readme);
+  var CB3 = coverBook({ bindingType: 'wire_o' });
+  var cres3 = await E.exportIdmlPackage(CB3, { includeFonts: false });
+  check('C.12 …and a warning when the binding is not perfect binding (the cover is a softcover wrap)', /The cover is a softcover wrap, made for perfect binding, but this book's binding is set to Concealed Wire-O \/ Swiss Bound: check with your printer before you use QA Cover Book-cover\.idml\./.test(cres3.readme), cres3.readme);
+  var CBnull = Object.assign({}, CB, { cover: null });
+  var cresN = await E.exportIdmlPackage(CBnull, { includeFonts: false });
+  var nEntries = Object.keys((await readZip(Buffer.from(await cresN.blob.arrayBuffer()))).files);
+  check('C.13 no cover file when the book has no cover (cover null), nor for a book from before the cover (cover undefined)',
+    E.coverInputOf(CBnull) === null && nEntries.every(function (n) { return !/-cover\.idml$/.test(n); }) && !/cover\.idml/.test(cresN.readme) && E.coverInputOf(B) === null, nEntries);
 
   /* =================================================================================================================
      a real template book

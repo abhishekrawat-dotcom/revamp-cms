@@ -1,7 +1,7 @@
 /* The InDesign package (IDML), Books batch 2, C (docs/bookstudio/BATCH2-PLAN.md). The export screen uses
    exportIdmlPackage and estimateIdmlPackageBytes; functions/lib/books-idml.test.js bundles this file and reaches the
    rest through it. */
-export { chartPdfViaEngine, estimateIdmlPackageBytes, exportIdmlPackage, setIdmlEnvironment, type IdmlEnvironment, type IdmlExportOptions, type IdmlExportResult } from './exportIdml';
+export { chartPdfViaEngine, estimateIdmlPackageBytes, exportIdmlPackage, idmlFramesOf, setIdmlEnvironment, type IdmlEnvironment, type IdmlExportOptions, type IdmlExportResult } from './exportIdml';
 export { buildBookIdml, masterShare, unchangedMasterCopy } from './book';
 export { buildCoverIdml, coverInputOf, type IdmlCoverInput } from './cover';
 export { boxFromTransform, frameTransform, pageOriginPt, pageTransform, type Matrix } from './geometry';

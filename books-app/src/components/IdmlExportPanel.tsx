@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, Package } from 'lucide-react';
 import type { BookProject } from '../types/bookstudio';
 import { downloadBlob } from '../engines/exportEngine';
-import { formatBytes, idmlFileName, idmlPackageFileName, progressFraction, type GateState } from '../engines/exportGate';
-import { chartKey, estimateIdmlPackageBytes, exportIdmlPackage, LARGE_PACKAGE_BYTES, photoKey, type IdmlExportResult } from '../engines/idml';
+import { formatBytes, idmlCoverFileName, idmlFileName, idmlPackageFileName, progressFraction, type GateState } from '../engines/exportGate';
+import { chartKey, estimateIdmlPackageBytes, exportIdmlPackage, idmlFramesOf, LARGE_PACKAGE_BYTES, photoKey, type IdmlExportResult } from '../engines/idml';
 
 /* "InDesign package (IDML)" in the export dialog (Books batch 2, C; engines/idml/). One button makes
    "<Book>-InDesign.zip": the book as an InDesign 2024 document (<Book>.idml), the photos' print copies and the charts
@@ -42,20 +42,18 @@ export const IdmlExportPanel: React.FC<IdmlExportPanelProps> = ({ project, gate,
     if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [run.phase]);
 
-  /* what goes in Links: each photo once (its filters make another copy), each chart once */
+  /* what goes in Links: each photo once (its filters make another copy), each chart once; the cover's too */
   const counts = useMemo(() => {
     const photos = new Set<string>();
     const charts = new Set<string>();
-    for (const holder of [...(project.masterPages || []), ...project.pages]) {
-      for (const el of holder.elements || []) {
-        const p = el.type === 'image' ? photoKey(el) : '';
-        if (p) photos.add(p);
-        const c = el.type === 'infographic' ? chartKey(el) : '';
-        if (c) charts.add(c);
-      }
+    for (const el of idmlFramesOf(project)) {
+      const p = el.type === 'image' ? photoKey(el) : '';
+      if (p) photos.add(p);
+      const c = el.type === 'infographic' ? chartKey(el) : '';
+      if (c) charts.add(c);
     }
     return { photos: photos.size, charts: charts.size };
-  }, [project.pages, project.masterPages]);
+  }, [project]);
   const estimate = useMemo(() => estimateIdmlPackageBytes(project, includeFonts), [project, includeFonts]);
   const large = estimate > LARGE_PACKAGE_BYTES;
 
@@ -106,6 +104,12 @@ export const IdmlExportPanel: React.FC<IdmlExportPanelProps> = ({ project, gate,
               <span className="text-[#ECEAE4] break-words">{idml}</span>: all {pages} {pages === 1 ? 'page' : 'pages'} as facing spreads, with the master
               pages, a text style for each type role and the colour swatches
             </li>
+            {project.cover && (
+              <li>
+                <span className="text-[#ECEAE4] break-words">{idmlCoverFileName(project.name)}</span>: the cover, the outside wrap with guides at the folds and
+                hinge scores{project.cover.insideFront || project.cover.insideBack ? ', and the inside of the cover' : ''}
+              </li>
+            )}
             <li>
               <span className="text-[#ECEAE4]">Links</span>: {counts.photos} {counts.photos === 1 ? 'photo' : 'photos'} (full-size copies)
               {counts.charts ? `, ${counts.charts} ${counts.charts === 1 ? 'chart' : 'charts'} (PDF)` : ''}

@@ -3,8 +3,9 @@
      fonts that aren't installed; type that reflows (single-line composer, no hyphenation); photo filters (drawn into
      the Links copies, or dropped); charts are placed PDFs; the document is RGB; Relink to Folder when links show as
      missing; a very large package (above about 1.5 GB);
-   and, when they apply: text that doesn't fit, frames past the spine, a frame set to span the spread with no facing
-   page, lower-case or first-capital type, empty photo frames, and anything that couldn't be included. */
+   and, when they apply: the cover's binding (a softcover wrap is for perfect binding) and anything in its glue area,
+   text that doesn't fit, frames past the spine, a frame set to span the spread with no facing page, lower-case or
+   first-capital type, empty photo frames, and anything that couldn't be included. */
 import { formatBytes } from '../exportGate';
 
 /** above this a package is "very large" (some unzip tools, mail and file-sharing services give up on it) */
@@ -14,6 +15,8 @@ export interface ReadmeFacts {
   bookName: string;
   idmlName: string;
   coverName: string | null;
+  /** the cover file's facts (null: the book has no cover) */
+  cover?: { spineMm: number; inside: boolean; binding: string | null; glue: string[] } | null;
   madeOn: Date;
   pages: number;
   spreads: number;
@@ -90,6 +93,12 @@ export function readmeWarnings(f: ReadmeFacts): string[] {
   );
   w.push('The document is RGB: the swatches and photos are RGB. Convert to CMYK in InDesign, or ask your printer how they want it.');
   w.push(`If InDesign says links are missing, open the Links panel, choose Relink to Folder, and pick the Links folder next to ${f.idmlName}.`);
+  if (f.cover && f.coverName) {
+    if (f.cover.binding) {
+      w.push(`The cover is a softcover wrap, made for perfect binding, but this book's binding is set to ${f.cover.binding}: check with your printer before you use ${f.coverName}.`);
+    }
+    for (const g of f.cover.glue.slice(0, 8)) w.push(`In the cover's glue area: ${/^[A-Z][a-z]/.test(g) ? g.charAt(0).toLowerCase() + g.slice(1) : g}`);
+  }
   if (f.sizeBytes > LARGE_PACKAGE_BYTES) {
     w.push(
       `This package is very large (${formatBytes(f.sizeBytes)}). Some unzip tools, email and file-sharing services can't handle a file over about 1.5 GB: unzip it with your computer's own tool, and share it with a service that takes large files.`
@@ -130,9 +139,16 @@ export function readmeText(f: ReadmeFacts): string {
   lines.push(
     `- ${f.idmlName}: the book's ${plural(f.pages, 'page')} on ${plural(f.spreads, 'spread')}${f.masters ? `, with ${plural(f.masters, 'master page')}` : ''}, a text style for each type role, and the colour swatches.`
   );
-  if (f.coverName) lines.push(`- ${f.coverName}: the cover, with guides at the folds.`);
+  if (f.coverName) {
+    const spine = f.cover ? ` ${(Math.round(f.cover.spineMm * 10) / 10).toFixed(1)} mm` : '';
+    lines.push(
+      `- ${f.coverName}: the cover. Page 1 is the outside wrap (back, spine${spine} and front) with guides at the folds and the hinge scores${
+        f.cover && f.cover.inside ? '; page 2 is the inside of the cover' : ''
+      }.`
+    );
+  }
   lines.push(
-    `- Links: ${plural(f.photoFiles, 'photo')} (full-size copies, as printed)${f.charts ? ` and ${plural(f.charts, 'chart')} (PDF)` : ''}.`
+    `- Links: ${plural(f.photoFiles, 'photo')} (full-size ${f.photoFiles === 1 ? 'copy' : 'copies'}, as printed)${f.charts ? ` and ${plural(f.charts, 'chart')} (PDF)` : ''}.`
   );
   if (f.fontFiles) lines.push(`- Document fonts: ${plural(f.fontFiles.included.length, 'font file')} for the text (Google Fonts, free to share).`);
   lines.push('- README.txt: this file.');
