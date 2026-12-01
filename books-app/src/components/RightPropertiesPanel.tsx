@@ -63,6 +63,7 @@ import type { ContinueResult } from '../engines/flowTools';
 import { ChartDataRows } from './ChartDataRows';
 import { PhotoResolutionBadge } from './PhotoResolutionBadge';
 import { errorText } from '../services/api';
+import { isCoverPageId } from '../engines/coverWrap';
 
 interface RightPropertiesPanelProps {
   project: BookProject;
@@ -173,6 +174,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
   const [swatchTarget, setSwatchTarget] = useState<'auto' | 'text' | 'fill' | 'stroke' | 'paper'>('auto');
   const unit = project.unit;
   const pageDim = getEffectivePageDimensions(activePage, project.dimensions);
+  // the cover (its wrap or an inside cover page): its size follows the book's pages and its spine
+  const onCoverPage = isCoverPageId(project, activePage.id);
   // fit is measured with the frame's real font: once a font has loaded, the overflow box is measured again
   useFontsVersion();
   const copyRef = useRef<HTMLTextAreaElement | null>(null);
@@ -782,8 +785,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
 
         <div className="space-y-2 pt-3 border-t border-white/[0.08]">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-[#D7D4CC]">Physical Dimensions</span>
-            {activePage.dimensionsOverride && (
+            <span className="text-[11px] font-medium text-[#D7D4CC]">{onCoverPage ? 'Cover size' : 'Physical Dimensions'}</span>
+            {activePage.dimensionsOverride && !onCoverPage && (
               <span className="text-[11px] text-[#C6A26B]">Mixed-Format Override</span>
             )}
           </div>
@@ -798,7 +801,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
               onClick={onOpenDimensionsModal}
               className="w-full py-1.5 px-2.5 bg-[#24242A] hover:bg-[#2E2E36] text-[11px] text-[#ECEAE4] rounded transition-colors cursor-pointer"
             >
-              Configure Dimensions & Mixed Format
+              {onCoverPage ? 'Document Setup: cover and spine' : 'Configure Dimensions & Mixed Format'}
             </button>
           )}
         </div>

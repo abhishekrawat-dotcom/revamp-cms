@@ -229,16 +229,34 @@ function applyLetterSpacing(ctx: CanvasRenderingContext2D, px: number): boolean 
   return true;
 }
 
-function drawRun(ctx: CanvasRenderingContext2D, text: string, x: number, baseline: number, spacingPx: number, native: boolean) {
+function naturalWidth(ctx: CanvasRenderingContext2D, text: string, spacingPx: number, native: boolean): number {
+  if (native || !spacingPx) return ctx.measureText(text).width;
+  let w = 0;
+  for (const ch of text) w += ctx.measureText(ch).width + spacingPx;
+  return w;
+}
+
+/* a word drawn at `x`; given the width the layout measured it at, a word the face sets wider is narrowed to that width
+   (fillText's maxWidth), as the print PDF narrows it (pdfEngine drawWords), so it never runs into the next word
+   (QA, 1 Dec 2026: a PNG's words ran together where the PDF's didn't). Each word stays exactly where the layout puts it. */
+function drawRun(ctx: CanvasRenderingContext2D, text: string, x: number, baseline: number, spacingPx: number, native: boolean, widthPx?: number) {
   if (!text) return;
+  let k = 1;
+  if (widthPx !== undefined && widthPx > 0) {
+    const natural = naturalWidth(ctx, text, spacingPx, native);
+    if (natural > widthPx + Math.max(0.05, widthPx * 0.0015)) k = Math.max(0.5, widthPx / natural);
+  }
   if (native || !spacingPx) {
-    ctx.fillText(text, x, baseline);
+    if (k < 1) ctx.fillText(text, x, baseline, widthPx);
+    else ctx.fillText(text, x, baseline);
     return;
   }
   let cx = x;
   for (const ch of text) {
-    ctx.fillText(ch, cx, baseline);
-    cx += ctx.measureText(ch).width + spacingPx;
+    const cw = ctx.measureText(ch).width;
+    if (k < 1) ctx.fillText(ch, cx, baseline, cw * k);
+    else ctx.fillText(ch, cx, baseline);
+    cx += (cw + spacingPx) * k;
   }
 }
 
@@ -272,7 +290,7 @@ function drawTextFrame(
     const baseline = y + line.baselineMm * pxPerMm;
     if (line.words && line.words.length) {
       // each word where the layout puts it: a justified line's widened spaces included
-      for (const word of line.words) drawRun(ctx, word.text, x + word.xMm * pxPerMm, baseline, spacingPx, native);
+      for (const word of line.words) drawRun(ctx, word.text, x + word.xMm * pxPerMm, baseline, spacingPx, native, word.widthMm * pxPerMm);
     } else {
       drawRun(ctx, line.text, x + line.xMm * pxPerMm, baseline, spacingPx, native);
     }

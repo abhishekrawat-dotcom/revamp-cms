@@ -18,7 +18,7 @@ import { calculateSpineWidthMm, formatMeasurement } from '../engines/dimensionEn
 import { downloadBlob, exportProjectBackupPackage, exportSinglePageImage, exportSpreadImage } from '../engines/exportEngine';
 import { defaultPdfOptions, exportBookPdf, PdfFontError, type PdfExportOptions } from '../engines/pdfEngine';
 import { runPreflightCheck } from '../engines/preflightEngine';
-import { exportCoverPdf, summarizeCoverPdf } from '../engines/coverPdf';
+import { coverPdfFileName, exportCoverPdf, summarizeCoverPdf } from '../engines/coverPdf';
 import { spineOf } from '../services/bookCover';
 import { collectPlaceholderTexts } from '../engines/pourEngine';
 import {
@@ -887,7 +887,13 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
             )}
 
             {pdfMode && run.phase === 'idle' && range.ok && (
-              <p className="text-[11px] text-[#A19E95] break-words">Downloads as "{pdfFileName(project.name, pdfMode)}".</p>
+              <p className="text-[11px] text-[#A19E95] break-words">
+                {which === 'cover'
+                  ? `Downloads as "${coverPdfFileName(project.name, pdfMode)}".`
+                  : which === 'both'
+                    ? `Downloads as "${pdfFileName(project.name, pdfMode)}" and "${coverPdfFileName(project.name, pdfMode)}".`
+                    : `Downloads as "${pdfFileName(project.name, pdfMode)}".`}
+              </p>
             )}
           </div>
         </div>

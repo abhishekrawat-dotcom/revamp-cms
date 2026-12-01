@@ -34,7 +34,7 @@ import {
 } from '../engines/dimensionEngine';
 import { CoverSetupSection } from './CoverSetupSection';
 import { applyCoverSettings, coverSettingsOf } from '../engines/coverKit';
-import { resizeCover } from '../engines/coverWrap';
+import { isCoverPageId, resizeCover } from '../engines/coverWrap';
 
 interface PageDimensionsModalProps {
   project: BookProject;
@@ -56,6 +56,7 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
   onClose,
 }) => {
   const [scope, setScope] = useState<'book' | 'active_page'>('book');
+  const onCover = isCoverPageId(project, activePage.id);
   const [unit, setUnit] = useState<MeasurementUnit>(project.unit);
   const [strategy, setStrategy] = useState<ResizeStrategy>('reflow');
   const [customPresetName, setCustomPresetName] = useState('');
@@ -286,6 +287,8 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
             >
               Entire Book Default
             </button>
+            {/* the cover's size follows the book's page size and its spine (Cover, below): it has no size of its own */}
+            {!onCover && (
             <button
               onClick={() => handleScopeSwitch('active_page')}
               className={`px-3 py-1.5 text-xs rounded cursor-pointer ${
@@ -296,6 +299,7 @@ export const PageDimensionsModal: React.FC<PageDimensionsModalProps> = ({
             >
               Selected Page Only ({activePage.label} — Mixed-Format / Foldout)
             </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1 bg-[#121214] border border-white/[0.08] rounded p-0.5">

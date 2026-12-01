@@ -16,7 +16,7 @@ import { buildBookIdml } from './book';
 import { buildCoverIdml, coverInputOf } from './cover';
 import { chartFileName, chartKey, makePhotoLink, photoKey, type PhotoLinkFile } from './links';
 import { readmeText, readmeWarnings, type ReadmeFacts } from './readme';
-import { isTextFrame, postScriptGuess, weightOfStyle } from './typeStyles';
+import { isTextFrame, nearestWeight, postScriptGuess, weightOfStyle, withRealFaces, type RealFace } from './typeStyles';
 import type { IdmlAssets } from './writer';
 import { idmlZip, storedZip, type StoredEntry } from './zip';
 
@@ -274,6 +274,28 @@ export async function exportIdmlPackage(
   abortIf(signal);
   progress(done, steps, 'Writing the InDesign file');
   await E.prepareFonts(Array.from(faces.values()));
+  /* the weights each family has, from the server's Google Fonts list (a weight no family has is asked, and the
+     answer names the ones it does have); a family that can't be asked keeps its styles as set */
+  const realWeights = new Map<string, { weights: number[]; italic: boolean }>();
+  for (const family of new Set(Array.from(faces.values()).map((f) => String(f.family || '').trim()).filter(Boolean))) {
+    abortIf(signal);
+    try {
+      const ans = await E.get(`/api/books/font-file?family=${encodeURIComponent(family)}&weight=1&italic=0`, signal);
+      const j = ans?.json || null;
+      const weights = j && Array.isArray(j.weights) ? (j.weights as unknown[]).map(Number).filter((n) => n > 0) : [];
+      if (ans && ans.status === 404 && j && j.code === 'font-weight' && weights.length)
+        realWeights.set(family.toLowerCase(), { weights, italic: j.italic !== false });
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+    }
+  }
+  const realFace: RealFace | null = realWeights.size
+    ? (family, weight, italic) => {
+        const known = realWeights.get(String(family).trim().toLowerCase());
+        if (!known) return { weight, italic };
+        return { weight: nearestWeight(Math.round(weight), known.weights), italic: italic && known.italic };
+      }
+    : null;
   const assets: IdmlAssets = {
     photo: (el) => {
       const l = photos.get(photoKey(el));
@@ -285,12 +307,12 @@ export async function exportIdmlPackage(
     },
   };
   const idmlName = idmlFileName(project.name);
-  const book = buildBookIdml(project, assets, { now, title: idmlName });
+  const book = withRealFaces(realFace, () => buildBookIdml(project, assets, { now, title: idmlName }));
   const idmlBytes = await idmlZip(book.parts, now);
   let coverEntry: StoredEntry | null = null;
   let fonts = book.fonts;
   if (cover) {
-    const c = buildCoverIdml(project, cover, assets, { now, title: idmlCoverFileName(project.name) });
+    const c = withRealFaces(realFace, () => buildCoverIdml(project, cover, assets, { now, title: idmlCoverFileName(project.name) }));
     coverEntry = { name: idmlCoverFileName(project.name), data: await idmlZip(c.parts, now) };
     const merged = new Map(fonts.map((f) => [f.family, new Set(f.styles)]));
     for (const f of c.fonts) {

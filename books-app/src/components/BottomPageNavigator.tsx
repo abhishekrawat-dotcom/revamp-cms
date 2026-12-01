@@ -4,6 +4,7 @@ import type { BookPage, BookProject } from '../types/bookstudio';
 import { getEffectivePageDimensions } from '../engines/dimensionEngine';
 import { COVER_SLOT_LABEL, coverPagesOf, coverSlotOf, coverSpineLabel, type CoverSlot } from '../engines/coverWrap';
 import { initialsOf } from '../services/people';
+import { drawnPage, pageRef } from '../engines/pageFaces';
 
 interface BottomPageNavigatorProps {
   project: BookProject;
@@ -262,12 +263,13 @@ export const BottomPageNavigator: React.FC<BottomPageNavigatorProps> = ({
                         isActive ? 'border-[#C6A26B]' : 'border-black/25'
                       }`}
                     >
-                      {/* Miniature live elements preview */}
-                      {page.elements
-                        .filter((e) => !e.hidden)
+                      {/* Miniature live elements preview: the frames the page shows (pageFaces.drawnPage), so a right-hand
+                          page shows its half of a photo across the spread */}
+                      {(drawnPage(project, pageRef(page.id), page)?.frames || page.elements.map((el) => ({ el, dxMm: 0 })))
+                        .filter((f) => !f.el.hidden)
                         .slice(0, 12)
-                        .map((el) => {
-                          const leftPct = (el.xMm / dim.widthMm) * 100;
+                        .map(({ el, dxMm }) => {
+                          const leftPct = ((el.xMm + (dxMm || 0)) / dim.widthMm) * 100;
                           const topPct = (el.yMm / dim.heightMm) * 100;
                           const wPct = (el.widthMm / dim.widthMm) * 100;
                           const hPct = (el.heightMm / dim.heightMm) * 100;

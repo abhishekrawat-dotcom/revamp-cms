@@ -491,13 +491,13 @@ check('4.6 …and their books have no spread finding in Design Check or the pre-
 (function () {
   var CANVAS = src('components/BookCanvas.tsx'), APPX = src('App.tsx'), BAR = src('components/InDesignControlBar.tsx'), MENU = src('components/FrameContextMenu.tsx'),
     RIGHT = src('components/RightPropertiesPanel.tsx'), DIM = src('components/PageDimensionsModal.tsx'), EXP = src('engines/exportEngine.ts'), PDF = src('engines/pdfEngine.ts'), PREVIEW = src('components/PagePreview.tsx');
-  check('8.1 the bleed is shown in the editor: the frames clip to the bleed box on the outer edges, at the trim on the spine side when the facing page is shown, the trim in Preview (and while a page turns)',
+  check('8.1 the bleed is shown in the editor: the frames clip to the bleed box on the outer edges, one pixel past the trim on the spine side when the facing page is shown, the trim in Preview (and while a page turns)',
     /const spineEdge: 'left' \| 'right' \| null = visiblePages\.length === 2 \? \(shownAt === 0 \? 'right' : 'left'\) : null;/.test(CANVAS) &&
     /const shownBleedPx = showBleed && !previewMode && !turn && dim\.bleedMm > 0 \? bleedPx : 0;/.test(CANVAS) &&
-    /const clipLeftPx = spineEdge === 'left' \? 0 : shownBleedPx;/.test(CANVAS) && /const clipRightPx = spineEdge === 'right' \? 0 : shownBleedPx;/.test(CANVAS) &&
+    /const clipLeftPx = spineEdge === 'left' \? SPINE_SEAM_PX : shownBleedPx;/.test(CANVAS) && /const clipRightPx = spineEdge === 'right' \? SPINE_SEAM_PX : shownBleedPx;/.test(CANVAS) &&
     /style=\{\{ left: -clipLeftPx, top: -shownBleedPx, right: -clipRightPx, bottom: -shownBleedPx \}\}/.test(CANVAS) && /style=\{\{ left: clipLeftPx, top: shownBleedPx, width: pageW, height: pageH \}\}/.test(CANVAS));
   check('8.2 …a veil over the bleed strip (outer edges only), above the frames and under the guides; only frames take the pointer there',
-    /data-bleed-veil="" className="absolute inset-0 pointer-events-none z-\[15\]"/.test(CANVAS) && /\{clipLeftPx > 0 && <div className="absolute bg-\[#121214\]\/55"/.test(CANVAS) &&
+    /data-bleed-veil="" className="absolute inset-0 pointer-events-none z-\[15\]"/.test(CANVAS) && /\{veilLeftPx > 0 && <div className="absolute bg-\[#121214\]\/55"/.test(CANVAS) &&
     /className="absolute overflow-clip isolate pointer-events-none"/.test(CANVAS) && /className=\{`absolute group pointer-events-auto \$\{/.test(CANVAS));
   check('8.3 View › Show bleed (on by default), plain words', /\{ label: 'Show bleed', checked: showBleed, action: \(\) => onToggleBleed\?\.\(\) \}/.test(BAR) && /const \[showBleed, setShowBleed\] = useState\(true\);/.test(APPX) &&
     /showBleed=\{showBleed\}/.test(APPX) && /onToggleBleed=\{\(\) => setShowBleed\(\(b\) => !b\)\}/.test(APPX));
@@ -508,7 +508,7 @@ check('4.6 …and their books have no spread finding in Design Check or the pre-
     CANVAS.indexOf('data-selection-overlay') > CANVAS.indexOf('{visiblePages.map(({ page, pageNumber }, shownAt) => {'));
   var drag = CANVAS.slice(CANVAS.indexOf('const startElementDrag = ('), CANVAS.indexOf('const startResize = ('));
   check('8.5 a drag across the spine: an ordinary frame goes to the facing page once its middle is over it (a spread frame stays with its left page), then moves on there',
-    /const canCross = !!onMoveFrames && !movers\.some\(isSpreadFrame\);/.test(drag) && /facing\.offsetXMm > 0 \? mid > facing\.ownWidthMm : mid < 0/.test(drag) &&
+    /const canCross = !!onMoveFrames && !movers\.some\(isSpreadFrame\) && !alongside\.length;/.test(drag) && /facing\.offsetXMm > 0 \? mid > facing\.ownWidthMm : mid < 0/.test(drag) &&
     /onMoveFrames!\(curOwner, facing\.pageId, ids, sx\);/.test(drag) && /ctx = snapContextFor\(curOwner, moving\);/.test(drag) && /onSelectElements\(curOwner, ids\);/.test(drag) &&
     /commitProjectUpdate\(\(proj\) => moveFramesToPage\(proj, fromPageId, toPageId, ids, dxMm\), false, true\)/.test(APPX) && /onMoveFrames=\{handleMoveFrames\}/.test(APPX));
   check('8.6 drawing: across the spine onto the facing page (to its far bleed), made on the page its middle is over; the draft drawn over the spread',
@@ -541,6 +541,20 @@ check('4.6 …and their books have no spread finding in Design Check or the pre-
   var shown = (words.match(/'[^'\n]{12,}'|`[^`\n]{12,}`|>[^<>{}\n]{8,}</g) || []).join('\n');
   check('8.13 plain sentence-case words, no bare "ET" (say ETB2B), nothing under 11 px', !/[^A-Za-z]ET[^A-Za-z0-9]/.test(shown.replace(/ETB2B/g, '')) && !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(words) &&
     !/Span The Spread|Show Bleed/.test(words + BAR) && /'Photos across a spread'/.test(words), shown.slice(0, 400));
+
+  /* 9 the browser QA's findings (1 Dec 2026) */
+  var C9 = src('components/BookCanvas.tsx'), NAV9 = src('components/BottomPageNavigator.tsx'), EXP9 = src('engines/exportEngine.ts');
+  check('9.1 a drag moves the facing page\'s chosen frames too (a spread photo picked on the right page beside its own frames): by the same distance, on their own page, never changing page',
+    /const alongside = facingPage \? pick\(facingPage\.elements\)/.test(C9) && /onUpdateElements\(facingPage\.id, along, false\)/.test(C9) &&
+    /!movers\.some\(isSpreadFrame\) && !alongside\.length/.test(C9) && /return \{ \.\.\.b, x: b\.x \+ facingDx \}/.test(C9));
+  check('9.2 the two pages\' content reaches one pixel over the spine (no hairline down a spread photo at fractional zooms); the bleed veil stays off the spine',
+    /const SPINE_SEAM_PX = 1;/.test(C9) && /const clipLeftPx = spineEdge === 'left' \? SPINE_SEAM_PX : shownBleedPx;/.test(C9) &&
+    /const clipRightPx = spineEdge === 'right' \? SPINE_SEAM_PX : shownBleedPx;/.test(C9) && /const veilLeftPx = spineEdge === 'left' \? 0 : shownBleedPx;/.test(C9) &&
+    !/left: -clipLeftPx, right: -clipRightPx, top: -shownBleedPx/.test(C9));
+  check('9.3 the page bar\'s thumbnails draw the page\'s drawn frames (the right page shows its half of a spread photo)',
+    /drawnPage\(project, pageRef\(page\.id\), page\)\?\.frames/.test(NAV9) && /\(\(el\.xMm \+ \(dxMm \|\| 0\)\) \/ dim\.widthMm\) \* 100/.test(NAV9));
+  check('9.4 a page image narrows a word the face sets wider than the layout measured it, as the print PDF does (no words run together)',
+    /drawRun\(ctx, word\.text, x \+ word\.xMm \* pxPerMm, baseline, spacingPx, native, word\.widthMm \* pxPerMm\)/.test(EXP9) && /if \(k < 1\) ctx\.fillText\(text, x, baseline, widthPx\);/.test(EXP9));
 })();
 
 PDFCHECKS.then(function () {

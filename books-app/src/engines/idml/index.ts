@@ -9,7 +9,7 @@ export { chartKey, jpegAt72ppi, makePhotoLink, photoKey, pngAt72ppi, printUrlOf 
 export { LARGE_PACKAGE_BYTES, pagesWords, readmeText, readmeWarnings } from './readme';
 export { bindingLocationOf, framesOfSpread, planIdmlSpreads, sideOf } from './spreadItems';
 export { baselineInLineMm, plainOfStoryXml, storyParagraphs, storySource } from './story';
-export { inDesignFontStyle, lookOf, postScriptGuess, roleOf, weightOfStyle } from './typeStyles';
+export { inDesignFontStyle, lookOf, nearestWeight, postScriptGuess, roleOf, weightOfStyle } from './typeStyles';
 export { IDML_MIMETYPE } from './writer';
 export { crc32, idmlZip, storedZip } from './zip';
 export { DOM_VERSION, PT_PER_MM, num, pt } from './xml';

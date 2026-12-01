@@ -535,6 +535,12 @@ function coverText(b) { return b.cover.outside.elements.filter(function (e) { re
     X.softcoverBinding(X.softcoverBinding(hard)).printSettings.bindingType === 'perfect');
   check('11.13 every way a template becomes a book sets the binding before the migration', [src('data/sampleProject.ts'), src('engines/unlimitedTemplateEngine.ts'),
     src('engines/templateLibrary.ts'), APPX].every(function (t) { return /dressTemplateCover\(migrateBook\(softcoverBinding\(/.test(t); }));
+  var PROPS14 = src('components/RightPropertiesPanel.tsx'), DIMS14 = src('components/PageDimensionsModal.tsx');
+  check('11.14 the export dialog names the file it makes: the cover\'s for Cover, both for Both (QA, 1 Dec 2026)',
+    /which === 'cover'\s*\? `Downloads as "\$\{coverPdfFileName\(project\.name, pdfMode\)\}"\.`/.test(EXPM) && /and "\$\{coverPdfFileName\(project\.name, pdfMode\)\}"/.test(EXPM));
+  check('11.15 the cover selected: Properties says "Cover size" (no Mixed-Format badge) and Document Setup offers no page-only size for it',
+    /onCoverPage \? 'Cover size' : 'Physical Dimensions'/.test(PROPS14) && /activePage\.dimensionsOverride && !onCoverPage/.test(PROPS14) &&
+    /const onCover = isCoverPageId\(project, activePage\.id\);/.test(DIMS14) && /\{!onCover && \(/.test(DIMS14));
   var words = [APPX, NAV, GUIDES, SETUP, EXPM, src('engines/coverWrap.ts'), src('engines/coverPdf.ts'), src('engines/coverKit.ts')].join('\n');
   check('11.9 the words: no bare "ET"; nothing under 11 px in the new parts, the guides\' labels on the page included', !/[^A-Za-z]ET[^A-Za-z0-9]/.test(words.replace(/ETB2B/g, '')) && !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(GUIDES) &&
     !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(SETUP) && /cover\?: BookCover \| null;/.test(TYPES));
@@ -598,6 +604,21 @@ var PDFCHECKS = (async function () {
   var crop = function (c) { return c.split('[ 1 0.75 ] 0 d')[0]; };
   check('10.3 …the crop marks at the wrap\'s four corners only (no spine mark of a spread at the folds)', ['' + fx(0), '' + fx(g.widthMm)].every(function (x) { return crop(c0).indexOf('\n' + x + ' ') !== -1 || crop(c0).indexOf(x + ' ') !== -1; }) &&
     !new RegExp('(^|\\n)' + String(fx(g.folds[1])).replace('.', '\\.') + ' ').test(crop(c1)), crop(c0).slice(-600));
+  /* the registration targets: at each panel's middle and at the sides, never on the spine between the folds, where
+     they hid the fold marks (QA, 1 Dec 2026) */
+  var rres = await X.exportCoverPdf(b, Object.assign({}, opts, { marks: { crop: true, bleed: false, registration: true, slug: false } }));
+  var rdoc = await X.PDFDocument.load(new Uint8Array(await rres.blob.arrayBuffer()));
+  var rc = content(rdoc, rdoc.getPages()[0]).split('\n');
+  var crossX = [];
+  for (var ri = 0; ri + 1 < rc.length; ri++) {
+    var mm = /^(-?[\d.]+) (-?[\d.]+) m$/.exec(rc[ri]), ll = /^(-?[\d.]+) (-?[\d.]+) l$/.exec(rc[ri + 1]);
+    if (mm && ll && near(Number(mm[1]), Number(ll[1]), 0.001) && near(Math.abs(Number(ll[2]) - Number(mm[2])), 6.4, 0.01)) crossX.push(Number(mm[1]));
+  }
+  var spineLo = margin + g.folds[0], spineHi = margin + g.folds[1];
+  check('10.4 …registration targets at the back and front panels\' middles (top and bottom) and the sides, none on the spine',
+    crossX.length === 6 && crossX.every(function (x) { return x < spineLo - 3 || x > spineHi + 3; }) &&
+    crossX.filter(function (x) { return near(x, margin + W / 2, 0.01); }).length === 2 && crossX.filter(function (x) { return near(x, margin + g.folds[1] + W / 2, 0.01); }).length === 2,
+    { crossX: crossX, spine: [spineLo, spineHi], sample: rc.filter(function (l) { return / [ml]$/.test(l); }).slice(0, 60) });
   check('10.4 …a warning for anything in the glue area inside (here a box running into the inside front cover\'s glue strip)', res.warnings.some(function (w) { return /^In the glue area: "Inside note"/.test(w); }), res.warnings);
   check('10.5 the cover PDF\'s name', X.coverPdfFileName('Awards Annual', 'print') === 'Awards Annual – cover, print-ready.pdf' && X.coverPdfFileName('A', 'review') === 'A – cover, review.pdf');
   var one = await X.exportCoverPdf(NOW[32], { mode: 'review' });

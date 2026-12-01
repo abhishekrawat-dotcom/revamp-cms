@@ -59,6 +59,8 @@ import { TextFrameEditor } from './TextFrameEditor';
 const BASE_PX_PER_MM = PX_PER_MM_AT_100;
 /** a press that moves less than this is a click (it selects), not a drag: a frame never jumps to a guide on a click */
 const DRAG_THRESHOLD_PX = 3;
+/** how far each page's content reaches over the spine when both pages are shown (no hairline where they meet) */
+const SPINE_SEAM_PX = 1;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -1150,19 +1152,37 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     /* what moves: the selection on this page (when the frame pressed is in it) and every frame grouped with any of
        them; locked frames stay put. They move as one box, and that box snaps. */
     const chosen = new Set(selection.includes(el.id) ? selection : [el.id]);
-    const groups = new Set(owner.elements.filter((o) => chosen.has(o.id) && o.groupId).map((o) => o.groupId as string));
-    const movers = owner.elements.filter((o) => (chosen.has(o.id) || (o.groupId && groups.has(o.groupId))) && !o.hidden && !isFrozen(o));
+    /* a selection can hold frames of both pages of a spread (a spread photo is drawn on both, so it is picked on the
+       right page beside that page's own frames): the facing page's chosen frames move too, by the same distance, and
+       stay on their own page */
+    const pair = spreadOf(project, owner.id);
+    const facingPage = pair ? (pair.left.id === owner.id ? pair.right : pair.left) : null;
+    const facingDx = !pair ? 0 : pair.left.id === owner.id ? pair.leftW : -pair.leftW;
+    const groups = new Set(
+      [...owner.elements, ...(facingPage?.elements || [])].filter((o) => chosen.has(o.id) && o.groupId).map((o) => o.groupId as string)
+    );
+    const pick = (els: BookElement[]) => els.filter((o) => (chosen.has(o.id) || (o.groupId && groups.has(o.groupId))) && !o.hidden && !isFrozen(o));
+    const movers = pick(owner.elements);
     if (!movers.some((o) => o.id === el.id)) movers.push(el);
+    const alongside = facingPage ? pick(facingPage.elements).filter((o) => !movers.some((m) => m.id === o.id)) : [];
+    const alongStarts = alongside.map((o) => ({ id: o.id, x: o.xMm, y: o.yMm, master: !!o.masterElementId, overridden: o.overriddenFromMaster }));
     let starts = movers.map((o) => ({ id: o.id, x: o.xMm, y: o.yMm, master: !!o.masterElementId, overridden: o.overriddenFromMaster }));
-    let startBox = unionBox(movers.map((o) => rotatedBounds(o)))!;
-    const moving = new Set(movers.map((o) => o.id));
+    // the box that snaps holds both pages' frames, in the owner page's mm
+    let startBox = unionBox([
+      ...movers.map((o) => rotatedBounds(o)),
+      ...alongside.map((o) => {
+        const b = rotatedBounds(o);
+        return { ...b, x: b.x + facingDx };
+      }),
+    ])!;
+    const moving = new Set([...movers, ...alongside].map((o) => o.id));
     /* the page the frames are on now: an ordinary frame dragged across a spread's spine goes to the facing page once
        its middle is over it (and back again), in the same place on the spread; a frame across the spread
        (engines/spreadFrames.ts) always stays with its left-hand page */
     let curOwner = ownerPageId;
     const snapAt = snapFor(ownerPageId, page.id, dxMm, moving);
     let ctx = snapAt.ctx;
-    const canCross = !!onMoveFrames && !movers.some(isSpreadFrame);
+    const canCross = !!onMoveFrames && !movers.some(isSpreadFrame) && !alongside.length;
     const startMouseX = e.clientX;
     const startMouseY = e.clientY;
     const drift = scrollDrift();
@@ -1199,7 +1219,7 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
         const dx = snap?.snappedX ? rawDx + snap.dx : r1(rawDx);
         const dy = snap?.snappedY ? rawDy + snap.dy : r1(rawDy);
         if (snap) showGuidesOf(snapAt.on, snap.guides, snap.spacing, snapAt.dx);
-        const only = starts.length === 1 ? movers[0] : null;
+        const only = starts.length === 1 && !alongside.length ? movers[0] : null;
         setDragHud(
           only
             ? { xMm: r2(starts[0].x + dx), yMm: r2(starts[0].y + dy), wMm: only.widthMm, hMm: only.heightMm }
@@ -1211,6 +1231,14 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
         }));
         if (patches.length > 1 && onUpdateElements) onUpdateElements(curOwner, patches, false);
         else for (const p of patches) onUpdateElement(curOwner, p.id, p.patch, false);
+        if (alongside.length && facingPage) {
+          const along = alongStarts.map((st) => ({
+            id: st.id,
+            patch: { xMm: r2(st.x + dx), yMm: r2(st.y + dy), overriddenFromMaster: st.master ? true : st.overridden } as Partial<BookElement>,
+          }));
+          if (along.length > 1 && onUpdateElements) onUpdateElements(facingPage.id, along, false);
+          else for (const p of along) onUpdateElement(facingPage.id, p.id, p.patch, false);
+        }
       },
       () => {
         setGuideView(null);
@@ -1432,8 +1460,14 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             const spineEdge: 'left' | 'right' | null = visiblePages.length === 2 ? (shownAt === 0 ? 'right' : 'left') : null;
             // (not while a page turns: the turning leaf is drawn to the trim)
             const shownBleedPx = showBleed && !previewMode && !turn && dim.bleedMm > 0 ? bleedPx : 0;
-            const clipLeftPx = spineEdge === 'left' ? 0 : shownBleedPx;
-            const clipRightPx = spineEdge === 'right' ? 0 : shownBleedPx;
+            /* at the spine the two pages meet at a fraction of a pixel at most zooms: each page's content reaches one
+               pixel over the spine, so a photo across the spread shows no hairline there (the facing page is drawn
+               over that pixel with the same photo) */
+            const clipLeftPx = spineEdge === 'left' ? SPINE_SEAM_PX : shownBleedPx;
+            const clipRightPx = spineEdge === 'right' ? SPINE_SEAM_PX : shownBleedPx;
+            // the bleed veil only on the outer edges (never over the spine)
+            const veilLeftPx = spineEdge === 'left' ? 0 : shownBleedPx;
+            const veilRightPx = spineEdge === 'right' ? 0 : shownBleedPx;
 
             return (
               <div
@@ -1676,10 +1710,10 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
                     into it shows as past the page (above the frames, under the guides) */}
                 {shownBleedPx > 0 && (
                   <div aria-hidden="true" data-bleed-veil="" className="absolute inset-0 pointer-events-none z-[15]">
-                    <div className="absolute bg-[#121214]/55" style={{ left: -clipLeftPx, right: -clipRightPx, top: -shownBleedPx, height: shownBleedPx }} />
-                    <div className="absolute bg-[#121214]/55" style={{ left: -clipLeftPx, right: -clipRightPx, bottom: -shownBleedPx, height: shownBleedPx }} />
-                    {clipLeftPx > 0 && <div className="absolute bg-[#121214]/55" style={{ left: -clipLeftPx, width: clipLeftPx, top: 0, bottom: 0 }} />}
-                    {clipRightPx > 0 && <div className="absolute bg-[#121214]/55" style={{ right: -clipRightPx, width: clipRightPx, top: 0, bottom: 0 }} />}
+                    <div className="absolute bg-[#121214]/55" style={{ left: -veilLeftPx, right: -veilRightPx, top: -shownBleedPx, height: shownBleedPx }} />
+                    <div className="absolute bg-[#121214]/55" style={{ left: -veilLeftPx, right: -veilRightPx, bottom: -shownBleedPx, height: shownBleedPx }} />
+                    {veilLeftPx > 0 && <div className="absolute bg-[#121214]/55" style={{ left: -veilLeftPx, width: veilLeftPx, top: 0, bottom: 0 }} />}
+                    {veilRightPx > 0 && <div className="absolute bg-[#121214]/55" style={{ right: -veilRightPx, width: veilRightPx, top: 0, bottom: 0 }} />}
                   </div>
                 )}
 

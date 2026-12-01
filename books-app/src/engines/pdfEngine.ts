@@ -839,8 +839,13 @@ function drawMarks(d: Draw, sheet: Sheet, bleed: number, margin: number, marks: 
   if (marks.registration) {
     const r = 2;
     const at = off + 3;
-    /* top and bottom at each page's middle (on a spread, never over the spine's mark), and at the sides */
-    const mids = sheet.pages.map((p) => tx + p.ox + p.dim.widthMm / 2);
+    /* top and bottom at each page's middle (on a spread, never over the spine's mark), and at the sides; on a cover
+       at the back and front panels' middles, never on the spine, where it hid the fold marks (QA, 1 Dec 2026) */
+    const folds = (sheet.folds || []).filter((f) => Number.isFinite(f));
+    const mids =
+      folds.length >= 2
+        ? [Math.min(...folds) / 2, (Math.max(...folds) + tw) / 2].map((x) => tx + x)
+        : sheet.pages.map((p) => tx + p.ox + p.dim.widthMm / 2);
     const targets: Array<[number, number]> = [
       ...mids.map((x): [number, number] => [x, ty - at]),
       ...mids.map((x): [number, number] => [x, ty + th + at]),

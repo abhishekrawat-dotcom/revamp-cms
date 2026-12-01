@@ -61,6 +61,40 @@ export function inDesignFontStyle(weight: number, italic: boolean): string {
   return fontStyleName({ family: '', weight: w, italic }).trim();
 }
 
+/* ---------- the faces a family really has ----------
+   A template can ask a family for a weight it doesn't have (DM Serif Display has Regular only; the luxury template's
+   headings ask 500 and 600). The browser and the PDF draw the nearest weight it has; InDesign would show the style
+   as a missing font. While an export builds its files (withRealFaces, set from the server's list of each family's
+   weights) every look is written with the face the family really has, chosen as a browser chooses it. */
+export type RealFace = (family: string, weight: number, italic: boolean) => { weight: number; italic: boolean };
+let realFace: RealFace | null = null;
+export function withRealFaces<T>(resolve: RealFace | null, build: () => T): T {
+  const was = realFace;
+  realFace = resolve;
+  try {
+    return build();
+  } finally {
+    realFace = was;
+  }
+}
+
+/** the weight a browser draws for `want` from the weights a family has (CSS Fonts 4, font matching: 400 looks up to
+    500 first, 500 down to 400 first, lighter than 400 looks lighter first, heavier than 500 heavier first) */
+export function nearestWeight(want: number, have: number[]): number {
+  const list = Array.from(new Set(have.filter((w) => Number.isFinite(w) && w > 0))).sort((a, b) => a - b);
+  if (!list.length || list.includes(want)) return want;
+  const below = list.filter((w) => w < want).reverse();
+  const above = list.filter((w) => w > want);
+  if (want >= 400 && want <= 500) {
+    const upTo500 = above.filter((w) => w <= 500);
+    if (upTo500.length) return upTo500[0];
+    if (below.length) return below[0];
+    return above[0];
+  }
+  if (want < 400) return below.length ? below[0] : above[0];
+  return above.length ? above[0] : below[0];
+}
+
 /** a text frame's look, as InDesign sets it */
 export interface TextLook {
   font: string;
@@ -87,9 +121,12 @@ export function lookOf(style: TextStyle, swatches: SwatchBook): TextLook {
   const size = Math.max(0, Number(style.fontSizePt) || 0);
   const lh = Number(style.lineHeight) || 1.4;
   const tracking = (Number(style.letterSpacingEm) || 0) * 1000;
+  const font = String(style.fontFamily || '').trim() || 'Minion Pro';
+  const asked = { weight: Number(style.fontWeight) || 400, italic: style.fontStyle === 'italic' };
+  const face = realFace ? realFace(font, asked.weight, asked.italic) : asked;
   return {
-    font: String(style.fontFamily || '').trim() || 'Minion Pro',
-    fontStyle: inDesignFontStyle(Number(style.fontWeight) || 400, style.fontStyle === 'italic'),
+    font,
+    fontStyle: inDesignFontStyle(face.weight, face.italic),
     sizePt: size,
     leadingPt: size * lh,
     tracking,

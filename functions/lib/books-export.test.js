@@ -247,8 +247,8 @@ async function rasterText() {
     ['beginPath', 'rect', 'clip', 'fillRect', 'translate', 'rotate', 'moveTo', 'lineTo', 'stroke', 'fill', 'ellipse', 'roundRect', 'drawImage'].forEach(function (k) { c[k] = function () {}; });
     c.save = function () { c.stack.push({ letterSpacing: c.letterSpacing, font: c.font, fillStyle: c.fillStyle }); };
     c.restore = function () { var st = c.stack.pop(); if (st) { c.letterSpacing = st.letterSpacing; c.font = st.font; c.fillStyle = st.fillStyle; } };
-    c.measureText = function (t) { return { width: String(t).length * 5 }; };
-    c.fillText = function (t, x, y) { calls.push({ t: t, x: x, y: y, font: c.font, ls: c.letterSpacing, colour: c.fillStyle }); };
+    c.measureText = function (t) { return { width: String(t).length * 22 }; };
+    c.fillText = function (t, x, y, mw) { calls.push({ t: t, x: x, y: y, mw: mw, font: c.font, ls: c.letterSpacing, colour: c.fillStyle }); };
     return c;
   }
   var ctx = fakeCtx();
@@ -266,7 +266,7 @@ async function rasterText() {
   await X.renderPageToCanvas(page, 7, project, 254); // 10 px per mm
   var laid = X.layoutTextLines(body, { pageNumber: 7 });
   var expected = [];
-  laid.lines.forEach(function (l) { (l.words || []).forEach(function (w) { expected.push({ t: w.text, x: (body.xMm + w.xMm) * 10, y: (body.yMm + l.baselineMm) * 10 }); }); });
+  laid.lines.forEach(function (l) { (l.words || []).forEach(function (w) { expected.push({ t: w.text, x: (body.xMm + w.xMm) * 10, y: (body.yMm + l.baselineMm) * 10, w: w.widthMm * 10 }); }); });
   var drawn = calls.filter(function (c) { return c.font.indexOf('"Lora"') !== -1 && /italic/.test(c.font); });
   var same = drawn.length === expected.length && expected.every(function (e, i) { return drawn[i].t === e.t && Math.abs(drawn[i].x - e.x) < 1e-6 && Math.abs(drawn[i].y - e.y) < 1e-6; });
   check('7.1 an image draws each word exactly where the screen\'s layout puts it (layoutTextLines: the frame\'s inset, its baseline, justified spaces)', same && expected.length > 20,
@@ -280,6 +280,12 @@ async function rasterText() {
     drawn.every(function (c) { return Math.abs(parseFloat(c.ls) - 0.05 * 11 * 25.4 / 72 * 10) < 1e-6 && c.colour === '#223344'; }) && /italic 400 [\d.]+px "Lora", serif/.test(drawn[0].font), drawn[0]);
   var hy = laid.lines.some(function (l) { return /-$/.test(l.text) && /well-$/.test(l.text); }) || laid.lines.some(function (l) { return l.words.some(function (w) { return w.text === 'well-known'; }); });
   check('7.5 …and a word with a hyphen is drawn whole or broken after its hyphen, as on screen (never somewhere else)', hy && !drawn.some(function (c) { return /^known/.test(c.t) && !laid.lines.some(function (l) { return l.words.some(function (w) { return w.text === c.t; }); }); }));
+  /* the fake face sets 22 px a letter: a word it sets wider than the layout measured is narrowed to the measured width
+     (fillText's maxWidth), one it sets narrower is drawn as it is (QA, 1 Dec 2026: words ran together in a PNG) */
+  var wider = drawn.filter(function (c, i) { return c.t.length * 22 > expected[i].w + Math.max(0.05, expected[i].w * 0.0015); });
+  check('7.7 …a word the face sets wider than its measured width is narrowed to it, in place; the others are drawn as they are',
+    same && wider.length > 0 && drawn.every(function (c, i) { var wide = c.t.length * 22 > expected[i].w + Math.max(0.05, expected[i].w * 0.0015);
+      return wide ? Math.abs(c.mw - expected[i].w) < 1e-6 : c.mw === undefined; }), { wider: wider.length, sample: drawn.slice(0, 3).map(function (c, i) { return [c.t, c.mw, expected[i].w]; }) });
   var num = calls.filter(function (c) { return c.t === '07'; });
   check('7.6 a page number frame shows its page, right-aligned as on screen', num.length === 1 && Math.abs(num[0].x - (folio.xMm + X.layoutTextLines(folio, { pageNumber: 7 }).lines[0].xMm) * 10) < 1e-6 &&
     num[0].ls === '0px', num);

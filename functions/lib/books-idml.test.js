@@ -113,9 +113,21 @@ var pipeline = {
 var FIX = path.join(__dirname, 'fixtures', 'logo-unit');
 var PLAYFAIR = fs.readFileSync(path.join(FIX, 'playfair-display-700-subset.ttf'));
 var FONT_ASKS = [];
+/* the weights each family has, as the server's Google Fonts list says them (asked with weight 1, which no family has) */
+var FAMILY_WEIGHTS = {
+  'Lexend': { weights: [100, 200, 300, 400, 500, 600, 700, 800, 900], italic: false },
+  'Playfair Display': { weights: [400, 500, 600, 700, 800, 900], italic: true },
+  'DM Serif Display': { weights: [400], italic: true },
+  'DM Sans': { weights: [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000], italic: true }
+};
 function fontGet(url) {
   FONT_ASKS.push(url);
   var q = new URLSearchParams(url.split('?')[1] || '');
+  if (q.get('weight') === '1') {
+    var fw = FAMILY_WEIGHTS[q.get('family')];
+    return Promise.resolve(fw ? { status: 404, json: { error: 'No such face.', code: 'font-weight', weights: fw.weights, italic: fw.italic } }
+      : { status: 404, json: { error: 'Not a Google font.', code: 'font-family' } });
+  }
   if (q.get('family') === 'Playfair Display' && q.get('weight') === '700' && q.get('italic') === '0') return Promise.resolve({ status: 200, bytes: new Uint8Array(PLAYFAIR) });
   return Promise.resolve({ status: 404, json: { error: 'No such face.', code: 'font-weight', weights: [700], italic: false } });
 }
@@ -890,6 +902,18 @@ function relaxNg(pk) {
   var tStories = tpk.names.filter(function (n) { return /^Stories\//.test(n); }).map(function (n) { return E.plainOfStoryXml(tpk.parts[n]); });
   T.pages.forEach(function (pg) { pg.elements.forEach(function (e) { if (['text', 'header', 'footer'].indexOf(e.type) !== -1 && e.textStyle && String(e.text || '').trim() && tStories.indexOf(expectedText(e)) === -1) tWrong.push(e.name); }); });
   check('T.2 …every page frame\'s words are in a story, the same', tTexts > 20 && tWrong.length === 0, tWrong);
+  /* a weight a family doesn't have is written as the face the browser draws (QA, 1 Dec 2026: the luxury headings ask
+     DM Serif Display, which has Regular only, for 500 and 600; InDesign showed them as missing fonts) */
+  var tFonts = tpk.parts['Resources/Fonts.xml'] || '';
+  var dmStyles = (tFonts.match(/FontFamily="DM Serif Display" Name="[^"]*"[^>]*FontStyleName="([^"]+)"/g) || []).map(function (m) { return /FontStyleName="([^"]+)"/.exec(m)[1]; });
+  var askedHeavy = T.pages.some(function (pg) { return pg.elements.some(function (e) { return e.textStyle && e.textStyle.fontFamily === 'DM Serif Display' && Number(e.textStyle.fontWeight) > 400; }); });
+  check('T.3 …a weight the family lacks is the face it has: DM Serif Display only as Regular (or Italic), never Medium or SemiBold',
+    askedHeavy && dmStyles.length > 0 && dmStyles.every(function (st) { return st === 'Regular' || st === 'Italic'; }) && !/DMSerifDisplay-(Medium|SemiBold)/.test(tFonts), { askedHeavy: askedHeavy, dmStyles: dmStyles });
+  var probes = FONT_ASKS.filter(function (u) { return /[?&]weight=1&/.test(u); });
+  check('T.4 …each family\'s weights are asked once per export (weight 1, which no family has)', probes.length > 0 && probes.every(function (u) { return /italic=0$/.test(u); }), probes.slice(0, 6));
+  check('T.5 the face a browser picks (CSS font matching): 500 from [400] is 400; 600 from [400, 700] is 700; 300 from [400, 700] is 400; 450 from [400, 500, 700] is 500; 500 from [300, 700] is 300',
+    E.nearestWeight(500, [400]) === 400 && E.nearestWeight(600, [400, 700]) === 700 && E.nearestWeight(300, [400, 700]) === 400 &&
+    E.nearestWeight(450, [400, 500, 700]) === 500 && E.nearestWeight(500, [300, 700]) === 300 && E.nearestWeight(700, [700]) === 700 && E.nearestWeight(800, [100, 400]) === 400);
   if (process.env.IDML_SAMPLE_DIR) {
     fs.mkdirSync(process.env.IDML_SAMPLE_DIR, { recursive: true });
     fs.writeFileSync(path.join(process.env.IDML_SAMPLE_DIR, tres.fileName), Buffer.from(await tres.blob.arrayBuffer()));
