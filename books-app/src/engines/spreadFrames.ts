@@ -438,6 +438,71 @@ export function fitToPage<B extends BookFaces>(book: B, pageId: string, elementI
   return mapPage(book, pageId, (p) => ({ ...p, elements: p.elements.map((e) => (e.id === elementId ? next : e)) }));
 }
 
+/* ---------- pasting ---------- */
+
+/** A frame pasted onto a page (App's Cmd/Ctrl+V): the copy as the paste makes it (its new id, moved a little so it shows
+    as a copy, at the front) and the frame it was copied from. */
+export interface PastedFrame {
+  copy: BookElement;
+  original: BookElement;
+}
+
+/** The page the pasted frames are worked on from: the left page facing `pageId` when a spread frame among them goes
+    there (pasted on a right-hand page), else `pageId`. */
+export function pastedFramesPage(book: BookFaces, pageId: string, frames: BookElement[]): string {
+  const index = indexOfPage(book, pageId);
+  const pair = index >= 0 ? spreadAt(book, index) : null;
+  return pair && pair.right.id === pageId && frames.some(isSpreadFrame) ? pair.left.id : pageId;
+}
+
+/**
+ * Frames pasted onto a page (minor gaps, 1 Dec 2026: a pasted spread photo kept "spans the spread" wherever it landed,
+ * 6 mm off its place). A spread frame is placed by its spread, so it goes where the one it was copied from sits on its
+ * spread, not moved for the paste:
+ *   - on the left-hand page of a spread, as a spread frame;
+ *   - on the right-hand page, to the left page facing it (spread frames are kept there), in front of its frames;
+ *   - on a page with no facing page (page 1, a last page alone, a cover), cut back to that page and its bleed, its
+ *     photo's pixels kept, no longer spanning (fittedToPage); one that can't be cut back is pasted as an ordinary frame.
+ * Every other frame goes on the page as the paste made it. A page that is not one of the book's pages (the cover's)
+ * is changed through `mapAnyPage` (pageFaces.mapPage), spread frames pasted there as ordinary frames. The same book
+ * when there is nothing to paste or no such page.
+ */
+export function pasteFrames<B extends BookFaces>(
+  book: B,
+  pageId: string,
+  frames: PastedFrame[],
+  mapAnyPage?: (book: B, pageId: string, change: (page: BookPage) => BookPage) => B
+): B {
+  if (!frames.length) return book;
+  const index = indexOfPage(book, pageId);
+  if (index < 0) {
+    if (!mapAnyPage) return book;
+    const plain = frames.map(({ copy }) => (copy.spread === undefined ? copy : withoutKeys(copy, ['spread'])));
+    return mapAnyPage(book, pageId, (p) => ({ ...p, elements: [...p.elements, ...plain] }));
+  }
+  const page = book.pages[index];
+  const pair = index >= 0 ? spreadAt(book, index) : null;
+  const dim = dimOf(book, page);
+  const here: BookElement[] = [];
+  const toLeft: BookElement[] = [];
+  for (const { copy, original } of frames) {
+    if (!isSpreadFrame(copy)) {
+      here.push(copy);
+      continue;
+    }
+    const inPlace: BookElement = { ...copy, xMm: original.xMm, yMm: original.yMm, spread: true };
+    if (pair && pair.left.id === page.id) here.push(inPlace);
+    else if (pair) toLeft.push(inPlace);
+    else here.push((dim && fittedToPage(inPlace, dim)) || withoutKeys(copy, ['spread']));
+  }
+  let next = here.length ? mapPage(book, page.id, (p) => ({ ...p, elements: [...p.elements, ...here] })) : book;
+  if (pair && toLeft.length) {
+    const top = zOf(pair.left.elements, 'max');
+    next = mapPage(next, pair.left.id, (p) => ({ ...p, elements: [...p.elements, ...toLeft.map((e, i) => ({ ...e, zIndex: top + 1 + i }))] }));
+  }
+  return next;
+}
+
 /* ---------- the design check ---------- */
 
 /** how far a frame on a page of a spread runs past the spine, beyond its bleed there (≤ 0: it doesn't) */

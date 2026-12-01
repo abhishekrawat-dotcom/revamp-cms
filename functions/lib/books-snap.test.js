@@ -211,7 +211,7 @@ check('6.5 Undo during an open gesture takes it back as one step; Redo records i
   (APPX.match(/gestureBaseRef\.current = rebaseOnto\(/g) || []).length === 2 && (APPX.match(/setRedoStack\(\[\]\);\s*gestureBaseRef\.current = null;/g) || []).length === 4);
 check('6.6 a selection or group moves together (one change for all of them), locked frames stay, a click never moves (3 px), Cmd/Ctrl turns snapping off',
   /o\.groupId && groups\.has\(o\.groupId\)/.test(dragFn) && /!isFrozen\(o\)/.test(dragFn) && /onUpdateElements\(curOwner, patches, false\)/.test(dragFn) &&
-  /const DRAG_THRESHOLD_PX = 3;/.test(CANVAS) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(dragFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(resizeFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(drawFn));
+  /const DRAG_THRESHOLD_PX = 3;/.test(CANVAS) && /const bypass = me\.metaKey \|\| me\.ctrlKey;/.test(dragFn) && /\{ bypass, held \}/.test(dragFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(resizeFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(drawFn));
 check('6.7 a Content editor\'s canvas stays locked: a frame is selected, never dragged; no resize, turn or drawing',
   /if \(!canDesign\) \{\n\s*onSelectElements\(ownerPageId, \[el\.id\]\);\n\s*return;/.test(dragFn) && /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(resizeFn) &&
   /if \(el\.locked \|\| !canDesign \|\| isPanActive \|\| e\.button !== 0\) return;/.test(rotateFn) && /const isDrawTool = canDesign && DRAW_TOOLS\.has\(activeTool\);/.test(CANVAS) &&
@@ -224,6 +224,41 @@ check('6.9 the smart guides are drawn once, above the pages (no full-page lines)
   /\{guideView && !previewMode && \(\(\) => \{/.test(CANVAS) && !/top-0 bottom-0 w-px bg-\[#C6A26B\]/.test(CANVAS) && (CANVAS.match(/setGuideView\(null\);/g) || []).length >= 3);
 var small = [CANVAS, BAR, src('components/CanvasRulers.tsx')].join('\n').match(/text-\[(?:[0-9]|10)(?:\.\d+)?px\]|fontSize=\{(?:[0-9]|10)\}/g) || [];
 check('6.10 words on the canvas, the rulers and the bar are 11 px or more, and never a bare "ET"', small.length === 0 && !/\bET\b/.test(CANVAS + BAR), small);
+
+/* ---------- 7 a drag along one axis keeps the other (minor gaps, 1 Dec 2026) ---------- */
+(function () {
+  /* QA: Luxury Lifestyle, the chapter number (y 247) and title (y 255) of page 12 dragged straight across onto page 13
+     moved up 3 mm: their bottom (271) snapped to the bottom of page 13's photos (268) */
+  var X = load('data/sampleProject.ts');
+  var b = X.createProjectFromBookTemplate('tpl_premium_luxury_lifestyle');
+  var p12 = b.pages[11], p13 = b.pages[12];
+  var movers = p12.elements.filter(function (e) { return e.yMm === 247 || e.yMm === 255; });
+  var box = S.unionBox(movers.map(S.rotatedBounds));
+  var ctx = S.buildSnapContext(b, 12, { exclude: movers.map(function (e) { return e.id; }), facing: { pageIndex: 11, offsetXMm: -b.dimensions.widthMm, offsetYMm: 0 }, smart: true, grid: false, pxPerMm: 2 });
+  var across = { x: box.x + 230 - b.dimensions.widthMm, y: box.y, w: box.w, h: box.h };
+  var free = S.snapMove(across, ctx), held = S.dragAxisHeld(230, 0, ctx.tolMm), kept = S.snapMove(across, ctx, { held: held });
+  check('7.1 QA\'s case: dragged straight across, the frames would snap 3 mm up to the facing page\'s photos; held, they keep their height (x still snaps)',
+    movers.length === 2 && near(ctx.tolMm, 3) && free.snappedY && near(free.dy, -3) && held === 'y' && !kept.snappedY && kept.dy === 0, { free: [free.snappedY, free.dy], held: held, kept: [kept.snappedY, kept.dy] });
+  check('7.2 the axis is held only for a drag along one axis: 3 tolerances along it, at most one across; short or slanting drags move and snap freely; up-and-down holds x',
+    S.AXIS_INTENT === 3 && S.dragAxisHeld(9, 3, 3) === 'y' && S.dragAxisHeld(8.9, 0, 3) === null && S.dragAxisHeld(20, 3.1, 3) === null && S.dragAxisHeld(-40, 1, 3) === 'y' &&
+    S.dragAxisHeld(0.5, 12, 3) === 'x' && S.dragAxisHeld(2, 2, 3) === null && S.dragAxisHeld(30, 0, 0) === null);
+  check('7.3 the canvas holds the axis while dragging (never with Cmd/Ctrl), moves the held axis by nothing, and tells snapMove',
+    /const held = bypass \? null : dragAxisHeld\(rawDx, rawDy, ctx \? ctx\.tolMm : snapToleranceMm\(pxPerMm\)\);/.test(dragFn) &&
+    /const moveY = held === 'y' \? 0 : rawDy;/.test(dragFn) && /const dy = snap\?\.snappedY \? moveY \+ snap\.dy : r1\(moveY\);/.test(dragFn));
+  /* a double-click on a photo recrops it, for a Content editor too (QA: the A tool did, a double-click never reached crop mode) */
+  var P0 = { id: 'ph', x: 100, y: 100, at: 1000 };
+  check('7.4 a double press: the same frame, within 500 ms and 6 px; a press on another frame, later, or further is not',
+    G.DOUBLE_PRESS_MS === 500 && G.DOUBLE_PRESS_PX === 6 && G.isDoublePress(P0, { id: 'ph', x: 103, y: 104, at: 1400 }) && !G.isDoublePress(null, P0) &&
+    !G.isDoublePress(P0, { id: 'other', x: 100, y: 100, at: 1100 }) && !G.isDoublePress(P0, { id: 'ph', x: 100, y: 100, at: 1501 }) &&
+    !G.isDoublePress(P0, { id: 'ph', x: 108, y: 100, at: 1100 }) && !G.isDoublePress(P0, { id: 'ph', x: 100, y: 100, at: 900 }));
+  var pressFn = CANVAS.slice(CANVAS.indexOf('  const pressFrame = ('), CANVAS.indexOf('  const openFrameMenu = ('));
+  var cropAt = dragFn.indexOf('if ((cropNow || croppingImageId === el.id'), contentAt = dragFn.indexOf('if (!canDesign) {');
+  check('7.5 the second press of a double-click on a photo starts recropping in that press, for either role (no canDesign test), and the pan comes before a Content editor\'s select-only return',
+    /const prevPress = lastPressRef\.current;/.test(pressFn) && /isDoublePress\(prevPress, lastPressRef\.current\)/.test(pressFn) &&
+    /setCroppingImageId\(el\.id\);\n\s*startElementDrag\(e, page, dim, el, ownerPageId, dxMm, true\);/.test(pressFn) &&
+    !/canDesign/.test(pressFn.slice(pressFn.indexOf('const prevPress'), pressFn.indexOf('startElementDrag(e, page, dim, el, ownerPageId, dxMm, true)'))) &&
+    cropAt > 0 && contentAt > cropAt && /cropNow = false/.test(dragFn) && /\/\/ the pointer pans the photo: no text is selected on the way\n\s*e\.preventDefault\(\);/.test(dragFn));
+})();
 
 process.stdout.write('books-snap: ' + passed + ' passed, ' + failed + ' failed\n');
 process.exit(failed ? 1 : 0);

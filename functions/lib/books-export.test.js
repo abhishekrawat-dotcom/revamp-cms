@@ -54,6 +54,24 @@ var W1 = issue('w1', 'warning', 'low_resolution'), W2 = issue('w2', 'warning', '
   var s1 = G.warningsSignature([W1, W2, E1, I1]), s2 = G.warningsSignature([I1, W2, E2, W1]), s3 = G.warningsSignature([W1, W2, issue('w3', 'warning', 'bleed')]);
   check('1.10 a tick covers the warnings it was given: the same warnings in any order (errors and notes aside) keep it; a new warning asks again',
     s1 === s2 && s1 !== s3 && G.warningsSignature([E1, I1]) === '', [s1, s2, s3]);
+
+  /* minor gaps, 1 Dec 2026: a cover-only PDF was stopped by an empty photo frame on page 12 */
+  var scope = { pageIds: new Set(['cv_out', 'cv_if']), fonts: new Set(['Playfair Display']) };
+  var inner = issue('in1', 'error', 'missing_image', { pageId: 'p12', pageNumber: 12 });
+  var onCover = issue('pf_cover_photo_cv_out_x', 'error', 'missing_image', { pageId: 'cv_out' });
+  var insideW = issue('pf_cover_glue_y', 'warning', 'bleed', { pageId: 'cv_if' });
+  var size = issue('pf_size_book', 'error', 'mixed_format');
+  var fontCover = issue('pf_font_missing_Playfair Display', 'error', 'missing_font', { pageId: 'p3' });
+  var fontInner = issue('pf_font_missing_Lexend', 'error', 'missing_font', { pageId: 'p4' });
+  var odd = issue('pf_binding_odd', 'warning', 'binding');
+  var all = [inner, onCover, insideW, size, fontCover, fontInner, odd, I1];
+  var ids = function (l) { return l.map(function (i) { return i.id; }).sort().join(','); };
+  var cov = G.issuesForPart(all, 'cover', scope), inn = G.issuesForPart(all, 'inner', scope);
+  check('1.11 the cover\'s PDF is checked for the cover only: its pages\' findings, a page size that can\'t print, a font its words use; never page 12',
+    ids(cov) === ids([onCover, insideW, size, fontCover]) && !G.exportGate(G.issuesForPart([inner, odd], 'cover', scope), 'print', false).blocked, ids(cov));
+  check('1.12 …the inner pages\' PDF leaves the cover\'s findings out; both PDFs, or a book with no cover, keep every one',
+    ids(inn) === ids([inner, size, fontCover, fontInner, odd, I1]) && G.issuesForPart(all, 'both', scope).length === all.length &&
+    G.issuesForPart(all, 'cover', null).length === all.length, ids(inn));
 })();
 
 /* ---------- 2 a template's empty photo frames are missing photos ---------- */

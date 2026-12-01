@@ -15,6 +15,7 @@ import { measureTextOverflow } from '../engines/textEngine';
 import { useFontsVersion } from '../engines/textMeasure';
 import { FRAME_TEXT_CLASS, frameTextBoxStyle, frameTextStyle, shownTextOf, textBlocksOf } from '../engines/frameText';
 import { framesAtPoint, nextFrameBehind } from '../engines/layerOrder';
+import { isDoublePress } from '../engines/gestureHistory';
 import {
   fadeBoxes,
   orderKeyOf,
@@ -32,11 +33,13 @@ import { CoverGuides } from './CoverGuides';
 import { isSpreadFrame, spreadOf, spreadSnapLines } from '../engines/spreadFrames';
 import {
   buildSnapContext,
+  dragAxisHeld,
   guidesForRect,
   rotatedBounds,
   snapMove,
   snapPoint,
   snapResize,
+  snapToleranceMm,
   unionBox,
   type SmartGuide,
   type SnapContext,
@@ -907,7 +910,26 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     ownerPageId: string,
     dxMm: number
   ) => {
+    const prevPress = lastPressRef.current;
     lastPressRef.current = { id: el.id, x: e.clientX, y: e.clientY, at: Date.now() };
+    /* a double-click on a photo recrops it, for a Designer and a Content editor alike: crop mode from the second press,
+       and the photo moves inside its frame from there (isDoublePress) */
+    if (
+      !previewMode &&
+      e.button === 0 &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      activeTool === 'select' &&
+      el.type === 'image' &&
+      el.image &&
+      !isFrozen(el) &&
+      isDoublePress(prevPress, lastPressRef.current)
+    ) {
+      setEditingTextId(null);
+      setCroppingImageId(el.id);
+      startElementDrag(e, page, dim, el, ownerPageId, dxMm, true);
+      return;
+    }
     if (!previewMode && e.button === 0 && (e.metaKey || e.ctrlKey) && !e.altKey && (activeTool === 'select' || activeTool === 'direct_select')) {
       e.stopPropagation();
       e.preventDefault();
@@ -1077,7 +1099,9 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     dim: PageDimensions,
     el: BookElement,
     ownerPageId: string,
-    dxMm: number
+    dxMm: number,
+    /** recrop from this press: the second press of a double-click on a photo (pressFrame) */
+    cropNow = false
   ) => {
     if (previewMode || isFrozen(el) || editingTextId === el.id || isDrawTool || isPanActive || activeTool === 'zoom') return;
     // only the main button moves a frame (the middle one pans, the other one is the browser's)
@@ -1104,7 +1128,13 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
     }
 
     // Crop panning inside fixed image frame
-    if ((croppingImageId === el.id || (activeTool === 'direct_select' && el.type === 'image')) && el.type === 'image' && el.image) {
+    if ((cropNow || croppingImageId === el.id || (activeTool === 'direct_select' && el.type === 'image')) && el.type === 'image' && el.image) {
+      // the pointer pans the photo: no text is selected on the way
+      e.preventDefault();
+      if (cropNow) {
+        onSelectPage(ownerPageId);
+        onSelectElements(ownerPageId, [el.id]);
+      }
       const startX = e.clientX;
       const startY = e.clientY;
       const origFx = el.image.focalX ?? 50;
@@ -1212,12 +1242,16 @@ export const BookCanvas: React.FC<BookCanvasProps> = ({
             onSelectElements(curOwner, ids);
           }
         }
-        const snap = ctx
-          ? snapMove({ ...startBox, x: startBox.x + rawDx, y: startBox.y + rawDy }, ctx, { bypass: me.metaKey || me.ctrlKey })
-          : null;
+        /* a drag along one axis keeps the other where it started (snap.ts dragAxisHeld): a frame dragged straight across
+           the spread never slips up or down to snap; Cmd/Ctrl (no snapping) moves it exactly as the pointer goes */
+        const bypass = me.metaKey || me.ctrlKey;
+        const held = bypass ? null : dragAxisHeld(rawDx, rawDy, ctx ? ctx.tolMm : snapToleranceMm(pxPerMm));
+        const moveX = held === 'x' ? 0 : rawDx;
+        const moveY = held === 'y' ? 0 : rawDy;
+        const snap = ctx ? snapMove({ ...startBox, x: startBox.x + moveX, y: startBox.y + moveY }, ctx, { bypass, held }) : null;
         // a snapped move is exact (to 0.01 mm, so edges line up); a free one moves in tenths of a mm
-        const dx = snap?.snappedX ? rawDx + snap.dx : r1(rawDx);
-        const dy = snap?.snappedY ? rawDy + snap.dy : r1(rawDy);
+        const dx = snap?.snappedX ? moveX + snap.dx : r1(moveX);
+        const dy = snap?.snappedY ? moveY + snap.dy : r1(moveY);
         if (snap) showGuidesOf(snapAt.on, snap.guides, snap.spacing, snapAt.dx);
         const only = starts.length === 1 && !alongside.length ? movers[0] : null;
         setDragHud(

@@ -18,6 +18,8 @@
                                          The same list when the spine is the same.
      migrateBook(book)                -> book   a stored book in the current format (below)
      newCover(book)                   -> BookCover   an empty softcover for a book (the Designer's "Add a cover")
+     clipAtFold(el, fold, side, reach) -> el   a back ('back') or front ('front') panel's photo or shape that runs up to
+                                         reach mm past its spine fold, clipped at the fold (the same object otherwise)
      COVER_PAGE_IDS, BLANK_PAGE_IDS   the fixed ids a new cover's pages and a migrated book's blank pages are given
 
    coverGeometry: every position in mm, x from the back panel's trim-left (the outside wrap reads back | spine | front),
@@ -46,7 +48,9 @@
    migrateBook (the owner, 30 Nov 2026: existing books get a blank page 1 in the old front cover's place, plus a blank
    at the end when needed, so every inner page keeps its side). Only a book whose `cover` is undefined is moved; it
    never changes a book twice, and takes anything (a book that is not an object is returned as it is):
-     - pages[0] with role front_cover becomes the outside wrap's front panel (x += W + S), keeping its id; a blank page 1
+     - pages[0] with role front_cover becomes the outside wrap's front panel (x += W + S), keeping its id; a photo or
+       shape that ran into its left bleed is clipped at the fold (clipAtFold), as is one of the back cover that ran into
+       its right bleed: on the wrap that edge is the spine; a blank page 1
        (BLANK_PAGE_IDS.frontCover) takes its place;
      - an inside_front_cover page at index 1 becomes the cover's inside front page, keeping its id; a blank page takes
        its place too;
@@ -216,6 +220,28 @@ function placeCoverFrames(elements, widthMm, fromSpineMm, toSpineMm) {
   });
 }
 
+/* A photo or shape of the back or front panel that runs a little way past its spine fold (minor gaps, 1 Dec 2026): on
+   the single cover page it was made on, that edge was the page's bleed; on the wrap it prints on the spine. Clipped at
+   the fold: the back panel's right edge, or the front panel's left edge, moved to the fold (the photo keeps its fit and
+   focal point, so it loses only the strip that was bleed). Only an upright frame centred on its panel, of a photo or a
+   shape, reaching no more than reachMm (+ 0.5 mm) past the fold; anything else (words, a turned frame, a photo meant to
+   run across the wrap) is returned as it is, the same object. */
+var CLIP_TYPES = { image: 1, shape: 1 };
+function clipAtFold(el, fold, side, reachMm) {
+  if (!isObj(el) || !CLIP_TYPES[el.type]) return el;
+  var r = Number(el.rotation) || 0;
+  if (Math.abs(((r % 180) + 180) % 180) > 1e-6) return el;
+  var x = Number(el.xMm), w = Number(el.widthMm);
+  if (!isFinite(x) || !isFinite(w) || w <= 0) return el;
+  var x1 = x + w, cx = x + w / 2, reach = Math.max(0, num(reachMm)) + 0.5;
+  if (side === 'front') {
+    if (!(cx > fold && x < fold - EDGE_MM && fold - x <= reach)) return el;
+    return Object.assign({}, el, { xMm: round(fold), widthMm: round(x1 - fold) });
+  }
+  if (!(cx < fold && x1 > fold + EDGE_MM && x1 - fold <= reach)) return el;
+  return Object.assign({}, el, { widthMm: round(fold - x) });
+}
+
 /* ---------- a new cover ---------- */
 function freeIdIn(taken) {
   return function (base) { var id = base, n = 2; while (taken[id]) id = base + '_' + n++; taken[id] = 1; return id; };
@@ -276,7 +302,8 @@ function migrateBook(book) {
     var c = Object.assign({}, el);
     if (used[el.id]) { c.id = uniqueId(el.id + '_back'); renamed[el.id] = c.id; } else used[el.id] = 1;
     if (c.groupId && frontGroups[c.groupId]) c.groupId = c.groupId + '_back';
-    return c;
+    /* the back cover's bleed on its right edge is the spine on the wrap */
+    return clipAtFold(c, W, 'back', b);
   });
   var under = [];
   if (bc && String(bc.backgroundColor || '').toLowerCase() !== String(fc.backgroundColor || '').toLowerCase() && bc.backgroundColor) {
@@ -284,7 +311,8 @@ function migrateBook(book) {
       rotation: 0, opacity: 1, locked: false, hidden: false, zIndex: 0,
       shape: { shapeKind: 'rectangle', fill: bc.backgroundColor, stroke: 'transparent', strokeWidthMm: 0, cornerRadiusMm: 0 } });
   }
-  var front = frontEls.slice().sort(byZ).map(function (el) { return Object.assign({}, el, { xMm: round(num(el.xMm) + W + S) }); });
+  /* the front cover's bleed on its left edge is the spine on the wrap */
+  var front = frontEls.slice().sort(byZ).map(function (el) { return clipAtFold(Object.assign({}, el, { xMm: round(num(el.xMm) + W + S) }), W + S, 'front', b); });
   var elements = under.concat(back, front).map(function (el, i) { return el.zIndex === i + 1 ? el : Object.assign({}, el, { zIndex: i + 1 }); });
 
   var cover = { kind: 'softcover',
@@ -306,6 +334,6 @@ function migrateBook(book) {
 }
 
 module.exports = { spineWidthMm: spineWidthMm, spineOf: spineOf, coverGeometry: coverGeometry, coverGeometryOf: coverGeometryOf,
-  placeCoverFrames: placeCoverFrames, migrateBook: migrateBook, newCover: newCover,
+  placeCoverFrames: placeCoverFrames, migrateBook: migrateBook, newCover: newCover, clipAtFold: clipAtFold,
   DEFAULT_HINGE_MM: DEFAULT_HINGE_MM, DEFAULT_GLUE_MM: DEFAULT_GLUE_MM, DEFAULT_SAFE_MM: DEFAULT_SAFE_MM, DEFAULT_SPINE_SAFE_MM: DEFAULT_SPINE_SAFE_MM,
   FORMAT_VERSION: FORMAT_VERSION, COVER_PAGE_IDS: COVER_PAGE_IDS, BLANK_PAGE_IDS: BLANK_PAGE_IDS };

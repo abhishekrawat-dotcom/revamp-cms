@@ -1,5 +1,5 @@
-import React from 'react';
-import { BookOpen, Plus } from 'lucide-react';
+import React, { useState } from 'react';
+import { BookOpen, Plus, Trash2 } from 'lucide-react';
 import type { BookProject, MeasurementUnit, PrintSettings } from '../types/bookstudio';
 import { formatMeasurement } from '../engines/dimensionEngine';
 import { coverGeometry, DEFAULT_SPINE_SAFE_MM, spineOf } from '../services/bookCover';
@@ -9,7 +9,8 @@ import type { CoverSettingsDraft } from '../engines/coverKit';
 /* Document Setup › Cover (Books batch 2, docs/bookstudio/BATCH2-PLAN.md A): the softcover's settings, a Designer's (the
    dialog is). Its spine is worked out from the pages and the print settings chosen above ("Spine 14.2 mm · 160 pages"),
    or the printer's own width; the hinge score and the glue's reach beside each fold; and whether the inside of the
-   cover is printed. A book with no cover offers "Add a cover". Everything here waits for the dialog's Apply. */
+   cover is printed. A book with no cover offers "Add a cover"; one with a cover offers "Remove the cover", asked once
+   more before it is chosen (minor gaps, 1 Dec 2026). Everything here waits for the dialog's Apply, one Undo step. */
 interface CoverSetupSectionProps {
   project: BookProject;
   /** the print settings as the dialog has them now (the spine follows them) */
@@ -22,7 +23,9 @@ interface CoverSetupSectionProps {
 const field = 'bg-[#121214] border border-white/[0.1] rounded px-2 py-1 font-mono-tabular text-xs text-[#ECEAE4] w-full';
 
 export const CoverSetupSection: React.FC<CoverSetupSectionProps> = ({ project, print, unit, draft, onChange }) => {
-  const has = !!project.cover || draft.add;
+  const has = (!!project.cover && !draft.remove) || draft.add;
+  /* "Remove the cover" asks once more, in place, before it is chosen */
+  const [asking, setAsking] = useState(false);
   const pages = project.pages.length;
   const worked = spineOf({ pages: project.pages, printSettings: print, cover: null });
   const typed = Number(String(draft.spineOverride).trim().replace(',', '.'));
@@ -45,7 +48,21 @@ export const CoverSetupSection: React.FC<CoverSetupSectionProps> = ({ project, p
         )}
       </div>
 
-      {!has ? (
+      {draft.remove && project.cover ? (
+        <div className="space-y-2" data-cover-removing="">
+          <p className="text-[11px] text-[#E6C790] leading-relaxed">
+            The cover is removed when you apply: the back, the spine and the front, and the inside cover pages. The book's pages stay as they
+            are. Undo brings the cover back.
+          </p>
+          <button
+            type="button"
+            onClick={() => set({ remove: false })}
+            className="px-3 py-1.5 bg-[#24242A] hover:bg-[#2F2F37] text-[11px] text-[#ECEAE4] rounded cursor-pointer"
+          >
+            Keep the cover
+          </button>
+        </div>
+      ) : !has ? (
         <div className="space-y-2">
           <p className="text-[11px] text-[#98958D] leading-relaxed">
             This book has no cover. A softcover (paperback) is one wrap: the back, the spine and the front, printed apart from the
@@ -111,7 +128,48 @@ export const CoverSetupSection: React.FC<CoverSetupSectionProps> = ({ project, p
             </label>
           </div>
           {((project.cover?.insideFront && !draft.insideFront) || (project.cover?.insideBack && !draft.insideBack)) && (
-            <p className="text-[11px] text-[#E6C790]">Turning an inside page off takes away what is on it. Undo brings it back.</p>
+            <p className="text-[11px] text-[#98958D]">
+              An inside page that is off isn't printed. What is on it is kept: turn the page back on to have it again.
+            </p>
+          )}
+          {project.cover && !draft.add && (
+            <div className="pt-2 border-t border-white/[0.06]">
+              {!asking ? (
+                <button
+                  type="button"
+                  onClick={() => setAsking(true)}
+                  className="px-3 py-1.5 bg-[#24242A] hover:bg-[#3A2522] text-[11px] text-[#ECEAE4] rounded flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-[#E39A8C]" />
+                  <span>Remove the cover</span>
+                </button>
+              ) : (
+                <div className="space-y-2" role="group" aria-label="Remove the cover?">
+                  <p className="text-[11px] text-[#D7D4CC] leading-relaxed">
+                    Remove the cover? The back, the spine and the front, and the inside cover pages, go with it. The book's pages stay.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAsking(false);
+                        set({ remove: true });
+                      }}
+                      className="px-3 py-1.5 bg-[#8C3A2E] hover:bg-[#A3473A] text-[11px] text-white rounded cursor-pointer"
+                    >
+                      Remove the cover
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAsking(false)}
+                      className="px-3 py-1.5 bg-[#24242A] hover:bg-[#2F2F37] text-[11px] text-[#ECEAE4] rounded cursor-pointer"
+                    >
+                      Keep it
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </>
       )}

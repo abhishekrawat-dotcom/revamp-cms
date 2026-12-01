@@ -94,7 +94,7 @@ check('0.2 every template (' + TPL.length + ') makes an old-format book with a f
 (function () {
   var bad = { kept: [], side: [], count: [], wrap: [], links: [], twice: [], design: [], untouched: [], now: [] };
   OLD.forEach(function (b0, bi) {
-    var before = json(b0), m = MIG[bi], N = b0.pages.length, W = b0.dimensions.widthMm, S = m.cover.layoutSpineMm;
+    var before = json(b0), m = MIG[bi], N = b0.pages.length, W = b0.dimensions.widthMm, S = m.cover.layoutSpineMm, B = b0.dimensions.bleedMm;
     if (json(b0) !== before) bad.untouched.push(bi);
     /* every inner page: the very same page object at the same index, on the same side, with the same folio */
     for (var i = 1; i < N - 1; i++) {
@@ -114,8 +114,12 @@ check('0.2 every template (' + TPL.length + ') makes an old-format book with a f
     els.forEach(function (e) { byId[e.id] = e; });
     var ok = m.cover.kind === 'softcover' && m.cover.outside.id === fc.id && m.cover.outside.backgroundColor === fc.backgroundColor &&
       near(S, COVER.spineWidthMm(m.pages.length, m.printSettings).spineMm) &&
-      fc.elements.every(function (e) { var w = byId[e.id]; return w && near(w.xMm, e.xMm + W + S, 1e-4) && w.yMm === e.yMm && w.widthMm === e.widthMm && w.text === e.text; }) &&
-      bc.elements.every(function (e) { var w = byId[e.id]; return w && w.xMm === e.xMm && w.yMm === e.yMm && w.widthMm === e.widthMm; }) &&
+      /* a photo or shape that ran into the page's bleed on the spine side is clipped at the fold (minor gaps, 1 Dec 2026) */
+      fc.elements.every(function (e) {
+        var w = byId[e.id], x = COVER.clipAtFold(Object.assign({}, e, { xMm: e.xMm + W + S }), W + S, 'front', B);
+        return w && near(w.xMm, x.xMm, 1e-4) && near(w.widthMm, x.widthMm, 1e-4) && w.yMm === e.yMm && w.text === e.text;
+      }) &&
+      bc.elements.every(function (e) { var w = byId[e.id], x = COVER.clipAtFold(e, W, 'back', B); return w && w.xMm === e.xMm && w.yMm === e.yMm && near(w.widthMm, x.widthMm, 1e-4); }) &&
       els.length === fc.elements.length + bc.elements.length + (String(bc.backgroundColor).toLowerCase() !== String(fc.backgroundColor).toLowerCase() ? 1 : 0) &&
       json(els.map(function (e) { return e.zIndex; })) === json(els.map(function (e, k) { return k + 1; }));
     if (!ok) bad.wrap.push(bi);
@@ -473,6 +477,15 @@ function coverText(b) { return b.cover.outside.elements.filter(function (e) { re
     /return dressTemplateCover\(migrateBook\(softcoverBinding\(applyPremiumTemplate\(\{/.test(SAMPLE) && /return dressTemplateCover\(migrateBook\(softcoverBinding\(applyPremiumTemplate\(\{/.test(UNL) &&
     /return dressTemplateCover\(migrateBook\(softcoverBinding\(\{/.test(LIB) && /const newProj = dressTemplateCover\(migrateBook\(softcoverBinding\(made\)\)\);/.test(APPX) &&
     /draft\.pages = \[[\s\S]*?\];\n\s*const base = migrateBook\(draft\);/.test(APPX));
+  /* minor gaps, 1 Dec 2026: a book from a template is named after it until renamed; its half-title and spine title follow */
+  var t0 = NOW[3], half = function (b) { return b.pages[0].elements[0].text; }, spineT = function (b) { return b.cover.outside.elements.filter(function (e) { return e.id === 'cover_spine_title'; })[0].text; };
+  var rn = X.renameBook(t0, 'The Harbour Years'), rn2 = X.renameBook(rn, 'The Harbour Years, 1990–2025');
+  var handT = Object.assign({}, rn, { pages: [Object.assign({}, rn.pages[0], { elements: [Object.assign({}, rn.pages[0].elements[0], { text: 'A private edition' })] })].concat(rn.pages.slice(1)) });
+  var rn3 = X.renameBook(handT, 'Another name');
+  check('9.6 renaming a book from a template: its half-title and spine title follow the name, keystroke by keystroke; once someone writes their own words there they stay; the other pages are the same objects',
+    half(t0) === t0.name && spineT(t0) === t0.name && half(rn) === 'The Harbour Years' && spineT(rn) === 'The Harbour Years' && half(rn2) === 'The Harbour Years, 1990–2025' &&
+    rn.pages[1] === t0.pages[1] && half(rn3) === 'A private edition' && spineT(rn3) === 'Another name' && X.renameBook(rn, rn.name) === rn &&
+    RULES.designChanges(t0, rn).length === 0 && /commitProjectUpdate\(\(proj\) => renameBook\(proj, name\), false\)/.test(APPX), [half(rn), spineT(rn), half(rn3)]);
 })();
 
 /* ---------- 11 Document Setup › Cover, resizing, and the editor's wiring ---------- */
@@ -517,7 +530,7 @@ function coverText(b) { return b.cover.outside.elements.filter(function (e) { re
     /Print the inside front cover/.test(SETUP) && /Printer's spine width \(mm\)/.test(SETUP));
   check('11.8 Export: "Inner pages / Cover / Both" for a book with a cover; the cover\'s PDF made by coverPdf.ts; both downloaded as two files',
     /\['inner', 'Inner pages', /.test(EXPM) && /\['cover', 'Cover', /.test(EXPM) && /\['both', 'Both', /.test(EXPM) && /await exportCoverPdf\(project, \{ \.\.\.opts\[m\], mode: m \}/.test(EXPM) &&
-    /downloadBlob\(run\.cover\.blob, run\.cover\.summary\.fileName\)/.test(EXPM) && /const which = project\.cover \? part : 'inner';/.test(EXPM));
+    /downloadBlob\(run\.cover\.blob, run\.cover\.summary\.fileName\)/.test(EXPM) && /const which: PdfPart = project\.cover \? part : 'inner';/.test(EXPM));
   /* a new book from a template starts perfect-bound (the cover is softcover only); stored books never change */
   var bindings = NOW.map(function (n) { return n.printSettings && n.printSettings.bindingType; });
   var oldBindings = OLD.map(function (o) { return o.printSettings && o.printSettings.bindingType; });
@@ -541,6 +554,44 @@ function coverText(b) { return b.cover.outside.elements.filter(function (e) { re
   check('11.15 the cover selected: Properties says "Cover size" (no Mixed-Format badge) and Document Setup offers no page-only size for it',
     /onCoverPage \? 'Cover size' : 'Physical Dimensions'/.test(PROPS14) && /activePage\.dimensionsOverride && !onCoverPage/.test(PROPS14) &&
     /const onCover = isCoverPageId\(project, activePage\.id\);/.test(DIMS14) && /\{!onCover && \(/.test(DIMS14));
+  /* minor gaps, 1 Dec 2026 */
+  var gone = X.applyCoverSettings(m, Object.assign(X.coverSettingsOf(m), { remove: true }));
+  check('11.16 "Remove the cover": the book has no cover once applied (cover null, as a book never given one), its pages the same; asked once more in place first; nothing to remove: the same book',
+    gone.cover === null && gone.pages === m.pages && X.coverSettingsOf(m).remove === false && X.applyCoverSettings(nul, Object.assign(X.coverSettingsOf(nul), { remove: true })) === nul &&
+    RULES.designChanges(m, gone).indexOf('the cover was taken away') !== -1 && /<span>Remove the cover<\/span>/.test(SETUP) && /Remove the cover\? The back, the spine and the front/.test(SETUP) &&
+    /Keep the cover/.test(SETUP) && /const has = \(!!project\.cover && !draft\.remove\) \|\| draft\.add;/.test(SETUP) && /if \(draft\.remove\) return next\.cover \? \{ \.\.\.next, cover: null \} : next;/.test(src('engines/coverKit.ts')));
+  var withIb = X.applyCoverSettings(m, Object.assign(X.coverSettingsOf(m), { insideBack: true }));
+  var photo = { id: 'ib_photo', name: 'Colophon photo', type: 'image', xMm: 20, yMm: 20, widthMm: 60, heightMm: 40, rotation: 0, opacity: 1, locked: false, hidden: false, zIndex: 1,
+    image: { src: '', alt: '', fit: 'cover', zoom: 1, focalX: 50, focalY: 50 } };
+  withIb = Object.assign({}, withIb, { cover: Object.assign({}, withIb.cover, { insideBack: Object.assign({}, withIb.cover.insideBack, { elements: [photo] }) }) });
+  var off = X.applyCoverSettings(withIb, Object.assign(X.coverSettingsOf(withIb), { insideBack: false }));
+  var on = X.applyCoverSettings(off, Object.assign(X.coverSettingsOf(off), { insideBack: true }));
+  var offIds = X.coverPagesOf(off).map(function (x) { return x.page.id; });
+  check('11.17 an inside page turned off keeps what is on it (cover.turnedOff) and is never printed, exported or checked; turned back on, it comes back as it was; a blank one is simply taken away',
+    off.cover.insideBack === undefined && off.cover.turnedOff && off.cover.turnedOff.insideBack === withIb.cover.insideBack && offIds.indexOf(withIb.cover.insideBack.id) === -1 &&
+    !X.runPreflightCheck(off, {}).some(function (i) { return i.elementId === 'ib_photo'; }) && X.runPreflightCheck(withIb, {}).some(function (i) { return i.elementId === 'ib_photo'; }) &&
+    on.cover.insideBack === withIb.cover.insideBack && on.cover.turnedOff === undefined &&
+    X.applyCoverSettings(set, Object.assign(X.coverSettingsOf(set), { insideBack: false })).cover.turnedOff === undefined &&
+    json(RULES.designChanges(withIb, off)) === json(['the inside back cover was turned off']) && /What is on it is kept: turn the page back on/.test(SETUP) && !/takes away what is on it/.test(SETUP),
+    { off: off.cover.turnedOff && Object.keys(off.cover.turnedOff), changes: RULES.designChanges(withIb, off) });
+  /* a book moved onto the cover format before the clip (1 Dec 2026): a front photo running a bleed onto the spine */
+  var pk = NOW.findIndex(function (n) { return n.cover.outside.elements.some(function (e) { return e.type === 'image' && !e.rotation && e.xMm > n.dimensions.widthMm + n.cover.layoutSpineMm; }); });
+  var nb = NOW[pk], NW = nb.dimensions.widthMm, NL = nb.cover.layoutSpineMm, NB = nb.dimensions.bleedMm;
+  var tgt = nb.cover.outside.elements.filter(function (e) { return e.type === 'image' && !e.rotation && e.xMm > NW + NL; })[0];
+  var poke = function (e, x, w) { return Object.assign({}, nb, { cover: Object.assign({}, nb.cover, { outside: Object.assign({}, nb.cover.outside, { elements: nb.cover.outside.elements.map(function (f) {
+    return f.id === tgt.id ? Object.assign({}, f, { xMm: x, widthMm: w }) : f; }) }) }) }); };
+  var pb = poke(tgt, NW + NL - NB, tgt.xMm + tgt.widthMm - (NW + NL - NB));
+  var dfind = X.checkDesign(pb).filter(function (f) { return f.id === 'dc_cover_spine-edge_' + tgt.id; })[0];
+  var fixed = dfind && dfind.fix ? dfind.fix.apply(pb) : null;
+  var fx = fixed && fixed.cover.outside.elements.filter(function (e) { return e.id === tgt.id; })[0];
+  var across = poke(tgt, NW - 20, tgt.xMm + tgt.widthMm - (NW - 20));
+  check('11.18 a photo or shape of the front or back panel running a bleed onto the spine: a "look" in Design Check with "Clip it at the fold", a warning before export; clipped, it starts at the fold, its right edge kept; words, and a photo meant to run across the wrap, are not',
+    pk !== -1 && dfind && dfind.severity === 'look' && dfind.fix.label === 'Clip it at the fold' && near(fx.xMm, NW + NL) && near(fx.xMm + fx.widthMm, tgt.xMm + tgt.widthMm) &&
+    X.runPreflightCheck(pb, {}).some(function (i) { return i.id === 'pf_cover_spine-edge_' + tgt.id && i.severity === 'warning' && i.category === 'bleed'; }) &&
+    !X.checkDesign(fixed).some(function (f) { return f.id === 'dc_cover_spine-edge_' + tgt.id; }) && !X.checkDesign(nb).some(function (f) { return /spine-edge/.test(f.id); }) &&
+    !X.checkDesign(across).some(function (f) { return f.id === 'dc_cover_spine-edge_' + tgt.id; }) &&
+    COVER.clipAtFold({ type: 'text', text: 'x', xMm: NW + NL - 2, widthMm: 40 }, NW + NL, 'front', NB).xMm === NW + NL - 2,
+    { pk: pk, dfind: dfind && dfind.title, fx: fx && [fx.xMm, fx.widthMm], want: [NW + NL, tgt.xMm + tgt.widthMm], c: [X.runPreflightCheck(pb, {}).filter(function (i) { return /spine-edge/.test(i.id); }).map(function (i) { return i.id + i.severity + i.category; }), X.checkDesign(fixed).filter(function (f) { return /spine-edge/.test(f.id); }).length, X.checkDesign(nb).filter(function (f) { return /spine-edge/.test(f.id); }).map(function (f) { return f.id; }), X.checkDesign(across).filter(function (f) { return /spine-edge/.test(f.id); }).length] });
   var words = [APPX, NAV, GUIDES, SETUP, EXPM, src('engines/coverWrap.ts'), src('engines/coverPdf.ts'), src('engines/coverKit.ts')].join('\n');
   check('11.9 the words: no bare "ET"; nothing under 11 px in the new parts, the guides\' labels on the page included', !/[^A-Za-z]ET[^A-Za-z0-9]/.test(words.replace(/ETB2B/g, '')) && !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(GUIDES) &&
     !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(SETUP) && /cover\?: BookCover \| null;/.test(TYPES));

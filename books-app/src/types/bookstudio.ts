@@ -444,6 +444,9 @@ export interface BookCover {
   hingeMm?: number;
   /** the glue's reach past each spine fold on the inside of the cover, mm (book-cover.js has the default) */
   glueMm?: number;
+  /** an inside page turned off in Document Setup › Cover, kept with what is on it so turning it back on brings it back
+      (minor gaps, 1 Dec 2026). Never printed, exported or checked: only insideFront and insideBack are the cover's pages. */
+  turnedOff?: { insideFront?: BookPage; insideBack?: BookPage };
 }
 
 export interface BookProject {

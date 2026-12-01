@@ -9,12 +9,19 @@
        system's display font).
    The template page files stay as they are. "Add a cover" (a Designer, Document Setup › Cover) is withCover: an empty
    softcover with its spine dressed the same way. */
-import type { BookElement, BookPage, BookProject } from '../types/bookstudio';
+import type { BookCover, BookElement, BookPage, BookProject } from '../types/bookstudio';
 import { BLANK_PAGE_IDS, COVER_PAGE_IDS, coverGeometryOf, newCover } from '../services/bookCover';
 import { frameBox, MIN_SPINE_TEXT_MM } from './coverWrap';
 
 const PT_MM = 25.4 / 72;
 const round = (v: number) => Math.round(v * 100) / 100;
+
+/* the book's name as its half-title and spine title show it */
+const HALF_TITLE_MAX = 160;
+const SPINE_TITLE_MAX = 120;
+const shownName = (name: string, max: number) => String(name || 'Title').slice(0, max);
+const HALF_TITLE_NAME = 'Half-title';
+const SPINE_TITLE_NAME = 'Spine title';
 
 /* the relative luminance of a #RGB / #RRGGBB colour (0 dark … 1 light); unknown colours count as light */
 function luminance(hex: string): number {
@@ -57,7 +64,7 @@ function spineFrames(book: BookProject, cover: NonNullable<BookProject['cover']>
     },
     {
       id: 'cover_spine_title',
-      name: 'Spine title',
+      name: SPINE_TITLE_NAME,
       type: 'text',
       xMm: round(W + S / 2 - length / 2),
       yMm: round(H / 2 - thick / 2),
@@ -69,7 +76,7 @@ function spineFrames(book: BookProject, cover: NonNullable<BookProject['cover']>
       hidden: now < MIN_SPINE_TEXT_MM,
       zIndex: startZ + 1,
       textRole: 'heading',
-      text: String(book.name || 'Title').slice(0, 120),
+      text: shownName(book.name, SPINE_TITLE_MAX),
       textStyle: {
         fontFamily: ds?.typography?.displayFont || ds?.typography?.headingFont || 'Playfair Display',
         fontSizePt: sizePt,
@@ -118,7 +125,7 @@ function halfTitle(book: BookProject, page: BookPage): BookPage {
     elements: [
       {
         id: `${page.id}_title`,
-        name: 'Half-title',
+        name: HALF_TITLE_NAME,
         type: 'text',
         xMm: round(left),
         yMm: round(d.heightMm * 0.3),
@@ -130,7 +137,7 @@ function halfTitle(book: BookProject, page: BookPage): BookPage {
         hidden: false,
         zIndex: 1,
         textRole: 'display',
-        text: String(book.name || 'Title').slice(0, 160),
+        text: shownName(book.name, HALF_TITLE_MAX),
         textStyle: {
           fontFamily: ds?.typography?.displayFont || ds?.typography?.headingFont || 'Playfair Display',
           fontSizePt: size,
@@ -191,6 +198,30 @@ export function dressTemplateCover(book: BookProject): BookProject {
   return next;
 }
 
+/** The book renamed (the editor's title box, minor gaps 1 Dec 2026: a book made from a template is named after the
+    template until it is renamed, and its half-title and spine title kept the template's name). The half-title and the
+    spine title this file made follow the name while they still show the old one; once someone has written their own
+    words in them, they are left as they are. The same book when the name is the same. */
+export function renameBook(book: BookProject, name: string): BookProject {
+  if (book.name === name) return book;
+  const follow = (el: BookElement, label: string, max: number): BookElement =>
+    el.type === 'text' && el.name === label && el.text === shownName(book.name, max) ? { ...el, text: shownName(name, max) } : el;
+  let changed = false;
+  const pages = book.pages.map((p) => {
+    if (p.role !== 'title_page') return p;
+    const els = p.elements.map((el) => (el.id === `${p.id}_title` ? follow(el, HALF_TITLE_NAME, HALF_TITLE_MAX) : el));
+    if (els.every((el, i) => el === p.elements[i])) return p;
+    changed = true;
+    return { ...p, elements: els };
+  });
+  let cover = book.cover;
+  if (cover && cover.outside) {
+    const els = cover.outside.elements.map((el) => (el.id.startsWith('cover_spine_title') ? follow(el, SPINE_TITLE_NAME, SPINE_TITLE_MAX) : el));
+    if (!els.every((el, i) => el === cover!.outside.elements[i])) cover = { ...cover, outside: { ...cover.outside, elements: els } };
+  }
+  return { ...book, name, ...(changed ? { pages } : {}), ...(cover !== book.cover ? { cover } : {}) };
+}
+
 /** The book with a new, empty softcover (a Designer's "Add a cover"), its spine dressed. A book that has a cover is
     returned as it is. */
 export function withCover(book: BookProject): BookProject {
@@ -204,6 +235,8 @@ export function withCover(book: BookProject): BookProject {
 export interface CoverSettingsDraft {
   /** "Add a cover" ticked on a book with none */
   add: boolean;
+  /** "Remove the cover" confirmed on a book with one (minor gaps, 1 Dec 2026): the book has no cover once applied */
+  remove: boolean;
   /** the printer's spine width, mm ('' = worked out from the pages) */
   spineOverride: string;
   /** the hinge score's distance from each fold, mm ('' = the default) */
@@ -218,7 +251,7 @@ export interface CoverSettingsDraft {
 export function coverSettingsOf(book: BookProject): CoverSettingsDraft {
   const c = book.cover;
   const s = (v: number | undefined) => (v === undefined || v === null || !Number.isFinite(Number(v)) ? '' : String(v));
-  return { add: false, spineOverride: s(c?.spineOverrideMm), hinge: s(c?.hingeMm), glue: s(c?.glueMm), insideFront: !!c?.insideFront, insideBack: !!c?.insideBack };
+  return { add: false, remove: false, spineOverride: s(c?.spineOverrideMm), hinge: s(c?.hingeMm), glue: s(c?.glueMm), insideFront: !!c?.insideFront, insideBack: !!c?.insideBack };
 }
 
 /* a size typed in: a number of mm from 0 to 100, or nothing ('' or not a number) */
@@ -229,10 +262,20 @@ function mmOrNone(text: string): number | undefined {
   return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n * 100) / 100 : undefined;
 }
 
-/** The book with the cover's settings applied: a cover added when asked for, the printer's spine width, the hinge and
-    glue widths, and the inside pages turned on (blank, unprinted card) or off. The same book when nothing changes. */
+/* an inside page with nothing on it: white (or no) background and no frames */
+function blankInside(page: BookPage): boolean {
+  const bg = String(page.backgroundColor || '').trim().toLowerCase();
+  return page.elements.length === 0 && (!bg || ['#fff', '#ffffff', 'white', 'transparent', '#ffffff00'].includes(bg));
+}
+
+/** The book with the cover's settings applied: a cover added when asked for, or removed (the book then has no cover:
+    cover null, as a book never given one); the printer's spine width, the hinge and glue widths, and the inside pages
+    turned on or off. An inside page turned off is kept, with what is on it, in cover.turnedOff, and turning it back on
+    brings it back (a blank one is simply taken away); turned on for the first time it is blank, unprinted card. The
+    same book when nothing changes. */
 export function applyCoverSettings(book: BookProject, draft: CoverSettingsDraft): BookProject {
   let next = book;
+  if (draft.remove) return next.cover ? { ...next, cover: null } : next;
   if (!next.cover && draft.add) next = withCover(next);
   const cover = next.cover;
   if (!cover) return next;
@@ -245,15 +288,23 @@ export function applyCoverSettings(book: BookProject, draft: CoverSettingsDraft)
   set('spineOverrideMm', draft.spineOverride);
   set('hingeMm', draft.hinge);
   set('glueMm', draft.glue);
-  const taken = new Set([...next.pages.map((p) => p.id), cover.outside.id, cover.insideFront?.id, cover.insideBack?.id].filter(Boolean) as string[]);
+  const taken = new Set(
+    [...next.pages.map((p) => p.id), cover.outside.id, cover.insideFront?.id, cover.insideBack?.id, cover.turnedOff?.insideFront?.id, cover.turnedOff?.insideBack?.id].filter(
+      Boolean
+    ) as string[]
+  );
   const fresh = (base: string) => {
     let id = base;
     for (let n = 2; taken.has(id); n++) id = `${base}_${n}`;
     taken.add(id);
     return id;
   };
+  const parked: NonNullable<BookCover['turnedOff']> = { ...(cover.turnedOff || {}) };
   const inside = (slot: 'insideFront' | 'insideBack', on: boolean) => {
-    if (on && !c[slot]) {
+    if (on && !c[slot] && parked[slot]) {
+      c[slot] = parked[slot];
+      delete parked[slot];
+    } else if (on && !c[slot]) {
       c[slot] = {
         id: fresh(slot === 'insideFront' ? COVER_PAGE_IDS.insideFront : COVER_PAGE_IDS.insideBack),
         orderIndex: 0,
@@ -262,10 +313,19 @@ export function applyCoverSettings(book: BookProject, draft: CoverSettingsDraft)
         backgroundColor: '#FFFFFF',
         elements: [],
       };
-    } else if (!on && c[slot]) delete c[slot];
+    } else if (!on && c[slot]) {
+      const page = c[slot] as BookPage;
+      if (!blankInside(page)) parked[slot] = page;
+      delete c[slot];
+    }
   };
   inside('insideFront', draft.insideFront);
   inside('insideBack', draft.insideBack);
-  const same = (['spineOverrideMm', 'hingeMm', 'glueMm', 'insideFront', 'insideBack'] as const).every((k) => c[k] === cover[k]);
+  if (parked.insideFront || parked.insideBack) c.turnedOff = parked;
+  else delete c.turnedOff;
+  const same =
+    (['spineOverrideMm', 'hingeMm', 'glueMm', 'insideFront', 'insideBack'] as const).every((k) => c[k] === cover[k]) &&
+    c.turnedOff?.insideFront === cover.turnedOff?.insideFront &&
+    c.turnedOff?.insideBack === cover.turnedOff?.insideBack;
   return same ? next : { ...next, cover: c };
 }

@@ -62,10 +62,10 @@ import { BUILTIN_BOOK_TEMPLATES } from './data/bookTemplates';
 import { ensureProjectFontsLoaded } from './engines/fontEngine';
 import { getEffectivePageDimensions } from './engines/dimensionEngine';
 import { drawnPage, findPage, mapPage, pageRef, readingIndexOf, readingSequence } from './engines/pageFaces';
-import { canSpan, moveFramesToPage, setSpread, spreadOf } from './engines/spreadFrames';
+import { canSpan, moveFramesToPage, pastedFramesPage, pasteFrames, setSpread, spreadOf } from './engines/spreadFrames';
 import { migrateBook } from './services/bookCover';
 import { coverSlotOf, faceName, readingGroupAt } from './engines/coverWrap';
-import { dressTemplateCover, softcoverBinding, withCover } from './engines/coverKit';
+import { dressTemplateCover, renameBook, softcoverBinding, withCover } from './engines/coverKit';
 import { clampZoom, fitZoomFor, stepZoom, zoomCommandOf } from './engines/zoom';
 import { finishGesture, gestureBaseAfter, UNDO_LIMIT } from './engines/gestureHistory';
 import {
@@ -2405,27 +2405,27 @@ export default function App() {
         setClipboardElements(structuredClone(els));
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clipboardElements.length > 0) {
         e.preventDefault();
-        const pastedIds: string[] = [];
-        commitProjectUpdate((proj) =>
-          mapPage(proj, activePage.id, (p) => {
-            // copies of a group are a new group of their own; a copy of one member alone is not grouped
-            const clones = regroupCopies(
-              clipboardElements.map((el, i) => {
-                const nid = `el_paste_${Date.now()}_${i}`;
-                pastedIds.push(nid);
-                return {
-                  ...structuredClone(el),
-                  id: nid,
-                  xMm: Number((el.xMm + 6).toFixed(1)),
-                  yMm: Number((el.yMm + 6).toFixed(1)),
-                  zIndex: p.elements.length + i + 2,
-                };
-              }),
-              () => `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-            );
-            return { ...p, elements: [...p.elements, ...clones] };
-          })
-        );
+        const pastedIds = clipboardElements.map((_, i) => `el_paste_${Date.now()}_${i}`);
+        /* a spread frame goes where it sat on its spread (spreadFrames.ts pasteFrames): pasted on a right-hand page, to
+           the left page facing it, which is then the page worked on */
+        const landed = pastedFramesPage(activeProject, activePage.id, clipboardElements);
+        commitProjectUpdate((proj) => {
+          const target = findPage(proj, activePage.id);
+          if (!target) return proj;
+          // copies of a group are a new group of their own; a copy of one member alone is not grouped
+          const clones = regroupCopies(
+            clipboardElements.map((el, i) => ({
+              ...structuredClone(el),
+              id: pastedIds[i],
+              xMm: Number((el.xMm + 6).toFixed(1)),
+              yMm: Number((el.yMm + 6).toFixed(1)),
+              zIndex: target.elements.length + i + 2,
+            })),
+            () => `grp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+          );
+          return pasteFrames(proj, activePage.id, clones.map((copy, i) => ({ copy, original: clipboardElements[i] })), mapPage);
+        });
+        if (landed !== activePage.id) setActivePageId(landed);
         setSelectedElementIds(pastedIds);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedElementIds.length > 0) {
         e.preventDefault();
@@ -2917,7 +2917,8 @@ export default function App() {
               othersHere={othersHere}
               onBackToDashboard={() => setView('dashboard')}
               onRenameProject={(name) =>
-                commitProjectUpdate((proj) => ({ ...proj, name }), false)
+                /* the half-title and spine title follow the name while they still show it (coverKit.ts renameBook) */
+                commitProjectUpdate((proj) => renameBook(proj, name), false)
               }
               onManualSave={() => void persistProjectNow(activeProject)}
               onUndo={handleUndo}

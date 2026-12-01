@@ -53,3 +53,23 @@ export function finishGesture(
 export function gestureBaseAfter(base: BookProject | null, before: BookProject): BookProject {
   return base && base.id === before.id ? base : before;
 }
+
+/* a second press on the same frame this soon and this near is a double-click (isDoublePress) */
+export const DOUBLE_PRESS_MS = 500;
+export const DOUBLE_PRESS_PX = 6;
+
+/** Is this press the second of a double-click on the same frame? Worked out from the presses themselves, so a photo's
+    recrop never waits on the browser's dblclick event (minor gaps, 1 Dec 2026: a Content editor's double-click on a
+    photo never reached crop mode; the A tool, which starts in the same press, did). */
+export function isDoublePress(
+  prev: { id: string; x: number; y: number; at: number } | null,
+  now: { id: string; x: number; y: number; at: number }
+): boolean {
+  return (
+    !!prev &&
+    prev.id === now.id &&
+    now.at - prev.at >= 0 &&
+    now.at - prev.at <= DOUBLE_PRESS_MS &&
+    Math.hypot(now.x - prev.x, now.y - prev.y) <= DOUBLE_PRESS_PX
+  );
+}

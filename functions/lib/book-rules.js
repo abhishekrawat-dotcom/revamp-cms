@@ -50,7 +50,7 @@ var CONTENT_INFOGRAPHIC_KEYS = ['templateId', 'variant', 'title', 'subtitle', 'c
 var OWN_RULE_BOOK_KEYS = ['cover', 'formatVersion'];
 /* a cover's own settings (all design), and its pages */
 var COVER_SETTING_WORDS = { kind: 'kind', layoutSpineMm: 'layout (the spine it is laid out for)', spineOverrideMm: 'printer\'s spine width', hingeMm: 'hinge width',
-  glueMm: 'glue area' };
+  glueMm: 'glue area', turnedOff: 'inside pages kept while turned off' };
 var COVER_PAGES = [['outside', 'the cover'], ['insideFront', 'the inside front cover'], ['insideBack', 'the inside back cover']];
 /* ids that a copied frame is given anew: not part of what a frame looks like */
 var COPY_IDS = ['id', 'groupId', 'masterElementId', 'overriddenFromMaster', 'zIndex'];
@@ -174,7 +174,8 @@ function coverChanges(c0, c1) {
   if (!a) { out.push('a cover was added'); return out; }
   if (!b) { out.push('the cover was taken away'); return out; }
   Object.keys(Object.assign({}, a, b)).forEach(function (k) {
-    if (k === 'outside' || k === 'insideFront' || k === 'insideBack') return;
+    /* turnedOff holds an inside page turned off (it is told as "… was turned off" below) */
+    if (k === 'outside' || k === 'insideFront' || k === 'insideBack' || k === 'turnedOff') return;
     if (!same(a[k], b[k])) out.push('the cover\'s ' + (COVER_SETTING_WORDS[k] || k) + ' changed');
   });
   COVER_PAGES.forEach(function (x) {

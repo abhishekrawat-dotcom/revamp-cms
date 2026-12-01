@@ -37,7 +37,7 @@ import { ownFrames, sideOfReadingIndex, type BookFaces, type DrawnFrame, type Dr
 import type { DesignCheckModule, DesignFinding } from './designCheck';
 import type { PreflightModule } from './preflightEngine';
 import type { SnapLine } from './snap';
-import { coverGeometryOf, placeCoverFrames, spineOf, type CoverGeometry, type CoverRect } from '../services/bookCover';
+import { clipAtFold, coverGeometryOf, placeCoverFrames, spineOf, type CoverGeometry, type CoverRect } from '../services/bookCover';
 import { transformPageElementsForResize } from './dimensionEngine';
 import { isMissingPhoto } from './exportGate';
 
@@ -458,7 +458,7 @@ const frameName = (el: BookElement) => `"${String(el.name || el.type || 'Frame')
 const EDGE = 0.05;
 
 export interface CoverFinding {
-  kind: 'fold' | 'hinge' | 'spine-wide' | 'spine-narrow' | 'glue' | 'glue-background';
+  kind: 'fold' | 'hinge' | 'spine-wide' | 'spine-narrow' | 'glue' | 'glue-background' | 'spine-edge';
   pageId: string;
   el?: BookElement;
   slot: CoverSlot;
@@ -474,6 +474,22 @@ export function coverPlacementFindings(book: BookFaces): CoverFinding[] {
   if (!now || !cover) return out;
   const g = now.g;
   const [f0, f1] = g.folds;
+  /* a photo or shape of the back or front panel running a bleed's width onto the spine (minor gaps, 1 Dec 2026): made
+     on a single cover page, where that edge was bleed (clipAtFold; a book moved onto the cover format since then has it
+     clipped already) */
+  for (const el of now.page.elements) {
+    if (el.hidden || isWords(el)) continue;
+    const side = clipAtFold(el, f0, 'back', g.bleedMm) !== el ? 'back' : clipAtFold(el, f1, 'front', g.bleedMm) !== el ? 'front' : null;
+    if (!side) continue;
+    const over = side === 'back' ? el.xMm + el.widthMm - f0 : f1 - el.xMm;
+    out.push({
+      kind: 'spine-edge',
+      pageId: now.page.id,
+      el,
+      slot: 'outside',
+      detail: `${frameName(el)} runs ${r1(over)} mm past the fold onto the spine. On a single ${side} cover page that edge was bleed; on the wrap it prints on the spine.`,
+    });
+  }
   for (const el of now.page.elements) {
     if (!isWords(el)) continue;
     const b = frameBox(el);
@@ -560,7 +576,29 @@ const FINDING_TITLE: Record<CoverFinding['kind'], string> = {
   'spine-narrow': 'The spine is narrow for words',
   glue: 'A frame in the glue area',
   'glue-background': 'Colour in the glue area',
+  'spine-edge': 'A photo or shape runs onto the spine',
 };
+
+const ANY_REACH_MM = 1e6;
+
+/** The book with one photo or shape of the cover clipped at the spine fold it runs past (the design check's fix for a
+    'spine-edge' finding): worked on the frame as it is kept, laid out for the cover's own spine. The same book when
+    there is nothing to clip. */
+export function clipCoverFrameAtFold(book: BookProject, elementId: string): BookProject {
+  const cover = book.cover;
+  if (!cover || !cover.outside) return book;
+  const W = num(book.dimensions?.widthMm), L = num(cover.layoutSpineMm);
+  let changed = false;
+  const elements = cover.outside.elements.map((el) => {
+    if (el.id !== elementId) return el;
+    const cx = el.xMm + el.widthMm / 2;
+    /* any reach: the check found it (a reach that is not a finite number counts as 0 in the shared rules) */
+    const next = cx < W ? clipAtFold(el, W, 'back', ANY_REACH_MM) : cx > W + L ? clipAtFold(el, W + L, 'front', ANY_REACH_MM) : el;
+    if (next !== el) changed = true;
+    return next;
+  });
+  return changed ? { ...book, cover: { ...cover, outside: { ...cover.outside, elements } } } : book;
+}
 
 /** The cover's design checks (listed by designCheck.ts after its own, under "The cover"). */
 export const coverDesignChecks: DesignCheckModule = {
@@ -568,7 +606,7 @@ export const coverDesignChecks: DesignCheckModule = {
     {
       kind: 'cover',
       label: 'The cover',
-      about: 'Words across a spine fold or in the hinge, spine words wider than the spine, frames in the glue area inside, and a cover laid out for another spine width.',
+      about: 'Words across a spine fold or in the hinge, spine words wider than the spine, a photo or shape running onto the spine, frames in the glue area inside, and a cover laid out for another spine width.',
     },
   ],
   check: (project: BookProject): DesignFinding[] => {
@@ -576,18 +614,20 @@ export const coverDesignChecks: DesignCheckModule = {
     const cover = coverOf(project);
     const now = wrapNow(project);
     if (!cover || !now) return out;
-    coverPlacementFindings(project).forEach((f) =>
+    coverPlacementFindings(project).forEach((f) => {
+      const id = f.el?.id;
       out.push({
         id: `dc_cover_${f.kind}_${f.el ? f.el.id : f.pageId}`,
         kind: 'cover',
-        severity: f.kind === 'fold' || f.kind === 'spine-wide' ? 'look' : 'note',
+        severity: f.kind === 'fold' || f.kind === 'spine-wide' || f.kind === 'spine-edge' ? 'look' : 'note',
         pageId: f.pageId,
         pageNumber: 0,
         ...(f.el ? { elementId: f.el.id } : {}),
         title: FINDING_TITLE[f.kind],
         detail: f.detail,
-      })
-    );
+        ...(f.kind === 'spine-edge' && id ? { fix: { label: 'Clip it at the fold', apply: (p: BookProject) => clipCoverFrameAtFold(p, id) } } : {}),
+      });
+    });
     const L = num(cover.layoutSpineMm), S = now.g.spineMm;
     if (Math.abs(L - S) >= 0.05)
       out.push({
@@ -640,7 +680,7 @@ export const coverPreflightChecks: PreflightModule = {
       issues.push({
         id: `pf_cover_${f.kind}_${f.el ? f.el.id : f.pageId}`,
         severity: 'warning',
-        category: f.kind === 'glue' || f.kind === 'glue-background' ? 'bleed' : 'safe_area',
+        category: f.kind === 'glue' || f.kind === 'glue-background' || f.kind === 'spine-edge' ? 'bleed' : 'safe_area',
         pageId: f.pageId,
         ...(f.el ? { elementId: f.el.id } : {}),
         title: f.kind === 'glue' || f.kind === 'glue-background' ? `${FINDING_TITLE[f.kind]} of the ${where}` : FINDING_TITLE[f.kind],
@@ -652,6 +692,8 @@ export const coverPreflightChecks: PreflightModule = {
               ? 'Ask the printer, or a Designer takes the words off the spine.'
               : f.kind === 'glue' || f.kind === 'glue-background'
                 ? 'A Designer moves it out of the glue area, or checks with the printer.'
+                : f.kind === 'spine-edge'
+                  ? 'A Designer clips it at the fold: Design Check › The cover › "Clip it at the fold".'
                 : 'A Designer moves the words onto one panel, clear of the hinge.',
       });
     }

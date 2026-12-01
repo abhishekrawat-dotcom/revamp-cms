@@ -555,6 +555,32 @@ check('4.6 …and their books have no spread finding in Design Check or the pre-
     /drawnPage\(project, pageRef\(page\.id\), page\)\?\.frames/.test(NAV9) && /\(\(el\.xMm \+ \(dxMm \|\| 0\)\) \/ dim\.widthMm\) \* 100/.test(NAV9));
   check('9.4 a page image narrows a word the face sets wider than the layout measured it, as the print PDF does (no words run together)',
     /drawRun\(ctx, word\.text, x \+ word\.xMm \* pxPerMm, baseline, spacingPx, native, word\.widthMm \* pxPerMm\)/.test(EXP9) && /if \(k < 1\) ctx\.fillText\(text, x, baseline, widthPx\);/.test(EXP9));
+
+  /* minor gaps (1 Dec 2026) */
+  var LEFT9 = src('components/LeftSidebar.tsx'), APP9 = src('App.tsx');
+  check('9.5 the Layers panel of the right-hand page lists the spread photo the left page keeps (from drawnPage\'s ghosts), marked with its page; clicking it selects it on that page',
+    /drawnPage\(project, pageRef\(activePage\.id\), activePage\)/.test(LEFT9) && /\.filter\(\(f\) => f\.ghost && f\.ownerPageId !== activePage\.id\)/.test(LEFT9) &&
+    /onSelectPage\(ownerPageId\);\n\s*onSelectElements\(\[el\.id\]\);/.test(LEFT9) && /Across the spread, kept on the facing page:/.test(LEFT9) &&
+    X.drawnPage(spreadBook(), X.pageRef('p3')).frames.some(function (f) { return f.ghost && f.el.id === 'sp' && f.ownerPageId === 'p2'; }));
+  var copied = SPREAD, cp = function (id) { return Object.assign(clone(copied), { id: id, xMm: copied.xMm + 6, yMm: copied.yMm + 6, zIndex: 9 }); };
+  var two = book([pg('p1'), pg('p2', [SPREAD]), pg('p3'), pg('p4'), pg('p5'), pg('p6')]);
+  var onLeftP = X.pasteFrames(two, 'p4', [{ copy: cp('n1'), original: copied }]);
+  var nl = onLeftP.pages[3].elements.filter(function (e) { return e.id === 'n1'; })[0];
+  var onRightP = X.pasteFrames(two, 'p5', [{ copy: cp('n2'), original: copied }, { copy: shape('q', [20, 26, 10, 10], { zIndex: 9 }), original: shape('q0', [14, 20, 10, 10]) }]);
+  var nr = onRightP.pages[3].elements.filter(function (e) { return e.id === 'n2'; })[0];
+  var onFirst = X.pasteFrames(two, 'p1', [{ copy: cp('n3'), original: copied }]);
+  var nf = onFirst.pages[0].elements.filter(function (e) { return e.id === 'n3'; })[0];
+  check('9.6 a pasted spread photo goes where it sat on its spread (never 6 mm off): on a left page as a spread photo; on a right page to the left page facing it (other frames stay); on page 1 cut back to the page and its bleed, no longer spanning',
+    nl && nl.spread === true && nl.xMm === -B && nl.yMm === -B && nr && nr.spread === true && nr.xMm === -B && !onRightP.pages[4].elements.some(function (e) { return e.id === 'n2'; }) &&
+    onRightP.pages[4].elements.some(function (e) { return e.id === 'q' && e.xMm === 20; }) && X.pastedFramesPage(two, 'p5', [SPREAD]) === 'p4' && X.pastedFramesPage(two, 'p5', [shape('z', [0, 0, 5, 5])]) === 'p5' &&
+    nf && !('spread' in nf) && nf.xMm === -B && Math.abs(nf.widthMm - (W + 2 * B)) < 0.01 && X.checkDesign(onLeftP).every(function (f) { return f.kind !== 'spread'; }) &&
+    /pasteFrames\(proj, activePage\.id, clones\.map\(\(copy, i\) => \(\{ copy, original: clipboardElements\[i\] \}\)\), mapPage\)/.test(APP9) &&
+    /if \(landed !== activePage\.id\) setActivePageId\(landed\);/.test(APP9), { nl: nl && [nl.xMm, nl.spread], nr: nr && nr.xMm, nf: nf && [nf.xMm, nf.widthMm, nf.spread] });
+  var withCover = Object.assign({}, two, { cover: { kind: 'softcover', layoutSpineMm: 5, outside: pg('cover_outside', [], { role: 'front_cover', label: 'Cover' }) } });
+  var onCover = X.pasteFrames(withCover, 'cover_outside', [{ copy: cp('n4'), original: copied }], X.mapPage);
+  var nc = onCover.cover.outside.elements.filter(function (e) { return e.id === 'n4'; })[0];
+  check('9.7 pasted on a cover page (not one of the book\'s pages): through the editor\'s own page change, as an ordinary frame; without it, nothing changes',
+    nc && !('spread' in nc) && nc.xMm === copied.xMm + 6 && X.pasteFrames(withCover, 'cover_outside', [{ copy: cp('n5'), original: copied }]) === withCover, nc);
 })();
 
 PDFCHECKS.then(function () {

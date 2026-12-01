@@ -19,12 +19,14 @@ import { downloadBlob, exportProjectBackupPackage, exportSinglePageImage, export
 import { defaultPdfOptions, exportBookPdf, PdfFontError, type PdfExportOptions } from '../engines/pdfEngine';
 import { runPreflightCheck } from '../engines/preflightEngine';
 import { coverPdfFileName, exportCoverPdf, summarizeCoverPdf } from '../engines/coverPdf';
+import { coverPagesOf } from '../engines/coverWrap';
 import { spineOf } from '../services/bookCover';
 import { collectPlaceholderTexts } from '../engines/pourEngine';
 import {
   exportGate,
   fontErrorAdvice,
   imageFileName,
+  issuesForPart,
   pdfFileName,
   progressFraction,
   progressLabel,
@@ -32,7 +34,9 @@ import {
   summarizePdf,
   TICK_LABEL,
   warningsSignature,
+  type CoverScope,
   type ExportKind,
+  type PdfPart,
   type PdfSummary,
 } from '../engines/exportGate';
 import { useFontsVersion } from '../engines/textMeasure';
@@ -216,12 +220,37 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
     () => collectPlaceholderTexts(project, BUILTIN_BOOK_TEMPLATES),
     [project.masterPages, project.designSystem]
   );
-  const issues = useMemo(() => runPreflightCheck(project, { placeholders }), [project, placeholders, fontsVersion]);
+  const allIssues = useMemo(() => runPreflightCheck(project, { placeholders }), [project, placeholders, fontsVersion]);
+
+  const [kind, setKind] = useState<ExportKind>('print');
+  /* a book with a cover (Books batch 2): the inner pages, the cover's own PDF (coverPdf.ts), or both as two files */
+  const [part, setPart] = useState<PdfPart>('inner');
+  const which: PdfPart = project.cover ? part : 'inner';
+  const coverScope = useMemo<CoverScope | null>(() => {
+    if (!project.cover) return null;
+    const pageIds = new Set<string>();
+    const fonts = new Set<string>();
+    for (const { page } of coverPagesOf(project)) {
+      pageIds.add(page.id);
+      for (const el of page.elements) {
+        const fam = el.textStyle?.fontFamily || el.infographic?.fontFamily;
+        if (fam && !el.hidden) fonts.add(fam);
+      }
+    }
+    return { pageIds, fonts };
+  }, [project]);
+  /* a PDF is checked for the part it holds: the cover's PDF is never stopped by the inner pages, nor theirs by the
+     cover (issuesForPart); the images, the InDesign package and the backup are checked as the whole book */
+  const pdfKind = kind === 'print' || kind === 'review';
+  const issues = useMemo(
+    () => (pdfKind ? issuesForPart(allIssues, which, coverScope) : allIssues),
+    [allIssues, pdfKind, which, coverScope]
+  );
+  const leftOut = allIssues.length - issues.length;
   const errors = useMemo(() => issues.filter((i) => i.severity === 'error'), [issues]);
   const warnings = useMemo(() => issues.filter((i) => i.severity === 'warning'), [issues]);
   const notes = useMemo(() => issues.filter((i) => i.severity === 'info'), [issues]);
 
-  const [kind, setKind] = useState<ExportKind>('print');
   const [opts, setOpts] = useState<Record<PdfMode, PdfExportOptions>>(() => ({
     print: defaultPdfOptions(project, 'print'),
     review: defaultPdfOptions(project, 'review'),
@@ -249,10 +278,6 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
     () => (project.cover ? { spineMm: spineOf(project) } : calculateSpineWidthMm(project.pages.length, project.printSettings)),
     [project]
   );
-  /* a book with a cover (Books batch 2): the inner pages, the cover's own PDF (coverPdf.ts), or both as two files */
-  const [part, setPart] = useState<'inner' | 'cover' | 'both'>('inner');
-  const which = project.cover ? part : 'inner';
-
   /* never closed while an export runs: Cancel first */
   const close = () => {
     if (busy) return;
@@ -455,6 +480,14 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
                   ? 'Problems stop a print-ready PDF until they are fixed. '
                   : 'No problems: a print-ready PDF can be made. '}
                 {warnings.length ? 'Warnings need a look and one tick before a print-ready PDF.' : ''}
+              </p>
+            )}
+
+            {leftOut > 0 && (
+              <p className="text-[11px] text-[#A19E95] leading-relaxed">
+                {which === 'cover'
+                  ? `${leftOut} ${leftOut === 1 ? 'finding' : 'findings'} on the inner pages left out: they don't stop the cover's PDF.`
+                  : `${leftOut} ${leftOut === 1 ? 'finding' : 'findings'} on the cover left out: the cover has its own PDF.`}
               </p>
             )}
 

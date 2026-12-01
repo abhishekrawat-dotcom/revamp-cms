@@ -415,20 +415,36 @@ function guidesAt(axis: 'x' | 'y', anchors: number[], cross: [number, number], l
 
 const NO_SNAP: SnapResult = { dx: 0, dy: 0, snappedX: false, snappedY: false, guides: [], spacing: [] };
 
+/** How far a drag must go along one axis, in snap tolerances, before the other axis is held (dragAxisHeld). */
+export const AXIS_INTENT = 3;
+
+/** A drag along one axis keeps the other where it started (minor gaps, 1 Dec 2026: two frames dragged straight across
+    a spread moved up 3 mm, their bottom snapping to the bottom of the facing page's photos). When the pointer has gone
+    at least AXIS_INTENT tolerances along one axis and no more than one tolerance along the other, the other axis is
+    held: 'y' for a sideways drag, 'x' for an up-and-down one; null otherwise (a short or a slanting drag moves and
+    snaps freely). Moving the pointer more than the tolerance across lets that axis go again. */
+export function dragAxisHeld(dxMm: number, dyMm: number, tolMm: number): 'x' | 'y' | null {
+  if (!(tolMm > 0) || !Number.isFinite(dxMm) || !Number.isFinite(dyMm)) return null;
+  const ax = Math.abs(dxMm), ay = Math.abs(dyMm);
+  if (ax >= AXIS_INTENT * tolMm && ay <= tolMm) return 'y';
+  if (ay >= AXIS_INTENT * tolMm && ax <= tolMm) return 'x';
+  return null;
+}
+
 /** Moving a box (a frame, or a selection's or a group's box): how far to shift it to snap, and the guides to draw.
-    `bypass` (Cmd/Ctrl held) turns snapping off. */
-export function snapMove(box: SnapBox, ctx: SnapContext, opts: { bypass?: boolean } = {}): SnapResult {
+    `bypass` (Cmd/Ctrl held) turns snapping off; `held` (dragAxisHeld) keeps that axis from snapping. */
+export function snapMove(box: SnapBox, ctx: SnapContext, opts: { bypass?: boolean; held?: 'x' | 'y' | null } = {}): SnapResult {
   if (opts.bypass || (!ctx.smart && !ctx.grid) || !(ctx.tolMm > 0)) return { ...NO_SNAP, guides: [], spacing: [] };
   const tol = ctx.tolMm;
   const ax = [box.x, box.x + box.w / 2, box.x + box.w];
   const ay = [box.y, box.y + box.h / 2, box.y + box.h];
   const cx: Candidate[] = [];
   const cy: Candidate[] = [];
-  lineCandidates(ax, ctx.x, tol, cx);
-  lineCandidates(ay, ctx.y, tol, cy);
+  if (opts.held !== 'x') lineCandidates(ax, ctx.x, tol, cx);
+  if (opts.held !== 'y') lineCandidates(ay, ctx.y, tol, cy);
   if (ctx.smart) {
-    spacingCandidates(box, ctx.frames, 'x', tol, cx);
-    spacingCandidates(box, ctx.frames, 'y', tol, cy);
+    if (opts.held !== 'x') spacingCandidates(box, ctx.frames, 'x', tol, cx);
+    if (opts.held !== 'y') spacingCandidates(box, ctx.frames, 'y', tol, cy);
   }
   const bx = nearest(cx);
   const by = nearest(cy);

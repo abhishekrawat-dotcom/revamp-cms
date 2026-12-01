@@ -45,6 +45,7 @@ import type {
   MasterPage,
   PageRole,
 } from '../types/bookstudio';
+import { drawnPage, pageRef } from '../engines/pageFaces';
 import {
   PhotoResolutionBadge,
   photoPrintResolution,
@@ -273,6 +274,18 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     () => [...activePage.elements].sort((a, b) => b.zIndex - a.zIndex),
     [activePage.elements]
   );
+  /* the spread photos (or shapes) another page keeps that are drawn on this one: the left-hand page keeps a frame across
+     the spread, and the right-hand page draws it (engines/spreadFrames.ts). Listed under this page's layers, so the
+     right-hand page's list shows everything on it (minor gaps, 1 Dec 2026); clicking one selects it on the page that
+     keeps it, as clicking it on the canvas does. */
+  const spreadLayers = useMemo(() => {
+    const drawn = drawnPage(project, pageRef(activePage.id), activePage);
+    if (!drawn) return [];
+    return drawn.frames
+      .filter((f) => f.ghost && f.ownerPageId !== activePage.id)
+      .sort((a, b) => b.el.zIndex - a.el.zIndex)
+      .map((f) => ({ el: f.el, ownerPageId: f.ownerPageId, ownerNumber: project.pages.findIndex((p) => p.id === f.ownerPageId) + 1 }));
+  }, [project, activePage]);
   /* a group is two frames or more: a frame left alone in its group (a book saved before groups of one were tidied away,
      engines/layerOrder) shows as not grouped */
   const groupSizes = useMemo(() => {
@@ -703,6 +716,36 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 );
               })}
             </div>
+
+            {spreadLayers.length > 0 && (
+              <div className="space-y-1 pt-1" data-spread-layers="">
+                <p className="text-[11px] text-[#7F7C75]">Across the spread, kept on the facing page:</p>
+                {spreadLayers.map(({ el, ownerPageId, ownerNumber }) => {
+                  const isSelected = selectedElementIds.includes(el.id);
+                  return (
+                    <button
+                      key={`spread_${el.id}`}
+                      type="button"
+                      onClick={() => {
+                        onSelectPage(ownerPageId);
+                        onSelectElements([el.id]);
+                      }}
+                      title={`Kept on page ${ownerNumber || '?'}: click to select it there`}
+                      className={`w-full px-2 py-1.5 rounded border border-dashed flex items-center gap-1.5 text-[11px] text-left cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-[#2A2824] border-[#C6A26B]/60 text-[#F4F1EA]'
+                          : 'bg-[#1D1D21] border-white/[0.1] hover:border-white/[0.2] text-[#C8C5BC]'
+                      }`}
+                    >
+                      <span className="text-[11px] font-mono-tabular text-[#8F8C84] w-4 shrink-0 uppercase">{el.type.slice(0, 2)}</span>
+                      <span className="flex-1 truncate">{el.name}</span>
+                      <span className="text-[11px] text-[#98958D] shrink-0">page {ownerNumber || '?'}</span>
+                      {el.hidden && <EyeOff className="w-3 h-3 text-[#E07A5F] shrink-0" aria-label="Hidden" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

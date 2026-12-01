@@ -89,6 +89,36 @@ export function exportGate(issues: PreflightIssue[], kind: ExportKind, warningsC
   return { kind, errors, warnings, blocked: false, needsTick: false, canExport: true, buttonLabel: EXPORT_LABEL.print, note: '' };
 }
 
+/* ---------- which part of a book with a cover (Books batch 2) ---------- */
+
+export type PdfPart = 'inner' | 'cover' | 'both';
+
+/** what the cover holds, for issuesForPart: its pages' ids and the font families its words use */
+export interface CoverScope {
+  pageIds: ReadonlySet<string>;
+  fonts: ReadonlySet<string>;
+}
+
+const MISSING_FONT_ID = 'pf_font_missing_';
+
+/**
+ * The check's issues that concern one part of a book with a cover (minor gaps, 1 Dec 2026: a cover-only PDF was
+ * stopped by an empty photo frame on page 12). The cover's PDF is stopped only by the cover's problems (its own pages,
+ * a font its words use that can't load, a page size that can't be printed); the inner pages' PDF only by theirs; both
+ * PDFs together by every one. A book with no cover has one part, the whole check.
+ */
+export function issuesForPart(issues: PreflightIssue[], part: PdfPart, cover: CoverScope | null): PreflightIssue[] {
+  if (!cover || part === 'both') return issues;
+  const onCover = (i: PreflightIssue) => !!i.pageId && cover.pageIds.has(i.pageId);
+  if (part === 'inner') return issues.filter((i) => !onCover(i));
+  return issues.filter(
+    (i) =>
+      onCover(i) ||
+      i.id === 'pf_size_book' ||
+      (i.category === 'missing_font' && i.id.startsWith(MISSING_FONT_ID) && cover.fonts.has(i.id.slice(MISSING_FONT_ID.length)))
+  );
+}
+
 /** the warnings a tick was given for: a warning that was not there when the box was ticked needs a new tick */
 export function warningsSignature(issues: PreflightIssue[]): string {
   return issues

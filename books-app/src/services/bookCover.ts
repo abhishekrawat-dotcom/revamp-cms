@@ -74,6 +74,7 @@ interface CoverRules {
   placeCoverFrames(elements: BookElement[], widthMm: number, fromSpineMm: number, toSpineMm: number): BookElement[];
   migrateBook<T>(book: T): T;
   newCover(book: Partial<BookProject>): BookCover;
+  clipAtFold(el: BookElement, fold: number, side: 'back' | 'front', reachMm: number): BookElement;
   FORMAT_VERSION: number;
   COVER_PAGE_IDS: { outside: string; insideFront: string; insideBack: string };
   BLANK_PAGE_IDS: { frontCover: string; insideFrontCover: string; backCover: string };
@@ -106,6 +107,13 @@ export function placeCoverFrames(elements: BookElement[], widthMm: number, fromS
 /** An empty softcover for a book (a Designer's "Add a cover"): its outside wrap, laid out for the spine as it is now. */
 export function newCover(book: Partial<BookProject>): BookCover {
   return C.newCover(book);
+}
+
+/** A back or front panel's photo or shape that runs up to reachMm past its spine fold, clipped at the fold (the bleed of
+    the single cover page it was made on is the spine on the wrap); the same object when it does not (words, turned
+    frames, photos meant to run across the wrap). */
+export function clipAtFold(el: BookElement, fold: number, side: 'back' | 'front', reachMm: number): BookElement {
+  return C.clipAtFold(el, fold, side, reachMm);
 }
 
 /** The spine width from the page count and the printer's paper, boards and glue allowance. */
