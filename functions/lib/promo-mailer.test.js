@@ -167,6 +167,25 @@ check('the portal masthead is Oneworld\'s (the red ET square kept)', /\/template
 check('no "0+ speakers" for an event with none', !/0\+ speakers/.test(engine.buildDoc(engine.getMailer('mailer.announcement'), Object.assign({}, ev, { speakers: [], tagline: '' }), {}).preheader));
 check('on a phone a long word may break (the hashtag)', /max-width:700px\)\{[\s\S]*overflow-wrap:anywhere/.test(html));
 
+/* Mailer quick test (2 Dec 2026): the line under a speaker grid counts people already on the speaker list, so they
+   are on the line-up, never "to be announced"; one is one speaker */
+(function () {
+  function many(n) {
+    var list = [];
+    for (var i = 0; i < n; i++) list.push({ id: 'm' + i, name: 'Speaker ' + i, designation: 'CIO', company: 'Co ' + i, photoUrl: 'https://img.etb2bimg.com/files/m' + i + '.jpg', weightage: i + 1 });
+    return Object.assign({}, ev, { speakers: list });
+  }
+  function noteOf(id, e) {
+    var b = engine.buildDoc(engine.getMailer(id), e, {}).blocks.filter(function (x) { return x.type === 'speakers'; })[0];
+    return b ? b.props.note : null;
+  }
+  var n27 = noteOf('mailer.speakers', many(27)), n7 = noteOf('mailer.speakers', many(7)), n6 = noteOf('mailer.speakers', many(6));
+  check('speaker announcement: "+ 21 more speakers on the line-up." under 6 of 27, never "to be announced"', n27 === '+ 21 more speakers on the line-up.', n27);
+  check('speaker announcement: one more is one speaker; all shown, no line', n7 === '+ 1 more speaker on the line-up.' && n6 === '', [n7, n6]);
+  var a = noteOf('mailer.announcement', many(12));
+  check('event announcement: the leaders not shown are on the line-up too', /^\+ \d+ more leaders? on the line-up\.$/.test(a || ''), a);
+})();
+
 /* ---- helpers ---- */
 var sch = pm.toLlmSchema({ type: 'object', additionalProperties: false, required: ['a'], properties: { a: { type: 'array', items: { type: 'string', enum: ['x'] } } } });
 check('a JSON Schema becomes the AI layer\'s form', sch.type === 'OBJECT' && sch.additionalProperties === undefined && sch.properties.a.type === 'ARRAY' && sch.properties.a.items.type === 'STRING' && sch.properties.a.items.enum[0] === 'x' && sch.required[0] === 'a');

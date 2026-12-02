@@ -1926,30 +1926,34 @@
       if (first) first.focus();
     });
 
-    /* ---- a field never saved on the event shows what the brief says, which is what the posts use until it is
-            saved here (functions/lib/promo.js detailsOf). It is filled in only while it is still untouched and
-            empty, and counts as unchanged: nothing is saved until the person saves. ---- */
-    /* the brief's text of each field it filled in; the note under it says so while the field still holds it and
-       the event has none of its own saved */
-    var fromBrief = {};
+    /* ---- a field never saved on the event shows what the brief says — or, when the brief says nothing, what the
+            site's own section lists (who should attend, key topics) — which is what the posts and mailers use
+            until it is saved here (functions/lib/promo.js detailsOf). It is filled in only while it is still
+            untouched and empty, and counts as unchanged: nothing is saved until the person saves. ---- */
+    /* the text each field was filled in with, and where it came from ('brief' or 'site'); the note under it says so
+       while the field still holds it and the event has none of its own saved */
+    var suggested = {}, suggestedFrom = {};
+    var FROM_WORDS = { brief: 'From the event brief', site: 'From the event’s site' };
     function paintFrom(){
       ['audience', 'topics', 'numbers'].forEach(function(k){
         var el = $('b-' + k + '-from');
         if (!el) return;
-        var on = fromBrief[k] != null && !Array.isArray(EV[STORED[k]]) && norm(k, f[k].value) === norm(k, fromBrief[k]);
-        el.textContent = on ? 'From the event brief: posts and mailers use this as it is. Change it here and save to make it the event’s own.' : '';
+        var on = suggested[k] != null && !Array.isArray(EV[STORED[k]]) && norm(k, f[k].value) === norm(k, suggested[k]);
+        el.textContent = on ? (FROM_WORDS[suggestedFrom[k]] || FROM_WORDS.brief) + ': posts and mailers use this as it is. Change it here and save to make it the event’s own.' : '';
         el.hidden = !on;
       });
     }
     var BRIEF_FIELDS = ['audience', 'topics', 'numbers'].filter(function(k){ return f[k] && !Array.isArray(EV[STORED[k]]); });
     if (BRIEF_FIELDS.length && C.fetchBriefDetails) C.fetchBriefDetails(EV.id).then(function(d){
       if ($('b-audience') !== f.audience) return;          // Basics was left meanwhile
-      var from = (d && d.fromBrief) || {};
+      var from = (d && d.fromBrief) || {}, site = (d && d.fromSite) || {};
       BRIEF_FIELDS.forEach(function(k){
-        var list = from[STORED[k]];
+        var list = from[STORED[k]], where = 'brief';
+        if (!Array.isArray(list) || !list.length) { list = site[STORED[k]]; where = 'site'; }
         if (!Array.isArray(list) || !list.length || Array.isArray(EV[STORED[k]])) return;
         if (norm(k, f[k].value) !== norm(k, initial[k]) || pdValue(k, initial[k]).length) return;
-        f[k].value = initial[k] = fromBrief[k] = fieldText(k, list);
+        f[k].value = initial[k] = suggested[k] = fieldText(k, list);
+        suggestedFrom[k] = where;
       });
       paintNumbers();
       paint();

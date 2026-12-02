@@ -598,13 +598,58 @@ function topicsOf(brief) {
   return unique((Array.isArray(brief.keyMessages) ? brief.keyMessages : []).map(function (t) { return oneLine(t, 220); }).filter(Boolean)).slice(0, 6);
 }
 
-/* The three details typed in Content › Basics (lib/promo-details.js), each read from the event first and from
-   the brief only while it was never saved there: an empty list saved on the event is the owner's "none", and
-   stays none. The headline numbers from the brief are the exact ones of the owner's "Expected scale".
-   -> { whoShouldAttend, keyTopics, headlineNumbers, from: { <field>: 'event' | 'brief' | '' } } */
-function detailsOf(ev, brief) {
+/* What the site itself lists as the event's key topics and who should attend (mailer quick test, 2 Dec 2026: an
+   event made without a brief had none, though its site shows both): an AI-designed site's own sections named for
+   them — discussion points, themes, topics, tracks or pillars; who should attend or the audience — never a past
+   edition's ("previous-…") nor one hidden on the site. Read from the saved page when there is one (what the site
+   shows, edits and all), else from the sections as the AI made them. Each item is a card's heading (h3) or, in a
+   plain list, its line. Never on an award's site: what it calls its points are its judging rules and categories.
+   page: readSavedPage's, or null. -> { whoShouldAttend: [text], keyTopics: [text] } */
+var SITE_TOPICS = /(^|-)(discussion|themes?|topics?|tracks?|pillars?)(-|$)/i;
+var SITE_AUDIENCE = /(^|-)(who-should-attend|audience)(-|$)/i;
+var SITE_PAST = /(^|-)(previous|past)(-|$)/i;
+function siteListItems(el) {
+  function texts(tag) {
+    return domutils.findAll(function (e) {
+      if (e.name !== tag) return false;
+      for (var p = e.parent; p; p = p.parent) if (p.name === 'template') return false;   // a list's unused model
+      return true;
+    }, el.children || []).map(function (e) { return oneLine(domutils.textContent(e), 300); }).filter(Boolean);
+  }
+  var heads = texts('h3');
+  if (heads.length >= 2) return heads;
+  var lines = texts('li').filter(function (t) { return t.length <= 120; });
+  return lines.length >= 2 ? lines : [];
+}
+function siteDetailsOf(ev, page) {
+  var out = { whoShouldAttend: [], keyTopics: [] };
+  if (String((ev && ev.category) || '').toLowerCase() === 'awards') return out;
+  var sections = page
+    ? page.all(function (e) { return !!attr(e, 'data-rv-section'); }).map(function (e) {
+      return { id: attr(e, 'data-rv-key') || attr(e, 'data-rv-section'), el: e, hidden: /(^|\s)is-hidden-sec(\s|$)/.test(attr(e, 'class')) };
+    })
+    : (Array.isArray(ev && ev.generatedSections) ? ev.generatedSections : []).map(function (s) {
+      return { id: String((s && (s.id || s.kind)) || ''), el: parseDocument(String((s && s.html) || ''), { decodeEntities: true }) };
+    });
+  sections.forEach(function (s) {
+    if (!s.id || s.hidden || SITE_PAST.test(s.id)) return;
+    var k = SITE_AUDIENCE.test(s.id) ? 'whoShouldAttend' : SITE_TOPICS.test(s.id) ? 'keyTopics' : '';
+    if (!k || out[k].length) return;                                       // the first such section on the page
+    out[k] = unique(siteListItems(s.el).map(function (t) { return oneLine(t, k === 'keyTopics' ? 140 : 160); })).slice(0, 12);
+  });
+  return out;
+}
+
+/* The three details typed in Content › Basics (lib/promo-details.js), each read from the event first, from the
+   brief only while it was never saved there, and from the site's own sections (siteDetailsOf) while the brief
+   has none either: an empty list saved on the event is the owner's "none", and stays none. The headline numbers
+   come from the brief alone (the exact ones of the owner's "Expected scale"): a site's numbers may be a past
+   edition's. site: siteDetailsOf's, or nothing.
+   -> { whoShouldAttend, keyTopics, headlineNumbers, from: { <field>: 'event' | 'brief' | 'site' | '' } } */
+function detailsOf(ev, brief, site) {
   ev = ev || {};
   brief = brief || {};
+  site = site || {};
   var fromBrief = {
     whoShouldAttend: audienceOf(brief.audience),
     keyTopics: topicsOf(brief),
@@ -613,19 +658,21 @@ function detailsOf(ev, brief) {
   var out = { from: {} };
   Object.keys(fromBrief).forEach(function (k) {
     var saved = Array.isArray(ev[k]);
-    var list = !saved ? fromBrief[k]
-      : k === 'headlineNumbers' ? promoDetails.ownNumbers(ev[k])
-      : unique(ev[k].map(function (t) { return oneLine(t, k === 'keyTopics' ? 220 : 160); }).filter(Boolean)).slice(0, 12);
+    var fromSite = k !== 'headlineNumbers' && Array.isArray(site[k]) ? site[k] : [];
+    var list = saved ? (k === 'headlineNumbers' ? promoDetails.ownNumbers(ev[k])
+      : unique(ev[k].map(function (t) { return oneLine(t, k === 'keyTopics' ? 220 : 160); }).filter(Boolean)).slice(0, 12))
+      : fromBrief[k].length ? fromBrief[k] : fromSite;
     out[k] = list;
-    out.from[k] = saved ? 'event' : list.length ? 'brief' : '';
+    out.from[k] = saved ? 'event' : fromBrief[k].length ? 'brief' : list.length ? 'site' : '';
   });
   return out;
 }
 
 /* publicSiteData's records (confirmed speakers and partners only, no contact details of theirs), in the
-   kit's own field names. Who should attend, the key topics and the event's own numbers are detailsOf's: the
-   event's own numbers come before the counts of its records. */
-function contentFrom(site, brief, ev) {
+   kit's own field names. Who should attend, the key topics and the event's own numbers are detailsOf's (the site's
+   own sections read from page, readSavedPage's, or the AI's sections without one): the event's own numbers come
+   before the counts of its records. */
+function contentFrom(site, brief, ev, page) {
   site = site || {};
   var groups = {}, tiers = {}, days = {}, names = {};
   (site.speakerGroups || []).forEach(function (g) { groups[g.id] = g.name; });
@@ -645,7 +692,7 @@ function contentFrom(site, brief, ev) {
   var contacts = (site.contacts || []).map(function (c) { return { label: c.label || '', name: c.name || '', email: c.email || '', phone: c.phone || '' }; });
   var social = (site.social || []).map(function (s) { return { kind: s.kind, url: s.url }; });
   ev = ev || {};
-  var details = detailsOf(ev, brief);
+  var details = detailsOf(ev, brief, siteDetailsOf(ev, page || null));
   return {
     /* the description's headings are the owner's brief, not copy (owner-brief.js): its free text only */
     overview: ownerBrief.withoutHeadings(ev.description).slice(0, 8000) || oneLine(brief && brief.theme, 1200),
@@ -828,7 +875,7 @@ function buildKit(fb, eventId, req, opts) {
       var siteUrl = H.publicBaseFor(req) + '/e/' + eventId;
       var kit = {
         event: eventFrom(eventId, ev, siteUrl, registerAnchor(page)),
-        content: contentFrom(site, r[3], ev)
+        content: contentFrom(site, r[3], ev, page)
       };
       if (opts.brand === false) return kit;
       var brand = brandFromSources({
@@ -860,10 +907,11 @@ function handleKit(req, res) {
   });
 }
 
-/* GET /api/promo/details?eventId= -> { fromBrief: { whoShouldAttend, keyTopics, headlineNumbers } }: what the
-   event's latest brief says for the three details of Content › Basics (lib/promo-details.js). The console fills
-   a field that was never saved with it, so the field shows what the posts and mailers use. Read from what the
-   brief reader already stored: no model is asked. */
+/* GET /api/promo/details?eventId= -> { fromBrief: { whoShouldAttend, keyTopics, headlineNumbers },
+   fromSite: { whoShouldAttend, keyTopics } }: what the event's latest brief says for the three details of Content ›
+   Basics (lib/promo-details.js), and what the site's own sections list for two of them (siteDetailsOf). The console
+   fills a field that was never saved with the brief's, else the site's, so the field shows what the posts and
+   mailers use. Read from what the brief reader already stored and from the saved page: no model is asked. */
 function readBrief(fb, eventId) {
   return fb.db.collection('events').doc(eventId).collection('briefs').orderBy('createdAt', 'desc').limit(1).get().then(function (s) {
     return s.empty ? null : (s.docs[0].data() || {}).extracted || null;
@@ -874,9 +922,20 @@ function handleDetails(req, res) {
     var eventId = H.eventIdOr400(res, queryOf(req).get('eventId'));
     if (!eventId) return;
     Promise.all([H.loadLiveEvent(fb, eventId), readBrief(fb, eventId)]).then(function (r) {
-      /* the brief's side only: an empty event, so nothing saved on it hides what the brief says */
-      var d = detailsOf({}, r[1]);
-      sendJson(res, 200, { fromBrief: { whoShouldAttend: d.whoShouldAttend, keyTopics: d.keyTopics, headlineNumbers: d.headlineNumbers } });
+      var ev = r[0];
+      var pageRead = H.siteVersionOf(ev) > 0 ? H.readObject(fb, H.sitePath(eventId, 'page.html')).then(null, function (err) {
+        console.error('promo details: the saved page of ' + eventId + ' could not be read — ' + (err && err.message));
+        return null;
+      }) : Promise.resolve(null);
+      return pageRead.then(function (html) {
+        /* the brief's side only: an empty event, so nothing saved on it hides what the brief says */
+        var d = detailsOf({}, r[1]);
+        var site = siteDetailsOf(ev, html ? readSavedPage(html) : null);
+        sendJson(res, 200, {
+          fromBrief: { whoShouldAttend: d.whoShouldAttend, keyTopics: d.keyTopics, headlineNumbers: d.headlineNumbers },
+          fromSite: { whoShouldAttend: site.whoShouldAttend, keyTopics: site.keyTopics }
+        });
+      });
     }).catch(function (err) { H.sendFailure(res, 'promo details', err, 'Could not read what the event brief says. Please try again.'); });
   });
 }
@@ -1243,6 +1302,6 @@ module.exports = { wire, handleKit, handleDetails, handleImage, handleWrite, bui
 /* the pure parts, and the two network checks (run there against a stand-in lib/safe-fetch.js), for promo.test.js */
 module.exports._test = {
   brandFromSources, templateFiles, samplePictures, registerAnchor, readSavedPage, hashtagOf, editionOf, placeOf, daysOf, statsOf,
-  audienceOf, topicsOf, detailsOf, contentFrom, eventFrom, imageUrlProblem, importIdOf, inSomeImport, familiesInFontUrl, fontCssUrl, templateRadius,
+  audienceOf, topicsOf, siteDetailsOf, detailsOf, contentFrom, eventFrom, imageUrlProblem, importIdOf, inSomeImport, familiesInFontUrl, fontCssUrl, templateRadius,
   factSheet, writeRequest, cleanWrite, writeWarning, cutChars, cutWords, kindNote, darkCopyOfUnit, checkFontCss, measureUnit, portalInfo
 };

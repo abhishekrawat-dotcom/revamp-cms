@@ -239,6 +239,48 @@ ok(none.whoShouldAttend.length === 0 && none.keyTopics.length === 0 && none.head
   'details: a list saved empty is the owner\'s "none", which the brief does not fill');
 ok(JSON.stringify(P.detailsOf(null, null)) === JSON.stringify({ from: { whoShouldAttend: '', keyTopics: '', headlineNumbers: '' }, whoShouldAttend: [], keyTopics: [], headlineNumbers: [] }),
   'details: nothing anywhere is nothing', JSON.stringify(P.detailsOf(null, null)));
+
+/* Mailer quick test (2 Dec 2026): an event made without a brief had no key topics nor who should attend, though its
+   AI-designed site lists both: the site's own sections fill them while the event and the brief say nothing — never a
+   past edition's section, never a hidden one; cards' headings first, else a plain list's lines. */
+var GEN_SECTIONS = [
+  { id: 'hero', html: '<section><h1>Brand World</h1><h3>Not a topic</h3><h3>Nor this</h3></section>' },
+  { id: 'previous-speakers', html: '<section><h3>Amit Syngle</h3><h3>Sanjiv Mehta</h3></section>' },
+  { id: 'key-discussion-points', html: '<section><h2>Six shifts</h2><article><h3>Regional voice, national scale</h3><p>How brands speak…</p></article>' +
+    '<article><h3>AI in the marketing stack</h3></article><article><h3>Performance &amp; brand</h3></article>' +
+    '<template><article><h3>Model card</h3></article></template></section>' },
+  { id: 'who-should-attend', html: '<section><h2>Built for</h2><ul><li><svg></svg><span>Chief Marketing Officers</span></li>' +
+    '<li><span>Brand Heads</span></li><li><span>Brand Heads</span></li></ul></section>' },
+  { id: 'key-themes', html: '<section><h3>Second topics section</h3><h3>Is not read</h3></section>' }
+];
+var fromSections = P.siteDetailsOf({ generatedSections: GEN_SECTIONS }, null);
+ok(fromSections.keyTopics.join('|') === 'Regional voice, national scale|AI in the marketing stack|Performance & brand' &&
+  fromSections.whoShouldAttend.join('|') === 'Chief Marketing Officers|Brand Heads',
+  'site details: the key discussion points\' card headings (entities read, a list\'s model left out) and who should attend\'s lines, no repeats; the hero, a past edition and a second topics section are not read', JSON.stringify(fromSections));
+var savedPage = P.readSavedPage('<html><body>' +
+  '<section data-rv-section="key-discussion-points" data-rv-key="key-discussion-points" class="is-hidden-sec"><h3>Hidden one</h3><h3>Hidden two</h3></section>' +
+  '<section data-rv-section="themes" data-rv-key="focus-tracks"><h3>Edited track A</h3><h3>Edited track B</h3></section>' +
+  '<section data-rv-section="previous-agenda" data-rv-key="previous-agenda"><h3>Past session</h3><h3>Another</h3></section>' +
+  '<section data-rv-section="who-should-attend" data-rv-key="who-should-attend"><p>Only one line</p><ul><li>CMOs</li></ul></section></body></html>');
+var fromPage = P.siteDetailsOf({ generatedSections: GEN_SECTIONS }, savedPage);
+ok(fromPage.keyTopics.join('|') === 'Edited track A|Edited track B' && fromPage.whoShouldAttend.length === 0,
+  'site details: the saved page wins over the AI\'s sections (a hidden section skipped, a past edition\'s too; one line alone is no list)', JSON.stringify(fromPage));
+var awardSite = P.siteDetailsOf({ category: 'awards', generatedSections: GEN_SECTIONS }, null);
+ok(awardSite.keyTopics.length === 0 && awardSite.whoShouldAttend.length === 0,
+  'site details: never an award\'s site (its "points" are its judging rules)', JSON.stringify(awardSite));
+var siteOnly = P.detailsOf({}, null, fromSections);
+ok(siteOnly.keyTopics.length === 3 && siteOnly.whoShouldAttend.length === 2 && siteOnly.headlineNumbers.length === 0 &&
+  JSON.stringify(siteOnly.from) === JSON.stringify({ whoShouldAttend: 'site', keyTopics: 'site', headlineNumbers: '' }),
+  'details: the site\'s lists fill what neither the event nor the brief says (never the numbers)', JSON.stringify(siteOnly));
+var briefFirst = P.detailsOf({}, BRIEF, fromSections);
+ok(briefFirst.keyTopics.join() === 'AI' && briefFirst.from.keyTopics === 'brief' && briefFirst.whoShouldAttend.join() === 'CIOs,CTOs',
+  'details: the brief comes before the site', JSON.stringify(briefFirst));
+var savedNone = P.detailsOf({ keyTopics: [] }, null, fromSections);
+ok(savedNone.keyTopics.length === 0 && savedNone.from.keyTopics === 'event' && savedNone.from.whoShouldAttend === 'site',
+  'details: a list saved empty stays the owner\'s "none", the site does not fill it either', JSON.stringify(savedNone));
+var contentSite = P.contentFrom(null, null, { generatedSections: GEN_SECTIONS });
+ok(contentSite.topics.length === 3 && contentSite.audience.join() === 'Chief Marketing Officers,Brand Heads',
+  'content: the kit reads the site\'s own sections when the event and the brief have none', JSON.stringify([contentSite.topics, contentSite.audience]));
 var withOwn = P.contentFrom(site, BRIEF, { start: '2027-02-18', whoShouldAttend: ['CHROs'], keyTopics: ['Hybrid work'], headlineNumbers: [{ value: '300+', label: 'Attendees' }] });
 ok(withOwn.audience.join() === 'CHROs' && withOwn.topics.join() === 'Hybrid work' &&
   JSON.stringify(withOwn.stats) === JSON.stringify([{ value: '300+', label: 'Attendees' }, { value: '2', label: 'Speakers' }, { value: '1', label: 'Session' }, { value: '1', label: 'Partner' }, { value: '1', label: 'Day' }]),

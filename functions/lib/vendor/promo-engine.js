@@ -4426,6 +4426,9 @@ function footerBlock(event) {
   });
 }
 var dividerBlock = () => blockOf("divider", {});
+function moreOnLineUp(more, noun) {
+  return more > 0 ? `+ ${more} more ${noun}${more === 1 ? "" : "s"} on the line-up.` : "";
+}
 function speakersBlock(list, o = {}) {
   return blockOf("speakers", {
     title: o.title ?? "Speakers",
@@ -4661,7 +4664,7 @@ var announcementMailer = {
         speakers.length ? sectionLabel("Speakers") : null,
         speakers.length ? speakersBlock(speakers, {
           title: "",
-          note: event.speakers.length > speakers.length ? `+ ${event.speakers.length - speakers.length} more leaders on stage.` : ""
+          note: moreOnLineUp(event.speakers.length - speakers.length, "leader")
         }) : null,
         partners.length ? dividerBlock() : null,
         partners.length ? sectionLabel("Partners") : null,
@@ -4735,7 +4738,7 @@ var speakersMailer = {
         speakersBlock(list, {
           title: "",
           cols: Number(params.cols) || 3,
-          note: event.speakers.length > list.length ? `+ ${event.speakers.length - list.length} more speakers to be announced.` : ""
+          note: moreOnLineUp(event.speakers.length - list.length, "speaker")
         }),
         isNo(params.showMeta) ? null : metaBlock(event),
         dividerBlock(),

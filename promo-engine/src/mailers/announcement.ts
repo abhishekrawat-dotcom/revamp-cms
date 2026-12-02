@@ -4,7 +4,7 @@ import { dateVenue } from "./base.ts";
 import {
   THEME_PARAM, ACCENT_PARAM, BANNER_PARAMS, headerBlocks, sectionLabel, metaBlock,
   ctaBlock, footerBlock, contactsBlock, dividerBlock, speakersBlock, sponsorsBlock,
-  copyParams, ctaParams, introFrom, bulletsFor, BULLET_SOURCE_PARAM, YES_NO, isNo, compact,
+  copyParams, ctaParams, introFrom, bulletsFor, BULLET_SOURCE_PARAM, YES_NO, isNo, compact, moreOnLineUp,
 } from "./shared.ts";
 
 // The workhorse "save the date" send: what it is, when/where, why attend, who's
@@ -60,7 +60,7 @@ export const announcementMailer: Mailer = {
         speakers.length ? sectionLabel("Speakers") : null,
         speakers.length ? speakersBlock(speakers, {
           title: "",
-          note: event.speakers.length > speakers.length ? `+ ${event.speakers.length - speakers.length} more leaders on stage.` : "",
+          note: moreOnLineUp(event.speakers.length - speakers.length, "leader"),
         }) : null,
         partners.length ? dividerBlock() : null,
         partners.length ? sectionLabel("Partners") : null,

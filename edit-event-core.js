@@ -64,8 +64,9 @@
                                    {version, updatedAt, updatedBy} (someone else saved first)
      .stageSiteContent(eventId)   POST   /api/event/site/records -> Content drawn into the saved site as a
                                    version of its own (see the function)
-     .fetchBriefDetails(eventId)  GET    /api/promo/details -> {fromBrief}: what the brief says for Basics'
-                                   who should attend, key topics and headline numbers
+     .fetchBriefDetails(eventId)  GET    /api/promo/details -> {fromBrief, fromSite}: what the brief says for
+                                   Basics' who should attend, key topics and headline numbers, and what the
+                                   site's own sections list for the first two
      .publishEvent(eventId)       POST   /api/event/publish -> {publishedPath, publishedUrl, publishedAt,
                                    publishedVersion}; 409 when no site was ever saved. Publishes the SAVED
                                    site. (publishEvent(eventId, html) — the older form — still works.)
@@ -837,8 +838,9 @@ window.RevampCore = (function(){
   }
 
   /* What the event's brief says for Content › Basics' three details for posts and mailers (UX-130), read from
-     what the brief reader stored (no model is asked): GET /api/promo/details ->
-     { fromBrief: { whoShouldAttend: [text], keyTopics: [text], headlineNumbers: [{ value, label }] } } */
+     what the brief reader stored, and what the site's own sections list for two of them (no model is asked):
+     GET /api/promo/details -> { fromBrief: { whoShouldAttend: [text], keyTopics: [text], headlineNumbers:
+     [{ value, label }] }, fromSite: { whoShouldAttend: [text], keyTopics: [text] } } */
   function fetchBriefDetails(eventId){
     return need(eventId, 'fetchBriefDetails: eventId') ||
       api('GET', '/api/promo/details?eventId=' + q(eventId));

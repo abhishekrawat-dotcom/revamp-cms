@@ -5,7 +5,7 @@ import {
   THEME_PARAM, ACCENT_PARAM, BANNER_PARAMS, headerBlocks, logoBlock, heroBlock, sectionLabel, metaBlock,
   ctaBlock, footerBlock, contactsBlock, dividerBlock, speakersBlock, copyParams, ctaParams,
   selectSpeakers, YES_NO, isNo, compact,
-  overviewBlock,
+  overviewBlock, moreOnLineUp,
 } from "./shared.ts";
 // ONEWORLD PORT (owner C): the composed mail banner, for the spotlight that opens with a colour band.
 import { composedBannerBlock } from "./shared.ts";
@@ -59,7 +59,7 @@ export const speakersMailer: Mailer = {
         speakersBlock(list, {
           title: "",
           cols: Number(params.cols) || 3,
-          note: event.speakers.length > list.length ? `+ ${event.speakers.length - list.length} more speakers to be announced.` : "",
+          note: moreOnLineUp(event.speakers.length - list.length, "speaker"),
         }),
         isNo(params.showMeta) ? null : metaBlock(event),
         dividerBlock(),

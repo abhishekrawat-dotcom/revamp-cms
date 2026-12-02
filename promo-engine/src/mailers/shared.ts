@@ -137,6 +137,12 @@ export function footerBlock(event: EventEntity): Block {
 
 export const dividerBlock = () => blockOf("divider", {});
 
+// ONEWORLD PORT (mailer quick test, 2 Dec 2026): the line under a grid that shows some of the speakers. Everyone
+// counted here is already on the event's speaker list, so they are on the line-up: never "to be announced".
+export function moreOnLineUp(more: number, noun: string): string {
+  return more > 0 ? `+ ${more} more ${noun}${more === 1 ? "" : "s"} on the line-up.` : "";
+}
+
 export function speakersBlock(
   list: Speaker[],
   o: { title?: string; cols?: number; note?: string; tint?: boolean; style?: string; bio?: boolean; social?: boolean } = {},

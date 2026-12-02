@@ -112,11 +112,15 @@ if (RECORD) {
   process.exit(0);
 }
 
-/* recorded from the e04fa17 engine (sha256 of the vendor file 5874746032a7…), before any mailer file changed */
+/* recorded from the e04fa17 engine (sha256 of the vendor file 5874746032a7…), before any mailer file changed.
+   Recorded again on purpose (mailer quick test, 2 Dec 2026): the line under a speaker grid that shows some of the
+   speakers reads "+ N more speakers on the line-up." (they are on the speaker list, never "to be announced"), in
+   rich:/award: mailer.announcement and mailer.speakers — the four renders are the old engine's with that line alone
+   changed, byte for byte. */
 var BASE_HASHES = {
-  'rich:mailer.announcement': '60a1c7d65659aac47cf27bfda849a2bd874891e9488861da834e48c56e6d7ea4',
+  'rich:mailer.announcement': 'c8e42b3ece839e69c692ce82b47e58e44e92f6a4f864f8e1fd7a086ab83b2a80',
   'rich:mailer.discussion': '24e2b416ebcc5e381463159a26dd9377d408910faf3a365b0352bb2027ab66c6',
-  'rich:mailer.speakers': 'ee390f70a6480b8f675b74842abb1d61b5312b8ca4b21bb9f5835868295eb072',
+  'rich:mailer.speakers': '310b85295897d5988d8b42caa24ed9e7e5e7a91c56ab38d73c67757c6cd7a9df',
   'rich:mailer.speaker-spotlight': 'de0e42ba9eafffc5203c7eaff14c8d22159be4451426aef5ff7597a736f11f43',
   'rich:mailer.partners': 'a961506a9c654fd3121fb2d724881d72dbdcd7de34654dc748e9b48e2b50f47f',
   'rich:mailer.partner-spotlight': '9353b90e6c299fa7eb5edf88f44469a4a6d8742bdda8b3212d45c9bc0461b586',
@@ -150,9 +154,9 @@ var BASE_HASHES = {
   'sparse:mailer.conference': 'f078b7929bdf184402d8dfc74ff6da5327a671e1b61505530dab657925c8a8e9',
   'sparse:mailer.all-in-one': '6e250ce316e791321566e4b40a8534d1a61b198722a557250a7eca31588df4e6',
   'sparse:mailer.blank': 'f5fe9524c8f20bef2a7db9fdcf707363c1fb80a3c644c2e1070ac38e816413ba',
-  'award:mailer.announcement': '76a557e9a6a02387e91bbb8349c9d19556e6784332573b3cdf894aea7dbe9035',
+  'award:mailer.announcement': '3e9a65f4d965e8b6223baa9a898037000e91ed11f3e2f09928bf0ad25e95b386',
   'award:mailer.discussion': '479d5539605155580c9077157bb713dc9a13a21575c9dbaa1cc5c59530297e12',
-  'award:mailer.speakers': 'e0fd9bc2f8fe8e272d0600471be3a2b153b007c7bd0961d4c629be3b883771f1',
+  'award:mailer.speakers': 'f78fbaa7a9596527407ef13e96f949c112286eea3de59310263490b59d1b2c27',
   'award:mailer.speaker-spotlight': 'f6aafb4af74e6201c3f0a28ddd9a6a9aa70a2d676b954dd6376fd3ca695d6b18',
   'award:mailer.partners': 'b3fb6828b8a5cf26f7d71f8d004814fc6719775bd2ef11a51881de44e061ba47',
   'award:mailer.partner-spotlight': '96200a66f8ff604361ce91f42f5cce749b8e662e1fbdaa03763de8b29e5caa90',
