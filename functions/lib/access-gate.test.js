@@ -123,7 +123,9 @@ function run(url, token, opts) {
   r = await run('/Event_Listing.html', 'member');
   check('people with an events role are not sent to Books', r.next === true && r.req.user.access.role === 'editor', r);
   r = await run('/books.html', 'member');
-  check('…and may open books.html as before (Books itself says whether they have a Books role)', r.next === true, r);
+  check('…and without Books, books.html sends them to their first product, as any product not given (1 Dec 2026)', r.status === 302 && r.headers.Location === '/Event_Listing.html#', r);
+  r = await run('/books.html', 'sachitanand.rai@timesinternet.in');
+  check('…an admin opens it', r.next === true, r.status);
 
   /* PRODUCTS (the owner, 1 Dec 2026): a page of a product not given goes to the person's first one; an /api/ call of
      one is 403 no-product in words; Books says it itself */
@@ -132,15 +134,19 @@ function run(url, token, opts) {
     ['/people.html?kind=sponsors', 'sp', '/people.html?kind=speakers'], ['/preview/x', 'sp', '/people.html?kind=speakers'], ['/settings.html', 'so', '/people.html?kind=sponsors'],
     ['/people.html', 'so', '/people.html?kind=sponsors']]) {
     r = await run(pg[0], pg[1]);
-    sent.push(r.status === 302 && r.headers.Location === pg[2] ? 'sent' : pg.join(' ') + ' ' + (r.next ? 'next' : r.status + ' ' + (r.headers && r.headers.Location)));
+    sent.push(r.status === 302 && r.headers.Location === pg[2] + '#' ? 'sent' : pg.join(' ') + ' ' + (r.next ? 'next' : r.status + ' ' + (r.headers && r.headers.Location)));
   }
   check('products: a page of a product not given (Events, the other kind) is a 302 to their first product', sent.every(function (x) { return x === 'sent'; }), sent);
   var own = [];
-  for (var pg2 of [['/people.html?kind=speakers', 'sp'], ['/people.html', 'sp'], ['/people.html?kind=sponsors', 'so'], ['/books.html', 'so'], ['/books.html', 'sp'], ['/auth.js', 'sp'], ['/edit-event-core.js', 'sp']]) {
+  for (var pg2 of [['/people.html?kind=speakers', 'sp'], ['/people.html', 'sp'], ['/people.html?kind=sponsors', 'so'], ['/books.html', 'so'], ['/auth.js', 'sp'], ['/edit-event-core.js', 'sp']]) {
     r = await run(pg2[0], pg2[1]);
     own.push(r.next === true ? 'next' : pg2.join(' ') + ' ' + r.status);
   }
-  check('…their own pages, books.html (Books says it itself) and the scripts go through', own.every(function (x) { return x === 'next'; }), own);
+  check('…their own pages (Books for someone given it) and the scripts go through', own.every(function (x) { return x === 'next'; }), own);
+  r = await run('/books.html', 'sp');
+  check('…books.html without Books: to their first product (an empty fragment, so an old #… is not carried over)', r.status === 302 && r.headers.Location === '/people.html?kind=speakers#', r);
+  r = await run('/api/books/me', 'sp', { bearer: true });
+  check('…Books\' routes go on to Books, which refuses them in its own words', r.next === true, r.status);
   r = await run('/api/events', 'sp', { bearer: true });
   var pb = {}; try { pb = JSON.parse(r.body); } catch (e) { /* not JSON */ }
   check('…an events route: 403 no-product, in words', r.status === 403 && pb.code === 'no-product' && pb.error === 'Your access does not include Events. Ask an admin if you need it.', r);

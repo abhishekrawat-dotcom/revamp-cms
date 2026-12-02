@@ -291,7 +291,9 @@ function toOwnProduct(req, res, urlPath, access, product) {
     res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify({ error: AC.productSentence(product), code: 'no-product', product: product }));
   }
-  res.writeHead(302, { Location: AC.landingOf(access), 'Cache-Control': 'no-store' });
+  /* an empty fragment of its own: a browser keeps the old address's #… across a redirect without one, and the speaker
+     pages would read "#dashboard" (from a console bookmark) as a person to open */
+  res.writeHead(302, { Location: AC.landingOf(access) + '#', 'Cache-Control': 'no-store' });
   res.end();
 }
 
@@ -318,11 +320,12 @@ function gate(req, res, next) {
     return accessFor(decoded).then(function (access) {
       if (access.denied) return deny(req, res, urlPath, access.denied);
       if (access.role === 'books' && !booksOnlyAllows(req, urlPath)) return toBooks(req, res, urlPath);
-      /* PRODUCTS (lib/access-control.js): a page of a product this person was not given goes to their own first
-         product's page, an /api/ call of one is refused in words — except Books, which says it itself (books.html
-         tells someone without a Books role so, and lib/api-books.js refuses its routes in its own words) */
+      /* PRODUCTS (lib/access-control.js): a page of a product this person was not given — books.html included —
+         goes to their own first product's page; an /api/ call of one is refused in words, except Books' routes,
+         which lib/api-books.js refuses in its own words (code 'no-books') */
       const product = productOfRequest(req, urlPath);
-      if (product && product !== 'books' && !require('./access-control').productOk(access, product)) return toOwnProduct(req, res, urlPath, access, product);
+      const booksApi = product === 'books' && urlPath.indexOf('/api/') === 0;
+      if (product && !booksApi && !require('./access-control').productOk(access, product)) return toOwnProduct(req, res, urlPath, access, product);
       decoded.access = access;
       req.user = decoded;
       next();
