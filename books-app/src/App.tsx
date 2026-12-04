@@ -17,8 +17,10 @@ import type {
   UserFontCollection,
 } from './types/bookstudio';
 import {
+  createBook,
   deleteCustomTemplate,
   deleteProjectById,
+  fetchPhotoFile,
   knownBase,
   loadBook,
   loadBookList,
@@ -36,6 +38,7 @@ import {
   sendPresence,
   setBookStatus,
   uploadImageAssets,
+  uploadPhotoBlob,
   type BooksMe,
   type DeletedPage,
   type PresenceEntry,
@@ -52,6 +55,7 @@ import {
 } from './services/bookRules';
 import { personName } from './services/people';
 import { exportProjectBackupPackage } from './engines/exportEngine';
+import { backupDoneText, BackupError, readBackup, restoreBackup, restoreDoneText } from './engines/backup';
 import {
   createInitialSampleProject,
   createProjectFromBookTemplate,
@@ -196,6 +200,8 @@ interface Notice {
   kind: 'error' | 'info';
   text: string;
   bookId?: string;
+  /** said as this book is opened (a backup opened as a book): kept when that book opens, as any other is not */
+  openedBook?: string;
 }
 
 /* The parts of the studio that change the design: a Content editor is not offered them (the owner, 26 Nov 2026:
@@ -624,6 +630,10 @@ export default function App() {
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  /* what the busy book's card says ('' while it is being opened: its Open button says so) */
+  const [busyText, setBusyText] = useState('');
+  /* a backup being opened from the dashboard: how far it is */
+  const [restoring, setRestoring] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   /* A notice sits under the top bar and its menus (the bar is z-[45], InDesignControlBar.tsx, and a flex item with a
      z-index is its own layer, so its menus are only as high as the bar) and under dialogs (z-50+): at z-40 it no longer
@@ -725,7 +735,7 @@ export default function App() {
   );
   const realBookOpen = activeProject.id !== PLACEHOLDER_ID;
   useEffect(() => {
-    setNotice((n) => (n && n.kind === 'info' ? null : n));
+    setNotice((n) => (n && n.kind === 'info' && n.openedBook !== activeProject.id ? null : n));
   }, [activeProject.id]);
 
   // the open book's id goes with its AI calls, so its AI use is counted against it
@@ -2657,6 +2667,7 @@ export default function App() {
   const handleDuplicateProject = async (projectId: string) => {
     if (!requireDesigner('Only Designers can start a new book, so only a Designer can copy one.')) return;
     setBusyId(projectId);
+    setBusyText('Copying the book…');
     try {
       const source = await fullBook(projectId);
       const now = new Date().toISOString();
@@ -2674,17 +2685,75 @@ export default function App() {
       setNotice({ kind: 'error', text: errorText(err, 'The book could not be copied.') });
     } finally {
       setBusyId(null);
+      setBusyText('');
     }
   };
 
+  /* the backup: the whole book with its photos (engines/backup.ts); a photo EventSphere no longer has is named, and
+     that notice stays until it is closed */
   const handleDownloadBackup = async (projectId: string) => {
+    if (busyId) return;
     setBusyId(projectId);
+    setBusyText('Making the backup…');
     try {
-      await exportProjectBackupPackage(await fullBook(projectId));
+      const r = await exportProjectBackupPackage(await fullBook(projectId), (done, total) => {
+        if (total) setBusyText(`Making the backup: photo ${done} of ${total}…`);
+      });
+      setNotice({ kind: r.missing.length ? 'error' : 'info', text: backupDoneText(r) });
     } catch (err) {
       setNotice({ kind: 'error', text: errorText(err, 'The backup could not be made.') });
     } finally {
       setBusyId(null);
+      setBusyText('');
+    }
+  };
+
+  /* "Open a backup" (the owner, 4 Dec 2026): a .bookstudio.zip becomes a new book, a Draft, with its photos (each one
+     EventSphere still holds keeps its link; any other is uploaded again from the backup), and opens in the studio.
+     A Designer's, as every new book. */
+  const handleOpenBackup = async (file: File) => {
+    if (!requireDesigner('Only Designers can start a new book, so only a Designer can open a backup.')) return;
+    if (restoring !== null) return;
+    setRestoring('Reading the backup…');
+    try {
+      const read = await readBackup(file);
+      const r = await restoreBackup(
+        read,
+        {
+          hasPhoto: async (id) => (await fetchPhotoFile(id, 'thumb')).status === 200,
+          upload: (blob, name) => uploadPhotoBlob(blob, name),
+          newBookId: () => `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          now: () => new Date(),
+        },
+        {
+          takenNames: bookList.map((b) => b.name),
+          onProgress: (done, total) => {
+            if (total) setRestoring(`Bringing back the photos: ${done} of ${total}…`);
+          },
+        }
+      );
+      setRestoring('Saving the book…');
+      const book = migrateBook(r.project);
+      await createBook(book);
+      setProjects((prev) => [book, ...prev.filter((p) => p.id !== book.id)]);
+      upsertSummary(book, { createdBy: user?.email || me?.email || '', updatedBy: user?.email || me?.email || '' });
+      setActiveProjectId(book.id);
+      setActivePageId(book.pages[0]?.id || '');
+      setSelectedElementIds([]);
+      setUndoStack([]);
+      setRedoStack([]);
+      gestureBaseRef.current = null;
+      setSaveState('saved');
+      setView('studio');
+      const said = restoreDoneText(r);
+      setNotice({ kind: said.problem ? 'error' : 'info', text: said.text, openedBook: book.id });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof BackupError ? err.message : errorText(err, 'The backup could not be opened.'),
+      });
+    } finally {
+      setRestoring(null);
     }
   };
 
@@ -2881,6 +2950,9 @@ export default function App() {
           loadError={listError}
           onRetryLoad={() => void hydrateFromStorage()}
           busyId={busyId}
+          busyText={busyText}
+          restoring={restoring}
+          onOpenBackup={(file) => void handleOpenBackup(file)}
           onDownloadBackup={(id) => void handleDownloadBackup(id)}
           onOpenProject={(id) => void handleOpenProject(id)}
           onCreateBlankBook={() => void handleCreateBlankBook()}

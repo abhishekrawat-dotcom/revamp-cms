@@ -1,10 +1,9 @@
-/* The page and spread images (PNG, JPG) and the backup (.bookstudio.zip). The print-ready and review PDFs are
+/* The page and spread images (PNG, JPG) and the backup (.bookstudio.zip, made by backup.ts). The print-ready and review PDFs are
    pdfEngine.ts's (Books Phase 4: vector text, embedded fonts); the old PDF made of JPEG pictures of the pages is gone.
    Text is drawn from textEngine's layoutTextLines, the layout the canvas shows and the fit is measured with, so an image
    wraps exactly as the screen does: the real font's widths, letter spacing, breaks after hyphens and at dashes,
    paragraph gaps, justified lines, balanced columns and vertical alignment. Never drawn: word counts, guides, the red
    "doesn't fit" outlines, or words that don't fit their frame. */
-import JSZip from 'jszip';
 import { imagePlacement } from './pdf/images';
 import type { BookElement, BookPage, BookProject } from '../types/bookstudio';
 import { MM_PER_INCH } from './dimensionEngine';
@@ -12,7 +11,9 @@ import { drawnPage, pageRef } from './pageFaces';
 import { renderInfographicToSvgString } from './infographicEngine';
 import { layoutTextLines } from './textEngine';
 import { cssFont, PT_TO_MM, type FontSpec } from './textMeasure';
-import { backupFileName, imageFileName } from './exportGate';
+import { imageFileName } from './exportGate';
+import { makeBackup, type BackupResult } from './backup';
+import { fetchPhotoFile } from '../services/storageService';
 
 /* An uploaded photo is shown in the editor from its screen copy (at most 2400 px); an export draws the full-size copy
    the server keeps beside it, so the print resolution is the photo's own. */
@@ -360,23 +361,13 @@ export async function exportSpreadImage(
   downloadBlob(blob, imageFileName(project.name, leftPageNumber, leftPageNumber + 1, format));
 }
 
-/**
- * Exports a complete Project Backup Package (.bookstudio.zip) preserving editable JSON,
- * design system, master pages, content manuscript, and production specs.
- */
-export async function exportProjectBackupPackage(project: BookProject): Promise<void> {
-  const zip = new JSZip();
-  zip.file('project.json', JSON.stringify(project, null, 2));
-  zip.file('design-system.json', JSON.stringify(project.designSystem, null, 2));
-  zip.file('master-pages.json', JSON.stringify(project.masterPages, null, 2));
-  zip.file(
-    'manuscript.txt',
-    project.contentSections.map((s) => `## ${s.title}\n${s.body}`).join('\n\n')
-  );
-  zip.file(
-    'README.txt',
-    `BOOKSTUDIO Project Backup\nProject: ${project.name}\nPages: ${project.pages.length}\nExported: ${new Date().toISOString()}\n`
-  );
-  const content = await zip.generateAsync({ type: 'blob' });
-  downloadBlob(content, backupFileName(project.name));
+/** The backup (.bookstudio.zip): the whole book with every photo uploaded to it, full size, downloaded; what went in
+    is answered (engines/backup.ts makes it; backupDoneText says it). */
+export async function exportProjectBackupPackage(
+  project: BookProject,
+  onProgress?: (done: number, total: number) => void
+): Promise<BackupResult> {
+  const r = await makeBackup(project, { getPhoto: (id) => fetchPhotoFile(id, 'print'), now: () => new Date() }, onProgress);
+  downloadBlob(r.blob, r.fileName);
+  return r;
 }

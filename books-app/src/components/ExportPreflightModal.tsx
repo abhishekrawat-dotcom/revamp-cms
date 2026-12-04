@@ -16,6 +16,7 @@ import {
 import type { BookPage, BookProject, PreflightIssue } from '../types/bookstudio';
 import { calculateSpineWidthMm, formatMeasurement } from '../engines/dimensionEngine';
 import { downloadBlob, exportProjectBackupPackage, exportSinglePageImage, exportSpreadImage } from '../engines/exportEngine';
+import { backupDoneText } from '../engines/backup';
 import { defaultPdfOptions, exportBookPdf, PdfFontError, type PdfExportOptions } from '../engines/pdfEngine';
 import { runPreflightCheck } from '../engines/preflightEngine';
 import { coverPdfFileName, exportCoverPdf, summarizeCoverPdf } from '../engines/coverPdf';
@@ -70,7 +71,7 @@ type PdfMode = 'print' | 'review';
 type RunState =
   | { phase: 'idle' }
   | { phase: 'running'; mode: PdfMode; label: string; fraction: number }
-  | { phase: 'working'; what: string }
+  | { phase: 'working'; what: string; detail?: string }
   | { phase: 'done'; summary: PdfSummary; blob: Blob; cover?: { summary: PdfSummary; blob: Blob } }
   | { phase: 'saved'; text: string }
   | { phase: 'cancelled' }
@@ -82,7 +83,7 @@ const KINDS: Array<{ id: ExportKind; title: string; detail: string }> = [
   { id: 'review', title: 'Review PDF', detail: 'For reading on screen: the trim size, no marks.' },
   { id: 'images', title: 'Page and spread images', detail: 'PNG or JPG of this page or this spread.' },
   { id: 'idml', title: 'InDesign package (IDML)', detail: 'For the design team: the book as an InDesign file, with its photos, charts and fonts.' },
-  { id: 'backup', title: 'Backup', detail: 'The whole book as a .bookstudio.zip, to keep or move.' },
+  { id: 'backup', title: 'Backup', detail: 'The whole book with its photos, as a .bookstudio.zip: to keep, or to open again from the dashboard.' },
 ];
 
 const GROUP_LABEL: Record<PreflightIssue['category'], string> = {
@@ -379,12 +380,13 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
   const cancel = () => abortRef.current?.abort();
 
   /* the page images and the backup take a moment: no Cancel needed */
-  const runQuick = async (what: string, fn: () => Promise<void>, done: string) => {
+  /* `fn` may tell how far it is (shown after "making it…") and answer the sentence to show when it is done */
+  const runQuick = async (what: string, fn: (progress: (detail: string) => void) => Promise<string | void>, done: string) => {
     if (busy) return;
     setRun({ phase: 'working', what });
     try {
-      await fn();
-      setRun({ phase: 'saved', text: done });
+      const said = await fn((detail) => setRun({ phase: 'working', what, detail }));
+      setRun({ phase: 'saved', text: typeof said === 'string' && said ? said : done });
     } catch (err) {
       setRun({
         phase: 'failed',
@@ -752,7 +754,18 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
             {kind === 'backup' && (
               <button
                 disabled={busy}
-                onClick={() => runQuick('The backup', () => exportProjectBackupPackage(project), 'Downloaded the backup (.bookstudio.zip).')}
+                onClick={() =>
+                  runQuick(
+                    'The backup',
+                    async (progress) =>
+                      backupDoneText(
+                        await exportProjectBackupPackage(project, (done, total) => {
+                          if (total) progress(`photo ${done} of ${total}`);
+                        })
+                      ),
+                    'Downloaded the backup (.bookstudio.zip).'
+                  )
+                }
                 className="w-full py-2.5 px-4 bg-[#2A2A31] hover:bg-[#34343C] disabled:opacity-50 text-[#ECEAE4] text-xs font-semibold rounded flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Archive className="w-4 h-4 text-[#C6A26B]" />
@@ -798,7 +811,9 @@ export const ExportPreflightModal: React.FC<ExportPreflightModalProps> = ({
                 aria-live="polite"
               >
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A26B]" />
-                <span>{run.what}: making it…</span>
+                <span>
+                  {run.what}: making it…{run.detail ? ` ${run.detail}` : ''}
+                </span>
               </div>
             )}
 

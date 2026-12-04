@@ -12,7 +12,7 @@ import type {
   ProjectVersion,
   UserFontCollection,
 } from '../types/bookstudio';
-import { apiGet, apiSend, apiUpload, pdfText } from './api';
+import { apiFetchRaw, apiGet, apiSend, apiUpload, pdfText } from './api';
 import { normalisePrefs, type LibrarySavedTemplate, type TemplatePrefs } from '../engines/templateLibrary';
 import { IDML_WHOLE_MAX_BYTES, MAX_REFERENCE_FILE_BYTES, slimIdml, tooLargeText } from '../engines/referencePages';
 
@@ -246,6 +246,19 @@ export async function saveFontCollection(col: UserFontCollection): Promise<void>
 export async function uploadImageAsset(file: File): Promise<ImageAsset> {
   const data = await apiUpload<{ asset: ImageAsset }>('/asset', file, file.name);
   return data.asset;
+}
+
+/** One photo from a backup (a Blob, its name given): kept on the server as any upload is (engines/backup.ts). */
+export async function uploadPhotoBlob(blob: Blob, name: string): Promise<ImageAsset> {
+  const data = await apiUpload<{ asset: ImageAsset }>('/asset', blob, name);
+  return data.asset;
+}
+
+/** A photo's file as the server keeps it ('print': full size; 'thumb': the small copy): the status, and the file when
+    200. A backup takes the full-size copy; opening a backup asks for the small one to know the photo is still here. */
+export async function fetchPhotoFile(id: string, variant: 'print' | 'thumb'): Promise<{ status: number; blob?: Blob }> {
+  const resp = await apiFetchRaw('/asset/' + encodeURIComponent(id) + '/' + variant);
+  return { status: resp.status, blob: resp.ok ? await resp.blob() : undefined };
 }
 
 /** Several photos, one after another; a photo that fails is reported by name and the rest still go. */

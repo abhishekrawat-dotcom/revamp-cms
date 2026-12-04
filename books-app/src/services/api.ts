@@ -130,6 +130,11 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/** GET, signed in, the answer as it came (a photo's file: its status, and its bytes when 200) */
+export async function apiFetchRaw(path: string): Promise<Response> {
+  return send(path, { method: 'GET' });
+}
+
 export async function apiGet<T = Record<string, unknown>>(path: string): Promise<T> {
   return (await readAnswer(await send(path, { method: 'GET' }))) as T;
 }

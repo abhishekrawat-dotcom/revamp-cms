@@ -8,6 +8,7 @@ import {
   Cloud,
   Copy,
   Download,
+  FileArchive,
   FilePlus2,
   FolderOpen,
   LayoutGrid,
@@ -68,6 +69,12 @@ interface DashboardViewProps {
   onRetryLoad: () => void;
   /** a book being opened, copied or backed up: its card shows that */
   busyId: string | null;
+  /** what that card says ('' while the book is being opened: its Open button says so) */
+  busyText: string;
+  /** a backup being opened: how far it is (null: none) */
+  restoring: string | null;
+  /** "Open a backup": a .bookstudio.zip made a new book (a Designer's) */
+  onOpenBackup: (file: File) => void;
   onDownloadBackup: (projectId: string) => void;
   onOpenProject: (projectId: string) => void;
   onCreateBlankBook: () => void;
@@ -98,9 +105,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   loadError,
   onRetryLoad,
   busyId,
+  busyText,
+  restoring,
+  onOpenBackup,
   onDownloadBackup,
 }) => {
   const accountRef = useRef<HTMLSpanElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => mountAccountMenu(accountRef.current), []);
   /* this person's EventSphere access: someone with Books only gets no way back to the events side (it is not theirs);
      until it is known the arrow is not shown either */
@@ -422,17 +433,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="relative w-64">
-              <Search className="w-3.5 h-3.5 text-[#7F7C75] absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter publications..."
-                className="w-full bg-[#18181B] border border-white/[0.08] rounded pl-8 pr-3 py-1.5 text-xs text-[#ECEAE4] placeholder-[#73706A] focus:outline-none focus:border-[#C6A26B]/60"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              {canDesign && (
+                <>
+                  <input
+                    ref={backupInputRef}
+                    type="file"
+                    accept=".zip,application/zip"
+                    className="hidden"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                    onChange={(e) => {
+                      const file = e.target.files && e.target.files[0];
+                      e.target.value = '';
+                      if (file) onOpenBackup(file);
+                    }}
+                  />
+                  <button
+                    id="bk-open-backup"
+                    onClick={() => backupInputRef.current?.click()}
+                    disabled={restoring !== null}
+                    title="Choose a .bookstudio.zip downloaded from Books: it becomes a new book, with its photos"
+                    className="px-3 py-1.5 text-xs text-[#ECEAE4] bg-[#18181B] hover:bg-[#222227] disabled:opacity-70 disabled:cursor-default border border-white/[0.08] hover:border-white/[0.18] rounded flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {restoring !== null ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A26B]" />
+                    ) : (
+                      <FileArchive className="w-3.5 h-3.5 text-[#C6A26B]" />
+                    )}
+                    <span>Open a backup</span>
+                  </button>
+                </>
+              )}
+              <div className="relative w-64">
+                <Search className="w-3.5 h-3.5 text-[#7F7C75] absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter publications..."
+                  className="w-full bg-[#18181B] border border-white/[0.08] rounded pl-8 pr-3 py-1.5 text-xs text-[#ECEAE4] placeholder-[#73706A] focus:outline-none focus:border-[#C6A26B]/60"
+                />
+              </div>
             </div>
           </div>
+          {restoring !== null && (
+            <p id="bk-restore-status" role="status" aria-live="polite" className="text-xs text-[#E6CFA5] flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A26B]" />
+              <span>Opening the backup: {restoring}</span>
+            </p>
+          )}
 
           {loading ? (
             <div className="py-16 text-center bg-[#18181B] border border-white/[0.06] rounded-md text-sm text-[#A19E95] flex items-center justify-center gap-2">
@@ -516,6 +566,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {proj.pageCount} pages · {(proj.wordCount || 0).toLocaleString()} words · Updated {updatedDate}
                           {proj.updatedBy ? ` by ${proj.updatedBy}` : ''}
                         </div>
+                        {busy && busyText && (
+                          <p role="status" aria-live="polite" className="text-[11px] text-[#E6CFA5] flex items-center gap-1.5 pt-0.5">
+                            <Loader2 className="w-3 h-3 animate-spin text-[#C6A26B]" />
+                            <span>{busyText}</span>
+                          </p>
+                        )}
                       </div>
 
                       {isConfirmingDelete ? (
@@ -545,8 +601,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             onClick={() => onOpenProject(proj.id)}
                             className="px-3 py-1.5 bg-[#C6A26B] hover:bg-[#D5B47F] text-[#121214] text-xs font-medium rounded flex items-center gap-1.5 cursor-pointer"
                           >
-                            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}
-                            <span>{busy ? 'Opening…' : 'Open Studio'}</span>
+                            {busy && !busyText ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}
+                            <span>{busy && !busyText ? 'Opening…' : 'Open Studio'}</span>
                           </button>
                           <div className="flex items-center gap-1">
                             {canDesign && (
@@ -560,8 +616,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             )}
                             <button
                               onClick={() => onDownloadBackup(proj.id)}
-                              title="Download .bookstudio.zip Backup Package"
-                              className="p-1.5 text-[#98958D] hover:text-[#ECEAE4] hover:bg-white/[0.06] rounded cursor-pointer"
+                              disabled={busyId !== null}
+                              title="Download a backup: the whole book with its photos (.bookstudio.zip)"
+                              className="p-1.5 text-[#98958D] hover:text-[#ECEAE4] hover:bg-white/[0.06] disabled:opacity-40 disabled:cursor-default rounded cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" />
                             </button>

@@ -206,7 +206,7 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
     /title: 'Print-ready PDF'/.test(EXPM6) && /title: 'Review PDF'/.test(EXPM6) && /title: 'Page and spread images'/.test(EXPM6) && /title: 'Backup'/.test(EXPM6) &&
     /import \{ defaultPdfOptions, exportBookPdf, PdfFontError, type PdfExportOptions \} from '\.\.\/engines\/pdfEngine';/.test(EXPM6) &&
     /exportSinglePageImage\(activePage, pageNo, project, fmt\)/.test(EXPM6) && /exportSpreadImage\(spreadLeftPage, spreadRightPage, spreadLeftIdx \+ 1, project, fmt\)/.test(EXPM6) &&
-    /exportProjectBackupPackage\(project\)/.test(EXPM6));
+    /exportProjectBackupPackage\(project, \(done, total\) => \{/.test(EXPM6));
   check('6.1b …opened from the top bar, and from the File menu ("Export PDF, Images or Backup…") or Ctrl/Cmd+E, which now work; the menu no longer promises an IDML export',
     /\{ label: 'Export PDF, Images or Backup\.\.\.', shortcut: 'Ctrl\+E', action: \(\) => onOpenModal\('export'\) \}/.test(BAR6) && !/IDML \/ Package/.test(BAR6) &&
     /e\.key\.toLowerCase\(\) === 'e'\) \{\n\s*e\.preventDefault\(\);\n\s*setActiveModal\('export'\);/.test(APPX));
@@ -244,7 +244,8 @@ check('4.11 text that does not fit: a red outline on the frame and a "+N words d
   check('6.9 page and spread images draw text from textEngine\'s layoutTextLines (letter spacing, breaks after hyphens and at dashes, paragraph gaps, justify), no wrapping of their own',
     /const laid = layoutTextLines\(el, \{ pageNumber \}\);/.test(EXP) && /for \(const word of line\.words\) drawRun\(/.test(EXP) && /letterSpacing = `\$\{px\}px`/.test(EXP) &&
     /ctx\.font = cssFont\(font, fontPx\);/.test(EXP) && !/wrapCanvasText|measureText\(test\)/.test(EXP) && /await loadPageFonts\(page\);/.test(EXP) &&
-    /imageFileName\(project\.name, pageNumber, null, format\)/.test(EXP) && /backupFileName\(project\.name\)/.test(EXP));
+    /imageFileName\(project\.name, pageNumber, null, format\)/.test(EXP) &&
+    /fileName: backupFileName\(project\.name\)/.test(read(path.join(APP, 'src', 'engines', 'backup.ts'))));
   check('6.10 the word counts drawer fits its Characters column: wider, and a fixed table whose name column gives way',
     /w-\[440px\] max-w-full/.test(ED6) && /<table className="w-full table-fixed text-left text-\[11px\]">/.test(ED6) && /<col className="w-\[84px\]" \/>/.test(ED6) && !/max-w-\[220px\]/.test(ED6));
   check('6.11 the pour: a one-word template text is a placeholder in its own frame; a contents page\'s heading is kept unless the person chose to replace words',

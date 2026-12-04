@@ -208,7 +208,7 @@ check('6.4 an arrow-key nudge burst is one step: unrecorded gesture changes, end
   /if \(e\.key\.startsWith\('Arrow'\) && nudgeTimerRef\.current !== null\) endNudgeBurstInRef\.current\(NUDGE_PAUSE_MS\);/.test(APPX) && /const NUDGE_PAUSE_MS = 450;/.test(APPX));
 check('6.5 Undo during an open gesture takes it back as one step; Redo records it first; a merge rebases (or drops) the base',
   /const pending = gestureBaseRef\.current;\s*if \(pending\) \{/.test(APPX) && /if \(gestureBaseRef\.current\) \{\s*handleGestureEnd\(\);\s*return;\s*\}/.test(APPX) &&
-  (APPX.match(/gestureBaseRef\.current = rebaseOnto\(/g) || []).length === 2 && (APPX.match(/setRedoStack\(\[\]\);\s*gestureBaseRef\.current = null;/g) || []).length === 4);
+  (APPX.match(/gestureBaseRef\.current = rebaseOnto\(/g) || []).length === 2 && (APPX.match(/setRedoStack\(\[\]\);\s*gestureBaseRef\.current = null;/g) || []).length === 5); // 5th: a backup opened as a book (4 Dec 2026)
 check('6.6 a selection or group moves together (one change for all of them), locked frames stay, a click never moves (3 px), Cmd/Ctrl turns snapping off',
   /o\.groupId && groups\.has\(o\.groupId\)/.test(dragFn) && /!isFrozen\(o\)/.test(dragFn) && /onUpdateElements\(curOwner, patches, false\)/.test(dragFn) &&
   /const DRAG_THRESHOLD_PX = 3;/.test(CANVAS) && /const bypass = me\.metaKey \|\| me\.ctrlKey;/.test(dragFn) && /\{ bypass, held \}/.test(dragFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(resizeFn) && /bypass: me\.metaKey \|\| me\.ctrlKey/.test(drawFn));
