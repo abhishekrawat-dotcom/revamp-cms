@@ -368,6 +368,33 @@ var ALL = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
   var rp = P.planPour(rh, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: P.collectPlaceholderTexts(rh), addPagesFrom: 'master:mp1' });
   var addedHdr = rp.project.pages[3].elements.filter(function (e) { return e.type === 'header'; })[0];
   check('8.7 an added page\'s running head says the chapter it is in (the page before it), not its layout\'s sample ("THE BOOK")', rp.pagesAdded === 2 && addedHdr.text === 'CHAPTER TWO', addedHdr && addedHdr.text);
+  /* small fixes, 4 Dec 2026 (QA 30 Nov): a running head naming an earlier chapter says the chapter the added page is in */
+  var rh2 = makeBook();
+  rh2.pages[2].elements.push(Object.assign({}, rh.pages[2].elements[rh.pages[2].elements.length - 1], { text: 'One' }));
+  var rp2 = P.planPour(rh2, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: P.collectPlaceholderTexts(rh2), addPagesFrom: 'master:mp1' });
+  var hdr2 = rp2.project.pages[3].elements.filter(function (e) { return e.type === 'header'; })[0];
+  check('8.8 …and when the page before names an earlier chapter (the book\'s chapter "One"), the added page names the chapter it is in: the last heading poured on it or before it ("Chapter Two")',
+    rp2.pagesAdded === 2 && hdr2.text === 'Chapter Two' && el(rp2.project, 'p3_hdr').text === 'One', hdr2 && hdr2.text);
+  var rh3 = makeBook();
+  rh3.chapters.push({ id: 'ch3', number: 3, title: '2', orderIndex: 2 });
+  rh3.pages[2].elements.push(Object.assign({}, rh.pages[2].elements[rh.pages[2].elements.length - 1], { text: '2' }));
+  var rp3 = P.planPour(rh3, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: P.collectPlaceholderTexts(rh3), addPagesFrom: 'master:mp1' });
+  check('8.8a …a running head that is only a number (a section\'s numeral, "2") keeps it', rp3.project.pages[3].elements.filter(function (e) { return e.type === 'header'; })[0].text === '2');
+  check('8.8b …a chapter name is a chapter\'s title or a title on a body page before, never the cover\'s or the book\'s name',
+    JSON.stringify(Array.from(P.chapterNamesBefore(rh2.pages, 3, 'Test book', rh2.chapters)).sort()) === JSON.stringify(['one', 'section heading', 'two']) &&
+    !P.chapterNamesBefore(rh2.pages, 3, 'Section Heading', []).has('section heading') && !P.chapterNamesBefore(rh2.pages, 3, '', []).has('test template title'));
+  /* a heading too long for a heading frame: passed over, and now named (small fixes, 4 Dec 2026) */
+  var tl = makeBook();
+  sec(tl, 's6').body = 'Chapter Two Is A Rather Long Heading';
+  tl.pages[2].elements.push(frame('p3_head2', 'heading', 20, 100, 10, ''));
+  var tp = P.planPour(tl, { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: P.collectPlaceholderTexts(tl) });
+  check('8.9 a heading too long for the first heading frame goes whole into the next one, and the frame left empty is named with its page and the heading',
+    el(tp.project, 'p3_head').text === '' && el(tp.project, 'p3_head2').text === 'Chapter Two Is A Rather Long Heading' &&
+    JSON.stringify(tp.headingFramesPassedOver) === JSON.stringify([{ pageNumber: 3, heading: 'Chapter two' }]), tp.headingFramesPassedOver);
+  var none = P.planPour(makeBook(), { sectionIds: ALL, startPageId: 'p2', fit: fakeFit, placeholders: ph });
+  var MODAL = require('fs').readFileSync(path.join(APP, 'src', 'components', 'PourManuscriptModal.tsx'), 'utf8');
+  check('8.9b …none when every heading fits; the pour dialog says it (which page, which heading, what to do)', none.headingFramesPassedOver.length === 0 &&
+    /plan\.headingFramesPassedOver\.length > 0 &&/.test(MODAL) && /left\s+empty because the heading was too long for/.test(MODAL) && /Shorten the heading or make the frame larger to keep it there\./.test(MODAL));
 })();
 
 process.stdout.write('books-pour: ' + passed + ' passed, ' + failed + ' failed (' + fitCalls + ' fits measured)\n');

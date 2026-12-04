@@ -449,5 +449,36 @@ check('7.23 the page captions: within their own page\'s width, no wrapping, each
 check('7.24 nothing under 11 px and no bare "ET" in the new parts', !/text-\[(?:[0-9]|10)(?:\.\d+)?px\]/.test(caption + overlay) &&
   !/[^A-Za-z]ET[^A-Za-z0-9]/.test((src('engines/keyLabels.ts') + EDITOR + FTS).replace(/ETB2B/g, '')));
 
+/* ---------- a photo picked with no frame selected (small fixes, 4 Dec 2026; QA 30 Nov: it landed at the top margin, over the text) ---------- */
+(function placePhoto() {
+  var PP = load('engines/placePhoto.ts');
+  var dims = { widthMm: 210, heightMm: 270, bleedMm: 3, margins: { top: 20, bottom: 25, inner: 22, outer: 15 } };
+  function tf(id, x, y, w, h, extra) { return Object.assign({ id: id, name: id, type: 'text', xMm: x, yMm: y, widthMm: w, heightMm: h, hidden: false, locked: false, text: 'words' }, extra || {}); }
+  function img(id, x, y, w, h, src, extra) { return Object.assign({ id: id, name: id, type: 'image', xMm: x, yMm: y, widthMm: w, heightMm: h, hidden: false, locked: false, image: { src: src } }, extra || {}); }
+  var page = { id: 'p', elements: [img('full', 0, 0, 210, 270, ''), img('b', 100, 150, 60, 40, ''), img('a', 20, 150, 60, 40, ''), img('top', 20, 30, 60, 40, '/x.jpg'), img('locked', 20, 10, 30, 10, '', { locked: true })] };
+  var e = PP.emptyPhotoFrame(page);
+  check('8.1 the page\'s first empty photo frame, top to bottom then left to right; never a locked or hidden one, never one with a photo',
+    e && e.id === 'full' && PP.emptyPhotoFrame({ elements: page.elements.slice(1) }).id === 'a' && PP.emptyPhotoFrame({ elements: [img('h', 0, 0, 5, 5, '', { hidden: true }), img('l', 0, 0, 5, 5, '', { locked: true })] }) === null, e && e.id);
+  /* a right-hand page (index 0) with text across the top half: the photo goes below it, inside the margins, the photo's shape */
+  var textTop = { id: 't', elements: [tf('body', 22, 20, 173, 110), { id: 'bg', type: 'shape', xMm: 0, yMm: 0, widthMm: 210, heightMm: 270, hidden: false }] };
+  var s1 = PP.freeSpotForPhoto(textTop, dims, 0, 3 / 2);
+  check('8.2 a new frame goes where the page has least under it (below the text, not at the top margin over it), inside the margins, the photo\'s shape; a full-page background does not count',
+    s1.yMm >= 130 && s1.xMm >= 22 && s1.xMm + s1.widthMm <= 210 - 15 + 0.05 && s1.yMm + s1.heightMm <= 270 - 25 + 0.05 && Math.abs(s1.widthMm / s1.heightMm - 1.5) < 0.02 && s1.widthMm === 110, s1);
+  var empty = { id: 'e', elements: [] };
+  var r0 = PP.freeSpotForPhoto(empty, dims, 0, 4 / 3), l1 = PP.freeSpotForPhoto(empty, dims, 1, 4 / 3);
+  check('8.3 an empty page: at the top, on the outer edge (a right-hand page: right; a left-hand page: left)', r0.yMm === 20 && Math.abs(r0.xMm + r0.widthMm - (210 - 15)) < 0.1 && l1.yMm === 20 && l1.xMm === 15, { r0: r0, l1: l1 });
+  var tall = PP.freeSpotForPhoto(empty, dims, 0, 1 / 4), bad = PP.freeSpotForPhoto(empty, dims, 0, 0);
+  check('8.4 a tall photo is kept to 70% of the text area\'s height; an unknown shape is 110 × 82 mm', Math.abs(tall.heightMm - 0.7 * 225) < 0.1 && Math.abs(tall.widthMm - tall.heightMm / 4) < 0.1 &&
+    bad.widthMm === 110 && Math.abs(bad.heightMm - 82) < 0.1, { tall: tall, bad: bad });
+  /* a page full of text but for a strip at the foot: a smaller frame fits there, clear of the text */
+  var strip = { id: 's', elements: [tf('col', 22, 20, 173, 170)] };
+  var s5 = PP.freeSpotForPhoto(strip, dims, 0, 3 / 2);
+  check('8.4b no clear place at 110 mm: a smaller frame (80, then 60 mm wide) where it covers nothing', s5.yMm >= 190 && s5.widthMm < 110 && s5.yMm + s5.heightMm <= 245.05, s5);
+  check('8.5 the app: picked with no frame selected, into the first empty photo frame (said so), else a Designer\'s new frame at the free spot, selected; a Content editor is asked to select a frame',
+    /const empty = emptyPhotoFrame\(activePage\);/.test(APPX) && /The photo went into the empty photo frame/.test(APPX) &&
+    /const spot = freeSpotForPhoto\(activePage, dim, Math\.max\(0, at\)/.test(APPX) && /const id = handleDropImageOnPage\(activePage\.id, asset, spot\.xMm, spot\.yMm, undefined, spot\);\n\s*if \(id\) setSelectedElementIds\(\[id\]\);/.test(APPX) &&
+    !/dim\.margins\.outer, dim\.margins\.top \+ 14/.test(APPX));
+})();
+
 process.stdout.write('books-frames: ' + passed + ' passed, ' + failed + ' failed\n');
 process.exit(failed ? 1 : 0);

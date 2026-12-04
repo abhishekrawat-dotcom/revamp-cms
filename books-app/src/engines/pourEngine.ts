@@ -501,6 +501,10 @@ export interface PourPlan {
   /** subheadings set as their own paragraph in the body text, because no free heading frame came before the next free
       body frame (see planPour) */
   subheadingsInBody: number;
+  /** heading frames left empty because the heading the pour came to was too long for them (a heading goes whole into
+      one frame): which page, and which heading went on to a later frame (small fixes, 4 Dec 2026: before, the gap was
+      not named) */
+  headingFramesPassedOver: Array<{ pageNumber: number; heading: string }>;
   /** pages that are not the book's body (a cover, the title, copyright or contents page, the back matter) the pour
       writes on: only ever the page it was told to start on */
   nonBodyPagesWritten: Array<{ pageNumber: number; label: string }>;
@@ -522,6 +526,8 @@ interface Slot {
   sectionId?: string;
   /** too small for one word: passed over */
   skipped?: boolean;
+  /** passed over because this heading was too long for it */
+  tooLongFor?: string;
 }
 
 interface Item {
@@ -650,13 +656,46 @@ function isRunningHead(e: BookElement): boolean {
 }
 
 /**
+ * The words that name a chapter, as a running head may repeat them: the book's chapters' titles, and the titles
+ * (display and heading frames) of its body pages before pages[at], never a cover's, the title, copyright or contents
+ * page's, nor the book's own name (normText).
+ */
+export function chapterNamesBefore(pages: BookPage[], at: number, bookName: string, chapters?: Array<{ title?: string }>): Set<string> {
+  const out = new Set<string>();
+  (chapters || []).forEach((c) => {
+    if (c && wordsIn(c.title)) out.add(normText(c.title));
+  });
+  const end = Math.min(at, pages.length);
+  for (let k = 0; k < end; k++) {
+    if (!isBodyPage(pages, k, pages.length)) continue;
+    for (const e of pages[k].elements) {
+      if (e.type === 'text' && !e.hidden && (e.textRole === 'display' || e.textRole === 'heading') && wordsIn(e.text)) out.add(normText(e.text));
+    }
+  }
+  out.delete(normText(bookName));
+  out.delete('');
+  return out;
+}
+
+/** the chapter a new page is in: the last heading on it or before it, and the words that name a chapter */
+export interface PageChapter {
+  title: string;
+  names: Set<string>;
+}
+
+/**
  * A new page put in before pages[at], its running heads saying what the running heads of the pages before it say (the
  * chapter it is in), not what its layout's say: each matched by its master frame, else by its name, on the nearest
  * page before that has it (in the same chapter first). One with no match keeps its words. Page numbers are left alone.
+ * With `chapter` (small fixes, 4 Dec 2026): a running head that names a chapter (chapter.names) says the chapter the
+ * page is in, the last heading on it or before it, when that is a later one; before, a page holding chapter six said
+ * chapter three, as the page before it did (QA, 30 Nov). A running head with other words (the book's name) or only a
+ * number keeps them.
  */
-export function withRunningHeadsBefore(pages: BookPage[], at: number, page: BookPage): BookPage {
+export function withRunningHeadsBefore(pages: BookPage[], at: number, page: BookPage, chapter?: PageChapter): BookPage {
   const heads = page.elements.filter(isRunningHead);
   if (!heads.length) return page;
+  const title = chapter ? String(chapter.title || '').replace(/\s+/g, ' ').trim() : '';
   const same = (a: BookElement, b: BookElement) =>
     (!!a.masterElementId && a.masterElementId === b.masterElementId) || (!!a.name && normText(a.name) === normText(b.name));
   const find = (el: BookElement, sameChapter: boolean): BookElement | null => {
@@ -672,9 +711,12 @@ export function withRunningHeadsBefore(pages: BookPage[], at: number, page: Book
   const elements = page.elements.map((el) => {
     if (!isRunningHead(el)) return el;
     const src = find(el, !!page.chapterId) || find(el, false);
-    if (!src || src.text === el.text) return el;
+    let text = src ? src.text : el.text;
+    /* a number alone ("2", "IV": a section's numeral) is never swapped for a chapter's title */
+    if (title && chapter!.names.has(normText(text)) && normText(text) !== normText(title) && !/^[0-9ivxlcdm.\s]+$/i.test(normText(text))) text = title;
+    if (text === el.text) return el;
     changed = true;
-    return { ...el, text: src.text };
+    return { ...el, text };
   });
   return changed ? { ...page, elements } : page;
 }
@@ -882,11 +924,13 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
       /* a heading goes whole into one frame, never split across small ones: a frame it doesn't fit is passed over */
       const piece = r.fits ? rest : item.group === 'heading' ? '' : String(r.fittingText || '').trim();
       if (!wordsIn(piece)) {
-        /* too small for one word: passed over, in reading order */
+        /* too small for one word (or for the whole heading): passed over, in reading order */
         undo.push(() => {
           s.skipped = false;
+          s.tooLongFor = undefined;
         });
         s.skipped = true;
+        if (item.group === 'heading' && !r.fits) s.tooLongFor = item.section.title;
         cursor = s.pos;
         continue;
       }
@@ -979,15 +1023,32 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
   if (pairs && keepCount % 2 === 1 && keepCount < newPages.length) keepCount += 1;
   const afterIdx = insertAfterIdx ?? startIdx;
   const afterPage = pages[afterIdx];
-  /* their running heads say the chapter they are in (the pages before them), not their layout's */
-  const keptNew = newPages
-    .slice(0, keepCount)
-    .map((p) =>
-      withRunningHeadsBefore(pages, afterIdx + 1, {
+  /* the chapter each added page is in: the last chapter heading the pour put on it or before it */
+  const kindOf = new Map(items.map((it) => [it.section.id, it.section.kind]));
+  const chapterOfNew: string[] = [];
+  let chapterNow = '';
+  for (const s of seq) {
+    if (s.text !== null && s.sectionId && kindOf.get(s.sectionId) === 'heading' && wordsIn(s.text)) chapterNow = s.text;
+    if (s.isNew) chapterOfNew[s.pageIdx - pages.length] = chapterNow;
+  }
+  for (let i = 0; i < newPages.length; i++) if (chapterOfNew[i] === undefined) chapterOfNew[i] = i > 0 ? chapterOfNew[i - 1] : '';
+  const chapterNames = chapterNamesBefore(pages, afterIdx + 1, project.name, project.chapters);
+  items.forEach((it) => {
+    if (it.section.kind === 'heading' && wordsIn(it.section.title)) chapterNames.add(normText(it.section.title));
+  });
+  /* their running heads say the chapter they are in (the pages before them, or a later chapter's heading on them or
+     an added page before them), not their layout's */
+  const keptNew = newPages.slice(0, keepCount).map((p, i) =>
+    withRunningHeadsBefore(
+      pages,
+      afterIdx + 1,
+      {
         ...p,
         elements: p.elements.map((el) => (textFor.has(el.id) ? applyTo(el) : groupOfFrame(el) ? { ...el, text: '' } : el)),
-      })
-    );
+      },
+      { title: chapterOfNew[i] || '', names: chapterNames }
+    )
+  );
   let poured: BookProject = { ...project, pages: pages.map((p) => ({ ...p, elements: p.elements.map(applyTo) })) };
   const newIds = new Set(keptNew.map((p) => p.id));
   if (keptNew.length) poured = renumberPageLabels(project, insertPagesAfter(poured, afterPage ? afterPage.id : null, keptNew), newIds);
@@ -1061,6 +1122,13 @@ export function planPour(project: BookProject, options: PourOptions): PourPlan {
     })(),
     framesCleared: cleared.size,
     subheadingsInBody: placements.filter((p) => p.inBody).length,
+    headingFramesPassedOver: seq
+      .filter((s) => s.skipped && s.tooLongFor && (!s.isNew || s.pageIdx - pages.length < keptNew.length))
+      .map((s) => ({
+        pageNumber: numberOf.get(s.isNew ? newPages[s.pageIdx - pages.length].id : pages[s.pageIdx].id) || 0,
+        heading: String(s.tooLongFor),
+      }))
+      .filter((x) => x.pageNumber > 0),
     nonBodyPagesWritten:
       !startIsBody && seq.some((s) => !s.isNew && s.pageIdx === startIdx && (s.text !== null || cleared.has(s.el.id)))
         ? [{ pageNumber: startIdx + 1, label: pages[startIdx].label || '' }]

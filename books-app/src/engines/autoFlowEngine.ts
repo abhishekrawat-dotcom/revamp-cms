@@ -46,7 +46,9 @@ import {
   NOT_BODY_ROLES,
   SECTION_BREAK,
   addsPagesInPairs,
+  chapterNamesBefore,
   groupOfFrame,
+  normText,
   insertionIndex,
   isBodyPage,
   isBookLabel,
@@ -1164,14 +1166,21 @@ export function planAutoFlow(project: BookProject, plan: AutoFlowPlan, options: 
     }
     return protos[protoTurn++ % protos.length];
   };
+  /* the chapter each new page is in: the last heading on it or on a new page before it (withRunningHeadsBefore) */
+  const chapterNames = chapterNamesBefore(project.pages, at, project.name, project.chapters);
+  contents.forEach((c) => {
+    if (c.heading && wordsIn(c.heading.text)) chapterNames.add(normText(c.heading.text));
+  });
+  let chapterNow = '';
   contents.forEach((content) => {
     const label = content.label;
+    if (content.heading && wordsIn(content.heading.text)) chapterNow = content.heading.text;
     const proto = content.isInfographicPage && content.infographic ? chartProto || nextProto(!!content.heading) : nextProto(!!content.heading);
     const out = proto
       ? newPageFrom(project, proto, content, { chapterId, label, fit: options.fit, keepFrameNames: options.keepFrameNames, newId })
       : plainNewPage(project, content, newId, label, chapterId);
     /* its running heads say the chapter it is in (the pages before it), not its layout's */
-    added.push({ ...out, page: withRunningHeadsBefore(project.pages, at, out.page) });
+    added.push({ ...out, page: withRunningHeadsBefore(project.pages, at, out.page, { title: chapterNow, names: chapterNames }) });
   });
   /* in a book of facing pages an odd count gets one more page: the last new page's running heads and page number only,
      so it is a quiet empty page (no empty photo frame to fill, no sample words) and every later page keeps its side */

@@ -605,15 +605,19 @@ function frameOf(book, id) { return elOf(book, id); }
   var opts = { blocks: fb, imageMode: 'keep_photos', updateDocumentTitle: true, placeholders: phB, fit: fakeFit, newId: seqId() };
   var res = E.planAutoFlow(bookB, plan, opts);
   var applied = E.applyAutoFlowPlanToProject(bookB, plan, Object.assign({}, opts, { newId: seqId() }));
-  /* every paragraph of every frame and running head in the book */
+  /* every paragraph of every text frame in the book (a running head repeating a chapter's name is checked in 8.5b) */
   var paras = [];
-  applied.pages.forEach(function (p) { p.elements.forEach(function (e) { if (e.type === 'text' || e.type === 'header') paras.push.apply(paras, String(e.text || '').split('\n\n')); }); });
+  applied.pages.forEach(function (p) { p.elements.forEach(function (e) { if (e.type === 'text' && e.textRole !== 'running_head') paras.push.apply(paras, String(e.text || '').split('\n\n')); }); });
   var counts = fb.map(function (b) { return paras.filter(function (x) { return x === b.text; }).length; });
   var notRef = [fb[0], fb[8], fb[15]];   // the title (the book's name, on no page), the quote, and the note left out
   check('8.5 a stubbed answer end to end (the server\'s clean, then applyAutoFlowPlanToProject): every block placed is in the book exactly once and word for word; the running head named is never written; the book is named from the title block',
     JSON.stringify(applied) === JSON.stringify(res.project) && fb.every(function (b, k) { return counts[k] === (notRef.indexOf(b) !== -1 ? 0 : 1); }) &&
     first(applied.pages[7], function (e) { return e.type === 'header' && /Era/.test(e.name); }).text === first(essayB, function (e) { return e.type === 'header' && /Era/.test(e.name); }).text &&
     applied.name === 'A Legacy in Colour' && first(applied.pages[8], isText('caption')).text === fb[7].text && res.captionsPlaced === 1, { counts: counts, name: applied.name });
+  var atB = E.insertionIndex(bookB.pages), newB = applied.pages.slice(atB, atB + res.pagesAdded);
+  var eraOf = function (p) { var e = first(p, function (x) { return x.type === 'header' && /Era/.test(x.name); }); return e && e.text; };
+  check('8.5b small fixes (4 Dec 2026): each new page\'s running head names the chapter it holds ("Chapter Two: Growth", then chapter three, already named so), not the chapter of the page before it',
+    newB.length >= 2 && eraOf(newB[0]) === 'Chapter Two: Growth' && String(eraOf(newB[1])).toLowerCase() === 'chapter three: today', newB.map(eraOf));
   var np = applied.contentSections.filter(function (x) { return /^Not placed by Auto-Flow/.test(x.title); })[0];
   check('8.6 the words not placed are exactly the blocks not placed (the title block names the book but is on no page), kept in the manuscript as one section, with nothing counted as "differing here and there"',
     res.wordsNotPlaced === notRef[0].words + notRef[1].words + notRef[2].words && res.notPlacedText === notRef.map(function (b) { return b.text; }).join('\n\n') && np && np.body === res.notPlacedText &&
@@ -716,8 +720,14 @@ async function serverRunChecks() {
     added.every(function (p) { return p.masterPageId === 'tpl_premium_artist_monograph_m_text' && p.role === 'two_column'; }) && ids.indexOf(added[0].id) <= 16, ids.slice(14).map(function (x) { return x.slice(-12); }));
   var hdr = function (p) { var h = first(p, function (e) { return e.type === 'header'; }); return h && h.text; };
   var before = out.pages[ids.indexOf(added[0].id) - 1];
-  check('9.5 …their running heads say what the page before them says, not the text page\'s sample; by the shared rules a Content editor may apply it',
-    added.every(function (p) { return hdr(p) === hdr(before) || !hdr(before); }) && rules.designChanges(book, plan.project).length === 0, { added: hdr(added[0]), before: hdr(before), why: rules.designChanges(book, plan.project) });
+  /* small fixes (4 Dec 2026): a running head naming a chapter ("Exhibitions", a title on a page before) says the last chapter heading the pour put
+     on the page or before it, not the page before's (QA 30 Nov: added pages holding later chapters named an earlier one) */
+  var headsAt = [];
+  plan.placements.forEach(function (pl) { if (pl.kind === 'heading') pl.pieces.forEach(function (x) { headsAt.push([x.pageNumber, pl.title]); }); });
+  var chapterOf = function (p) { var n = out.pages.indexOf(p) + 1, t = ''; headsAt.forEach(function (h) { if (h[0] <= n) t = h[1]; }); return t; };
+  check('9.5 …their running heads name the chapter they hold (the last chapter heading on them or before them), not the page before\'s "Exhibitions" nor the text page\'s sample; by the shared rules a Content editor may apply it',
+    hdr(before) === 'Exhibitions' && added.every(function (p) { return hdr(p) === chapterOf(p) && !!hdr(p); }) && rules.designChanges(book, plan.project).length === 0,
+    { added: added.map(hdr).slice(0, 4), want: added.map(chapterOf).slice(0, 4), before: hdr(before), why: rules.designChanges(book, plan.project) });
 })();
 
 /* ---------- 10 captions only beside their photo (B4) ---------- */
@@ -760,8 +770,14 @@ async function serverRunChecks() {
     { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, fit: fakeFit, newId: ids });
   var at = E.insertionIndex(book.pages), added = r.project.pages.slice(at, at + r.pagesAdded);
   var era = function (p) { var e = first(p, function (x) { return x.type === 'header' && x.name === 'Era label'; }); return e && e.text; };
-  check('11.2 a new page\'s running heads say the chapter it is in (the page before it, "Chapter three: Today"), not the copied page\'s "Chapter one: The founding years"',
-    added.length === 2 && added.every(function (p) { return era(p) === 'Chapter three: Today'; }) && era(book.pages[7]) !== 'Chapter three: Today', added.map(era));
+  check('11.2 a new page\'s running heads say the chapter it holds: "Chapter Six: Friends and Contemporaries" on both (the second continues it), not the page before\'s "Chapter three: Today" (QA 30 Nov; small fixes 4 Dec 2026) nor the copied page\'s "Chapter one: The founding years"',
+    added.length === 2 && added.every(function (p) { return era(p) === 'Chapter Six: Friends and Contemporaries'; }) && era(book.pages[7]) !== 'Chapter three: Today', added.map(era));
+  var plainHead = legacyBook();
+  plainHead.pages.forEach(function (p) { p.elements.forEach(function (e) { if (e.type === 'header' && e.name === 'Era label') e.text = 'A Legacy in Colour'; }); });
+  var r11 = E.planAutoFlow(plainHead, { summary: 's', textUpdates: [], imageUpdates: [], infographicUpdates: [], additionalPages: [
+    { label: 'Six', heading: 'Chapter Six: Friends and Contemporaries', body: paragraph(61, 120) }] }, { imageMode: 'keep_photos', updateDocumentTitle: false, placeholders: ph, fit: fakeFit, newId: ids });
+  var added11 = r11.project.pages.slice(at, at + r11.pagesAdded);
+  check('11.2b …a running head with other words (the book\'s name) keeps them', added11.length >= 1 && added11.every(function (p) { return era(p) === 'A Legacy in Colour'; }), added11.map(era));
   var MODAL = require('fs').readFileSync(path.join(APP, 'src', 'components', 'AiAutoFlowModal.tsx'), 'utf8');
   check('11.3 the preview\'s line about photo frames on new pages reads right for one and for many', !/on them wait for photos/.test(MODAL) &&
     /One photo frame on them is waiting for a photo \(it says which photo it needs\)\./.test(MODAL) && /photo frames on them are waiting for photos \(each says which photo it needs\)\./.test(MODAL));

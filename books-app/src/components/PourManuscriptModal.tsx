@@ -309,6 +309,20 @@ export const PourManuscriptModal: React.FC<PourManuscriptModalProps> = ({ projec
                   </span>
                 </p>
               )}
+              {plan.headingFramesPassedOver.length > 0 && (
+                <p className="text-[11px] text-[#F2DDB3] flex gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {plan.headingFramesPassedOver.length === 1 ? 'A heading frame is' : `${plan.headingFramesPassedOver.length} heading frames are`} left
+                    empty because the heading was too long for {plan.headingFramesPassedOver.length === 1 ? 'it' : 'them'}, so it went to the next heading frame:{' '}
+                    {plan.headingFramesPassedOver
+                      .slice(0, 3)
+                      .map((h) => `page ${h.pageNumber} ("${h.heading.length > 40 ? h.heading.slice(0, 40) + '…' : h.heading}")`)
+                      .join(', ')}
+                    {plan.headingFramesPassedOver.length > 3 ? '…' : ''}. Shorten the heading or make the frame larger to keep it there.
+                  </span>
+                </p>
+              )}
               {plan.subheadingsInBody > 0 && (
                 <p className="text-[11px] text-[#C8C5BC] flex gap-1.5">
                   <Info className="w-3.5 h-3.5 shrink-0 text-[#A19E95]" />

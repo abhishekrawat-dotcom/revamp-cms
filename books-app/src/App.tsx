@@ -56,6 +56,7 @@ import {
 import { personName } from './services/people';
 import { exportProjectBackupPackage } from './engines/exportEngine';
 import { backupDoneText, BackupError, readBackup, restoreBackup, restoreDoneText } from './engines/backup';
+import { emptyPhotoFrame, freeSpotForPhoto } from './engines/placePhoto';
 import {
   createInitialSampleProject,
   createProjectFromBookTemplate,
@@ -1751,13 +1752,15 @@ export default function App() {
     asset: ImageAsset,
     xMm: number,
     yMm: number,
-    targetElementId?: string
-  ) => {
+    targetElementId?: string,
+    size?: { widthMm: number; heightMm: number }
+  ): string | null => {
     // a Content editor puts photos into the frames the design has; a new frame is the design's
     if (!targetElementId && !canDesignRef.current) {
       setNotice({ kind: 'info', text: 'Drop the photo on a photo frame to put it in. Only a Designer can add new frames.' });
-      return;
+      return null;
     }
+    const newFrameId = `el_img_${Date.now()}`;
     commitProjectUpdate((proj) =>
       mapPage(proj, pageId, (p) => {
         const target = targetElementId
@@ -1785,13 +1788,13 @@ export default function App() {
           };
         }
         const newImgEl: BookElement = {
-          id: `el_img_${Date.now()}`,
+          id: newFrameId,
           name: asset.name,
           type: 'image',
           xMm: Number(xMm.toFixed(1)),
           yMm: Number(yMm.toFixed(1)),
-          widthMm: 110,
-          heightMm: 82,
+          widthMm: size ? size.widthMm : 110,
+          heightMm: size ? size.heightMm : 82,
           rotation: 0,
           opacity: 1,
           locked: false,
@@ -1813,17 +1816,33 @@ export default function App() {
         return { ...p, elements: [...p.elements, newImgEl] };
       })
     );
+    return targetElementId ? targetElementId : newFrameId;
   };
 
+  /* a photo picked in the photo library: into the selected photo frame; with none selected, into the page's first
+     empty photo frame, else (a Designer's) a new frame the photo's shape where the page has least under it, selected
+     so it can be moved (engines/placePhoto.ts; before, it always landed at the top margin, over the text) */
   const handlePlaceOrReplaceImage = (asset: ImageAsset) => {
     if (selectedElement && selectedElement.type === 'image') {
       handleDropImageOnPage(activePage.id, asset, selectedElement.xMm, selectedElement.yMm, selectedElement.id);
-    } else if (!canDesignRef.current) {
-      setNotice({ kind: 'info', text: 'Select a photo frame on the page first, then pick the photo to put in it.' });
-    } else {
-      const dim = getEffectivePageDimensions(activePage, activeProject.dimensions);
-      handleDropImageOnPage(activePage.id, asset, dim.margins.outer, dim.margins.top + 14);
+      return;
     }
+    const empty = emptyPhotoFrame(activePage);
+    if (empty) {
+      handleDropImageOnPage(activePage.id, asset, empty.xMm, empty.yMm, empty.id);
+      setSelectedElementIds([empty.id]);
+      setNotice({ kind: 'info', text: `The photo went into the empty photo frame "${empty.name || 'Photo'}".` });
+      return;
+    }
+    if (!canDesignRef.current) {
+      setNotice({ kind: 'info', text: 'Select a photo frame on the page first, then pick the photo to put in it.' });
+      return;
+    }
+    const dim = getEffectivePageDimensions(activePage, activeProject.dimensions);
+    const at = activeProject.pages.findIndex((p) => p.id === activePage.id);
+    const spot = freeSpotForPhoto(activePage, dim, Math.max(0, at), asset.widthPx > 0 && asset.heightPx > 0 ? asset.widthPx / asset.heightPx : 0);
+    const id = handleDropImageOnPage(activePage.id, asset, spot.xMm, spot.yMm, undefined, spot);
+    if (id) setSelectedElementIds([id]);
   };
 
   const handleBulkUploadImages = async (files: FileList) => {
