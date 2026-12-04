@@ -204,9 +204,15 @@
     });
     qsa(doc, '[data-rv-section="nav"] .rv-etnav-date').forEach(function (el) { mark(el, 'event.date', 'short'); });
     qsa(doc, '[data-rv-section="nav"] .rv-etnav-place').forEach(function (el) { mark(el, 'event.venue', ''); });
-    var name = factOf(ev, 'event.name');
-    qsa(doc, '[data-rv-section="nav"] .rv-etnav-name').forEach(function (el) {
-      if (name && str(el.textContent) === name) mark(el, 'event.name', '');
+    /* the top bar's name and the footer's event band (et-footer.js) follow the name where they still say one of the
+       event's names, this one or one it had before a rename (previousNames, kept by PATCH /api/event): a name someone
+       wrote there of their own (a short form) is left as it is. Before (deep test, 5 Dec 2026), only the current
+       name counted, so after a rename the top bar kept the old one, and the footer never followed it. */
+    var names = [factOf(ev, 'event.name')].concat(Array.isArray(ev.previousNames) ? ev.previousNames.map(str) : [])
+      .filter(function (n) { return !!n; });
+    function saysAName(el) { var t = str(el.textContent); return !!t && names.indexOf(t) !== -1; }
+    qsa(doc, '[data-rv-section="nav"] .rv-etnav-name, [data-rv-section="footer"] .etf-event-name').forEach(function (el) {
+      if (saysAName(el)) mark(el, 'event.name', '');
     });
   }
 

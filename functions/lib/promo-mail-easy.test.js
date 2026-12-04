@@ -297,7 +297,58 @@ function upload(url, bytes) {
   });
 }
 var sharp = require('sharp');
-var tests = [studioTests];
+/* deep test, 5 Dec 2026: the subject and preview text follow who is in the mail (owFollowList), checked against the
+   engine's own words for the shorter list */
+var listTests = (function () {
+  function sp(i, n, c) { return { id: 's' + i, name: n, designation: 'CIO', company: c, photoUrl: 'https://img.etb2bimg.com/s' + i + '.jpg', group: 'Speakers', weightage: i }; }
+  var EVL = { portal: 'cio', name: 'QA Forum 2027', dateLabel: '14–15 March 2027', venue: 'Grand Hyatt', city: 'Mumbai',
+    speakers: [sp(1, 'Asha Rao', 'City Hospital'), sp(2, 'Rohan Mehta', 'Northwind'), sp(3, 'Kavya Iyer', 'Tarqen'), sp(4, 'Vikram Singh', 'Helio')],
+    sessions: [{ id: 'x1', title: 'Opening keynote', speakers: [] }, { id: 'x2', title: 'Panel: AI at work', speakers: [] }, { id: 'x3', title: 'Closing', speakers: [] }],
+    sponsorTiers: [{ tier: 'Gold', sponsors: [{ id: 'p1', title: 'Acme', logoUrl: 'https://img.etb2bimg.com/p1.png' }, { id: 'p2', title: 'Globex', logoUrl: 'https://img.etb2bimg.com/p2.png' }] },
+      { tier: 'Silver', sponsors: [{ id: 'p3', title: 'Initech', logoUrl: 'https://img.etb2bimg.com/p3.png' }] }],
+    stats: [], keyPoints: [], whyJoin: [], contacts: [], links: {} };
+  function docOf(id, over) { return engine.buildDoc(engine.getMailer(id), JSON.parse(JSON.stringify(EVL)), over || {}); }
+  function open(id) { var G = sandbox(); G.MD = { id: id, doc: docOf(id), sel: null, dirty: false, insertAt: null }; G.mlHistReset(); return G; }
+  function blockOf(G, type, n) { return G.MD.doc.blocks.filter(function (b) { return b.type === type; })[n || 0]; }
+  var out = [];
+  var S = open('mailer.speakers'), sb = blockOf(S, 'speakers');
+  out.push(S.owMailEdit({ kind: 'people', block: sb.id, items: sb.props.items.slice(1) }).then(function () {
+    var want = docOf('mailer.speakers', { speakerIds: ['s2', 's3', 's4'] });
+    check('unticking a speaker: the subject and preview text say who is in the mail now, word for word as the engine writes them',
+      S.MD.doc.subject === want.subject && S.MD.doc.subject === 'Rohan Mehta & 2 more speaking at QA Forum 2027' && S.MD.doc.preheader === want.preheader &&
+      S.MD.doc.preheader.indexOf('Asha Rao') === -1, [S.MD.doc.subject, S.MD.doc.preheader, want.subject, want.preheader]);
+    return S.owMailEdit({ kind: 'people', block: sb.id, items: sb.props.items.slice(0, 1) });
+  }).then(function () {
+    check('… down to one speaker: "… is speaking at …"', S.MD.doc.subject === 'Rohan Mehta is speaking at QA Forum 2027' && S.MD.doc.preheader === 'Rohan Mehta, Northwind', [S.MD.doc.subject, S.MD.doc.preheader]);
+    S.MD.doc.subject = 'Our line-up is here'; S.MD.doc.preheader = 'Written by the team';
+    return S.owMailEdit({ kind: 'people', block: sb.id, items: docOf('mailer.speakers').blocks.filter(function (b) { return b.type === 'speakers'; })[0].props.items });
+  }).then(function () {
+    check('… a subject and preview text someone wrote of their own are kept', S.MD.doc.subject === 'Our line-up is here' && S.MD.doc.preheader === 'Written by the team');
+    S.mlUndo();
+    check('… and the tick is one Undo step', blockOf(S, 'speakers').props.items.length === 1, blockOf(S, 'speakers').props.items.length);
+  }));
+  var E2 = open('mailer.speakers'), eb = blockOf(E2, 'speakers'), subj0 = E2.MD.doc.subject;
+  out.push(E2.owMailEdit({ kind: 'people', block: eb.id, items: [] }).then(function () {
+    check('… a list emptied leaves the words as they were', E2.MD.doc.subject === subj0);
+  }));
+  var A = open('mailer.agenda'), ab = blockOf(A, 'sessions');
+  out.push(A.owMailEdit({ kind: 'people', block: ab.id, items: ab.props.items.filter(function (x) { return x.title !== 'Opening keynote'; }) }).then(function () {
+    check('the agenda mail: "Inside the agenda: 2 sessions …", the preview text from the sessions left', A.MD.doc.subject === 'Inside the agenda: 2 sessions at QA Forum 2027' &&
+      A.MD.doc.preheader === 'Panel: AI at work \u2022 Closing', [A.MD.doc.subject, A.MD.doc.preheader]);
+  }));
+  var P = open('mailer.partners'), gold = blockOf(P, 'sponsors', 0);
+  out.push(P.owMailEdit({ kind: 'people', block: gold.id, items: gold.props.items.filter(function (x) { return x.title !== 'Globex'; }) }).then(function () {
+    check('the partners mail: the count and the tiers follow (Gold: Acme • Silver: Initech)', P.MD.doc.subject === 'Meet the 2 partners powering QA Forum 2027' &&
+      P.MD.doc.preheader === 'Gold: Acme \u2022 Silver: Initech', [P.MD.doc.subject, P.MD.doc.preheader]);
+  }));
+  var N = sandbox(); N.MD = { id: 'mailer.announcement', doc: docOf('mailer.announcement'), sel: null, dirty: false, insertAt: null }; N.mlHistReset();
+  var nb = N.MD.doc.blocks.filter(function (b) { return b.type === 'speakers'; })[0], ns = N.MD.doc.subject;
+  if (nb) out.push(N.owMailEdit({ kind: 'people', block: nb.id, items: nb.props.items.slice(1) }).then(function () {
+    check('a mail whose subject is not made from its list (the announcement) keeps it', N.MD.doc.subject === ns);
+  }));
+  return Promise.all(out);
+})();
+var tests = [studioTests, listTests];
 tests.push(sharp({ create: { width: 3200, height: 1800, channels: 3, background: '#c0392b' } }).png().toBuffer().then(function (photo) {
   return upload('/api/promo/mailer/picture?eventId=qa-ux-b18-mail-t', photo).then(function (r) {
     check('a photo comes back as a public address in the event\'s own folder', r.status === 200 && /^https:\/\/storage\.googleapis\.com\/qa-bucket\/events\/qa-ux-b18-mail-t\/promo-mail\/picture-[a-z0-9]+-[0-9a-f]{12}\.jpg$/.test(r.json.url), r);

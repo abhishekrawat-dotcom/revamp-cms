@@ -256,8 +256,17 @@ step(function () {
 /* ================= BE-032: the run's site is written apart, the event switches in one write ================= */
 step(function () {
   scriptWriting(['agenda', 'venue'], 6);
+  /* deep test, 5 Dec 2026: the previous edition's venue the plan's design used (the event had none) comes with the site */
+  FB.docs['events/ev-run/generations/' + R1].venueTaken = { venue: 'Grand Hyatt, Goa' };
+  var keptPlace = { venue: FB.docs['events/ev-run'].venue, city: FB.docs['events/ev-run'].city };
+  FB.docs['events/ev-run'].venue = ''; FB.docs['events/ev-run'].city = '';
   return call('POST', '/api/generate-content', { eventId: 'ev-run', runId: R1, templateId: 'gen-ev-run' }).then(function (r) {
     var ev = FB.docs['events/ev-run'];
+    check('deep test: the previous edition\'s venue the design used becomes the event\'s, with the site (the event had none)', ev.venue === 'Grand Hyatt, Goa', ev.venue);
+    var GEN = require('fs').readFileSync(require('path').join(__dirname, 'api-generate.js'), 'utf8');
+    check('deep test: …only while the event has no venue, city or location, at planning and at writing; logged', /venue\.source === 'previous' && venue\.venue && !String\(stored\.venue \|\| stored\.city \|\| stored\.location \|\| ''\)\.trim\(\)/.test(GEN) &&
+      /if \(venueTaken && venueTaken\.venue && !String\(cur\.venue \|\| cur\.city \|\| cur\.location \|\| ''\)\.trim\(\)\)/.test(GEN) && /logActivity\(fb, eventId, by, 'updated', VENUE_TAKEN_DETAIL/.test(GEN));
+    ev.venue = keptPlace.venue; ev.city = keptPlace.city;
     check('BE-032: generate-content answers for the run', r.status === 200 && r.body.runId === R1 && r.body.draftId, [r.status, r.body]);
     check('BE-032: the event points at the run\'s sections, in the page\'s order, without their markup', ev.generatedSite && ev.generatedSite.runId === R1 &&
       ev.generatedSite.sections.map(function (s) { return s.id; }).join(',') === 'nav,hero,agenda,venue,footer' && !ev.generatedSite.sections.some(function (s) { return 'html' in s || 'css' in s; }), ev.generatedSite);

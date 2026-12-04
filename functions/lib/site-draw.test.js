@@ -200,6 +200,23 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
     /<span class="hero-fact" data-rv-bind="event.date" data-rv-bind-style="long">/.test(b.html) && /<span class="hero-fact" data-rv-bind="event.venue">/.test(b.html) &&
     /<span class="rv-etnav-date" data-rv-bind="event.date" data-rv-bind-style="short">14–15 Mar 2027</.test(b.html) && />QA Summit<\/a>/.test(b.html) && !/rv-etnav-name[^>]*data-rv-bind/.test(b.html), b.html.slice(0, 1200));
   check('4.13 marks alone are no change for the approver', diffPages(before, b.html).length === 0, diffPages(before, b.html));
+
+  /* deep test, 5 Dec 2026: a rename in Basics. The top bar and the footer band still say the old name (unmarked: the
+     editor's own copy, or a page built before the marks); the event keeps the names it had (previousNames) */
+  var footer = '<footer data-rv-section="footer"><div class="etf-event"><p class="etf-event-name">QA Summit 2027</p></div></footer>';
+  var oldPage = before.replace('>QA Summit</a>', '>QA Summit 2027</a>').replace('</body>', footer + '</body>');
+  var renamed = Object.assign({}, EV, { name: 'QA Forum 2028', previousNames: ['QA Summit 2027'] });
+  var rn = SR.renderRecords(oldPage, {}, { templateId: 'gen-qa', event: renamed });
+  check('4.14 a rename reaches an AI-designed site\'s top bar and footer band, which said the event\'s earlier name (a name alone is a change for the site: a version is made)',
+    rn.changed && /class="rv-etnav-name" href="#hero" data-rv-bind="event.name">QA Forum 2028<\/a>/.test(rn.html) && /<p class="etf-event-name" data-rv-bind="event.name">QA Forum 2028<\/p>/.test(rn.html) &&
+    !/QA Summit 2027/.test(rn.html) && diffPages(oldPage, rn.html).length > 0, rn.html.slice(0, 1500));
+  var again = SR.renderRecords(rn.html, {}, { templateId: 'gen-qa', event: Object.assign({}, renamed, { name: 'QA Forum 2029', previousNames: ['QA Forum 2028', 'QA Summit 2027'] }) });
+  check('4.15 …and a second rename follows it (the marks stay)', /data-rv-bind="event.name">QA Forum 2029<\/a>/.test(again.html) && /data-rv-bind="event.name">QA Forum 2029<\/p>/.test(again.html));
+  var short = SR.renderRecords(before.replace('</body>', footer.replace('QA Summit 2027', 'The Summit') + '</body>'), {}, { templateId: 'gen-qa', event: renamed });
+  check('4.16 a top-bar or footer name someone wrote of their own (a short form, not one of the event\'s names) is left as it is',
+    />QA Summit<\/a>/.test(short.html) && /<p class="etf-event-name">The Summit<\/p>/.test(short.html) && !/rv-etnav-name[^>]*data-rv-bind/.test(short.html));
+  var noHist = SR.renderRecords(oldPage, {}, { templateId: 'gen-qa', event: Object.assign({}, EV, { name: 'QA Forum 2028' }) });
+  check('4.17 without the earlier names (an event renamed before they were kept), the old words are left as they were (as before)', />QA Summit 2027<\/a>/.test(noHist.html));
 })();
 
 /* ===================== 5. the site editor draws the same ===================== */
@@ -307,6 +324,10 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
     /siteRecords\.renderRecords\(pageHtml, got\[2\] \|\| \{\}, \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
     /siteRecords\.renderRecords\(page, got\[1\], \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
     /var RECORD_RESOURCES = \['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery'\];/.test(siteRec));
+
+  check('7.2 a rename keeps the name it replaces (previousNames, newest first, at most 10), which the top bar and footer follow',
+    /write\.previousNames = \[oldName\]\.concat\(Array\.isArray\(stored\.previousNames\) \? stored\.previousNames : \[\]\)/.test(siteRec) && /\.slice\(0, 10\);/.test(siteRec) &&
+    /names = \[factOf\(ev, 'event\.name'\)\]\.concat\(Array\.isArray\(ev\.previousNames\)/.test(read('templates/_shared/rv-draw.js')));
 
   if (failures.length) { console.error('site-draw: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - ')); process.exit(1); }
   console.log('site-draw: all ' + checks + ' checks passed');

@@ -2723,6 +2723,12 @@ function handlePlanStructure(req, res) {
       var prevSource = sourceDocs.filter(function (d) { return d.type === 'previousEdition'; })[0] || null;
       var venue = prevSource ? editionLook.venueForDesign(eventMeta, brief, prevSource.previous) : null;
       var place = venue && venue.venue ? venue : null;
+      /* …and when it is the previous edition's (this one has none yet), it becomes this event's venue too, with the
+         site, as "Start from a previous edition" does (create-event.html takeEditionVenue): the owner's rule is this
+         edition's venue, else the previous one's, everywhere. Before (deep test, 5 Dec 2026), the site said "in Goa"
+         while the event had no venue (the console: "No venue or city yet"). Only while the event still has none. */
+      var venueTaken = venue && venue.source === 'previous' && venue.venue && !String(stored.venue || stored.city || stored.location || '').trim()
+        ? { venue: String(venue.venue).slice(0, 200) } : null;
       var planInputs = { eventMeta: eventMeta, brief: brief, sources: sources, themeInfo: themeInfo, reference: reference, artDirection: artDirection, themeMode: themeMode, ownerNotes: ownerNotes, siteMode: siteMode, place: place, onRecord: onRecord };
       if (follow) { planInputs.followDeck = true; planInputs.deckPhotoCount = deckOk.length; }
       var prompt = buildDesignPlanPrompt(planInputs);
@@ -2961,17 +2967,19 @@ function handlePlanStructure(req, res) {
               return tx.get(runRef).then(function (was) {
               if (was.exists && (was.data() || {}).status === 'stopped') throw httpError(409, RUN_STOPPED, { code: 'run-stopped' });
               tx.set(runRef, { runId: runId, status: 'planned', designPlan: designPlan, described: described ? { description: described.description, from: String(stored.description || ''), previous: !!prevSource } : null,
+                venueTaken: venueTaken,
                 usedEventInputs: !inputsOf, by: actorOf(req.user), plannedAt: at });    // whole: a plan made again in the same run replaces the last, never blends with it
               tx.update(ref, { generationRun: { runId: runId, at: at } });
               });
             })
-            : watch.merge(Object.assign({ designPlan: designPlan, matchedTemplateId: null, structurePlan: null, theme: null }, described || {}));
+            : watch.merge(Object.assign({ designPlan: designPlan, matchedTemplateId: null, structurePlan: null, theme: null }, described || {}, venueTaken || {}));
           return kept
             .then(function () {
               sendJson(res, 200, { eventId: eventId, runId: runId || undefined, matchedTemplateId: null, structurePlan: null, theme: null, designPlan: designPlan, description: described ? described.description : undefined });
               if (watch.live) logActivity(fb, eventId, req.user, 'site-designed', 'AI made a new site design — ' + sections.length + ' sections' + (runId ? ' (used once its pages are written)' : ''), { area: 'design' });
               if (watch.live && described && !runId) logActivity(fb, eventId, req.user, 'updated', eventDescription.activityDetail(!!prevSource), { area: 'event',
                 fields: [{ field: 'description', before: String(stored.description || '').slice(0, 600), after: described.description }] });
+              if (watch.live && venueTaken && !runId) logActivity(fb, eventId, req.user, 'updated', VENUE_TAKEN_DETAIL, { area: 'event', fields: [{ field: 'venue', before: '', after: venueTaken.venue }] });
             });
           });
         });
@@ -3668,10 +3676,13 @@ function fillSparseOverview(fb, eventId, answers, designPlan, ctx) {
 // Also still writes a `drafts` row (library: {} deliberately empty) purely so GET /api/draft's existing
 // draftId/staleness-tracking machinery keeps working for this event — see this function's call site for the
 // full reasoning.
-/* run: { runId, fromRun (the plan is the run's own, kept by plan-structure), described (the event description written
+/* run: { runId, fromRun (the plan is the run's own, kept by plan-structure), venueTaken ({ venue }: the previous edition's
+   venue the design used, put on an event that has none with the site), described (the event description written
    with that plan), ownInputs (read only this run's brief and pages) } — see generated-site.js. The event's site is
    switched in one write once every section is written; a run overtaken by a newer one, or whose caller has gone
    (Cancel, a closed tab), changes nothing. */
+/* the Activity log's line when a generated site brings the previous edition's venue to an event that had none */
+var VENUE_TAKEN_DETAIL = 'Venue taken from the previous edition, as the new site shows it (this edition had none yet)';
 function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourceEventId, futureEdition, designPlan, by, run) {
   run = run || {};
   /* a plan made before sponsors were put first is written in today's order (section-order.js) */
@@ -4030,6 +4041,7 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
          field is removed by the same write), so it stays small whatever the site holds. */
       var commitRunId = run.runId || generatedSite.newRunId();
       var described = run.fromRun ? run.described : null, describedNow = null, describedBefore = '', hadSite = false;
+      var venueTaken = run.fromRun ? run.venueTaken : null, venueNow = '';
       /* the event is checked first: one removed meanwhile (Create Event's Cancel removes the event its run made) gets nothing */
       /* BE-033: a run another request of it has already put on the event (it took the run over after this one fell
          silent) is not put there twice: this one answers as that one did */
@@ -4050,7 +4062,7 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
             if (runSnap && runSnap.exists && (runSnap.data() || {}).status === 'stopped') throw httpError(409, RUN_STOPPED, { code: 'run-stopped' });
             if (runSnap && runSnap.exists && (runSnap.data() || {}).status === 'done') throw ALREADY;
             var cur = snap.data() || {};
-            describedNow = null;                    // a transaction may run more than once
+            describedNow = null; venueNow = '';     // a transaction may run more than once
             /* the activity log says "again" only when the event had a site written before this one (NU-025) */
             hadSite = !!(cur.generatedSite || cur.generatedAt || (Array.isArray(cur.generatedSections) && cur.generatedSections.length));
             /* BE-029: only the event's newest run puts its site on it — one that planned after this one (another
@@ -4071,6 +4083,11 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
               if (described && described.description && String(cur.description || '') === String(described.from || '')) {
                 patch.description = described.description;
                 describedNow = described.description; describedBefore = String(cur.description || '');
+              }
+              /* the previous edition's venue the design used, while the event still has none of its own */
+              if (venueTaken && venueTaken.venue && !String(cur.venue || cur.city || cur.location || '').trim()) {
+                patch.venue = String(venueTaken.venue);
+                venueNow = patch.venue;
               }
             /* the event's own plan: only what this step changed in it — the overview's picture (fillSparseOverview) */
             } else if (overviewPictured) patch['designPlan.sections'] = designPlan.sections;
@@ -4104,6 +4121,7 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
           if (watch.live) logActivity(fb, eventId, by, 'site-generated', 'AI wrote the site’s ' + sections.length + ' sections' + (hadSite ? ' again, in place of the last ones' : ''), { area: 'site' });
           if (watch.live && describedNow) logActivity(fb, eventId, by, 'updated', eventDescription.activityDetail(!!(described && described.previous)), { area: 'event',
             fields: [{ field: 'description', before: describedBefore.slice(0, 600), after: describedNow }] });
+          if (watch.live && venueNow) logActivity(fb, eventId, by, 'updated', VENUE_TAKEN_DETAIL, { area: 'event', fields: [{ field: 'venue', before: '', after: venueNow }] });
         });
     });
   }).catch(function (err) {
@@ -4403,7 +4421,7 @@ function handleGenerateContent(req, res) {
           return sendJson(res, 409, { error: NOT_PLANNED, code: 'not-planned' });
         }
         runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourceEventId, futureEdition, designPlan, req.user, {
-          runId: runId, fromRun: fromRun, described: fromRun ? run.described || null : null,
+          runId: runId, fromRun: fromRun, described: fromRun ? run.described || null : null, venueTaken: fromRun ? run.venueTaken || null : null,
           /* this run's own brief and pages, unless it was made from what the event already had */
           ownInputs: fromRun && !run.usedEventInputs && payload.useEventInputs !== true
         });

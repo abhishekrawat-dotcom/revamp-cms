@@ -100,7 +100,7 @@ function owMailEdit(change) {
     mlSetProp(change.path, String(change.value == null ? '' : change.value));
   } else if (k === 'people') {
     if (!b || !Array.isArray(change.items)) return Promise.resolve(false);
-    b.props.items = change.items;
+    owFollowList(function () { b.props.items = change.items; });
   } else if (k === 'person') {
     if (!b || !change.person) return Promise.resolve(false);
     ['name', 'role', 'company', 'photo'].forEach(function (f) { b.props[f] = String(change.person[f] || ''); });
@@ -119,6 +119,66 @@ function owMailEdit(change) {
   mlProps(); mlStatus(); mlRender(0);
   owHistNow();
   return Promise.resolve(true);
+}
+
+/* ================= the subject and preview text follow who is in the mail ================= */
+/* Deep test, 5 Dec 2026: unticking a speaker left them in the subject ("Mohit Gupta & 5 more speaking at …") and in the
+   preview text. The engine writes both from the list it was given (promo-engine/src/mailers/speakers.ts, agenda.ts,
+   partners.ts); while they still say exactly what it wrote for the list as it was, they are written again, by the same
+   rules, for the list as it is. Words someone wrote of their own are left as they are, and so is a list emptied. */
+function owPeopleOf(type) {
+  return (MD.doc.blocks || []).filter(function (x) { return x && x.type === type && x.props; })
+    .map(function (x) { return { title: String(x.props.title || ''), items: Array.isArray(x.props.items) ? x.props.items : [] }; });
+}
+function owJoinNames(list, n) {
+  return list.slice(0, n).map(function (p) { return [p.name, p.company].filter(Boolean).join(', '); }).join(' \u2022 ');
+}
+var OW_LIST_WORDS = {
+  'mailer.speakers': {
+    lists: function () { var l = owPeopleOf('speakers'); return l.length ? l[0].items : []; },
+    eventOf: function (t) {
+      var m = /^.+ & \d+ more speaking at (.+)$/.exec(t) || /^.+ is speaking at (.+)$/.exec(t) || /^Speakers announced \| (.+)$/.exec(t);
+      return m ? m[1] : null;
+    },
+    subject: function (l, ev) {
+      var f = l[0];
+      return !f ? 'Speakers announced | ' + ev : l.length > 1 ? f.name + ' & ' + (l.length - 1) + ' more speaking at ' + ev : f.name + ' is speaking at ' + ev;
+    },
+    preheader: function (l) { return owJoinNames(l, 3); }
+  },
+  'mailer.agenda': {
+    lists: function () { var l = owPeopleOf('sessions'); return l.length ? l[0].items : []; },
+    eventOf: function (t) { var m = /^Inside the agenda: \d+ sessions? at (.+)$/.exec(t); return m ? m[1] : null; },
+    subject: function (l, ev) { return 'Inside the agenda: ' + l.length + ' session' + (l.length === 1 ? '' : 's') + ' at ' + ev; },
+    preheader: function (l) { return l.slice(0, 2).map(function (x) { return x.title; }).join(' \u2022 '); }
+  },
+  'mailer.partners': {
+    /* one sponsors section per tier, titled with the tier */
+    lists: function () { return owPeopleOf('sponsors').filter(function (g) { return g.items.length; }); },
+    eventOf: function (t) { var m = /^Meet the (?:partner|\d+ partners) powering (.+)$/.exec(t); return m ? m[1] : null; },
+    subject: function (groups, ev) {
+      var n = groups.reduce(function (a, g) { return a + g.items.length; }, 0);
+      return n === 1 ? 'Meet the partner powering ' + ev : 'Meet the ' + n + ' partners powering ' + ev;
+    },
+    preheader: function (groups) {
+      return groups.slice(0, 2).map(function (g) { return g.title + ': ' + g.items.map(function (x) { return x.title; }).slice(0, 2).join(', '); }).join(' \u2022 ');
+    }
+  }
+};
+/* runs change() (a change of who is in the mail), then brings the subject and preview text along when they are the
+   engine's own */
+function owFollowList(change) {
+  var spec = OW_LIST_WORDS[(MD.doc && MD.doc.mailerId) || MD.id];
+  if (!spec) { change(); return; }
+  var ev = spec.eventOf(String(MD.doc.subject || ''));
+  var before = spec.lists(), subjectWas = ev != null && MD.doc.subject === spec.subject(before, ev);
+  var preWas = spec.preheader(before);
+  var preheaderWas = !!preWas && MD.doc.preheader === preWas;
+  change();
+  var after = spec.lists();
+  if (!after.length) return;
+  if (subjectWas) MD.doc.subject = spec.subject(after, ev);
+  if (preheaderWas) { var pre = spec.preheader(after); if (pre) MD.doc.preheader = pre; }
 }
 
 /* ================= words the platform wrote, in plain words (PATCHES) ================= */

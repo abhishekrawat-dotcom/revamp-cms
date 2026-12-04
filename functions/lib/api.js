@@ -3779,6 +3779,17 @@ function handleEventUpdate(req, res) {
         if (has(data, 'portal') && data.portal === storedPortal) delete data.portal;
         if (!Object.keys(data).length && !clean.settings) { answeredAt = isoOf(stored.updatedAt) || isoOf(stored.createdAt) || now; return; }
         var write = Object.assign({}, data, { updatedAt: now, detailsUpdatedAt: now, updatedBy: actorOf(decoded) });
+        /* a new name: the one it replaces is kept (newest first, at most 10), so the site's top bar and footer, which
+           follow the name only where they still say one of the event's names, move on with a rename
+           (templates/_shared/rv-draw.js markGenerated). Before (deep test, 5 Dec 2026), a renamed event's top bar kept
+           its old name, and opening the site editor wrote the old name back into the saved site. */
+        var oldName = String(stored.name || '').trim();
+        if (has(data, 'name') && oldName && String(data.name || '').trim() !== oldName) {
+          write.previousNames = [oldName].concat(Array.isArray(stored.previousNames) ? stored.previousNames : [])
+            .map(function (n) { return typeof n === 'string' ? n.trim() : ''; })
+            .filter(function (n, i, list) { return n && n !== String(data.name || '').trim() && list.indexOf(n) === i; })
+            .slice(0, 10);
+        }
         if (has(data, 'portal')) {
           write.portalFrom = 'set';
           portalChange = { before: storedPortal, after: data.portal };

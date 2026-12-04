@@ -5757,12 +5757,23 @@
   function nextEditionName(title){
     return String(title || '').replace(/\s+/g, ' ').trim().replace(/\b(20\d{2})\b/g, function(y){ return String(+y + 1); });
   }
+  /* an edition's own address with its year moved on as its name's is ("annual-conclave2026" for "… Conclave 2026" is
+     "annual-conclave2027" for the 2027 edition; deep test, 5 Dec 2026). An address with no year (a series' own,
+     "brand-world-summit-south") is kept as it is. */
+  function nextEditionSlug(slug, title, newName){
+    var y0 = /(?:19|20)\d{2}/.exec(String(title || '')), y1 = /(?:19|20)\d{2}/.exec(String(newName || ''));
+    if (!slug || !y0 || !y1 || y0[0] === y1[0] || slug.indexOf(y0[0]) === -1) return slug;
+    return slug.split(y0[0]).join(y1[0]);
+  }
   function fillFromEdition(ev){
     if (!ev || S.createdEventId) return;
     var b = S.basics, was = S.prevFill || { name: '', slug: '', brief: '' }, now = { name: was.name, slug: was.slug, brief: was.brief || '' };
-    var name = nextEditionName(ev.title), slug = slugify(ev.slug || '');
+    var name = nextEditionName(ev.title), slug = nextEditionSlug(slugify(ev.slug || ''), ev.title, name);
     var nameOpen = !String(b.name || '').trim() || (was.name && b.name === was.name);
-    var slugOpen = !b.slug || !b.slugTouched || (was.slug && b.slug === was.slug);
+    /* an address made from a name the person typed follows their name, not the edition's (deep test, 5 Dec 2026: it
+       was replaced by the edition's address, so the two no longer matched) */
+    var ownNamesSlug = !nameOpen && !b.slugTouched && !!b.slug && b.slug === slugify(b.name || '');
+    var slugOpen = !ownNamesSlug && (!b.slug || !b.slugTouched || (was.slug && b.slug === was.slug));
     if (name && nameOpen){
       b.name = name; now.name = name;
       if ($('f-name')) $('f-name').value = name;

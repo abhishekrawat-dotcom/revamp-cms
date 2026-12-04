@@ -952,9 +952,11 @@ async function main() {
     p.ce('nextEditionName("2026 CX Symposium")') === '2027 CX Symposium' && p.ce('nextEditionName("Summit 1999")') === 'Summit 1999');
   var BWS = { id: '4708', kind: 'event', title: 'Brand World Summit 2026', slug: 'brand-world-summit-south', link: 'https://brandequity.economictimes.indiatimes.com/brand-world-summit-south', dateLabel: 'Sep 2026' };
   var MES = { id: '4995', kind: 'event', title: 'Media & Entertainment Summit 2026', slug: 'media-entertainment-summit', link: 'https://brandequity.economictimes.indiatimes.com/media-entertainment-summit', dateLabel: 'Mar 2026' };
+  /* an edition whose own address carries its year (deep test, 5 Dec 2026: ETCIO's "annual-conclave2026") */
+  var ACC = { id: '5101', kind: 'event', title: 'Annual Conclave 2026', slug: 'annual-conclave2026', link: 'https://brandequity.economictimes.indiatimes.com/annual-conclave2026', dateLabel: 'Feb 2026' };
   var taken = {};
   function prevPage() {
-    var q = load({ etEvents: { '/api/et/events?portal=brandequity': [BWS, MES] }, core: {
+    var q = load({ etEvents: { '/api/et/events?portal=brandequity': [BWS, MES, ACC] }, core: {
       slugAvailable: function (slug) { return Promise.resolve(taken[slug] ? { available: false, reason: 'taken', suggestion: slug + '-2', message: 'That address is already used by another event.' } : { available: true, suggestion: slug, reason: '' }); } } });
     return q;
   }
@@ -988,6 +990,26 @@ async function main() {
   await tick();
   await pickEdition(p, 'brand world');
   check('prev: a name and an address the owner typed are kept', p.ce('S.basics.name') === 'My Own Summit' && p.ce('S.basics.slug') === 'my-own' && p.$('f-slug').value === 'my-own');
+
+  /* deep test, 5 Dec 2026 */
+  p = prevPage();
+  await p.ce('loadPortalRoster()');
+  p.ce('S.basics.portal = "brandequity"; S.basics.category = "IP"; S.creationMethod = "brief"; S.step = 1; S.step1Phase = "details"; S.basics.name = ""; S.basics.slug = ""; S.basics.slugTouched = false; initStep1()');
+  await tick();
+  await pickEdition(p, 'annual conclave');
+  check('prev: an edition address carrying its year moves on with the name ("annual-conclave2026" → "annual-conclave2027")',
+    p.ce('S.basics.name') === 'Annual Conclave 2027' && p.ce('S.basics.slug') === 'annual-conclave2027' && p.$('f-slug').value === 'annual-conclave2027', p.ce('S.basics.slug'));
+  check('prev: nextEditionSlug keeps an address with no year, or whose year the name does not carry', p.ce('nextEditionSlug("brand-world-summit-south", "Brand World Summit 2026", "Brand World Summit 2027")') === 'brand-world-summit-south' &&
+    p.ce('nextEditionSlug("summit-2025", "Summit", "Summit")') === 'summit-2025' && p.ce('nextEditionSlug("x-2026-y", "X 2026", "X 2027")') === 'x-2027-y');
+  p = prevPage();
+  await p.ce('loadPortalRoster()');
+  p.ce('S.basics.portal = "brandequity"; S.basics.category = "IP"; S.creationMethod = "brief"; S.step = 1; S.step1Phase = "details"; S.basics.name = ""; S.basics.slug = ""; S.basics.slugTouched = false; initStep1()');
+  await tick();
+  p.$('f-name').value = 'Retail Leaders Meet 2027'; p.$('f-name').oninput();
+  var madeSlug = p.ce('S.basics.slug');
+  await pickEdition(p, 'brand world');
+  check('prev: a name the person typed keeps the address made from it (not replaced by the edition\'s)', madeSlug && p.ce('S.basics.name') === 'Retail Leaders Meet 2027' &&
+    p.ce('S.basics.slug') === madeSlug && p.$('f-slug').value === madeSlug, [madeSlug, p.ce('S.basics.slug')]);
 
   taken['brand-world-summit-south'] = true;
   p = prevPage();
