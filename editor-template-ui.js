@@ -1666,8 +1666,34 @@
         });
       }
       if (drawEventFacts()) changed = true;
+      if (noteManySpeakers()) changed = true;
       return changed;
     });
+  }
+  /* A list of more than 12 speakers is marked (RevampDraw.markMany: data-rv-many="speakers", as the server marks it
+     on every save), and says here what a visitor gets of it: the canvas always shows everyone, the published and
+     previewed page the first 12 with "View all" and a search (templates/_shared/rv-speakers.js). The note is the
+     editor's own (data-rv-editor: never saved) and carries no text of its own (its words are drawn by
+     editor-canvas.css from data-rv-many-note), so it is nothing a visitor would see and never makes the page read
+     as changed. -> true when a mark changed */
+  var MANY_NOTE = 'Visitors see the first 12 with View all and a search';
+  function noteManySpeakers() {
+    if (!canvas || !canvas.doc || !window.RevampDraw || typeof RevampDraw.markMany !== 'function') return false;
+    var changed = RevampDraw.markMany(canvas.doc).length > 0;
+    Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-many-note]'), function (n) {
+      if (!n.parentNode || !n.parentNode.hasAttribute || !n.parentNode.hasAttribute('data-rv-many')) n.remove();
+    });
+    Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-many="speakers"]'), function (list) {
+      if (list.querySelector(':scope > [data-rv-many-note]')) return;
+      var note = canvas.doc.createElement('div');
+      note.setAttribute('data-rv-many-note', MANY_NOTE);
+      note.setAttribute('data-rv-editor', '');
+      note.setAttribute('data-ed', 'none');
+      note.setAttribute('role', 'note');
+      note.setAttribute('aria-label', MANY_NOTE);
+      list.insertBefore(note, list.firstChild);
+    });
+    return changed;
   }
   function drawRecords(sectionsAdded) {
     /* whether the page stands as the version it was saved as (Save has nothing to do), and what a visitor sees on it */

@@ -268,6 +268,7 @@ const siteChecks = require('./site-checks');
 const inventedFacts = require('./invented-facts');
 /* the check before Publish: what is good to put right, advisory (owner decision #11, part 3.2) */
 const siteAdvisory = require('./site-advisory');
+const siteCookies = require('./site-cookies');
 /* what the site shows of the console's Content tabs, read off its page (site-outline.js) */
 const siteOutline = require('./site-outline');
 
@@ -4684,6 +4685,13 @@ function withPictures(fb) {
   };
 }
 var RUNTIME_STYLE = /\/templates\/_shared\/rv-live\.css$/;
+/* A long list of speakers (templates/_shared/rv-records.js MANY, rv-speakers.js): the mark its list carries, and the
+   runtime and its styles, on a page that has one. The addresses carry SPEAKERS_RUNTIME_V, bumped whenever a file
+   changes (static files are cached for five minutes under an unhashed name). */
+var SPEAKERS_RUNTIME_V = 1;
+var MANY_SPEAKERS_MARK = 'data-rv-many="speakers"';
+var SPEAKERS_STYLE_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-speakers.css?v=' + SPEAKERS_RUNTIME_V + '" data-rv-runtime>';
+var SPEAKERS_RUNTIME_TAG = '<script src="/templates/_shared/rv-speakers.js?v=' + SPEAKERS_RUNTIME_V + '" data-rv-runtime></script>';
 /* the red ET square, exactly as it is in the ET B2B logo (assets/favicon.svg): the same icon as every CMS tab (UX-003) */
 var SITE_FAVICON = '/assets/favicon.svg';
 
@@ -4725,6 +4733,10 @@ function contentMapFor(templateId) {
            report: an object the page pass fills in: { shareCard } — what the page's share card needs
            (share-card.js planOf), so a publish or a serve can have it made } */
 function publishTransform(html, opts) {
+  /* a list of more than 12 speakers carries its mark (site-records.js markMany), also on a page saved before the
+     mark existed; a page with no such list is not touched */
+  html = siteRecords.markMany(html);
+  var manySpeakers = html.indexOf(MANY_SPEAKERS_MARK) !== -1;
   var tokens = tokenizeHtml(html);
   var out = tokens.map(function (t) { return html.slice(t.s, t.e); });
   var event = opts.event || {}, mode = opts.mode === 'preview' ? 'preview' : 'live';
@@ -4905,6 +4917,7 @@ function publishTransform(html, opts) {
   if (/^(https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*)$/i.test(logo)) head.push('<link rel="icon" href="' + escHtmlAttr(logo) + '" data-rv-head>');
   else head.push('<link rel="icon" type="image/svg+xml" href="' + SITE_FAVICON + '" data-rv-head>');
   head.push('<link rel="stylesheet" href="/templates/_shared/rv-live.css" data-rv-runtime>');
+  if (manySpeakers) head.push(SPEAKERS_STYLE_TAG);
   /* internal pages: the rule that shows the page <html data-rv-current-page> names, in <head> so that the right page
      shows at once and with no script (the address of each page sets it: sitePages.selectPage) */
   if (sitePageList.length) head.push('<style id="rv-pages-css" data-rv-runtime>' + sitePages.pagesCss(sitePageList).replace(/\n$/, '') + '</style>');
@@ -4928,6 +4941,9 @@ function publishTransform(html, opts) {
   if (sitePageList.length) tail.push('<script src="/templates/_shared/rv-pages.js" data-rv-runtime></script>');
   /* a speaker's profile and a gallery's photos, in a pop-up — on the visitor's page only, never in the editor */
   tail.push('<script src="/templates/_shared/rv-popups.js" data-rv-runtime></script>');
+  /* a long list of speakers: the first 12, "View all" and a search (templates/_shared/rv-speakers.js) — only on a
+     page that has such a list, so every other page is as it was */
+  if (manySpeakers) tail.push(SPEAKERS_RUNTIME_TAG);
   /* an award site's lifecycle buttons: their words and what they open, by the award's dates (before the forms
      runtime, which then opens the form a button names) */
   if (AWARD_CTA_MARK.test(html)) tail.push(AWARD_CTA_TAG);
@@ -4994,6 +5010,10 @@ function publishTransform(html, opts) {
   page = liveRepair(page, event, opts.eventId, mode, opts.forms);
   /* ---- 9. internal pages: each page link's address, so the pages work with no script ---- */
   if (sitePageList.length && opts.eventId) page = sitePages.setPageLinks(page, mode === 'live' ? publicPathOf(opts.eventId) : opts.pageBase || '/preview/' + opts.eventId, TOKEN_KIT);
+  /* ---- 10. cookies: a tag that measures visitors with cookies is held back until the visitor says yes, and the
+     notice that asks is added; a page with no such tag comes out as it was (site-cookies.js) ---- */
+  try { page = siteCookies.gate(page, TOKEN_KIT, { portal: event.portal, mode: mode }).html; }
+  catch (err) { console.error('api: the cookie notice of ' + opts.eventId + ' failed, page left as it was — ' + (err && err.stack || err)); }
   return page;
 }
 /* The preview ribbon's words. A shareable link (opts.shareView) is seen by guests, and it often shows the
@@ -6338,6 +6358,11 @@ function siteCheckOf(fb, eventId, data, html, opts) {
     }
     /* the check before Publish: after what the site check says, never a block (site-advisory.js) */
     if (advice) advice.items.forEach(function (x) { if (x.level !== 'block') items.push(x); });
+    /* ...and one line when visitors will be shown a cookie notice, and why (site-cookies.js): nothing to put right */
+    if (opts.advisory) {
+      try { var cookieLine = siteCookies.advisory(page, TOKEN_KIT); if (cookieLine) items.push(cookieLine); }
+      catch (err) { console.error('api: the cookie line of the check before Publish of ' + eventId + ' failed — ' + (err && err.message)); }
+    }
     var order = { block: 0, warn: 1, info: 2 };
     items.sort(function (a, b) { return order[a.level] - order[b.level]; });
     return { items: items, blocking: items.some(function (x) { return x.level === 'block'; }), pending: advice ? advice.pending : 0 };

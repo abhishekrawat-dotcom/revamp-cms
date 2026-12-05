@@ -42,6 +42,15 @@
        to it: data-rv-nav-empty), as an AI-designed site's empty list is (site-records.js); records arriving take the
        marks away. placed: the kinds this page has a list for.
 
+   A long list of speakers — more than RevampRecords.MANY.over (12) people in one list:
+     markMany(doc) -> [element whose mark changed]
+       Marks the element holding the cards data-rv-many="speakers" (the cards: an AI-designed list's
+       data-rv-repeat-template="speakers", a real template's data-rv-item="speakers"; cards kept in blocks marked
+       data-rv-speaker-group count as one list, the blocks' parent). The published and previewed page then shows the
+       first 12 with "View all" and a search (rv-speakers.js); the editor always shows them all. A list of 12 or
+       fewer, and one that slides (a carousel), carries no mark, and a mark it had is taken away. Only an attribute:
+       nothing a visitor sees changes by it, so it never makes a version of its own.
+
    A plain script, ES5: window.RevampDraw in a browser (after rv-records.js), module.exports in Node. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./rv-records.js'));
@@ -380,7 +389,31 @@
     return report;
   }
 
+  /* ---------- a long list of speakers (see the top of this file) ---------- */
+  function markMany(doc) {
+    var changed = [];
+    if (!doc || !doc.querySelectorAll || !RR.MANY) return changed;
+    var attr = RR.MANY.attr, kind = RR.MANY.kind, lists = [], counts = [];
+    qsa(doc, '[data-rv-repeat-template="' + kind + '"], [data-rv-item="' + kind + '"]').forEach(function (card) {
+      if (card.closest && card.closest('[data-rv-carousel], [data-rv-carousel-track]')) return;
+      var group = card.closest ? card.closest('[data-rv-speaker-group]') : null;
+      var list = group ? group.parentNode : card.parentNode;
+      if (!list || list.nodeType !== 1) return;
+      var at = lists.indexOf(list);
+      if (at === -1) { lists.push(list); counts.push(1); } else counts[at]++;
+    });
+    var many = lists.filter(function (l, i) { return counts[i] > RR.MANY.over; });
+    many.forEach(function (list) {
+      if (list.getAttribute(attr) !== kind) { list.setAttribute(attr, kind); changed.push(list); }
+    });
+    qsa(doc, '[' + attr + ']').forEach(function (el) {
+      if (many.indexOf(el) === -1) { el.removeAttribute(attr); changed.push(el); }
+    });
+    return changed;
+  }
+
   return {
+    markMany: markMany,
     HINTS: HINTS, MAP_SOURCES: MAP_SOURCES,
     dateText: dateText, placeText: placeText, factOf: factOf, setWords: setWords,
     drawFacts: drawFacts, mapContent: mapContent, mapEntries: mapEntries, mapTranslate: mapTranslate, drawMapLists: drawMapLists

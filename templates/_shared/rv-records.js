@@ -19,6 +19,10 @@
      EMPTY_PLACE_CHARS          an empty list takes its section off the page when the rest of the section has at most
                                 this many characters of text (a heading and a line or two)
      LABEL_LINE_CHARS           a line left holding only a label ("Speakers" over nothing) goes when it has at most this
+     MANY                       a long list of speakers: { over: 12, attr: 'data-rv-many', kind: 'speakers' }. A list
+                                showing more than `over` people is marked data-rv-many="speakers" where it is drawn
+                                (rv-draw.js markMany); a visitor then sees the first 12 with "View all" and a search
+                                (rv-speakers.js). 12 or fewer: no mark, and nothing changes
 
    Items (the data-rv-field names of an AI-designed list item, plus the record's id):
      speakers  { id, n, r, c, photo, bio, li, profile: { name, bio, li, sessions: [{ when, title }] } }
@@ -54,6 +58,7 @@
   };
   var EMPTY_PLACE_CHARS = 600;
   var LABEL_LINE_CHARS = 30;
+  var MANY = { over: 12, attr: 'data-rv-many', kind: 'speakers' };
 
   /* A speaker or a sponsor is on the site only when it is Confirmed. One with no status at all (made before the
      field existed; an award's jury as it is first filled in) counts as Confirmed. Invited and Tentative ones are
@@ -169,7 +174,7 @@
   }
 
   return {
-    KINDS: KINDS, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS,
+    KINDS: KINDS, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
     isOnSite: isOnSite, onSite: onSite, isImageField: isImageField, isLinkField: isLinkField, clockLabel: clockLabel,
     translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact }
   };
