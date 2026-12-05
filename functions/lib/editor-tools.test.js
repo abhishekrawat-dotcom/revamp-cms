@@ -355,7 +355,7 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   check('6 the editor asks nothing in the browser\'s own boxes', !/\bprompt\(|window\.confirm\(|\balert\(/.test(code), (code.match(/.{30}(?:\bprompt\(|window\.confirm\(|\balert\().{20}/g) || []));
   var add = body('addBlock');
   check('6 Add → Image opens the same dialog as Replace image (upload or address)', /openPictureDialog\('Add a picture'/.test(add) && add.indexOf('prompt(') === -1);
-  check('6 … and the picture goes where the selection was when Image was pressed', /addBlock\('image', \{ src: url, section: sec, after:/.test(add));
+  check('6 … and the picture goes where the selection was when Image was pressed', /addBlock\('image', \{ src: url, alt: picked && picked\.alt, section: sec, after:/.test(add));
   var alt = body('askAltText');
   check('6 Alt text is the editor\'s own dialog that says what it is for', /title: 'Describe this picture'/.test(alt) && /Read out to people who cannot see the picture, and used by search engines/.test(alt) && /Leave it empty for a picture that is only decoration/.test(alt));
   check('6 … saved as one step, and waits while ETB2B AI is changing the page', /commitNow\(\)/.test(alt) && /if \(aiWorking\) \{ busyToast\(\); return false; \}/.test(alt));
