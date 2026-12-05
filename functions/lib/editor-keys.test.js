@@ -38,7 +38,9 @@ function body(name) {
 }
 
 /* ------------------------------------------------------------------ 1. which key means what */
-function ev(key, o) { return Object.assign({ key: key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false }, o || {}); }
+/* moving is Alt/Option + an arrow (5 Dec 2026: plain arrows stay the page's scrolling, so nothing moves by accident):
+   an arrow here is pressed with Alt unless the check says otherwise */
+function ev(key, o) { return Object.assign({ key: key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: /^Arrow/.test(key), defaultPrevented: false }, o || {}); }
 var CTRL = { ctrlKey: true }, CMD = { metaKey: true };
 function st(o) { return Object.assign({ onPage: true, element: true, canDelete: true, canCopy: true, movable: true, clip: true }, o || {}); }
 
@@ -57,9 +59,13 @@ check('1 … in ETB2B AI\'s box', none({ aiPanel: true }));
 check('1 … with Edit with AI on', none({ aiMode: true }));
 check('1 … in a side panel, a menu or a pop-over (not on the page or its tools)', none({ onPage: false }));
 check('1 … when something else already took the key (the page\'s keyboard stop, a resize)', ALL.every(function (e) { return K.keyAction(Object.assign({}, e, { defaultPrevented: true }), st()) === ''; }));
-check('1 … with Alt held, or Shift (Shift+arrows, Ctrl+Shift+C stay the browser\'s)', ALL.every(function (e) {
-  return K.keyAction(Object.assign({}, e, { altKey: true }), st()) === '' && K.keyAction(Object.assign({}, e, { shiftKey: true }), st()) === '';
+check('1 … with Alt held on any key but an arrow, or Shift (Shift+arrows, Ctrl+Shift+C stay the browser\'s)', ALL.every(function (e) {
+  return (/^Arrow/.test(e.key) || K.keyAction(Object.assign({}, e, { altKey: true }), st()) === '') && K.keyAction(Object.assign({}, e, { shiftKey: true }), st()) === '';
 }));
+check('1 a plain arrow key (no Alt) moves nothing: it scrolls the page as before', ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].every(function (k) {
+  return K.keyAction(ev(k, { altKey: false }), st()) === '';
+}));
+check('1 Help names Alt/Option + arrows for moving', K.SHORTCUTS.some(function (x) { return /⌥/.test(x.mac) && /Alt \+ ↑/.test(x.win); }));
 check('1 with nothing selected nothing is taken, but a paste', ALL.every(function (e) {
   var a = K.keyAction(e, st({ element: false }));
   return a === '' || (a === 'paste' && e.key === 'v');

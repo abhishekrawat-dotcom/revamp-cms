@@ -6,8 +6,9 @@
      Delete / Backspace   deletes it (the Delete button's own path; a section still asks first)
      Ctrl/Cmd + D         duplicates it
      Ctrl/Cmd + C, V      copies it, and pastes the copy after what is selected then
-     arrow keys           move the selected element one place among what stands beside it (Up/Left earlier,
-                          Down/Right later)
+     Alt/Option + arrows  move the selected element one place among what stands beside it (Up/Left earlier,
+                          Down/Right later). Plain arrow keys stay the page's own (scrolling): a person who only
+                          scrolls never moves anything by accident (5 Dec 2026)
      Escape               while typing: stops typing, the text stays selected; else lets go of the selection
      Ctrl/Cmd + S         saves, also when the caret is in the page
    This file holds the parts that need no page: which key means what and when it is left alone (keyAction), where one
@@ -47,7 +48,9 @@
         the page while ETB2B AI is applying a change: nothing is done, the editor says why) */
   function keyAction(e, st) {
     st = st || {};
-    if (!e || e.defaultPrevented || e.altKey || e.isComposing) return '';
+    if (!e || e.defaultPrevented || e.isComposing) return '';
+    /* Alt is for the arrows alone (moving); with any other key it stays the browser's */
+    if (e.altKey && !/^Arrow(Up|Down|Left|Right)$/.test(str(e.key))) return '';
     if (st.typing || st.inField || st.aiPanel || st.dialog || st.aiMode || !st.onPage) return '';
     var key = str(e.key), low = key.toLowerCase(), mod = !!(e.ctrlKey || e.metaKey), shift = !!e.shiftKey;
     var any = !!(st.element || st.group || st.section);
@@ -56,8 +59,8 @@
     else if (mod && !shift && low === 'd') what = any && st.canCopy ? 'duplicate' : '';
     else if (mod && !shift && low === 'c') what = any && st.canCopy && !st.words ? 'copy' : '';
     else if (mod && !shift && low === 'v') what = st.clip ? 'paste' : '';
-    else if (!mod && !shift && (key === 'ArrowUp' || key === 'ArrowLeft')) what = st.element && !st.group && st.movable ? 'move-earlier' : '';
-    else if (!mod && !shift && (key === 'ArrowDown' || key === 'ArrowRight')) what = st.element && !st.group && st.movable ? 'move-later' : '';
+    else if (e.altKey && !mod && !shift && (key === 'ArrowUp' || key === 'ArrowLeft')) what = st.element && !st.group && st.movable ? 'move-earlier' : '';
+    else if (e.altKey && !mod && !shift && (key === 'ArrowDown' || key === 'ArrowRight')) what = st.element && !st.group && st.movable ? 'move-later' : '';
     if (what && what !== 'copy' && st.busy) return 'busy';
     return what;
   }
@@ -106,7 +109,7 @@
     { what: 'Delete what is selected', mac: 'Delete', win: 'Delete or Backspace' },
     { what: 'Duplicate it', mac: '⌘ D', win: 'Ctrl + D' },
     { what: 'Copy it, then paste it after what is selected', mac: '⌘ C, then ⌘ V', win: 'Ctrl + C, then Ctrl + V' },
-    { what: 'Move it up or down', mac: '↑ ↓', win: '↑ ↓' },
+    { what: 'Move it up or down', mac: '⌥ ↑ / ⌥ ↓', win: 'Alt + ↑ / Alt + ↓' },
     { what: 'Select several things', mac: 'Shift-click or ⌘-click', win: 'Shift-click or Ctrl-click' },
     { what: 'Stop typing, or let go of the selection', mac: 'Esc', win: 'Esc' }
   ];

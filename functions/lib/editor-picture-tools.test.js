@@ -463,7 +463,8 @@ function wiringChecks() {
   check('P.6 a picture\'s toolbar: "Move in frame" beside Replace image, only for a picture its frame crops', /\(canMoveInFrame\(el\) \? '<button data-action="move-in-frame" title="Move picture in its frame[^"]*">Move in frame<\/button>' : ''\)/.test(tb) &&
     tb.indexOf('data-action="replace-image"') < tb.indexOf('data-action="move-in-frame"') && tb.indexOf('data-action="move-in-frame"') < tb.indexOf('data-action="alt-text"'));
   check('P.6 …Replace image, Alt text, the link and the alignment are still there', /data-action="replace-image" title="Replace image">Replace image</.test(tb) && /data-action="alt-text" title="Alt text">Alt text</.test(tb) && /alignButtons\('picture'\)/.test(tb));
-  check('P.6 …and it starts the tool', /action === 'move-in-frame'\) \{\s*movePictureInFrame\(selectedEl\);/.test(body('onToolbarClick', UI)));
+  /* the toolbar's actions live in runToolbarAction since the keyboard shortcuts (onToolbarClick hands them over) */
+  check('P.6 …and it starts the tool', /action === 'move-in-frame'\) \{\s*movePictureInFrame\(selectedEl\);/.test(body('runToolbarAction', UI) || body('onToolbarClick', UI)));
   var can = body('canMoveInFrame', UI);
   check('P.6 not offered for the event\'s records (speaker photos, sponsor logos), a logo, several things selected, or in the AI view',
     /groupSel\.length\) return false;/.test(can) && /recordOf\(img\) \|\| img\.closest\(NOT_MOVED\) \|\| document\.body\.classList\.contains\('ed-mode-ai'\)/.test(can) &&
