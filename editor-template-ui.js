@@ -2156,6 +2156,7 @@
   }
 
   function clearActiveSection() {
+    closeLookPop();
     var had = activeSectionEl;
     if (activeSectionEl) unmark(activeSectionEl, 'sec-active');
     activeSectionEl = null;
@@ -2164,6 +2165,7 @@
   }
 
   function setActiveSection(sec) {
+    closeLookPop();                // the section's Background / Spacing pop-up: a press on the page closes it
     var had = activeSectionEl;
     if (activeSectionEl && activeSectionEl !== sec) unmark(activeSectionEl, 'sec-active');
     activeSectionEl = sec; sec.classList.add('sec-active');
@@ -2573,7 +2575,7 @@
     if (!canvas || remounting || !selToolbar) return;
     /* while ETB2B AI is applying a change neither pill shows: their tools would change the page under it (UX-090).
        Anything still selected gets its pills back when the change is on the page (setAiWorking). */
-    if (aiWorking) { selToolbar.hidden = true; secToolbar.hidden = true; placeResizeHandles(null); return; }
+    if (aiWorking) { selToolbar.hidden = true; secToolbar.hidden = true; placeResizeHandles(null); closeLookPop(); return; }
     var fr = frame.getBoundingClientRect();
     var selBox = null, elBox = null;
     if (!groupSel.length && selToolbar.classList.contains('is-docked')) dockGroupBar(false);
@@ -2608,9 +2610,9 @@
       else linkPop.style.visibility = linkPop.hidden ? '' : 'hidden';      // scrolled away with its element
     }
 
-    if (!activeSectionEl || !activeSectionEl.isConnected) { secToolbar.hidden = true; return; }
+    if (!activeSectionEl || !activeSectionEl.isConnected) { secToolbar.hidden = true; closeLookPop(); return; }
     var s = canvas.screenRect(activeSectionEl);
-    if (s.bottom <= fr.top || s.top >= fr.bottom) { secToolbar.hidden = true; return; }
+    if (s.bottom <= fr.top || s.top >= fr.bottom) { secToolbar.hidden = true; closeLookPop(); return; }
     secToolbar.hidden = false;
     var sw = secToolbar.offsetWidth, sh = secToolbar.offsetHeight;
     var secTop = Math.max(s.top - fr.top, 0) + 8;
@@ -2634,6 +2636,7 @@
     var best = spots.filter(function (b) { return !overlaps(b, selBox) && !overlaps(b, elBox); })[0] ||
       spots.filter(function (b) { return !overlaps(b, selBox); })[0] || spots[0];
     place(secToolbar, best);
+    positionLookPop();             // the section's Background / Spacing pop-up stays under its pill
   }
 
   function onToolbarClick(e) {
@@ -2756,6 +2759,9 @@
       });
       // an embedded form's preview is the editor's drawing, not the section's markup
       Array.prototype.forEach.call(copy.querySelectorAll('[data-rv-form-preview], [data-rv-hv-preview], [data-rv-ai-mark], [data-rv-ed-note]'), function (n) { n.remove(); });
+      /* the section's own background and spacing (sectionLook) are the owner's choices over the design, not the
+         design: the AI designs from the section as designed */
+      if (lookLib()) lookLib().strip(copy);
       RevampAuth.authedFetch('/api/redesign-section', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2791,6 +2797,9 @@
           var fresh = canvas.replaceSection(sec, r.body.html, r.body.css);
           if (!fresh) return fail('The AI did not return a usable section. It is unchanged — try again.');
           fresh.setAttribute('data-ai-generated', 'true');       // written by the AI: asked about before publishing
+          /* a redesign keeps the section's spacing (Compact / Normal / Roomy, found again in the new markup) and
+             clears its background: the new design brings its own colours (rv-look.js afterRedesign) */
+          if (lookLib()) lookLib().afterRedesign(sec, fresh, { win: canvas.win });
           commitNow();
           if (keptLists.length) applySubcollectionOverlay();     // the event's records, drawn into the new design
           if (open && handle && handle.close) handle.close();
@@ -4925,6 +4934,10 @@
           /* a list the wizard left empty: its first item, from the design's own model (NU-018) */
           : listModelOf(sec) && !listModelOf(sec).list.children.length ? '<button data-action="add-first-item" title="Add an item to this section">+ Item</button>' : '') +
         (canvas.canRedesign(sec) ? '<button data-action="redesign-section" title="Have the AI design this section again, keeping its content">&#10024; Redesign with AI</button>' : '') +
+        /* its own background and spacing, each one click in a small pop-up (sectionLook below); never on ETB2B's top
+           bar, footer or the banner */
+        (lookOffered(sec) ? '<button data-action="section-look-bg" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'bg') + '" title="Give this section another background from the site’s own colours">Background</button>' +
+          '<button data-action="section-look-space" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'space') + '" title="More or less space above and below this section">Spacing</button>' : '') +
         (canvas.backgroundHost(sec) || bannerImg(sec) || emptyBannerSpot(sec) ? '<button data-action="section-background" title="' +
           (emptyBannerSpot(sec) ? 'Put a picture behind the banner' : 'Change the picture behind this section') + '">Background picture</button>' : '') +
         (phoneBannerFor(sec) ? '<button data-action="phone-banner" title="A banner of its own for phones: made by ETB2B AI from this one, or uploaded">Phone banner</button>' : '') +
@@ -4984,6 +4997,11 @@
        half of its change, and the section it is rewriting could be hidden or deleted under it (QA, UX-090) */
     if (aiWorking) { busyToast(); return; }
     var action = btn.getAttribute('data-action'), sec = activeSectionEl;
+    if (action === 'section-look-bg' || action === 'section-look-space') {
+      toggleLookPop(sec, action === 'section-look-bg' ? 'bg' : 'space');
+      return;
+    }
+    closeLookPop();
     if (action === 'duplicate-section') {
       duplicateSection(sec);
     } else if (action === 'toggle-hide') {
@@ -5027,6 +5045,168 @@
       if (before !== undefined) moveSectionBefore(sec, before);
     }
   }
+
+  /* ---------- a section's own background and spacing ----------
+     Two buttons on the section's pill, each opening one small pop-up; a choice is one click, applied at once and one
+     Undo step. Background: swatches from the site's own theme (Page, Soft, Brand, and Dark or Light), never a free
+     colour, so the words always read; Spacing: Compact, Normal, Roomy. "As designed" (shown as "Picture" where the
+     section has one behind it) takes the choice off again. The choice is an attribute on the section (data-rv-bg,
+     data-rv-space) and the rules for it are the page's own: templates/_shared/rv-look.js has both, and says what an
+     AI redesign does with them (spacing kept, background cleared). Before: a colour could only be asked of ETB2B AI,
+     and a gap was a Spacer element. */
+  /* sectionLook:begin */
+  var lookPop = null, lookFor = null, lookKind = '';
+  function lookLib() { return window.RevampLook || null; }
+  function lookAttr(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function lookOffered(sec) {
+    var L = lookLib();
+    return !!(L && canvas && canvas.ensureLookStyle && sec && L.offered(sec) && !sec.classList.contains('is-hidden-sec'));
+  }
+  function lookOpen(sec, kind) { return !!(lookPop && !lookPop.hidden && lookFor === sec && lookKind === kind); }
+  /* the section as it was designed, whatever background it has now: the picture behind it (and the element that
+     carries it), and its ground. Read with the choice lifted for the moment; nothing is drawn in between. */
+  function lookDesigned(sec) {
+    var now = sec.getAttribute('data-rv-bg');
+    if (now !== null) sec.removeAttribute('data-rv-bg');
+    var host = canvas.backgroundHost(sec);
+    /* its ground: its own colour, or what shows through it (the page's) */
+    var colour = '', L = lookLib();
+    for (var n = sec; n && n.nodeType === 1 && !colour; n = n.parentElement) {
+      var c = L.parseColour(canvas.win.getComputedStyle(n).backgroundColor);
+      if (c && c[3] > 0.5) colour = 'rgb(' + Math.round(c[0]) + ', ' + Math.round(c[1]) + ', ' + Math.round(c[2]) + ')';
+    }
+    var out = { host: host, picture: host ? canvas.backgroundOf(host) : '', colour: colour || '#ffffff' };
+    if (now !== null) sec.setAttribute('data-rv-bg', now);
+    return out;
+  }
+  /* what the page's theme offers: its own grounds (an AI-designed site), a brand colour, light or dark */
+  function lookPage() {
+    var L = lookLib(), body = canvas.doc.body, cs = canvas.win.getComputedStyle(body);
+    function v(name) { return cs.getPropertyValue(name).trim(); }
+    var ground = L.parseColour(cs.backgroundColor);
+    var dark = body.getAttribute('data-rv-mode') === 'dark' || (body.getAttribute('data-rv-mode') !== 'light' && !!ground && ground[3] > 0.5 && L.luminance(ground) < 0.2);
+    return { themed: !!v('--rv-bg'), brand: !!(v('--rv-theme-fill') || v('--theme-color')), dark: dark };
+  }
+  /* the ground and the words of each swatch as this page's theme makes them, read from the page's own rules */
+  function lookSwatchColours(ids) {
+    var out = {}, probe = canvas.doc.createElement('i');
+    probe.setAttribute('data-rv-editor', '');
+    probe.setAttribute('data-rv-section', 'rv-look-probe');
+    probe.style.display = 'none';
+    canvas.doc.body.appendChild(probe);
+    ids.forEach(function (id) {
+      probe.setAttribute('data-rv-bg', id);
+      var cs = canvas.win.getComputedStyle(probe);
+      out[id] = { ground: cs.backgroundColor, text: cs.color };
+    });
+    probe.remove();
+    return out;
+  }
+  function lookButton(value, label, on, chip) {
+    return '<button type="button" class="tpl-look-opt' + (on ? ' is-on' : '') + '" data-look="' + lookAttr(value) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      (chip || '') + '<span class="tpl-look-name">' + escHtml(label) + '</span></button>';
+  }
+  function renderLookPop() {
+    var L = lookLib(), sec = lookFor;
+    if (!L || !lookPop || !sec) return;
+    var html;
+    if (lookKind === 'bg') {
+      var now = L.backgroundOf(sec), designed = lookDesigned(sec);
+      var choices = L.backgroundChoices(lookPage());
+      var colours = lookSwatchColours(choices.map(function (c) { return c.id; }));
+      var first = designed.picture
+        ? '<span class="tpl-look-chip is-picture" style="background-image:url(&quot;' + lookAttr(designed.picture.replace(/"/g, '%22')) + '&quot;)"></span>'
+        : '<span class="tpl-look-chip is-designed" style="background-color:' + lookAttr(designed.colour) + '"></span>';
+      html = '<h4 id="tpl-look-title">Background</h4><div class="tpl-look-list" role="group" aria-labelledby="tpl-look-title">' +
+        lookButton('', designed.picture ? 'Picture' : 'As designed', !now, first) +
+        choices.map(function (c) {
+          var col = colours[c.id];
+          return lookButton(c.id, c.label, now === c.id,
+            '<span class="tpl-look-chip" style="background-color:' + lookAttr(col.ground) + ';color:' + lookAttr(col.text) + '" aria-hidden="true">Aa</span>');
+        }).join('') + '</div>';
+    } else {
+      var space = L.spacingOf(sec);
+      html = '<h4 id="tpl-look-title">Spacing</h4><div class="tpl-look-list is-space" role="group" aria-labelledby="tpl-look-title">' +
+        L.spacingChoices().map(function (c) {
+          return lookButton(c.id, c.label, space === c.id, '<span class="tpl-look-gap is-' + c.id + '" aria-hidden="true"><i></i></span>');
+        }).join('') + '</div>' +
+        '<div class="tpl-pop-acts">' + lookButton('', 'As designed', !space, '') + '</div>';
+    }
+    lookPop.innerHTML = html;
+  }
+  function positionLookPop() {
+    if (!lookPop || lookPop.hidden) return;
+    if (!lookFor || !lookFor.isConnected || lookFor !== activeSectionEl || secToolbar.hidden || aiWorking) { closeLookPop(); return; }
+    var fr = frame.getBoundingClientRect(), bar = secToolbar.getBoundingClientRect();
+    var btn = secToolbar.querySelector('[data-action="section-look-' + lookKind + '"]');
+    var at = (btn || secToolbar).getBoundingClientRect();
+    var w = lookPop.offsetWidth, h = lookPop.offsetHeight;
+    var top = bar.bottom - fr.top + 6;
+    if (top + h > fr.height - 4) top = Math.max(4, bar.top - fr.top - h - 6);       // no room below the pill: above it
+    place(lookPop, { left: Math.max(6, Math.min(at.left - fr.left, fr.width - w - 6)), top: top });
+  }
+  function closeLookPop(refocus) {
+    if (!lookPop || lookPop.hidden) return;
+    var sec = lookFor, kind = lookKind;
+    lookPop.hidden = true; lookFor = null; lookKind = '';
+    if (sec && sec === activeSectionEl && secToolbar && !secToolbar.hidden) {
+      var btn = secToolbar.querySelector('[data-action="section-look-' + kind + '"]');
+      if (btn) { btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); }
+    }
+  }
+  function toggleLookPop(sec, kind) {
+    if (lookOpen(sec, kind)) { closeLookPop(); return; }
+    if (!lookOffered(sec)) return;
+    closeLookPop();
+    if (!lookPop) {
+      lookPop = document.createElement('div');
+      lookPop.id = 'tpl-look-pop';
+      lookPop.className = 'tpl-pop tpl-look';
+      lookPop.hidden = true;
+      frame.appendChild(lookPop);
+      lookPop.addEventListener('click', function (e) {
+        var opt = e.target.closest('[data-look]');
+        if (opt && lookFor) applyLook(lookFor, lookKind, opt.getAttribute('data-look'));
+      });
+      lookPop.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); closeLookPop(true); } });
+      /* a press anywhere else in the editor closes it (one on the page does through the selection: setActiveSection) */
+      document.addEventListener('mousedown', function (e) {
+        if (!lookPop || lookPop.hidden || lookPop.contains(e.target)) return;
+        if (e.target.nodeType === 1 && e.target.closest('[data-action^="section-look-"]')) return;     // its own button: toggleLookPop
+        closeLookPop();
+      });
+    }
+    canvas.ensureLookStyle();           // the page's rules for the swatches, read below for their colours
+    lookFor = sec; lookKind = kind;
+    renderLookPop();
+    lookPop.hidden = false;
+    var btn = secToolbar.querySelector('[data-action="section-look-' + kind + '"]');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    positionLookPop();
+    var on = lookPop.querySelector('.tpl-look-opt.is-on') || lookPop.querySelector('.tpl-look-opt');
+    if (on) on.focus();
+  }
+  /* one click, one Undo step. value '': as designed. */
+  function applyLook(sec, kind, value) {
+    var L = lookLib();
+    if (!L || !isLive(sec) || !lookOffered(sec)) return false;
+    if (aiWorking) { busyToast(); return false; }
+    if (editingEl) exitEdit(editingEl);
+    flush();                            // what was pending stays its own undo step
+    canvas.ensureLookStyle();
+    if (kind === 'bg') L.setBackground(sec, value, { win: canvas.win, host: value ? lookDesigned(sec).host : null });
+    else L.setSpacing(sec, value, { win: canvas.win });
+    commitNow();
+    if (activeSectionEl === sec) { buildSecToolbar(sec); positionToolbars(); }
+    if (lookFor === sec) {
+      renderLookPop();
+      positionLookPop();
+      var on = lookPop.querySelector('.tpl-look-opt.is-on');
+      if (on) on.focus();
+    }
+    return true;
+  }
+  /* sectionLook:end */
 
   function confirmDeleteSection(sec) {
     var name = sec.getAttribute('data-sec-name') || 'this section';
