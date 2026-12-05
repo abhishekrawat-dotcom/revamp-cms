@@ -4485,6 +4485,24 @@ var AWARD_CTA_TAG = '<script src="/templates/_shared/rv-award-cta.js?v=' + AWARD
 var AWARD_CTA_MARK = /<[a-z][^>]*\sdata-rv-award-cta(?=[\s=>\/])/i;
 /* section edges' runtime (templates/_shared/rv-blend.js): bumped whenever that file changes */
 var BLEND_RUNTIME_V = 2;
+/* The agenda for visitors (templates/_shared/rv-agenda.js and .css): "Happening now" and "Up next" during the event,
+   "Jump to now", the day of today chosen in the day tabs, room chips. Only on a page whose sessions carry their start
+   (data-rv-start, written where an agenda is drawn: rv-records.js markSession): a page saved before they did, and a
+   real template's own agenda, get neither file. */
+var AGENDA_MARK = /<[a-z][^>]*\sdata-rv-start(?=[\s=>\/])/i;
+var AGENDA_CSS_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-agenda.css" data-rv-runtime>';
+var AGENDA_RUNTIME_TAG = '<script src="/templates/_shared/rv-agenda.js" data-rv-runtime></script>';
+/* What that runtime needs of the event: its first and last day (a session whose day has no date falls on them) and,
+   should an event ever name one, its own time zone as minutes ahead of UTC (tzOffsetMin; none does today, so every
+   agenda runs on India time, as every other date of an event does: lib/site-seo.js EVENT_TZ). */
+function agendaConfigOf(event) {
+  function day(v) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(typeof v === 'string' ? v.trim() : ''); return m ? m[1] : ''; }
+  var out = {}, start = day(event && event.start), end = day(event && event.end);
+  if (start) out.start = start;
+  if (start && end && end >= start) out.end = end;
+  if (event && typeof event.tzOffsetMin === 'number' && isFinite(event.tzOffsetMin) && Math.abs(event.tzOffsetMin) <= 14 * 60) out.tzOffsetMin = event.tzOffsetMin;
+  return out;
+}
 /* An imported page's own motion (lovable-scraper-service motionRecorder: data-rv-motion). Each element that moves
    in is written as its motion ends; et-runtime.js, loaded deferred, puts it back at its start and plays it. Till
    then it is held out of sight, so the first paint does not show it finished and then snatch it away — for 3 s
@@ -4905,6 +4923,9 @@ function publishTransform(html, opts) {
   if (/^(https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*)$/i.test(logo)) head.push('<link rel="icon" href="' + escHtmlAttr(logo) + '" data-rv-head>');
   else head.push('<link rel="icon" type="image/svg+xml" href="' + SITE_FAVICON + '" data-rv-head>');
   head.push('<link rel="stylesheet" href="/templates/_shared/rv-live.css" data-rv-runtime>');
+  /* the agenda for visitors, on a page whose sessions carry their start (AGENDA_MARK) */
+  var agendaOn = AGENDA_MARK.test(html);
+  if (agendaOn) head.push(AGENDA_CSS_TAG);
   /* internal pages: the rule that shows the page <html data-rv-current-page> names, in <head> so that the right page
      shows at once and with no script (the address of each page sets it: sitePages.selectPage) */
   if (sitePageList.length) head.push('<style id="rv-pages-css" data-rv-runtime>' + sitePages.pagesCss(sitePageList).replace(/\n$/, '') + '</style>');
@@ -4915,6 +4936,7 @@ function publishTransform(html, opts) {
   var contentMap = contentMapFor(opts.templateId);
   var config = { eventId: opts.eventId, mode: mode, templateId: opts.templateId || null, contentMap: contentMap || [] };
   if (opts.shareView === true) config.shared = true;      // a guest's shared link: rv-forms.js sends nothing
+  if (agendaOn) config.agenda = agendaConfigOf(event);
   /* ...and when the event is live, its forms point the guest to the live site, where they do work */
   if (opts.shareView === true && opts.shareLive) { config.live = true; config.livePath = publicPathOf(opts.eventId); }
   /* "<" must not appear inside the block: "</script" in a field's text would end it early */
@@ -4931,6 +4953,8 @@ function publishTransform(html, opts) {
   /* an award site's lifecycle buttons: their words and what they open, by the award's dates (before the forms
      runtime, which then opens the form a button names) */
   if (AWARD_CTA_MARK.test(html)) tail.push(AWARD_CTA_TAG);
+  /* the agenda for visitors: now and next, jump to now, today's day, room chips */
+  if (agendaOn) tail.push(AGENDA_RUNTIME_TAG);
   /* the forms: a button's form in a pop-up, a form placed in the page */
   tail.push(FORMS_RUNTIME_TAG);
   /* visit counting (rv-live.js) — the slot is kept; left out while that file is not part of this release, so

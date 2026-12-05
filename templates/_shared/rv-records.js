@@ -26,7 +26,7 @@
      partners  { id, name, url, logo }
      contact   { id, label, name, email, phone }
      glimpses  { id, imageUrl, caption }
-     sessions  { id, title, time, desc, room, speakers, dayKey, dayName, dayDate }
+     sessions  { id, title, time, desc, room, speakers, dayKey, dayName, dayDate, startAt, endAt, dayIso }
 
    A plain script, ES5, no dependencies: window.RevampRecords in a browser, module.exports in Node. */
 (function (root, factory) {
@@ -94,6 +94,30 @@
   function dayLabelOf(d) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String((d && d.date) || ''));
     return m && +m[2] >= 1 && +m[2] <= 12 ? +m[3] + ' ' + MONTH_NAMES[+m[2] - 1] + ' ' + m[1] : String((d && d.name) || '').trim();
+  }
+  /* "9:30" or "09:30" -> "09:30" ('' for anything that is not a time of day): a session's start and end as the
+     page's agenda runtime reads them (templates/_shared/rv-agenda.js) */
+  function clockValue(v) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
+    if (!m || +m[1] > 23 || +m[2] > 59) return '';
+    return (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2];
+  }
+  /* "2027-06-22…" -> "2027-06-22" ('' for anything that is not a calendar date) */
+  function dayIso(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '').trim());
+    return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? m[1] + '-' + m[2] + '-' + m[3] : '';
+  }
+  /* What the page's agenda runtime needs of a session (rv-agenda.js: "Happening now", "Up next", the room chips),
+     written on its card where it is drawn, by the server and by the editor alike (functions/lib/site-records.js
+     fillClone, editor-template-ui.js fillGenericRepeatClone): data-rv-start is always written (it is how the
+     runtime knows the card; '' when the session has no start), the others only when the session has them.
+     set(name, value) writes an attribute, drop(name) takes one away. */
+  var SESSION_MARKS = ['data-rv-start', 'data-rv-end', 'data-rv-date', 'data-rv-room'];
+  function markSession(item, set, drop) {
+    set('data-rv-start', item.startAt || '');
+    [['data-rv-end', item.endAt], ['data-rv-date', item.dayIso], ['data-rv-room', String(item.room || '').replace(/\s+/g, ' ').trim()]].forEach(function (p) {
+      if (p[1]) set(p[0], p[1]); else drop(p[0]);
+    });
   }
   function sessionOrder(dayAt) {
     return function (a, b) {
@@ -164,13 +188,16 @@
       return { id: idOf(s), title: s.title || '', time: time, desc: s.desc || '', room: s.room || '',
         speakers: (s.speakerIds || []).map(function (id) { return nameOf[id]; }).filter(Boolean).join(', '),
         /* the session's day, for the page's day tabs (et-runtime.js sessionDays) */
-        dayKey: String(s.groupId || ''), dayName: day ? String(day.name || '') : '', dayDate: day ? dayDateLabel(day.date) : '' };
+        dayKey: String(s.groupId || ''), dayName: day ? String(day.name || '') : '', dayDate: day ? dayDateLabel(day.date) : '',
+        /* its start, end and date as the agenda runtime reads them (markSession) */
+        startAt: clockValue(s.start), endAt: clockValue(s.end), dayIso: day ? dayIso(day.date) : '' };
     });
   }
 
   return {
     KINDS: KINDS, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS,
     isOnSite: isOnSite, onSite: onSite, isImageField: isImageField, isLinkField: isLinkField, clockLabel: clockLabel,
+    SESSION_MARKS: SESSION_MARKS, markSession: markSession,
     translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact }
   };
 });

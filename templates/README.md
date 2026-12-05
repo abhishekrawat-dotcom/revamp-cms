@@ -38,6 +38,7 @@ templates/
     rv-forms.js            the forms of a published or previewed site (registration, enquiries)
     rv-popups.js           a speaker's or sponsor's page, a juror's profile, a gallery's photos large
     rv-pages.js            internal pages of a multi-page site
+    rv-agenda.js, .css     the agenda for visitors: "Happening now", "Up next", "Jump to now", today's day, room chips
     rv-live.css            what a published or previewed page hides before any script runs (sections with no records)
     rv-visit.js            counts one page view of a live site
     rv-blend.js            "Smooth" section edges
@@ -76,7 +77,7 @@ templates/
    uses (editing marks, outlines, notices, AI badges, comments); makes the saving host's addresses root-relative;
    writes the title, description, sharing tags, canonical link and icon; adds, exactly once, the runtime and its
    config — `#rv-site-config` (event, mode, template, content.map), `#rv-forms` (the event's forms), `editor-fill.js`
-   and `rv-data.js`, `rv-pages.js` (a site with pages), `rv-popups.js`, `rv-award-cta.js` (an award site),
+   and `rv-data.js`, `rv-pages.js` (a site with pages), `rv-popups.js`, `rv-award-cta.js` (an award site), `rv-agenda.js` and `rv-agenda.css` (a page whose sessions carry their start),
    `rv-forms.js`, `rv-blend.js` (smooth edges), `rv-live.css`; in a preview, the ribbon and the preview's tools; then
    WebP copies of the pictures, an accessibility pass (alt text, zoom), buttons that lead nowhere put right, and page
    links for a site with pages. Served pages (`functions/lib/delivery.js`) get the shared stylesheets written into

@@ -1176,6 +1176,12 @@
     clone.setAttribute('data-rv-filled', '');
     /* the record it shows, so the approval page names a record that was added, changed or removed (page-diff.js) */
     if (item.id) clone.setAttribute('data-rv-id', item.id); else clone.removeAttribute('data-rv-id');
+    /* a session's start, end, date and room for the page's agenda runtime (templates/_shared/rv-agenda.js:
+       "Happening now", "Up next", the room chips), as the server writes them (site-records.js fillClone). Not
+       part of what a visitor sees (pageSeen): a site opened with an agenda nobody changed gets no update for them. */
+    if (kind === 'sessions' && RevampRecords.markSession) {
+      RevampRecords.markSession(item, function (name, value) { clone.setAttribute(name, value); }, function (name) { clone.removeAttribute(name); });
+    }
   }
 
   /* items null/empty -> do nothing, leave Gemini's own markup exactly as written (no template element to
