@@ -21,7 +21,9 @@ service firebase.storage {
     //   people/<kind>/<slug>/             the speaker and sponsor pages' pictures (lib/people.js)
     // Everything else is private and reaches a browser only through the server: the saved site and its versions
     // (events/<id>/site/), the published page (events/<id>/published/, served at /e/<id>), the staged copy and the
-    // editor's previews, uploaded briefs, Create Event's unfinished drafts.
+    // editor's previews, uploaded briefs, Create Event's unfinished drafts, and the files visitors attach to a form
+    // (events/<id>/form-uploads-tmp/ as uploaded, events/<id>/form-files/ once their response is stored: the team
+    // downloads one through GET /api/event/registrations/file, signed in — functions/lib/form-files.js).
     //
     // Deployed only by hand, with firestore.rules (see there).
     match /{allPaths=**} {

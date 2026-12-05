@@ -63,6 +63,8 @@
 //     lib/api-forms.js     an event's registration forms: GET/POST/PUT/DELETE /api/event/forms,
 //                          POST /api/event/forms/default, POST /api/event/forms/order,
 //                          GET /api/public/forms (PUBLIC — what a visitor's page is told about them)
+//     lib/form-files.js    a form's File upload fields: POST /api/public/form-file (PUBLIC — a visitor's file, checked
+//                          by its bytes, kept privately), GET /api/event/registrations/file (the team's download)
 //     lib/event-portal.js  GET /api/events/portal-evidence (what says which ET portal each existing event is on,
 //                          read only), POST /api/events/portal-backfill (an approver fills in the portals they
 //                          ticked, only where that evidence is still certain)
@@ -7617,6 +7619,7 @@ function inModule(moduleName, handlerName) {
 var events = function (handler) { return inModule('api-events', handler); };
 var audience = function (handler) { return inModule('api-audience', handler); };
 var formsRoute = function (handler) { return inModule('api-forms', handler); };
+var formFilesRoute = function (handler) { return inModule('form-files', handler); };
 var heroVideo = function (handler) { return inModule('api-hero-video', handler); };
 
 /* lib/event-portal.js (the evidence report on which ET portal each existing event is on, and the approver's
@@ -8032,6 +8035,9 @@ var ROUTES = {
   'POST /api/event/registrations/status': audience('handleRegistrationsStatus'),   // Reporting's bulk Set status (REG-019)
   'DELETE /api/event/registrations': audience('handleRegistrationDelete'),
   'GET /api/event/registrations/export': audience('handleRegistrationsExport'),
+  /* a file a visitor attached to a response (a form's File upload field): signed in, with the list's own checks */
+  'GET /api/event/registrations/file': formFilesRoute('handleDownload'),
+  'HEAD /api/event/registrations/file': formFilesRoute('handleDownload'),
 
   'GET /api/event/forms': formsRoute('handleFormsList'),
   'POST /api/event/forms': formsRoute('handleFormsCreate'),
@@ -8040,6 +8046,7 @@ var ROUTES = {
   'POST /api/event/forms/default': formsRoute('handleFormsDefault'),
   'POST /api/event/forms/order': formsRoute('handleFormsOrder'),
   'GET /api/public/forms': formsRoute('handlePublicForms'),
+  'POST /api/public/form-file': formFilesRoute('handleUpload'),   // PUBLIC: a visitor's file for a form's File upload field
   'GET /api/public/places': formsRoute('handlePublicPlaces'),
   'GET /api/event/dashboard-stats': audience('handleDashboardStats'),
   'GET /api/event/activity': audience('handleActivity'),
