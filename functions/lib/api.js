@@ -33,6 +33,9 @@
 //                                           promo-audiences. See subcollectionRoutes() / RESOURCES.
 //   GET / PUT /api/event/site               the site as the editor saved it (snapshot + page), versioned;
 //                                           a stale save answers 409.
+//   GET   /api/event/site/versions          the site's saved versions, newest first, 30 at a time, and
+//   GET   /api/event/site/version           one version's editor state: the editor's "Earlier versions"
+//                                           (lib/site-versions.js). Reads only.
 //   GET   /api/event/site-outline           what the site shows of the Content tabs (lib/site-outline.js): the
 //                                           sections that list speakers, sessions, sponsors…, the previous
 //                                           edition's own sections, the banner's logo — for the console's notes.
@@ -4172,6 +4175,7 @@ function handleSitePut(req, res) {
       var previous = data.site || {}, current = siteVersionOf(data), version = current + 1;
       var templateId = body.templateId || previous.templateId || data.templateId || null;
       var beforeHtml = null, beforeSnapshot = null;
+      var stateKept = false;     // this version's editor state was kept beside its page (keepVersionState)
       /* the page as it was, read before it is replaced: what this save is compared with */
       return Promise.all([
         readObject(fb, sitePath(eventId, 'page.html')),
@@ -4215,13 +4219,15 @@ function handleSitePut(req, res) {
         }
         return Promise.all([
           saveObject(fb, sitePath(eventId, 'snapshot.json'), snapshotText, 'application/json; charset=utf-8'),
-          saveObject(fb, sitePath(eventId, 'page.html'), pageHtml, 'text/html; charset=utf-8')
-        ]).then(function () {
-          return commitSiteLock(fb, eventId, token, {
-            /* aiUnchecked: the AI-written sections nobody has checked yet in this state, for the console's Publish */
-            site: { version: version, snapshotVersion: version, templateId: templateId, updatedAt: now, updatedBy: actor, aiUnchecked: approvalList.aiUncheckedOf(body.snapshot) },
-            updatedAt: now
-          });
+          saveObject(fb, sitePath(eventId, 'page.html'), pageHtml, 'text/html; charset=utf-8'),
+          keepVersionState(fb, eventId, version, snapshotText)
+        ]).then(function (kept) {
+          stateKept = kept[2] === true;
+          /* aiUnchecked: the AI-written sections nobody has checked yet in this state, for the console's Publish */
+          var site = { version: version, snapshotVersion: version, templateId: templateId, updatedAt: now, updatedBy: actor, aiUnchecked: approvalList.aiUncheckedOf(body.snapshot) };
+          /* stateVersion: the version whose editor state is kept, for the editor's "Earlier versions" (lib/site-versions.js) */
+          if (stateKept) site.stateVersion = version;
+          return commitSiteLock(fb, eventId, token, { site: site, updatedAt: now });
         }).then(function () { return true; });
       }).then(function (stored) {
         if (!stored) return;
@@ -4230,7 +4236,7 @@ function handleSitePut(req, res) {
         require('./chat-docs-keep').keepInPage(fb, eventId, pageHtml);
         /* a save is somebody pressing Save: every one is a kept version, on staging, with its own line in
            the history saying what changed */
-        return recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, body.note, { kind: automatic ? 'automatic' : '', event: { templateId: templateId, designPlan: data.designPlan } }).then(function (rec) {
+        return recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, body.note, { kind: automatic ? 'automatic' : '', event: { templateId: templateId, designPlan: data.designPlan }, stateVersion: stateKept ? version : 0 }).then(function (rec) {
           sendJson(res, 200, { version: version, updatedAt: now, changeId: rec.changeId, summary: rec.summary, changes: changeCount(rec.items),
             stagingPath: '/preview/' + eventId + '?staged=1', published: data.published === true, publishedVersion: data.published === true ? (+data.publishedVersion || 0) : 0 });
         });
@@ -5221,6 +5227,19 @@ function draftObjectPath(eventId, decoded) {
   return sitePath(eventId, 'drafts/' + String((decoded && decoded.uid) || 'anon').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) + '.html');
 }
 function versionPath(eventId, version) { return sitePath(eventId, 'versions/' + version + '/page.html'); }
+/* The editor's state of a version, kept beside its page from 5 Dec 2026 on: what the site editor's "Earlier versions"
+   brings back as a working copy (lib/site-versions.js). The page alone is not enough for that: it has no hidden
+   sections, no section names and none of the design settings the editor reopens. A version made by Content alone
+   (stageContent) has no state of its own: it shares the one of the version before it (its change's stateVersion). */
+function versionStatePath(eventId, version) { return sitePath(eventId, 'versions/' + version + '/snapshot.json'); }
+/* -> Promise<true when kept>. Never the reason a save fails: a version whose state could not be kept can still be
+   looked at, only not brought back, and the list says so. */
+function keepVersionState(fb, eventId, version, snapshotText) {
+  return saveObject(fb, versionStatePath(eventId, version), snapshotText, 'application/json; charset=utf-8').then(function () { return true; }, function (err) {
+    console.error('api: the editor state of ' + eventId + ' v' + version + ' could not be kept — ' + (err && err.message));
+    return false;
+  });
+}
 
 /* The approvers are the people with the Approver or Admin role (Settings › Access, lib/access-control.js; the
    owner's choice of 10 Nov 2026, replacing config/approvals' own list); config/approvals keeps allowSelf and
@@ -5253,6 +5272,8 @@ function reviewPathOf(eventId, id) { return '/review.html?event=' + encodeURICom
    lists those apart from the person's changes. An automatic version is nobody's change: it is recorded, and told
    in the History, as AUTOMATIC_BY's, with who pressed Save kept as savedBy (UX-076: an untouched Save recorded
    "4 sections edited" under the person's name).
+   opts.stateVersion: the version whose editor state is kept and which this version opens with (itself for a save from
+   the editor; the last such version for one made by Content), 0 when none is kept.
    opts.event: the event (its templateId, site.templateId and designPlan are what is read), so the changes and the
    Activity log name each section as the site editor lists it and the site check names it (sectionNamesFor): "Key
    Discussion Points", "Agenda" — never its id in words ("Key topic", "Auto sessions", NEW-5). */
@@ -5276,6 +5297,12 @@ function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, o
     };
     if (kind) change.kind = kind;
     if (by !== actor) change.savedBy = actor;
+    /* for "Earlier versions" (lib/site-versions.js): the version whose kept editor state this one opens with, and the
+       design it was made on (a state is never opened on another design) */
+    var stateVersion = opts && +opts.stateVersion > 0 ? +opts.stateVersion : 0;
+    if (stateVersion) change.stateVersion = stateVersion;
+    var madeOn = opts && opts.event ? String((opts.event.site && opts.event.site.templateId) || opts.event.templateId || '') : '';
+    if (madeOn) change.templateId = madeOn;
     return eventDocRef(fb, eventId).collection('changes').add(change);
   }).then(function (ref) {
     /* which sections, by name: "Overview, Key Discussion Points", a record's by the section that shows it ("Agenda", not
@@ -5346,7 +5373,8 @@ function stageContent(fb, eventId, decoded, opts) {
             updatedAt: now
           });
         }).then(function () {
-          return recordSave(fb, eventId, decoded, version, page, drawn.html, (opts && opts.note) || '', { kind: (opts && opts.kind) || 'content', event: data });
+          /* Content changes no editor state: this version opens with the state of the last version that kept one */
+          return recordSave(fb, eventId, decoded, version, page, drawn.html, (opts && opts.note) || '', { kind: (opts && opts.kind) || 'content', event: data, stateVersion: +site.stateVersion || 0 });
         }).then(function (rec) {
           return Object.assign(answer, { version: version, staged: true, summary: rec.summary, items: rec.items.slice(0, 20), changeId: rec.changeId });
         });
@@ -6616,10 +6644,13 @@ function handleSiteRepair(req, res) {
           var next = version + 1, previous = data.site || {};
           undo.push(function () { return restoreObject(fb, sitePath(eventId, 'page.html'), before, HTML); });
           if (snap) undo.push(function () { return restoreObject(fb, sitePath(eventId, 'snapshot.json'), snapText, JSON_TYPE); });
+          var stateKept = false;
           return Promise.all([
             snap ? saveObject(fb, sitePath(eventId, 'snapshot.json'), JSON.stringify(snap), JSON_TYPE) : null,
-            saveObject(fb, sitePath(eventId, 'page.html'), page, HTML)
-          ]).then(function () {
+            saveObject(fb, sitePath(eventId, 'page.html'), page, HTML),
+            snap ? keepVersionState(fb, eventId, next, JSON.stringify(snap)) : false
+          ]).then(function (kept) {
+            stateKept = kept[2] === true;
             /* a site generated since 13 Nov 2026 keeps its sections in documents of their own: written here, and put
                back if the save does not go through */
             if (!sectionsPatch || keptIn !== 'run') return null;
@@ -6631,11 +6662,12 @@ function handleSiteRepair(req, res) {
               site: { version: next, snapshotVersion: snap ? next : (previous.snapshotVersion != null ? previous.snapshotVersion : 0), templateId: previous.templateId || data.templateId || null, updatedAt: now, updatedBy: actor },
               updatedAt: now
             };
+            if (stateKept) changes.site.stateVersion = next;
             if (sectionsPatch && keptIn === 'event') changes.generatedSections = sectionsPatch;
             if (planPatch) changes['designPlan.sections'] = planPatch;
             return commitSiteLock(fb, eventId, token, changes);
           }).then(function () {
-            return recordSave(fb, eventId, decoded, next, before, page, 'Put right from the site check: ' + done.join(', '), { event: data }).then(function (rec) {
+            return recordSave(fb, eventId, decoded, next, before, page, 'Put right from the site check: ' + done.join(', '), { event: data, stateVersion: stateKept ? next : 0 }).then(function (rec) {
               sendJson(res, 200, { version: next, repaired: done, summary: rec.summary, published: data.published === true });
             });
           });
@@ -7642,6 +7674,20 @@ var createDrafts = function (handler) { return portalModuleRoute('create-drafts'
 /* lib/section-gallery.js (the template gallery: sections saved from any site, for every site) takes the same few helpers */
 var sectionGallery = function (handler) { return portalModuleRoute('section-gallery', handler); };
 
+/* lib/site-versions.js (the site editor's "Earlier versions": the list of a site's saved versions, and one version's
+   editor state to bring back as a working copy) takes its helpers the same way */
+function siteVersionHelpers() {
+  return { withAdmin, eventIdOr400, queryOf, loadLiveEvent, readObject, sitePath, versionStatePath, siteVersionOf, eventDocRef,
+    isoOf, sendJson, sendFailure, httpError, places };
+}
+var siteVersions = function (handler) {
+  var run = inModule('site-versions', handler);
+  return function (req, res) {
+    try { require('./site-versions').wire(siteVersionHelpers()); } catch (e) { /* inModule() logs it and answers 503 */ }
+    return run(req, res);
+  };
+};
+
 /* lib/promo.js needs a few of this file's helpers. They are handed to it (wire()) on each call instead of
    it requiring this file, which would be a require cycle; a module that fails to load still costs only its
    own routes the 503 inModule() answers. */
@@ -7969,6 +8015,9 @@ var ROUTES = {
   'POST /api/event/hero-video/check': heroVideo('handleHeroVideoCheck'),
 
   'GET /api/event/site': handleSiteGet,
+  /* the editor's "Earlier versions" (lib/site-versions.js): every saved version, newest first; one version's state */
+  'GET /api/event/site/versions': siteVersions('handleList'),
+  'GET /api/event/site/version': siteVersions('handleOne'),
   'GET /api/event/site-check': handleSiteCheck,
   'GET /api/event/site-outline': handleSiteOutline,
   'POST /api/event/site/repair': handleSiteRepair,

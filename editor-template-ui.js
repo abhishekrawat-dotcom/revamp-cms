@@ -10041,7 +10041,9 @@
       if (s.ai === 'thinking') return { kind: 'ai', title: 'ETB2B AI is still working on your request', text: 'Leave anyway? The change you asked for will not be made.' + rest };
       if (s.saving) return { kind: 'wait' };
       /* s.added: a section the editor added as it opened, which the site shows only once it is saved (NEW-1) */
-      if (s.dirty) return { kind: 'unsaved', title: 'Leave without saving?', text: s.added
+      /* s.back: the earlier version the person is going back to (More › Earlier versions): the same question, asked
+         before that version takes the place of what is in the editor */
+      if (s.dirty) return { kind: 'unsaved', title: s.back ? 'Go back to version ' + s.back + ' without saving?' : 'Leave without saving?', text: s.added
         ? 'You have changes that are not saved, among them ' + s.added + '. They stay only in this browser until you save, and the site does not show them.'
         : 'You have changes that are not saved. They stay only in this browser until you save.' };
       return null;
@@ -10498,6 +10500,72 @@
     });
   }
 
+  /* ---------- More › Earlier versions (editor-versions.js; the owner, 5 Dec 2026) ----------
+     The list of this site's saved versions, newest first. "Go back to this version" puts that version's page in the
+     editor the way "Open version N" does (a step of its own, so Undo brings back what was there), but as UNSAVED work:
+     the editor stays on the newest saved version, the chip says "Unsaved changes", and Save keeps it as a NEW version.
+     Nothing is deleted; the history only grows. */
+  var broughtBack = null;     // { version, ptr }: the earlier version in the editor, while it stands unsaved on that step
+  function versionsState() {
+    var dirty = isDirty();
+    var back = broughtBack && dirty && broughtBack.ptr === undoPtr ? broughtBack.version : 0;
+    return { here: back || (siteInfo && siteInfo.savedVersion) || baseVersion || 0, dirty: dirty && !back && hasUnsavedWork() };
+  }
+  function openVersions() {
+    if (!eventId || !canvas || !window.RevampVersions) return null;
+    flush();
+    return RevampVersions.open({ eventId: eventId, core: RevampCore, host: host, state: versionsState, bringBack: bringBackVersion });
+  }
+  /* -> Promise<true when that version is now in the editor> */
+  function bringBackVersion(version) {
+    if (!canvas || !eventId) return Promise.resolve(false);
+    var busy = workSafety.busyLine(aiState);
+    if (busy) { showToast(busy + '.'); return Promise.resolve(false); }
+    if (saving) {
+      showToast('Finishing the save first…');
+      var again = function () { return bringBackVersion(version); };
+      return (savingNow || Promise.resolve()).then(again, again);
+    }
+    deselect();
+    flush();
+    /* unsaved changes: the question the editor asks before it is left, about going back (workSafety.leaveAsk). Not
+       asked from one earlier version to another: an earlier version nobody has touched is kept already. */
+    var untouched = !!broughtBack && broughtBack.ptr === undoPtr;
+    var q = !untouched && hasUnsavedWork() ? workSafety.leaveAsk({ ai: aiState, saving: false, dirty: true, back: version,
+      added: addedUnsaved() ? addedPhrase(addedSectionsLeft()) : '' }) : null;
+    var ready = !q ? Promise.resolve(true) : ask({ title: q.title, text: q.text, actions: [
+      { key: 'stay', label: 'Cancel', kind: 'ghost', aside: true },
+      { key: 'discard', label: 'Go back without saving', kind: 'secondary' },
+      { key: 'save', label: 'Save, then go back', kind: 'primary', autofocus: true }
+    ] }).then(function (answer) {
+      if (answer === 'discard') return true;
+      // not saved (the reason has been shown, or the person cancelled): the editor stays as it is
+      if (answer === 'save') return saveToStaging({ quiet: true }).then(function () { return true; }, function () { return false; });
+      return false;
+    });
+    return ready.then(function (go) {
+      if (!go) return false;
+      return RevampCore.fetchSiteVersion(eventId, version).then(function (v) {
+        if (!v || !v.snapshot || !canvas || remounting || aiWorking) throw new Error('That version could not be opened here. Reload the editor and try again.');
+        if (v.templateId && templateId && v.templateId !== templateId) throw new Error('That version was made on another design.');
+        deselect();
+        flush();
+        canvas.restore(v.snapshot, restoreOpts());
+        /* a step of the person's own: unsaved until they press Save, which makes a new version of it */
+        if (!commitNow()) { showToast('Version ' + version + ' is what the editor shows already.'); return true; }
+        broughtBack = { version: version, ptr: undoPtr };
+        renderSiteState();
+        showToast(RevampVersions.backDoneLine(version) + ' Undo brings back what you had.');
+        // Content's records are drawn as they are today, as on opening
+        drawRecords(false);
+        return true;
+      }).catch(function (err) {
+        showToast('Could not go back to version ' + version + ' — ' + whyNot(err), { kind: 'error' });
+        return false;
+      });
+    });
+  }
+
   /* ---------- pictures held inside the page (ED-056) ----------
      A picture that reached the page as data (data:image/…;base64 — a picture pasted into a text, a page made before
      every picture was uploaded) would be saved inside the site itself: its whole file as text in every version and on
@@ -10837,6 +10905,7 @@
 
   window.RevampTemplateUI = {
     openDevZone: whenPageFree(openDevZone),
+    openVersions: whenPageFree(openVersions),     // More › Earlier versions (editor-versions.js)
     open: open, leave: leave, handoffFor: handoffFor,
     setDevice: setDevice, openPreview: openPreview, publish: publish, save: saveToStaging, siteState: function () { return { info: siteInfo, dirty: isDirty(), saving: saving, firstSave: firstSaveDue || firstSavePending }; }, undo: undo, redo: redo, flush: flush,
     /* why Save, Publish changes, Undo and Redo wait while ETB2B AI is busy ('' when they need not): the Ctrl/Cmd+S
