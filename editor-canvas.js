@@ -79,6 +79,11 @@
      button with what visitors see today, from a stylesheet marked data-rv-editor; the script itself is marked
      too, so serialize() leaves both out of the saved page */
   var AWARD_CTA_JS = new URL('templates/_shared/rv-award-cta.js', document.currentScript.src).href;
+  /* the blocks of "Add element" that do something on the page (templates/_shared/rv-blocks.js): their looks, and
+     in the canvas the countdown's numbers of the moment from a stylesheet of the script's own. All three marked
+     data-rv-editor: the published page gets its own copies (functions/lib/api.js publishTransform). */
+  var BLOCKS_CSS = new URL('templates/_shared/rv-blocks.css', document.currentScript.src).href;
+  var BLOCKS_JS = new URL('templates/_shared/rv-blocks.js', document.currentScript.src).href;
 
   /* ---------- which elements are editable ----------
      Template markup is ET's, so nothing carries editor markers. They are worked out per section:
@@ -116,6 +121,8 @@
     if (forced === 'none') return;
     /* an embedded form is one block: selected, moved and deleted whole; what it holds is not text to type in */
     if (el.hasAttribute('data-rv-form-embed')) { mark(el, 'block'); return; }
+    /* so is a countdown, a video, a venue map or a row of share buttons (templates/_shared/rv-blocks.js) */
+    if (el.hasAttribute('data-rv-block')) { mark(el, 'block'); return; }
     if (forced) { mark(el, forced); if (forced !== 'image') descend(el, true); return; }
     // already marked — a copy of a tagged section, or one of the editor's generic sections, which carry markers
     var marked = el.getAttribute('data-editable');
@@ -693,7 +700,8 @@
 
     return RevampTemplates.load(templateId, {
       editing: true,
-      headExtra: ['<link rel="stylesheet" href="' + EDITOR_CSS + '" data-rv-editor>', '<script src="' + AWARD_CTA_JS + '" data-rv-editor></script>'],
+      headExtra: ['<link rel="stylesheet" href="' + EDITOR_CSS + '" data-rv-editor>', '<script src="' + AWARD_CTA_JS + '" data-rv-editor></script>',
+        '<link rel="stylesheet" href="' + BLOCKS_CSS + '" data-rv-editor>', '<script src="' + BLOCKS_JS + '" data-rv-editor></script>'],
       sectionOrder: opts && opts.sectionOrder
     }).then(function (res) {
       return new Promise(function (resolve, reject) {

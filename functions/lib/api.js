@@ -4483,6 +4483,11 @@ var FORMS_RUNTIME_TAG = '<script src="' + FORMS_RUNTIME_SRC + '" data-rv-runtime
 var AWARD_CTA_RUNTIME_V = 1;
 var AWARD_CTA_TAG = '<script src="/templates/_shared/rv-award-cta.js?v=' + AWARD_CTA_RUNTIME_V + '" data-rv-runtime></script>';
 var AWARD_CTA_MARK = /<[a-z][^>]*\sdata-rv-award-cta(?=[\s=>\/])/i;
+/* The blocks of the editor's "Add element" menu that do something on the page (a countdown, a video, a venue map,
+   share buttons: templates/_shared/rv-blocks.js and its stylesheet), only on a page that has one. */
+var BLOCKS_MARK = /<[a-z][^>]*\sdata-rv-block(?=[\s=>\/])/i;
+var BLOCKS_CSS_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-blocks.css" data-rv-runtime>';
+var BLOCKS_RUNTIME_TAG = '<script src="/templates/_shared/rv-blocks.js" data-rv-runtime></script>';
 /* section edges' runtime (templates/_shared/rv-blend.js): bumped whenever that file changes */
 var BLEND_RUNTIME_V = 2;
 /* An imported page's own motion (lovable-scraper-service motionRecorder: data-rv-motion). Each element that moves
@@ -4905,6 +4910,8 @@ function publishTransform(html, opts) {
   if (/^(https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*)$/i.test(logo)) head.push('<link rel="icon" href="' + escHtmlAttr(logo) + '" data-rv-head>');
   else head.push('<link rel="icon" type="image/svg+xml" href="' + SITE_FAVICON + '" data-rv-head>');
   head.push('<link rel="stylesheet" href="/templates/_shared/rv-live.css" data-rv-runtime>');
+  var hasBlocks = BLOCKS_MARK.test(html);
+  if (hasBlocks) head.push(BLOCKS_CSS_TAG);
   /* internal pages: the rule that shows the page <html data-rv-current-page> names, in <head> so that the right page
      shows at once and with no script (the address of each page sets it: sitePages.selectPage) */
   if (sitePageList.length) head.push('<style id="rv-pages-css" data-rv-runtime>' + sitePages.pagesCss(sitePageList).replace(/\n$/, '') + '</style>');
@@ -4931,6 +4938,8 @@ function publishTransform(html, opts) {
   /* an award site's lifecycle buttons: their words and what they open, by the award's dates (before the forms
      runtime, which then opens the form a button names) */
   if (AWARD_CTA_MARK.test(html)) tail.push(AWARD_CTA_TAG);
+  /* a countdown's numbers, the share buttons' addresses (the blocks of "Add element") */
+  if (hasBlocks) tail.push(BLOCKS_RUNTIME_TAG);
   /* the forms: a button's form in a pop-up, a form placed in the page */
   tail.push(FORMS_RUNTIME_TAG);
   /* visit counting (rv-live.js) — the slot is kept; left out while that file is not part of this release, so

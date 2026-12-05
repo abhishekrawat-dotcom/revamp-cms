@@ -17,6 +17,7 @@
        event.venue  the venue and the city ("Grand Hyatt, Mumbai"; the city once when the venue names it; only the
                     venue when the page shows the city on its own line, event.city)
      drawFacts(doc, event, opts) -> { written, sections: [element whose markup changed] }
+       (also: a countdown block's start and a venue map block's place, rv-blocks.js drawBasics)
        opts.fill       RevampFill (editor-fill.js): its showSlot
        opts.binds      a real template's template.json -> content.bind ([{ section, sel, bind, style }]): the
                        elements of a page saved before its section files carried the attribute
@@ -44,9 +45,9 @@
 
    A plain script, ES5: window.RevampDraw in a browser (after rv-records.js), module.exports in Node. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rv-records.js'));
-  else root.RevampDraw = factory(root.RevampRecords);
-})(typeof self !== 'undefined' ? self : this, function (RR) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rv-records.js'), function () { return require('./rv-blocks.js'); });
+  else root.RevampDraw = factory(root.RevampRecords, function () { return root.RevampBlocks; });
+})(typeof self !== 'undefined' ? self : this, function (RR, blocksApi) {
   'use strict';
 
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -260,6 +261,11 @@
       if (fill) fill.showSlot(el);
       if (opts.hint === true || (opts.hint === 'keep' && hints.length)) addHint(el, key);
     });
+    /* the blocks of the editor's "Add element" menu that follow Basics (rv-blocks.js): a countdown takes the start
+       Basics hold now, a venue map the venue. Asked for when the drawing runs, so a page without that script (it
+       comes after this one) draws everything else as before. */
+    var blocks = typeof blocksApi === 'function' ? blocksApi() : null;
+    if (blocks && blocks.drawBasics) report.written += blocks.drawBasics(doc, ev, function (el) { if (el.closest('[data-rv-section]')) w.watch(el); });
     report.sections = w.changed();
     if (typeof opts.retag === 'function') report.sections.forEach(function (sec) { try { opts.retag(sec); } catch (e) { /* the editor's own tagging */ } });
     return report;
