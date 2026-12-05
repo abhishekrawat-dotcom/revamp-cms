@@ -448,7 +448,7 @@ var OW_FIX = {
   stats: { go: 'content/basics/numbers', at: 'Content → Basics', add: 'Add headline numbers' }
 };
 function owFixHref(route) { return '/edit-event.html?event=' + encodeURIComponent(EVENT_ID) + '#' + route; }
-var OW_STATES = { past: 'Past event', closed: 'Nominations closed', 'no-date': 'No date yet', 'no-date-venue': 'No date or venue yet' };
+var OW_STATES = { past: 'Past event', closed: 'Nominations closed', 'no-date': 'No date yet', 'no-nom-dates': 'No nomination dates yet', 'no-date-venue': 'No date or venue yet' };
 function owSlot(key, ver, label, tip) {
   return '<div class="art ow-prev" data-prev="' + escapeHtml(key) + '"' + (ver ? ' data-ver="' + escapeHtml(String(ver)) + '"' : '') +
     ' data-label="' + escapeHtml(label || '') + '"' + (tip || '') + ' onclick="owPrevOpen(this)" onkeydown="owPrevKeyDown(event,this)">' +

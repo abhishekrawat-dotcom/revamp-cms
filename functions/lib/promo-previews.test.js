@@ -193,12 +193,18 @@ var steps = [
   /* an award with nominations closed: those cards are states; Winners announced is still an example */
   function () {
     var ev = Object.assign(rich(), { ctaLabel: 'Nominate Now', award: { awardId: 0, phase: 'upcoming', awardUrl: BASE + '/e/qa-rich', ceremonyDate: future, ceremonyDateLabel: engine.fmtDateLabel(future),
-      nominationsOpen: false, nominateUrl: BASE + '/e/qa-rich', categories: 9 } });
+      nominationsOpen: false, nominationsCloseDate: '2026-01-10', nominationsCloseLabel: '10 January, 2026', nominateUrl: BASE + '/e/qa-rich', categories: 9 } });
     reset(gotOf(ev));
     return call({ eventId: 'qa-rich', templates: true }).then(function (r) {
       var k = byKey(r.json.items);
       check('award, nominations closed: Call for nominations and Deadline are state closed, real mail', ['mailer.award-nominations', 'mailer.award-deadline']
         .every(function (id) { var i = k['tpl:' + id]; return i.state === 'closed' && !i.example && typeof i.html === 'string' && !ex.isExample(i.html); }));
+      var tbd = Object.assign({}, ev, { award: Object.assign({}, ev.award, { nominationsCloseDate: undefined, nominationsCloseLabel: undefined }) });
+      var sparse = Object.assign({}, rich(), { dateLabel: '', start: '', end: '' });
+      check('deep test: nomination dates not set yet are "No nomination dates yet", never "closed"; a countdown with no date is held back',
+        ex._test.stateOf('mailer.award-nominations', tbd) === 'no-nom-dates' && ex._test.stateOf('mailer.award-deadline', tbd) === 'no-nom-dates' &&
+        ex._test.stateOf('mailer.reminder', sparse) === 'no-date' && ex._test.stateOf('mailer.reminder', rich()) !== 'no-date',
+        [ex._test.stateOf('mailer.award-nominations', tbd), ex._test.stateOf('mailer.reminder', sparse), ex._test.stateOf('mailer.reminder', rich())]);
       check('award: its jury and ceremony mailers are its own', !k['tpl:mailer.award-jury'].example && !k['tpl:mailer.award-ceremony'].example && k['tpl:mailer.award-ceremony'].state === null);
       check('award: Winners announced stays an example (decision 4)', k['tpl:mailer.award-winners'].example === true && ex.isExample(k['tpl:mailer.award-winners'].html));
     });

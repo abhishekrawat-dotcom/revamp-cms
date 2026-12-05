@@ -815,7 +815,7 @@ function startBlockDrag(e,id){
     const dest=to>from?to-1:to;
     if(dest===from||dest<0)return;
     const bs=MD.doc.blocks; bs.splice(dest,0,bs.splice(from,1)[0]);
-    MD.dirty=true; MD.sel=id; mlRender(0); toast("Section moved");
+    MD.dirty=true; MD.sel=id; mlStatus(); mlRender(0); toast("Section moved");
   };
   document.addEventListener("pointermove",move); document.addEventListener("pointerup",up);
 }

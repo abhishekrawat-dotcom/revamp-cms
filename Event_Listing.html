@@ -1739,7 +1739,10 @@
     var c = portalCounts();
     var withEvents = portalsWithEvents(c).filter(function(p){ return hit(p.slug, p.name); });
     var others = PORTAL_ROSTER.filter(function(p){ return !Object.prototype.hasOwnProperty.call(c.by, p.slug) && hit(p.slug, p.name); });
-    return { all: hit('all', 'All portals') ? c.all : -1, withEvents: withEvents, others: others, q: q };
+    /* someone with one portal is not offered "All portals": it lists the same events (deep test, 5 Dec 2026) */
+    var choices = portalsWithEvents(c).length + PORTAL_ROSTER.filter(function(p){ return !Object.prototype.hasOwnProperty.call(c.by, p.slug); }).length;
+    var offerAll = choices > 1 || workingPortal() === 'all';
+    return { all: offerAll && hit('all', 'All portals') ? c.all : -1, withEvents: withEvents, others: others, q: q };
   }
   function portalNavOptionHTML(slug, name, count){
     var current = slug === workingPortal();

@@ -313,10 +313,13 @@ var CSS = [
   '}'
 ].join('\n');
 
+/* a name with no letter in it ("1", "--") is a stray record, not a person or a company: its page is kept out of
+   search engines and the sitemap (deep test, 5 Dec 2026: /sponsors/1, "1 | ETB2B Events partner", was indexed) */
+function isRealName(name) { return /\p{L}/u.test(String(name || '')); }
 function head(o) {
   return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>' + esc(o.title) + '</title><meta name="description" content="' + esc(o.description) + '">' +
-    '<meta name="robots" content="index, follow, max-image-preview:large">' +
+    '<meta name="robots" content="' + (o.noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large') + '">' +
     (o.canonical ? '<link rel="canonical" href="' + esc(o.canonical) + '">' : '') +
     '<meta property="og:type" content="' + esc(o.ogType) + '"><meta property="og:title" content="' + esc(o.title) + '"><meta property="og:description" content="' + esc(o.description) + '">' +
     (o.canonical ? '<meta property="og:url" content="' + esc(o.canonical) + '">' : '') +
@@ -827,7 +830,7 @@ function renderSpeaker(p, o) {
   var main = (about ? '<section aria-labelledby="h-about"><h2 class="h" id="h-about">About</h2><div class="prose">' + paras(about) + '</div></section>' : '') +
     wikiHtml(p) + extrasHtml(p) + journeyHtml(p, o);
   var side = upcomingHtml(coming.slice(1)) + portalsHtml(shown, false) + alongsideHtml(shown) + linksHtml(p) + shareHtml(canonical, p.name);
-  return head({ title: title, description: description, canonical: canonical, image: share, ogType: 'profile', ld: ld, look: o.look }) +
+  return head({ title: title, description: description, canonical: canonical, image: share, ogType: 'profile', ld: ld, look: o.look, noindex: !isRealName(p.name) }) +
     '<body>' + topBar(o.back, darkLook(o.look)) + who + yearsHtml(p, past, 'speakers') +
     '<div class="page"><div class="wrap"><main>' + main + '</main><aside>' + side + '</aside></div></div>' + similarHtml(p.similar) + faqHtml(faqs) + footer(darkLook(o.look)) + upsScript(side) + '</body></html>\n';
 }
@@ -860,7 +863,7 @@ function renderSponsor(p, o) {
   var side = (tierList.length ? '<section aria-labelledby="h-tiers"><h2 id="h-tiers">Partnered as</h2><ul class="list">' + tierList.slice(0, 8).map(function (t) {
       return '<li><span>' + esc(t.name) + '</span><span class="c">' + plural(t.n, 'time', 'times') + '</span></li>';
     }).join('') + '</ul></section>' : '') + portalsHtml(shown, true) + linksHtml(p) + shareHtml(canonical, p.name);
-  return head({ title: title, description: description, canonical: canonical, image: share, ogType: 'website', ld: ld, look: o.look }) +
+  return head({ title: title, description: description, canonical: canonical, image: share, ogType: 'website', ld: ld, look: o.look, noindex: !isRealName(p.name) }) +
     '<body>' + topBar(o.back, darkLook(o.look)) + who + yearsHtml(p, shown, 'sponsors') +
     '<div class="page"><div class="wrap"><main>' + main + '</main><aside>' + side + '</aside></div></div>' + footer(darkLook(o.look)) + '</body></html>\n';
 }
@@ -874,4 +877,4 @@ function render(person, o) {
 }
 function darkLook(look) { var bg = look && hexOk(look.bg); return !!bg && lum(bg) < 0.2; }
 
-module.exports = { render: render, _test: { dayLabel: dayLabel, timeLabel: timeLabel, cut: cut, paras: paras, picture: picture, link: link, roleLabel: roleLabel, tierLabel: tierLabel, shownRole: shownRole, byYear: byYear, commonFaqs: commonFaqs, faqsOf: faqsOf, DOMAIN: DOMAIN, listOf: listOf, domainsOf: domainsOf, topicOf: topicOf, upcomingHtml: upcomingHtml, UPS_JS: UPS_JS, nameEms: nameEms }, UPS_HASH: UPS_HASH };
+module.exports = { render: render, isRealName: isRealName, _test: { dayLabel: dayLabel, timeLabel: timeLabel, cut: cut, paras: paras, picture: picture, link: link, roleLabel: roleLabel, tierLabel: tierLabel, shownRole: shownRole, byYear: byYear, commonFaqs: commonFaqs, faqsOf: faqsOf, DOMAIN: DOMAIN, listOf: listOf, domainsOf: domainsOf, topicOf: topicOf, upcomingHtml: upcomingHtml, UPS_JS: UPS_JS, nameEms: nameEms }, UPS_HASH: UPS_HASH };

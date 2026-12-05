@@ -811,7 +811,7 @@ var OW_FILL = {
   quote: { w: 'quote and its speaker', tail: 'open it with Edit, type the real quote under Words and pick its speaker under People' },
   prediction: { w: 'prediction and outcome', tail: 'open it and write this event’s own' }
 };
-var OW_STATE = { past: 'Past event', 'no-date-venue': 'No date or venue yet', 'no-date': 'No date yet', closed: 'Nominations closed' };
+var OW_STATE = { past: 'Past event', 'no-date-venue': 'No date or venue yet', 'no-date': 'No date yet', closed: 'Nominations closed', 'no-nom-dates': 'No nomination dates yet' };
 function owStateLabel(s) { return OW_STATE[s] || 'Not ready yet'; }
 function owFirstFormat(t) { return (t.formats && t.formats[0] && t.formats[0].id) || 'ig_square'; }
 /* the note under an example: what is an example, and a link to the place in the console where the real ones are

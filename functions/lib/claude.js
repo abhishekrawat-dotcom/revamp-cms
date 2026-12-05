@@ -312,6 +312,8 @@ function logCall(opts, model, mode, started, attempts, promptChars, outcome, api
   }
 }
 
+/* routes whose schema the provider refused as too large for strict mode: asked plainly from then on */
+var TOO_LARGE_FOR_STRICT = Object.create(null);
 function callClaudeJson(prompt, schema, opts) {
   opts = opts || {};
   var promptText = String(prompt);
@@ -365,6 +367,9 @@ function callClaudeJson(prompt, schema, opts) {
       /* the strict request itself was refused: once more without the parameters that may be the reason */
       if (mode === 'strict' && result.upstreamStatus === 400 && timeLeft() >= 1000) {
         strictRefusal = String(result.detail || 'HTTP 400').slice(0, 300);     // the key is out of it already (post)
+        /* a schema too large for strict mode stays too large: this route asks plainly from now on, for this server's
+           life (deep test, 5 Dec 2026: every dashboard ETB2B AI message was refused first, then asked again) */
+        if (opts.route && /grammar is too large/i.test(strictRefusal)) TOO_LARGE_FOR_STRICT[opts.route] = true;
         return attempt('plain', false);
       }
       var outcome = result.code ? result : readAnswer(result, mode === 'plain');
@@ -378,7 +383,7 @@ function callClaudeJson(prompt, schema, opts) {
   }
   /* opts.plain: a route whose schema strict mode is known to refuse starts in plain mode, rather than paying a
      refused strict request on every call */
-  return attempt(opts.plain === true ? 'plain' : 'strict', true).catch(function (err) {
+  return attempt(opts.plain === true || (opts.route && TOO_LARGE_FOR_STRICT[opts.route]) ? 'plain' : 'strict', true).catch(function (err) {
     /* nothing above should throw; if it does, the caller still gets an answer it can show */
     logCall(opts, model, 'strict', started, attempts, promptText.length, { code: 'ai-unavailable', detail: 'client error: ' + String((err && err.message) || err), usage: spent }, apiKey);
     return failure('ai-unavailable', { provider: 'claude', usage: bill() });

@@ -1016,7 +1016,7 @@ function sitemapEntries(fb, base) {
       var idx = pair[1];
       Object.keys(idx.people).sort().forEach(function (s) {
         var e = idx.people[s];
-        if (e.h) return;
+        if (e.h || !require('./people-page').isRealName(e.n)) return;
         var ok = (e.k || []).some(function (k) { var m = /^o~([^~]+)~/.exec(k); return k.indexOf('e~') === 0 || (m && live[m[1]]); });
         if (ok) list.push({ loc: base + '/' + pair[0] + '/' + s });
       });

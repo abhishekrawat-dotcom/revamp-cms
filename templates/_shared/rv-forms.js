@@ -1490,8 +1490,16 @@
       input.addEventListener('blur', function () {
         setTimeout(function () {
           if (st.destroyed || doc.activeElement === input) return;
-          close();
           var v = input.value.replace(/\s+/g, ' ').trim();
+          /* typed exactly as a suggested place is named ("Mumbai", then Tab): it is that place, chosen, never "not one
+             of the suggested places" (deep test, 5 Dec 2026). The first such suggestion, as the list orders them. */
+          if (v && v !== picked && !failed) {
+            var low = v.toLowerCase();
+            for (var k = 0; k < items.length; k++) {
+              if (str(items[k].city).toLowerCase() === low || str(items[k].label).toLowerCase() === low) { choose(k); return; }
+            }
+          }
+          close();
           if (v && v !== picked && !failed) say(MSG.placesUnverified);
         }, 150);
       });
@@ -2267,7 +2275,7 @@
     m.title.textContent = ask.title || formTitle(form);
     paint(m.panel, m.opener);
     var keep = values || page.memory[form.id] || null;
-    m.ctrl = render(ask.note ? withNote(form, ask.note) : form, m.body, renderOpts({
+    m.ctrl = render(withAsk(ask.note ? withNote(form, ask.note) : form, ask), m.body, renderOpts({
       showTitle: false,
       opener: m.opener,
       source: ask.source,
@@ -2286,6 +2294,18 @@
   function askOf(opener) {
     var get = function (name) { return opener && opener.getAttribute ? line(str(opener.getAttribute(name)), 200) : ''; };
     return { title: get('data-rv-form-title'), note: get('data-rv-form-note'), source: get('data-rv-form-source').slice(0, 60) };
+  }
+  /* a request for the team to answer (a button with its own source: "Partner with us", "Start a nomination", "Request
+     an invitation") is not a registration: its button says so and the form is named as the pop-up is. Before (deep
+     test, 5 Dec 2026), "Join as partner" opened a form whose button said "Register". */
+  var ASK_SUBMIT = { 'partner-enquiry': 'Send enquiry', 'nomination-enquiry': 'Send request', 'ceremony-invitation': 'Request invitation' };
+  function withAsk(form, ask) {
+    if (!ask || !ask.source || !ASK_SUBMIT[ask.source]) return form;
+    var copy = {};
+    for (var k in form) if (Object.prototype.hasOwnProperty.call(form, k)) copy[k] = form[k];
+    copy.submitLabel = ASK_SUBMIT[ask.source];
+    if (ask.title) copy.title = ask.title;
+    return copy;
   }
   /* the form with the button's line first among its intro paragraphs */
   function withNote(form, note) {

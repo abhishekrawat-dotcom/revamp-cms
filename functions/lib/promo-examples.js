@@ -139,14 +139,18 @@ function gateOk(id, ev) {
 
 /* a gap that is a fact about the event: shown as it is, with a chip, never filled (decision 2) */
 function stateOf(id, ev) {
-  if (id === 'mailer.reminder') return ev.name && isPast(ev) ? 'past' : null;
+  /* a countdown to no date ("Registrations closing soon" beside "Date to be announced") is held back, as the award
+     ceremony's invitation is (deep test, 5 Dec 2026) */
+  if (id === 'mailer.reminder') return ev.name && isPast(ev) ? 'past' : ev.dateLabel ? null : 'no-date';
   if (id === 'generic.announcement') return ev.dateLabel || ev.venue ? null : 'no-date-venue';
   var a = ev.award;
   if (!a || AWARD_IDS.indexOf(id) === -1) return null;
   if (id === 'mailer.award-nominations' || id === 'mailer.award-deadline') {
     if (a.phase === 'past') return 'past';
-    /* "closed" here means "not taking entries": closed, or dates still to be decided */
-    if (!a.nominationsOpen || (id === 'mailer.award-deadline' && !a.nominationsCloseLabel)) return 'closed';
+    /* dates still to be decided: said as that, never "Nominations closed" (nothing has closed: deep test, 5 Dec 2026) */
+    if (!a.nominationsOpenDate && !a.nominationsCloseDate && !a.nominationsCloseLabel) return 'no-nom-dates';
+    if (!a.nominationsOpen) return 'closed';
+    if (id === 'mailer.award-deadline' && !a.nominationsCloseLabel) return 'no-nom-dates';
     return null;
   }
   if (id === 'mailer.award-ceremony') {

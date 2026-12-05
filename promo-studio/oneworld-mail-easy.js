@@ -358,6 +358,12 @@ mlProps = function () {
   owWatchRoster();
 };
 
+/* a long subject is cut short in an inbox: said once it is long (deep test, 5 Dec 2026: a 175-character subject from a
+   long event name, with nothing saying so) */
+function owSubjectNote(v) {
+  var n = String(v || '').trim().length;
+  return n > 70 ? 'Long subject (' + n + ' characters): most inboxes show about the first 60.' : '';
+}
 /* Subject and preview text: always first, and kept in view while the panel scrolls (oneworld-mail-easy.css) */
 function owPinned() {
   var d = document.createElement('div');
@@ -365,10 +371,14 @@ function owPinned() {
   d.setAttribute('role', 'group');
   d.setAttribute('aria-label', 'Subject and preview text');
   d.innerHTML =
-    '<div class="fld"><label for="mlSubject">Subject line</label><input id="mlSubject" autocomplete="off" value="' + owEsc(MD.doc.subject) + '"></div>' +
+    '<div class="fld"><label for="mlSubject">Subject line</label><input id="mlSubject" autocomplete="off" aria-describedby="owSubjLen" value="' + owEsc(MD.doc.subject) + '">' +
+      '<div class="hint" id="owSubjLen" aria-live="polite">' + owEsc(owSubjectNote(MD.doc.subject)) + '</div></div>' +
     '<div class="fld"><label for="mlPre">Preview text</label><input id="mlPre" autocomplete="off" value="' + owEsc(MD.doc.preheader) + '">' +
       '<div class="hint">Shown after the subject in most inboxes.</div></div>';
-  d.querySelector('#mlSubject').oninput = function (e) { owMailEdit({ kind: 'subject', value: e.target.value, typing: true }); };
+  d.querySelector('#mlSubject').oninput = function (e) {
+    d.querySelector('#owSubjLen').textContent = owSubjectNote(e.target.value);
+    owMailEdit({ kind: 'subject', value: e.target.value, typing: true });
+  };
   d.querySelector('#mlPre').oninput = function (e) { owMailEdit({ kind: 'preview', value: e.target.value, typing: true }); };
   return d;
 }

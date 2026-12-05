@@ -62,6 +62,9 @@ JS = '\n\n'.join('/* ===== from the platform\'s index.html: %s ===== */\n%s' % (
 # left, an unsaved mailer is never dropped without asking, Escape closes only what is on top, a menu shows the value
 # in use) and P26 and P27 (batch B20: the dashboard does not say "nothing made yet" while nothing can be recorded).
 PATCHES = [
+    (r'''MD.dirty=true; MD.sel=id; mlRender(0); toast("Section moved");''',
+     r'''MD.dirty=true; MD.sel=id; mlStatus(); mlRender(0); toast("Section moved");''',
+     1, 'a section moved by dragging is an Undo step (mlStatus records it): before, Undo skipped the move and took back the edit before it (deep test, 5 Dec 2026)'),
     (r'''const escapeHtml=(s)=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");''',
      r'''const escapeHtml=(s)=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");''',
      1, 'quotes are escaped too, so a subject or a name with a quote in it cannot end the attribute it is written into'),

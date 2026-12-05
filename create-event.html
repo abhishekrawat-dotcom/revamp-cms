@@ -2265,7 +2265,7 @@
             <div class="frow" id="identity-row">
               <div class="field c4" id="name-cell">
                 <div class="flabel-row"><label for="f-name">Event / Microsite name <span class="pill-req">*</span></label></div>
-                <input class="inp" id="f-name" type="text" placeholder="e.g. MarTech+ Summit 2026" autocomplete="off">
+                <input class="inp" id="f-name" type="text" maxlength="150" placeholder="e.g. MarTech+ Summit 2026" autocomplete="off">
               </div>
               <div class="field c3" id="client-wrap" hidden>
                 <div class="flabel-row"><label for="f-client">Client / Sponsor <span class="pill-req" id="client-requirement">*</span></label></div>
@@ -3980,7 +3980,8 @@
 
   var SLUG_MAX = 48;
   function slugify(str){
-    var slug = String(str).toLowerCase().trim()
+    /* accented letters keep their letter ("Café" is "cafe", not "caf": deep test, 5 Dec 2026) */
+    var slug = String(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
       .replace(/&/g, ' and ')
       .replace(/\+/g, '-plus')
       .replace(/[^a-z0-9]+/g, '-')
@@ -4601,7 +4602,7 @@
 
       var stages = [
         { k:'nomOpen',   t:'nomOpenTbd',   label:'Nominations open',    req:false, hint:'Leave deferred to open entries the moment the site goes live.' },
-        { k:'nomClose',  t:'nomCloseTbd',  label:'Nominations close',   req:true,  hint:'The deadline the microsite counts down to.' },
+        { k:'nomClose',  t:'nomCloseTbd',  label:'Nominations close',   req:S.creationMethod !== 'brief',  hint:'The deadline the microsite counts down to.' },
         { k:'shortlist', t:'shortlistTbd', label:'Shortlist announced', req:false, hint:'Publish once the jury has met — usually unknown at launch.' }
       ];
 
