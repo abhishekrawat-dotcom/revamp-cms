@@ -187,11 +187,18 @@ function fillClone(clone, item, kind) {
   }
   clone.attribs['data-rv-filled'] = '';
   if (item.id) clone.attribs['data-rv-id'] = item.id; else delete clone.attribs['data-rv-id'];
+  /* its start, end, date and room for the page's agenda runtime (templates/_shared/rv-agenda.js), after the marks a
+     card always had */
+  if (kind === 'sessions') RR.markSession(item, function (name, value) { clone.attribs[name] = value; }, function (name) { delete clone.attribs[name]; });
 }
 
 /* what an item shows, to tell whether a list already shows these records (then it is not touched) */
-function signature(card) {
+/* timed: the agenda runtime's marks too (RR.SESSION_MARKS). They are compared only against a card that carries them:
+   a card drawn before they existed shows a visitor the same without them, so an agenda nobody changed is left as it
+   is (no version made for marks alone) and gets them with its next change. */
+function signature(card, timed) {
   var parts = [attr(card, 'data-rv-id') || '', attr(card, 'data-rv-day') || '', attr(card, 'data-rv-day-name') || '', attr(card, 'data-rv-day-date') || ''];
+  if (timed) RR.SESSION_MARKS.forEach(function (name) { parts.push(has(card, name) ? '=' + attr(card, name) : ''); });
   fieldsOf(card).forEach(function (f) {
     parts.push(attr(f, 'data-rv-field') + (has(f, 'hidden') ? '!' : '') + '=' + [attr(f, 'src') || '', attr(f, 'href') || '', backgroundUrl(f),
       domutils.textContent(f).replace(/\s+/g, ' ').trim()].join('|'));
@@ -342,7 +349,10 @@ function drawLists(html, rows) {
         fillClone(clone, item, kind);
         return clone;
       });
-      var same = clones.length === list.standing.length && clones.every(function (c, i) { return signature(c) === signature(list.standing[i]); });
+      var same = clones.length === list.standing.length && clones.every(function (c, i) {
+        var timed = kind === 'sessions' && has(list.standing[i], 'data-rv-start');
+        return signature(c, timed) === signature(list.standing[i], timed);
+      });
       if (same) return;
       /* the items go where the last of them stood; anything else between them stays, before them (as the
          editor's insertBefore(clone, last.nextSibling) leaves it) */
