@@ -4281,7 +4281,11 @@
       var def = formsApi() && formsApi().defaultForm();
       return def ? 'Opens the default form (“' + def.name + '”).' : 'Opens the default form.';
     }
+    var toPage = linkPageOf(a);
+    if (toPage) return 'Goes to the page “' + toPage.title + '”.';
     if (!href || href === '#') return 'No link yet.';
+    if (isCalendarLink(href)) return 'Gives the visitor the event as a calendar file.';
+    if (linkFileName(href)) return 'Opens the file “' + linkFileName(href) + '”.';
     if (href.charAt(0) === '#') {
       var target = canvas.doc.getElementById(href.slice(1));
       var sec = target && target.closest('[data-rv-section]');
@@ -4314,9 +4318,51 @@
     return { error: 'That does not look like a web address. Try something like https://example.org/tickets.' };
   }
 
+  /* ---------- three more places a link can go (5 Dec 2026) ----------
+     A page of this site: on a site with internal pages (rv-pages.js), the link the top bar's own tabs are —
+       data-rv-page-link="<slug>" ("home" for the home page); the page's address is set wherever the site is
+       viewed, so nobody types "award-categories".
+     Add to calendar: the event as a calendar file, from Basics (GET /api/public/calendar, functions/lib/api.js:
+       public, a published event with an exact date).
+     A file: a PDF, Word, PowerPoint or Excel file picked in the pop-up, kept with the event
+       (RevampCore.uploadFile -> POST /api/event/site/file, functions/lib/api-site-file.js); opens in a new tab. */
+  var CALENDAR_PATH = '/api/public/calendar?eventId=';
+  var NO_DATE_YET = 'Add the event date in Basics first';
+  var FILE_TYPES = '.pdf,.docx,.pptx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,' +
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  /* the pages a link can go to: the home page first, then the site's pages by their names; [] on a one-page site */
+  function linkPages() {
+    var pages = sitePages();
+    return pages.length ? [{ slug: 'home', title: 'Home' }].concat(pages.map(function (p) { return { slug: p.slug, title: p.title }; })) : [];
+  }
+  /* the page a link goes to ({ slug, title }), or null: not a page link, or to a page the site no longer has */
+  function linkPageOf(a) {
+    if (!a || !a.hasAttribute('data-rv-page-link')) return null;
+    var to = (a.getAttribute('data-rv-page-link') || '').trim() || 'home';
+    return linkPages().filter(function (p) { return p.slug === to; })[0] || null;
+  }
+  function isCalendarLink(href) { return String(href || '').indexOf(CALENDAR_PATH) === 0; }
+  function calendarHref() { return CALENDAR_PATH + encodeURIComponent(eventId); }
+  /* an exact date, as the server's calendar file needs one (functions/lib/site-seo.js calendarIcs) */
+  function eventHasDate() {
+    var ev = currentEvent || {};
+    return /^\d{4}-\d{2}-\d{2}/.test(String(ev.start || '')) && (!ev.dateMode || ev.dateMode === 'exact');
+  }
+  /* the name of the file a link opens ("brochure.pdf"), or '' when the link is not to a file kept with an event */
+  function linkFileName(href) {
+    var m = /^https:\/\/storage\.googleapis\.com\/[^\/?#]+\/events\/[^\/?#]+\/files\/([^\/?#]+\.(?:pdf|docx|pptx|xlsx))$/i.exec(String(href || '').trim());
+    if (!m) return '';
+    var name = m[1];
+    try { name = decodeURIComponent(name); } catch (e) { /* as written */ }
+    return name.replace(/^[a-z0-9]+-[0-9a-f]{12}-/, '');
+  }
+
   function linkKindOf(a) {
     var href = a ? (a.getAttribute('href') || '').trim() : '';
     if (a && (a.hasAttribute('data-rv-form') || a.hasAttribute('data-register-cta'))) return 'form';
+    if (linkPageOf(a)) return 'page';
+    if (eventId && isCalendarLink(href)) return 'calendar';
+    if (eventId && linkFileName(href)) return 'file';
     if (/^mailto:/i.test(href)) return 'email';
     if (href.length > 1 && href.charAt(0) === '#' && canvas.doc.getElementById(href.slice(1))) return 'section';
     return 'web';
@@ -4331,9 +4377,11 @@
       if (sel.rangeCount && !sel.isCollapsed && el.contains(sel.getRangeAt(0).commonAncestorContainer)) range = sel.getRangeAt(0).cloneRange();
       if (!range) { showToast('Select the words to link first, then press Link.'); return; }
     }
-    linkCtx = { el: el, anchor: anchor, range: range, sections: sectionChoices() };
+    linkCtx = { el: el, anchor: anchor, range: range, sections: sectionChoices(), pages: linkPages(), file: null, uploading: false };
     var href = anchor ? (anchor.getAttribute('href') || '').trim() : '';
     var kind = linkKindOf(anchor);
+    if (kind === 'file') linkCtx.file = { url: href, name: linkFileName(href) };
+    var hasDate = eventHasDate();
     var hasLink = !!(anchor && (href || anchor.hasAttribute('data-register-cta') || anchor.hasAttribute('data-rv-form')));
     /* the event's forms: the default one (whatever it is at the time a visitor clicks), or one by name */
     var api = formsApi(), forms = api ? api.list() : [], def = api ? api.defaultForm() : null;
@@ -4349,9 +4397,19 @@
       '<label>Goes to<select data-link="kind">' +
         '<option value="web">A web address</option>' +
         '<option value="section">A section on this page</option>' +
+        (linkCtx.pages.length ? '<option value="page">A page of this site</option>' : '') +
         '<option value="email">An email address</option>' +
         '<option value="form">A form</option>' +
+        (eventId ? '<option value="calendar"' + (hasDate ? '' : ' disabled') + '>Add to calendar' + (hasDate ? '' : ' (' + NO_DATE_YET.charAt(0).toLowerCase() + NO_DATE_YET.slice(1) + ')') + '</option>' +
+          '<option value="file">A file (PDF brochure, agenda…)</option>' : '') +
       '</select></label>' +
+      '<label data-link-row="page">Page<select data-link="page">' +
+        linkCtx.pages.map(function (p) { return '<option value="' + escHtml(p.slug) + '">' + escHtml(shortName(p.title)) + '</option>'; }).join('') +
+      '</select></label>' +
+      '<span class="tpl-pop-now" data-link-row="calendar">Visitors who click it get the event in their calendar: its name, date and place, as Basics has them.</span>' +
+      '<span class="tpl-pop-now" data-link-row="file"><span data-link="file-name"></span> ' +
+        '<button type="button" class="tpl-pop-link" data-link="file-pick"></button>' +
+        '<input type="file" data-link="file-input" accept="' + FILE_TYPES + '" hidden></span>' +
       '<label data-link-row="form">Opens form<select data-link="form">' + formOptions + '</select></label>' +
       '<span class="tpl-pop-now" data-link-row="form">Visitors who click it get this form in a pop-up on the published site. ' +
         '<button type="button" class="tpl-pop-link" data-link="manage-forms">Manage forms…</button></span>' +
@@ -4377,6 +4435,9 @@
       var target = canvas.doc.getElementById(href.slice(1));
       linkCtx.sections.forEach(function (c, i) { if (target && c.sec.contains(target)) f('section').value = String(i); });
     }
+    if (kind === 'page') f('page').value = linkPageOf(anchor).slug;
+    else if (linkCtx.pages.length > 1) f('page').value = linkCtx.pages[1].slug;      // the first page that is not the one most links are on
+    showLinkFile();
     f('newtab').checked = !!(anchor && anchor.getAttribute('target') === '_blank');
     syncLinkRows();
     linkPop.hidden = false;
@@ -4395,6 +4456,43 @@
       row.hidden = row.getAttribute('data-link-row') !== kind;
     });
     linkError('');
+  }
+
+  /* the file row: the chosen file's name and "Replace" — or "Choose a file" while there is none */
+  function showLinkFile() {
+    var name = linkField('file-name'), pick = linkField('file-pick');
+    if (!name || !linkCtx) return;
+    name.textContent = linkCtx.uploading ? 'Adding “' + linkCtx.uploading + '”…' : linkCtx.file ? linkCtx.file.name : 'PDF, Word, PowerPoint or Excel, up to 20 MB.';
+    pick.textContent = linkCtx.file ? 'Replace' : 'Choose a file';
+    pick.hidden = !!linkCtx.uploading;
+    linkField('apply').disabled = !!linkCtx.uploading;
+  }
+  function pickLinkFile() {
+    var input = linkField('file-input');
+    if (!input || (linkCtx && linkCtx.uploading)) return;
+    try { input.value = ''; input.click(); } catch (e) { /* the browser did not open its file window: "Choose a file" is there */ }
+  }
+  /* The file picked: stored with the event, then the link is set to it at once (one Undo step: applyLink). A pop-up
+     closed or moved to another element meanwhile gets nothing; the file stays with the event, unused. */
+  function uploadLinkFile(file) {
+    var ctx = linkCtx;
+    if (!ctx || !file || ctx.uploading) return;
+    if (!window.RevampCore || !RevampCore.uploadFile) { linkError('The file could not be added: this page did not load completely. Reload it and try again.'); return; }
+    ctx.uploading = String(file.name || 'the file');
+    linkError('');
+    showLinkFile();
+    RevampCore.uploadFile(eventId, file).then(function (up) {
+      if (linkCtx !== ctx) return;
+      ctx.uploading = false;
+      ctx.file = { url: up.url, name: up.name || linkFileName(up.url) || String(file.name || '') };
+      showLinkFile();
+      if (linkField('kind').value === 'file') applyLink();
+    }, function (err) {
+      if (linkCtx !== ctx) return;
+      ctx.uploading = false;
+      showLinkFile();
+      linkError((err && err.message) || 'The file could not be added. Please try again.');
+    });
   }
 
   function linkError(msg) {
@@ -4421,12 +4519,20 @@
 
   function wireLinkPop() {
     linkPop.addEventListener('change', function (e) {
-      if (e.target.getAttribute('data-link') === 'kind') { syncLinkRows(); positionToolbars(); }
+      var which = e.target.getAttribute('data-link');
+      if (which === 'kind') {
+        syncLinkRows(); positionToolbars();
+        /* "A file" with none yet: the computer's own file window opens straight away, one click less */
+        if (e.target.value === 'file' && linkCtx && !linkCtx.file) pickLinkFile();
+      } else if (which === 'file-input') {
+        uploadLinkFile(e.target.files && e.target.files[0]);
+      }
     });
     linkPop.addEventListener('input', function () { linkError(''); });
     linkPop.addEventListener('click', function (e) {
       var which = e.target.getAttribute('data-link');
       if (which === 'manage-forms') { closeLinkPop(); if (formsApi()) formsApi().openPanel(); }
+      else if (which === 'file-pick') pickLinkFile();
       else if (which === 'cancel') closeLinkPop();
       else if (which === 'apply') applyLink();
       else if (which === 'remove') removeLink();
@@ -4454,6 +4560,22 @@
       if (!choice || !choice.sec.isConnected) return { error: 'That section is no longer on the page. Choose another.' };
       return { href: '#' + canvas.anchorFor(choice.sec) };
     }
+    if (kind === 'page') {
+      var slug = linkField('page').value;
+      var page = linkCtx.pages.filter(function (p) { return p.slug === slug; })[0];
+      if (!page || !linkPages().some(function (p) { return p.slug === slug; })) return { error: 'That page is no longer on the site. Choose another.' };
+      /* the slug stands as the address until the page is viewed, as the top bar's own tabs (functions/lib/et-nav.js) */
+      return { href: page.slug === 'home' ? '#' : page.slug, page: page.slug, pageTitle: page.title };
+    }
+    if (kind === 'calendar') {
+      if (!eventHasDate()) return { error: NO_DATE_YET + '.' };
+      return { href: calendarHref(), calendar: true };
+    }
+    if (kind === 'file') {
+      if (linkCtx.uploading) return { error: 'The file is still being added. One moment.' };
+      if (!linkCtx.file) return { error: 'Choose a file first.' };
+      return { href: linkCtx.file.url, newTab: true, fileName: linkCtx.file.name };
+    }
     if (kind === 'email') {
       var mail = linkField('email').value.trim().replace(/^mailto:/i, '');
       if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(mail)) return { error: 'Enter an email address, like name@example.org.' };
@@ -4464,10 +4586,13 @@
     return { href: res.href, newTab: linkField('newtab').checked && /^https?:/i.test(res.href) };
   }
 
-  /* dest: { href, register, form, newTab }. form: the form a click opens in a pop-up (data-rv-form); register: a
-     Register button (data-register-cta) — on its own, the event's default form. Any other link loses both. */
+  /* dest: { href, register, form, page, newTab }. form: the form a click opens in a pop-up (data-rv-form); register: a
+     Register button (data-register-cta) — on its own, the event's default form; page: a page of this site
+     (data-rv-page-link, which sets the address where the site is viewed). Any other link loses all three: a page
+     link given a web address would otherwise go on opening the page. */
   function writeLink(a, dest) {
     a.setAttribute('href', dest.href);
+    if (dest.page) a.setAttribute('data-rv-page-link', dest.page); else a.removeAttribute('data-rv-page-link');
     if (dest.form) a.setAttribute('data-rv-form', dest.form); else a.removeAttribute('data-rv-form');
     if (dest.register) a.setAttribute('data-register-cta', ''); else a.removeAttribute('data-register-cta');
     if (dest.newTab) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); }
@@ -4526,7 +4651,11 @@
     if (reselect !== selectedEl) selectElement(reselect); else { buildToolbar(reselect); positionToolbars(); }
     var linkedForm = dest.form ? formName(dest.form) : dest.register ? ((formsApi() && formsApi().defaultForm()) || {}).name : '';
     if (formsApi() && formsApi().panelRedraw) formsApi().panelRedraw();
-    showToast(dest.form || dest.register ? (linkedForm ? 'Linked to the form “' + linkedForm + '”.' : 'Linked to the default form.') : 'Link set to ' + dest.href);
+    showToast(dest.form || dest.register ? (linkedForm ? 'Linked to the form “' + linkedForm + '”.' : 'Linked to the default form.')
+      : dest.page ? 'Linked to the page “' + dest.pageTitle + '”.'
+      : dest.calendar ? 'Visitors who click it get the event in their calendar.'
+      : dest.fileName ? 'Linked to the file “' + dest.fileName + '”. It opens in a new tab.'
+      : 'Link set to ' + dest.href);
   }
 
   function removeLink() {
@@ -4546,6 +4675,7 @@
       a.removeAttribute('href');
       a.removeAttribute('data-register-cta');
       a.removeAttribute('data-rv-form');
+      a.removeAttribute('data-rv-page-link');
       a.removeAttribute('target');
       if (a.getAttribute('rel') === 'noopener') a.removeAttribute('rel');
       commitNow();

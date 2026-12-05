@@ -87,6 +87,8 @@
      .DESC                        {min, ideal, max}: the short description's lengths (Basics' counter and rule)
      .fetchSiteData(eventId)      GET    /api/public/site-data -> what the site shows (section 5 shape)
      Content
+     .uploadFile(eventId, file)   POST   /api/event/site/file -> {url, name}: a PDF, Word, PowerPoint or Excel file
+                                   (at most 20 MB) a link of the site opens
      .uploadImage(eventId, kind, file)
                                   POST   /api/event/upload -> {url, path}. file is a File or Blob; kind is
                                    speakers | partners | gallery | logo | banner | media | brief. Refuses a
@@ -915,6 +917,23 @@ window.RevampCore = (function(){
     });
   }
 
+  /* A document a link of the site opens (the site editor's Link pop-up): POST /api/event/site/file -> {url, name, …}.
+     The server reads what the file really is from its bytes; here only what can be said before sending it. */
+  var MAX_FILE_BYTES = 20 * 1024 * 1024;
+  function uploadFile(eventId, file){
+    var missing = need(eventId, 'uploadFile: eventId');
+    if (missing) return missing;
+    if (typeof Blob === 'undefined' || !(file instanceof Blob)) return Promise.reject(apiError('Choose a file to add.', 400));
+    if (!file.size) return Promise.reject(apiError('This file is empty. Choose another one.', 400));
+    if (file.size > MAX_FILE_BYTES) return Promise.reject(apiError('This file is larger than 20 MB. Choose a smaller one.', 413));
+    return readBase64(file).then(function(dataBase64){
+      return api('POST', '/api/event/site/file', { eventId: String(eventId).trim(), fileName: String(file.name || '').trim() || 'file', dataBase64: dataBase64 });
+    }).then(function(data){
+      if (!data || typeof data.url !== 'string' || !data.url) throw apiError('The file could not be stored. Please try again.', 500);
+      return data;     // {url, path, name, contentType, size}
+    });
+  }
+
   /* A picture the console holds as image text — a photo cropped or a logo drawn smaller on a canvas, a library
      entry's picture kept inline in an older record — stored as a file before a record names it: uploaded with
      uploadImage (kind speakers | partners | …) and resolved as its address. Anything else (an address already,
@@ -1605,7 +1624,7 @@ window.RevampCore = (function(){
     fetchAccess: fetchAccess, saveAccessMember: saveAccessMember, removeAccessMember: removeAccessMember, saveAccessDefault: saveAccessDefault,
     previewUrl: previewUrl, publicUrl: publicUrl, publicBase: publicBase, notePublicBase: notePublicBase, fetchSiteData: fetchSiteData, fetchBriefDetails: fetchBriefDetails,
     siteState: siteState, mayTakeOffline: mayTakeOffline, basicsGaps: basicsGaps, DESC: DESC, readSiteHead: readSiteHead,
-    uploadImage: uploadImage, storePicture: storePicture, refreshLogoUnit: refreshLogoUnit, logoUnitDark: logoUnitDark, seedContent: seedContent,
+    uploadImage: uploadImage, uploadFile: uploadFile, storePicture: storePicture, refreshLogoUnit: refreshLogoUnit, logoUnitDark: logoUnitDark, seedContent: seedContent,
     fetchHeroVideo: fetchHeroVideo, uploadHeroVideo: uploadHeroVideo, saveHeroVideo: saveHeroVideo, removeHeroVideo: removeHeroVideo,
     fetchSub: fetchSub, createSub: createSub, updateSub: updateSub, deleteSub: deleteSub,
     fetchRegistrations: fetchRegistrations, updateRegistration: updateRegistration, setRegistrationsStatus: setRegistrationsStatus,
