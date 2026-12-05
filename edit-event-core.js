@@ -57,6 +57,10 @@
      The site
      .fetchSite(eventId)          GET    /api/event/site -> {version, templateId, updatedAt, updatedBy,
                                    snapshot}, or null when the site has never been saved
+     .fetchSiteVersions(eventId, before)  GET /api/event/site/versions -> {current, live, versions, older, next}: the
+                                   saved versions, newest first, 30 at a time (the editor's "Earlier versions")
+     .fetchSiteVersion(eventId, n)        GET /api/event/site/version -> {version, snapshot, …}: version n's editor
+                                   state, which the editor opens as unsaved work
      .fetchSiteOutline(eventId)   GET    /api/event/site-outline -> {of: 'live'|'saved'|'none', version, places,
                                    previous, logo}: what the site shows of the Content tabs (the console's notes)
      .saveSite(eventId, {templateId, baseVersion, snapshot, html, force, note, automatic})
@@ -802,6 +806,16 @@ window.RevampCore = (function(){
         if (err && err.status === 404 && err.code !== 'event-not-found' && err.code !== 'event-deleted') return null;
         throw err;
       });
+  }
+  /* The site editor's "Earlier versions" (functions/lib/site-versions.js): the saved versions, newest first, 30 at a
+     time (`before`: the version the next 30 come before), and one version's editor state to bring back as unsaved work. */
+  function fetchSiteVersions(eventId, before){
+    return need(eventId, 'fetchSiteVersions: eventId') ||
+      api('GET', '/api/event/site/versions?eventId=' + q(eventId) + (before ? '&before=' + q(before) : ''));
+  }
+  function fetchSiteVersion(eventId, version){
+    return need(eventId, 'fetchSiteVersion: eventId') ||
+      api('GET', '/api/event/site/version?eventId=' + q(eventId) + '&version=' + q(version));
   }
   /* What the site shows of the Content tabs (functions/lib/site-outline.js): the sections that list each kind of
      record, the previous edition's own sections, the banner's logo — read off the live page, else the saved one. */
@@ -1615,7 +1629,7 @@ window.RevampCore = (function(){
     authedFetch: authedFetch, slugify: slugify, isReservedSlug: isReservedSlug,
     fetchEvents: fetchEvents, fetchEvent: fetchEvent, createEvent: createEvent, updateEvent: updateEvent,
     slugAvailable: slugAvailable, deleteEvent: deleteEvent, discardEvent: discardEvent, restoreEvent: restoreEvent, cloneEvent: cloneEvent,
-    fetchSite: fetchSite, fetchSiteOutline: fetchSiteOutline, saveSite: saveSite, stageSiteContent: stageSiteContent, publishEvent: publishEvent, unpublishEvent: unpublishEvent, restoreVersion: restoreVersion,
+    fetchSite: fetchSite, fetchSiteVersions: fetchSiteVersions, fetchSiteVersion: fetchSiteVersion, fetchSiteOutline: fetchSiteOutline, saveSite: saveSite, stageSiteContent: stageSiteContent, publishEvent: publishEvent, unpublishEvent: unpublishEvent, restoreVersion: restoreVersion,
     previewDraft: previewDraft, requestApproval: requestApproval, fetchApproval: fetchApproval, decideApproval: decideApproval,
     fetchSeo: fetchSeo, writeSeo: writeSeo, draftFaqs: draftFaqs, fetchSeoPrevious: fetchSeoPrevious, fetchEtEvents: fetchEtEvents,
     fetchHistory: fetchHistory, fetchHistoryAndUsage: fetchHistoryAndUsage, fetchActivityLog: fetchActivityLog, fetchApprovalSettings: fetchApprovalSettings, saveApprovalSettings: saveApprovalSettings,

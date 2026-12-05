@@ -940,6 +940,25 @@
   .ed-dialog .ed-dialog-body{ font-size:13.5px; color: var(--text-muted); display:flex; flex-direction:column; gap:10px; }
   .ed-dialog .modal-foot{ justify-content:flex-end; flex-wrap:wrap; padding: 14px 24px 22px; }
   .ed-dialog .modal-foot .ed-dialog-aside{ margin-right:auto; }
+  /* More › Earlier versions (editor-versions.js): one row a version, newest first */
+  .modal.ver-dialog{ max-width:640px; display:flex; flex-direction:column; max-height:min(86vh, 760px); }
+  .ver-dialog .modal-body{ min-height:0; overflow-y:auto; }
+  .ver-dialog p{ margin:0; }
+  .ver-list{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+  .ver-row{ display:flex; gap:12px; align-items:center; justify-content:space-between; padding:11px 0; border-top:1px solid var(--border); }
+  .ver-row.is-here{ background: var(--surface-2); margin:0 -10px; padding-left:10px; padding-right:10px; border-radius:8px; border-top-color:transparent; }
+  .ver-main{ min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .ver-top{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; color: var(--text); font-size:13.5px; }
+  .ver-mark{ font-size:11px; font-weight:700; border-radius:999px; padding:1px 8px; background: var(--surface-2); color: var(--text); border:1px solid var(--border); white-space:nowrap; }
+  .ver-mark-live{ background: var(--ok-soft); color: var(--ok); border-color:transparent; }
+  .ver-meta{ font-size:12.5px; color: var(--text-muted); }
+  .ver-what{ font-size:13px; color: var(--text); overflow-wrap:anywhere; }
+  .ver-note{ font-size:12px; color: var(--text-muted); }
+  .ver-acts{ display:flex; flex-direction:column; align-items:stretch; gap:6px; flex-shrink:0; text-align:center; }
+  .ver-acts .btn{ white-space:nowrap; text-decoration:none; }
+  .ver-status .btn{ margin-left:4px; }
+  .ver-more{ text-align:center; }
+  @media (max-width: 560px){ .ver-row{ flex-direction:column; align-items:stretch; } .ver-acts{ flex-direction:row; } }
   /* the first steps (editor-start.js, NU-008): five numbered steps, each with where it stands when the editor knows */
   .modal.ed-steps-dialog{ max-width:540px; }
   .ed-steps-lead{ margin:0; padding:10px 12px; border-radius:10px; background: var(--review-soft, var(--surface-2)); color: var(--text); font-weight:600; }
@@ -1592,6 +1611,7 @@
 
       <!-- the tools row's More (rail-btn-more) -->
       <div class="lyr-menu rail-more-menu" id="rail-more-menu" role="menu" aria-label="More tools" data-keep-selection hidden>
+        <button type="button" role="menuitem" id="rail-more-versions">Earlier versions<small>See what was saved before, and go back to it</small></button>
         <button type="button" role="menuitem" id="rail-more-dev">Developer zone<small>A section’s HTML, CSS and JS</small></button>
       </div>
 
@@ -1655,6 +1675,8 @@
 <script src="editor-phone-banner.js"></script>
 <!-- the Developer zone's "Copy for another website" -->
 <script src="editor-dev-export.js"></script>
+<!-- More › Earlier versions: the site's saved versions, to look at and to go back to -->
+<script src="editor-versions.js"></script>
 <script src="editor-template-ui.js"></script>
 <script src="editor-ai-mode.js"></script>
 <script src="topbar-menu.js"></script>
@@ -2075,6 +2097,11 @@
     document.getElementById('rail-more-dev').addEventListener('click', function(){
       close(false);
       window.RevampTemplateUI.openDevZone();
+    });
+    /* every saved version of this site, newest first: look at one, or go back to it (editor-versions.js) */
+    document.getElementById('rail-more-versions').addEventListener('click', function(){
+      close(false);
+      window.RevampTemplateUI.openVersions();
     });
   })();
   /* true while the site is still opening (editor-template-ui.js setOpening): the tools wait, also from the keyboard */
