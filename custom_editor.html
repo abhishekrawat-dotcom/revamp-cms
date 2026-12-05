@@ -973,6 +973,16 @@
   .ed-step-state.ok{ background: var(--ok-soft); color: var(--ok); }
   .ed-step-text{ line-height:1.5; }
   .ed-steps-foot{ margin:2px 0 0; font-size:12.5px; }
+  /* the keyboard shortcuts, under the steps in Help (editor-keys.js): this computer's keys in bold */
+  .ed-keys{ margin-top:4px; padding-top:12px; border-top:1px solid var(--border); }
+  .ed-keys-title{ margin:0 0 6px; font-size:13.5px; font-weight:700; color: var(--text); }
+  .ed-keys-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  .ed-keys-table th, .ed-keys-table td{ text-align:left; padding:4px 10px 4px 0; vertical-align:top; font-weight:400; border-bottom:1px solid var(--border); }
+  .ed-keys-table thead th{ font-size:11.5px; font-weight:700; color: var(--text-muted); }
+  .ed-keys-table tbody th{ color: var(--text); }
+  .ed-keys-table td{ white-space:nowrap; }
+  .ed-keys-table .is-mine{ color: var(--text); font-weight:700; }
+  .ed-keys-note{ margin:8px 0 0; font-size:12.5px; }
   /* Help, at the start of the tools row's right end (editor-start.js) */
   .rail-help{ display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; margin-right:8px; align-self:center; border-radius:7px; border:1px solid var(--border);
     background: var(--surface); color: var(--text-muted); font: inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
@@ -1677,6 +1687,8 @@
 <script src="editor-dev-export.js"></script>
 <!-- More › Earlier versions: the site's saved versions, to look at and to go back to -->
 <script src="editor-versions.js"></script>
+<!-- the keyboard shortcuts of what is selected, and one place up or down (the list is in Help) -->
+<script src="editor-keys.js"></script>
 <script src="editor-template-ui.js"></script>
 <script src="editor-ai-mode.js"></script>
 <script src="topbar-menu.js"></script>

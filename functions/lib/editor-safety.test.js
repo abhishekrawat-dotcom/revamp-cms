@@ -249,7 +249,9 @@ check('1 thinking: "still working on your request"', W.busyLine('thinking') === 
   check('7 UX-090 (B04 verify): the section pill\'s tools wait while ETB2B AI applies a change (Hide, Duplicate, Delete, + Item, </>, Redesign, Background)',
     /if \(!btn \|\| !activeSectionEl\) return;\s*(\/\*[\s\S]*?\*\/\s*)?if \(aiWorking\) \{ busyToast\(\); return; \}/.test(body('onSecToolbarClick')) &&
     body('onSecToolbarClick').indexOf('aiWorking') < body('onSecToolbarClick').indexOf("action === 'duplicate-section'"));
-  check('7 UX-090 (B04 verify): … and the element pill\'s tools', /if \(!btn \|\| !selectedEl\) return;\s*(\/\/[^\n]*\s*)?if \(aiWorking\) \{ busyToast\(\); return; \}/.test(body('onToolbarClick')));
+  check('7 UX-090 (B04 verify): … and the element pill\'s tools', /if \(!btn \|\| !selectedEl\) return;\s*runToolbarAction\(/.test(body('onToolbarClick')) &&
+    // the tools run from their button or their key (editor-keys.test.js): the wait is in the one function both use
+    /if \(!selectedEl\) return;\s*(\/\/[^\n]*\s*)?if \(aiWorking\) \{ busyToast\(\); return; \}/.test(body('runToolbarAction')));
   check('7 UX-090 (B04 verify): selecting from the side panels waits too (Layers → a name, Forms → Show on page, the live view)',
     /selectSection: whenPageFree\(selectSection\)/.test(SRC) && /revealElement: whenPageFree\(revealElement\)/.test(SRC) && !/selectSection: selectSection[,\s]/.test(SRC));
   var pos = body('positionToolbars');

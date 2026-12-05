@@ -2221,11 +2221,16 @@
      Shift-, Cmd- or Ctrl-click adds a thing to what is selected, or takes it out again. With two or more selected, the
      toolbar holds what works on all of them together (align, duplicate, delete), each as ONE undo step. selectedEl is
      the one picked last: the toolbar sits by it. The event's records and whole sections are not taken into a group. */
-  var MULTI_KEYS = (function () {
+  var ON_MAC = (function () {
     var p = '';
     try { p = String((navigator && (navigator.platform || navigator.userAgent)) || ''); } catch (e) { p = ''; }
-    return /Mac|iPhone|iPad|iPod/i.test(p) ? 'Shift or ⌘' : 'Shift or Ctrl';
+    return /Mac|iPhone|iPad|iPod/i.test(p);
   })();
+  var MULTI_KEYS = ON_MAC ? 'Shift or ⌘' : 'Shift or Ctrl';
+  /* editor-keys.js: which key means what, one place earlier or later. A page that somehow came without it (an old
+     copy of custom_editor.html kept by a browser) still edits: the keys and the two move buttons are then left out. */
+  var KEYS = window.RevampEditorKeys || null;
+  function keyTip(id) { return KEYS ? ' (' + KEYS.keyName(id, ON_MAC) + ')' : ''; }
   function toggleInGroup(el) {
     if (editingEl) exitEdit(editingEl);
     try { canvas.win.getSelection().removeAllRanges(); } catch (e) { /* nothing selected */ }
@@ -2284,8 +2289,8 @@
     selToolbar.innerHTML =
       '<span class="tpl-tb-text">' + n + ' selected</span><span class="tpl-tb-hint">' + MULTI_KEYS + '-click to add or remove</span><span class="tpl-tb-sep"></span>' +
       alignButtons(n + ' selected', true) + '<span class="tpl-tb-sep"></span>' +
-      '<button class="icon-only" data-action="group-duplicate" title="Duplicate all ' + n + '" aria-label="Duplicate all ' + n + '">' + TB_ICON.duplicate + '</button>' +
-      '<button class="icon-only danger" data-action="group-delete" title="Delete all ' + n + '" aria-label="Delete all ' + n + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
+      '<button class="icon-only" data-action="group-duplicate" title="Duplicate all ' + n + keyTip('duplicate') + '" aria-label="Duplicate all ' + n + '">' + TB_ICON.duplicate + '</button>' +
+      '<button class="icon-only danger" data-action="group-delete" title="Delete all ' + n + keyTip('delete') + '" aria-label="Delete all ' + n + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
       '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
   }
   function onGroupAction(action) {
@@ -2437,9 +2442,10 @@
     if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) html += (html ? '<span class="tpl-tb-sep"></span>' : '') + alignButtons('box');
     if (parentBoxOf(el)) html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
       '<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Box around it</button>';
+    html += moveButtons(el, !!html);
     html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
-      '<button class="icon-only" data-action="duplicate" title="Duplicate" aria-label="Duplicate">' + TB_ICON.duplicate + '</button>' +
-      '<button class="icon-only danger" data-action="delete" title="Delete. ' + MULTI_KEYS + '-click other things to select several and delete or align them together" aria-label="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
+      '<button class="icon-only" data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '" aria-label="Duplicate">' + TB_ICON.duplicate + '</button>' +
+      '<button class="icon-only danger" data-action="delete" title="Delete' + keyTip('delete') + '. ' + MULTI_KEYS + '-click other things to select several and delete or align them together" aria-label="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
       '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
     selToolbar.innerHTML = html;
   }
@@ -2653,9 +2659,13 @@
   function onToolbarClick(e) {
     var btn = e.target.closest('[data-action]');
     if (!btn || !selectedEl) return;
+    runToolbarAction(btn.getAttribute('data-action'), btn);
+  }
+  /* one of the selection's tools, from its button or from its key (runPageKey); btn: the button pressed, if any */
+  function runToolbarAction(action, btn) {
+    if (!selectedEl) return;
     // the element's tools wait too while ETB2B AI is applying a change (onSecToolbarClick says why)
     if (aiWorking) { busyToast(); return; }
-    var action = btn.getAttribute('data-action');
     if (action !== 'link') closeLinkPop();
     if (groupSel.length && action !== 'deselect') { onGroupAction(action); return; }
     if (TEXT_FORMAT_ACTIONS[action]) {
@@ -2705,6 +2715,8 @@
       onFormBlockAction(action.slice(5), selectedEl);
     } else if (action === 'delete') {
       deleteElement(selectedEl);
+    } else if (action === 'move-earlier' || action === 'move-later') {
+      moveElement(selectedEl, action === 'move-earlier' ? -1 : 1);
     } else if (action === 'select-parent') {
       var around = parentBoxOf(selectedEl);
       if (around) { if (editingEl) exitEdit(editingEl); selectElement(around); }
@@ -4262,6 +4274,124 @@
     offerUndo(what + ' deleted.');
   }
 
+  /* ---------- one place up or down (the owner's rule: fewer steps) ----------
+     A heading, a text, a button, a picture, a divider, a form or a box moves one place among what stands beside it,
+     inside its own section or column: "Move up" and "Move down" in its tools, and the arrow keys. Putting a text
+     above another took a delete and a rebuild before. What never moves this way: ETB2B's top bar and footer and what
+     is in them, the logo, the event's records and the items of a list (those have their own "earlier / later"), and a
+     link inside a sentence. Each move is one undo step. */
+  function moveKids(box) {
+    return visibleKids(box).filter(function (c) { return !/^ai-.*-badge$/.test(c.getAttribute('class') || ''); });
+  }
+  function moveUnitOf(el) {
+    if (!KEYS || !el || !el.isConnected || groupSel.length || recordOf(el)) return null;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || el === sec || pinnedSection(sec) || el.closest(PLAIN_KEEP)) return null;
+    if (repeatItemOf(el) === el) return null;
+    return KEYS.moveUnit(el, {
+      section: sec, kids: moveKids,
+      stop: function (box) { return isColumn(box) || repeatItemOf(box) === box || !!recordOf(box) || box.classList.contains('hero-root') || !!box.closest(PLAIN_KEEP); },
+      mixed: function (box) { return Array.prototype.some.call(box.childNodes, function (c) { return c.nodeType === 3 && !!c.nodeValue.trim(); }); }
+    });
+  }
+  /* do the things beside it stand in a row (Move left / right) or one under another (Move up / down)? */
+  function movesSideways(unit) {
+    var other = KEYS.moveOther(unit, -1, moveKids) || KEYS.moveOther(unit, 1, moveKids);
+    if (!other) return false;
+    var a = unit.getBoundingClientRect(), b = other.getBoundingClientRect();
+    return Math.abs(a.top - b.top) < Math.min(a.height, b.height) / 2 && Math.abs(a.left - b.left) > 4;
+  }
+  function moveButtons(el, sep) {
+    // a form block has its own two arrows already (form-earlier, form-later)
+    var unit = el.hasAttribute('data-rv-form-embed') ? null : moveUnitOf(el);
+    if (!unit) return '';
+    var side = movesSideways(unit);
+    var up = side ? 'Move left' : 'Move up', down = side ? 'Move right' : 'Move down';
+    return (sep ? '<span class="tpl-tb-sep"></span>' : '') +
+      '<button class="icon-only" data-action="move-earlier" title="' + up + (side ? ' (←)' : ' (↑)') + '" aria-label="' + up + '"' + (KEYS.moveOther(unit, -1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8592;' : '&#8593;') + '</button>' +
+      '<button class="icon-only" data-action="move-later" title="' + down + (side ? ' (→)' : ' (↓)') + '" aria-label="' + down + '"' + (KEYS.moveOther(unit, 1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8594;' : '&#8595;') + '</button>';
+  }
+  function moveElement(el, dir) {
+    var unit = moveUnitOf(el);
+    if (!unit) return false;
+    if (editingEl) exitEdit(editingEl);
+    if (!KEYS.moveBy(unit, dir, moveKids)) return false;
+    clearAiGenerated(el);
+    commitNow();
+    if (selectedEl === el) buildToolbar(el);
+    el.scrollIntoView({ block: 'nearest' });
+    positionToolbars();
+    return true;
+  }
+
+  /* ---------- copy and paste (Ctrl/Cmd+C, Ctrl/Cmd+V) ----------
+     Within the page: what is selected is copied (one thing, several, or a section alone), and pasted after what is
+     selected then; with nothing else selected, after the original. A pasted copy is made as Duplicate makes one
+     (canvas.adoptElement: every id the page already uses is given a fresh one; a section gets its own key), and is
+     ONE undo step. The event's records are not copied (Content draws them), nor ETB2B's top bar and footer. */
+  var pageClip = null;
+  function cleanClone(n) {
+    var c = n.cloneNode(true);
+    [c].concat(Array.prototype.slice.call(c.querySelectorAll('.ed-selected, [contenteditable]'))).forEach(function (x) {
+      x.classList.remove('ed-selected');
+      x.removeAttribute('contenteditable');
+      if (!x.getAttribute('class')) x.removeAttribute('class');
+    });
+    return c;
+  }
+  function sectionByKey(key) {
+    return key ? canvas.sections().filter(function (s) { return s.getAttribute('data-rv-key') === key; })[0] || null : null;
+  }
+  function copySelection() {
+    var roots = groupSel.length ? groupRoots() : (selectedEl && selectedEl.isConnected ? [selectedEl] : []);
+    if (roots.length) {
+      if (roots.some(function (n) { return !!recordOf(n); })) return false;
+      pageClip = { kind: 'element', nodes: roots.map(cleanClone), from: roots[roots.length - 1] };
+    } else if (activeSectionEl && activeSectionEl.isConnected) {
+      if (pinnedSection(activeSectionEl)) { showToast('The top bar and the footer are on the site once: they cannot be copied.'); return false; }
+      pageClip = { kind: 'section', key: activeSectionEl.getAttribute('data-rv-key') || '', sec: activeSectionEl };
+    } else return false;
+    showToast(KEYS.TEXT.copied(ON_MAC));
+    return true;
+  }
+  function pasteClip() {
+    if (!pageClip) return false;
+    if (pageClip.kind === 'section') {
+      var src = pageClip.sec && isLive(pageClip.sec) ? pageClip.sec : sectionByKey(pageClip.key);
+      if (!src || pageSections().indexOf(src) === -1) { showToast('The section you copied is not on this page. Select it and copy it again.'); return false; }
+      var copy = canvas.duplicateSection(src, (src.getAttribute('data-sec-name') || 'Section') + ' copy');
+      // after the section selected now, when that is another one and nothing pinned is in the way; else after the original
+      var after = activeSectionEl && activeSectionEl !== src && activeSectionEl.isConnected ? activeSectionEl : null;
+      if (after) {
+        var secs = pageSections(), at = secs.indexOf(after), before = at === -1 ? undefined : (secs[at + 1] || null);
+        if (before !== undefined && before !== copy) canvas.moveSection(copy, before);
+      }
+      commitNow();
+      selectSectionOnly(copy);
+      canvas.scrollToSection(copy);
+      return true;
+    }
+    var ref = groupSel.length ? groupRoots().pop() : (selectedEl && selectedEl.isConnected ? selectedEl
+      : (pageClip.from && pageClip.from.isConnected && pageClip.from.ownerDocument === canvas.doc ? pageClip.from : null));
+    if (!ref) { showToast('Select the thing it should go after, then paste.'); return false; }
+    if (recordOf(ref)) { showToast('This comes from the event’s Content: select a text, a picture or a box to paste after.'); return false; }
+    var copies = pageClip.nodes.map(function (n) {
+      var c = n.cloneNode(true);
+      ref.after(c);
+      ref = c;
+      canvas.adoptElement(c);
+      canvas.retag(c);
+      return c;
+    });
+    clearAiGenerated(copies[0]);
+    commitNow();
+    if (copies.length === 1) selectElement(copies[0]); else setGroup(copies);
+    if (copies.some(function (c) { return c.hasAttribute('data-rv-form-embed') || !!c.querySelector('[data-rv-form-embed]'); })) drawFormPreviews(false);
+    copies[0].scrollIntoView({ block: 'nearest' });
+    positionToolbars();
+    return true;
+  }
+
   /* ---------- Link pop-over ----------
      Edits the real href of the link the selected element is or sits in (anchorOf); for a text without one it
      wraps the words selected in it. The text selection is taken when the pop-over opens: typing in the
@@ -5073,12 +5203,12 @@
           (emptyBannerSpot(sec) ? 'Put a picture behind the banner' : 'Change the picture behind this section') + '">Background picture</button>' : '') +
         (phoneBannerFor(sec) ? '<button data-action="phone-banner" title="A banner of its own for phones: made by ETB2B AI from this one, or uploaded">Phone banner</button>' : '') +
         (canAddToGallery(sec) ? '<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>' : '') +
-        '<button data-action="duplicate-section" title="Duplicate section">Duplicate</button>' +
+        '<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate</button>' +
         '<button data-action="toggle-hide" title="Keep this section but leave it off the site">Hide</button>';
     }
     /* the developer zone is not on every section's pill: it is for developers, under the tools row's ⋯ More, where it
        opens on the section selected (UX-080) */
-    html += '<button class="danger" data-action="delete-section" title="Delete section">Delete</button>';
+    html += '<button class="danger" data-action="delete-section" title="Delete section' + keyTip('delete') + '">Delete</button>';
     secToolbar.innerHTML = html;
   }
 
@@ -6180,12 +6310,78 @@
     /* a key typed in ETB2B AI's panel is the panel's: Esc there must not let go of the section the message is
        about, and Ctrl+Z there must not undo the page (the panel stops its keys too; this holds either way) */
     var at = e.target && e.target.nodeType === 1 ? e.target : null;
+    /* Ctrl/Cmd+S with the caret or the selection in the page: the page is a frame, so the key never reaches the
+       editor's own document, where Save listens (custom_editor.html). Same road as the Save button, also while a
+       text is being typed in (saving records the words first); never the browser's own "Save page" dialog. */
+    if (KEYS && KEYS.isSaveKey(e) && inCanvas(e.target)) { e.preventDefault(); saveFromKey(); return; }
     if (at && at.closest && at.closest('.rvc')) return;
-    if (e.key === 'Escape') { deselect(); return; }
+    /* Escape while typing stops the typing and keeps the text selected, so the keys below work on it (a click on a
+       text starts typing at once); Escape again, or with nothing being typed, lets go of the selection */
+    if (e.key === 'Escape') { if (editingEl && canvas && !remounting) leaveText(); else deselect(); return; }
+    if (runPageKey(e, at)) return;
     var mod = e.ctrlKey || e.metaKey;
     if (!mod || editingEl) return;
     if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
     else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') { e.preventDefault(); redo(); }
+  }
+  function inCanvas(target) {
+    if (!canvas || !target) return false;
+    return target === canvas.win || target === canvas.doc || target.ownerDocument === canvas.doc;
+  }
+  function saveFromKey() {
+    var b = document.getElementById('btn-save');
+    if (!b || b.hidden) return;
+    if (!b.disabled) b.click();
+    // while ETB2B AI is busy Save waits; saving says why rather than the shortcut doing nothing
+    else if (workSafety.busyLine(aiState)) saveToStaging().then(null, function () {});
+  }
+  function leaveText() {
+    var el = editingEl;
+    exitEdit(el);
+    if (selectedEl === el && el.isConnected) { buildToolbar(el); positionToolbars(); }
+  }
+  /* The keys of what is selected (editor-keys.js keyAction says which, and when a key is left alone: while typing, in
+     a field, in a dialog, in ETB2B AI's panel, in a side panel or a menu). Each runs the same code as its button, so
+     the Undo toast, the question before a section goes and the one undo step are the same. -> true when the key was
+     taken */
+  function runPageKey(e, at) {
+    if (!canvas || remounting || !KEYS) return false;
+    var onPage = inCanvas(e.target) || !at || at === document.body || at === document.documentElement || at === canvasStop() ||
+      !!(at.closest && at.closest('#tpl-sel-toolbar, #tpl-sec-toolbar'));
+    var one = !groupSel.length && selectedEl && selectedEl.isConnected ? selectedEl : null;
+    var sec = !one && !groupSel.length && activeSectionEl && activeSectionEl.isConnected ? activeSectionEl : null;
+    var isRecord = one ? !!recordOf(one) : false;
+    var words = false;
+    try {
+      var s1 = canvas.win.getSelection(), s2 = window.getSelection();
+      words = !!((s1 && !s1.isCollapsed && String(s1)) || (s2 && !s2.isCollapsed && String(s2)));
+    } catch (err) { words = false; }
+    var what = KEYS.keyAction(e, {
+      typing: !!editingEl,
+      inField: !!(at && (/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || at.isContentEditable)),
+      aiPanel: !!(at && at.closest && at.closest('.rvc')),
+      dialog: !!document.querySelector('.scrim'),
+      aiMode: document.body.classList.contains('ed-mode-ai'),
+      onPage: onPage,
+      element: !!one, group: groupSel.length > 1, section: !!sec,
+      canDelete: !isRecord,
+      canCopy: !isRecord && !(sec && sec.classList.contains('is-hidden-sec')),
+      movable: !!(one && moveUnitOf(one)),
+      words: words, clip: !!pageClip, busy: aiWorking
+    });
+    if (!what) return false;
+    e.preventDefault();
+    if (what === 'busy') { busyToast(); return true; }
+    if (what === 'copy') { copySelection(); return true; }
+    if (what === 'paste') { pasteClip(); return true; }
+    if (groupSel.length) { onGroupAction(what === 'delete' ? 'group-delete' : 'group-duplicate'); return true; }
+    if (one) { runToolbarAction(what, null); return true; }
+    if (what === 'delete') confirmDeleteSection(sec);
+    else if (what === 'duplicate') {
+      if (pinnedSection(sec)) showToast('The top bar and the footer are on the site once: they cannot be duplicated.');
+      else duplicateSection(sec);
+    }
+    return true;
   }
   function wireGlobalKeys() {
     document.addEventListener('keydown', onGlobalKey);
