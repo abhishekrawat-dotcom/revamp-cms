@@ -12,6 +12,8 @@
               "moved"                  the section stands somewhere else          (before / after: "3rd of 9")
               "hidden" | "shown"       the section was hidden from, or put back on, the site
               "design"                 a site-wide setting changed                (before / after: "name: value" lines)
+              "announcement"           the announcement bar above the top bar (Basics) is new, changed or gone
+                                       (name: "Announcement: <its line>"; before / after: the line, its link, its last day)
               "record-added" | "record-removed"   one of the event's records (Content) now shown, or gone
                                        (after | before: what names it — the question, the speaker's name…)
               "record-changed"         a record shown both times, with different words or pictures
@@ -45,6 +47,7 @@ const render = require('dom-serializer').default;
 const domutils = require('domutils');
 const RR = require('../../templates/_shared/rv-records.js');
 const siteChecks = require('./site-checks');
+const announcement = require('./announcement');
 
 var MAX_LINES = 12;          // differing lines listed per section, each side
 var MAX_CHARS = 280;         // of one line
@@ -161,7 +164,7 @@ function shapeOf(node) {
 
 /* What names a record: the field that does on an AI-designed list item (a speaker's name, a question, a session's
    title…), else its first line, else its picture's file name */
-var NAME_FIELD = { speakers: ['n'], faq: ['t'], partners: ['name'], contact: ['name', 'label'], glimpses: ['caption'], sessions: ['title'] };
+var NAME_FIELD = { speakers: ['n'], faq: ['t'], partners: ['name'], contact: ['name', 'label'], glimpses: ['caption'], sessions: ['title'], testimonials: ['name'] };
 function recordOf(el, sectionKey, place) {
   var kind = attr(el, 'data-rv-repeat-template') || attr(el, 'data-rv-item');
   var label = '';
@@ -333,6 +336,9 @@ function diffPages(beforeHtml, afterHtml, opts) {
       items.push({ section: key, name: b[key].name, type: 'moved', before: ordinal(a[key].at + 1) + ' of ' + A.sections.length, after: ordinal(b[key].at + 1) + ' of ' + B.sections.length, note: '' });
     });
   }
+  /* ---- the announcement bar (Basics; announcement.js): named for the approver, "Announcement: Venue changed to…" ---- */
+  var said = announcement.item(beforeHtml, afterHtml);
+  if (said) items.push(said);
   return listed(items.concat(diffRecords(A.records, B.records)));
 }
 
@@ -475,6 +481,7 @@ function words(t) {
   if (n.hidden) parts.push(n.hidden + ' hidden');
   if (n.shown) parts.push(n.shown + ' shown again');
   if (n.design) parts.push('site design changed');
+  if (n.announcement) parts.push('announcement changed');
   var content = [];
   RR.KINDS.forEach(function (kind) {
     var k = records[kind];

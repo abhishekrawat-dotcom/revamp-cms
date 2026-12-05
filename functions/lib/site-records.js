@@ -3,11 +3,12 @@
    record added in Content showed on the site only after someone opened the site editor and saved, and the live
    site never showed it until then.
 
-     renderRecords(html, rows, opts) -> { html, changed, filled: [kind], emptied: [kind], unplaced: [kind], facts }
+     renderRecords(html, rows, opts) -> { html, changed, filled: [kind], emptied: [kind], unplaced: [kind], facts,
+                                          announcement: true when the event's announcement bar was written or taken away }
        html   a saved page (site/page.html), as the editor serialised it
        rows   the event's records by console resource, as GET /api/event/<resource> lists them (each with its id,
               in the console's order): { speakers, sessions, 'agenda-groups', faqs, partners, 'partner-tiers',
-              contacts, gallery }. A resource left out means "not read": the kinds that need it are left as they are.
+              contacts, gallery, testimonials }. A resource left out means "not read": the kinds that need it are left as they are.
        opts   { templateId, event } — with them, also what templates/_shared/rv-draw.js draws (drawOwn below): a
               real template's own record lists (template.json content.map, through editor-fill.js's own rules, run
               here on functions/lib/mini-dom.js) — a kind with no record to show leaves the page, its model card
@@ -45,6 +46,7 @@ const vm = require('vm');
 const RR = require('../../templates/_shared/rv-records.js');
 const RD = require('../../templates/_shared/rv-draw.js');
 const miniDom = require('./mini-dom');
+const announcement = require('./announcement');
 
 function isEl(n) { return !!n && domutils.isTag(n); }
 function has(el, name) { return isEl(el) && Object.prototype.hasOwnProperty.call(el.attribs, name); }
@@ -329,7 +331,8 @@ function drawLists(html, rows) {
     if (!(kind in items)) return;
     var mine = lists[kind] || [];
     if (!mine.length) {
-      if (items[kind].length && !placedElsewhere(doc, kind)) report.unplaced.push(kind);
+      /* a kind added by hand only (testimonials: "What people say" in Add section) never waits for a section */
+      if (items[kind].length && !placedElsewhere(doc, kind) && !RR.OPTIONAL[kind]) report.unplaced.push(kind);
       return;
     }
     if (!items[kind].length) { markEmpty(doc, kind, mine, mark); report.emptied.push(kind); return; }
@@ -454,13 +457,25 @@ function renderRecords(html, rows, opts) {
   report.facts = 0;
   if (!opts) return report;
   var own = drawOwn(report.html, rows, opts);
-  if (!own) return report;
+  if (!own) return withAnnouncement(report, html, opts);
   /* a kind a real template lists in a section of its own is placed: the editor adds no section for it */
   report.unplaced = report.unplaced.filter(function (kind) { return own.placed.indexOf(kind) === -1; });
   own.filled.forEach(function (k) { if (report.filled.indexOf(k) === -1) report.filled.push(k); });
   own.emptied.forEach(function (k) { if (report.emptied.indexOf(k) === -1) report.emptied.push(k); });
   report.facts = own.facts;
   if (own.changed) { report.html = own.html; report.changed = report.html !== String(html || ''); }
+  return withAnnouncement(report, html, opts);
+}
+/* the event's announcement (Basics; announcement.js), kept on the saved page as its records and facts are — on any
+   kind of site, an imported one too: it is the event's, not the design's. A page of an event with none, carrying
+   none, is not touched. */
+function withAnnouncement(report, html, opts) {
+  if (!opts.event || typeof opts.event !== 'object') return report;
+  var drawn = announcement.draw(report.html, opts.event);
+  if (!drawn.changed) return report;
+  report.html = drawn.html;
+  report.changed = report.html !== String(html || '');
+  report.announcement = true;
   return report;
 }
 

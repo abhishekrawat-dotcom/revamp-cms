@@ -1209,7 +1209,8 @@
     if (!tab) return;
     var link = note.ownerDocument.createElement('span');
     link.setAttribute('data-rv-content-link', '');
-    link.textContent = (waiting ? 'Confirm ' : 'Add ') + tab.many + ' in ' + tab.label + ' ↗';
+    /* a kind with words of its own for this (testimonials: "Add what people said in Content › Testimonials") */
+    link.textContent = (!waiting && tab.hint ? tab.hint : (waiting ? 'Confirm ' : 'Add ') + tab.many + ' in ' + tab.label) + ' ↗';
     note.appendChild(link);
   }
   function emptyPlaceOf(listParent) {
@@ -1352,7 +1353,22 @@
       css: '.rva-list{display:flex;flex-direction:column;max-width:860px}.rva-qa{padding:22px 0;border-top:1px solid rgba(128,128,128,.3)}.rva-qa:last-child{border-bottom:1px solid rgba(128,128,128,.3)}.rva-name{font-size:20px;line-height:1.3;margin:0 0 8px}.rva-line{font-size:17px;line-height:1.65;margin:0;opacity:.85}' },
     contact: { name: 'Contact', title: 'Contact Us', resource: 'contacts',
       item: '<div class="rva-contact" data-rv-repeat-template="contact"><p class="rva-label" data-rv-field="label">For queries</p><h3 class="rva-name" data-rv-field="name">Contact name</h3><p class="rva-line" data-rv-field="email">name@example.com</p><p class="rva-line" data-rv-field="phone">+00 00000 00000</p></div>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}.rva-contact{background:var(--rv-surface,#f5f6f8);border-radius:12px;padding:24px}.rva-label{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--theme-color,#186bf9);margin:0 0 8px}.rva-name{font-size:20px;line-height:1.25;margin:0 0 8px}.rva-line{font-size:16px;line-height:1.5;margin:0}' }
+      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}.rva-contact{background:var(--rv-surface,#f5f6f8);border-radius:12px;padding:24px}.rva-label{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--theme-color,#186bf9);margin:0 0 8px}.rva-name{font-size:20px;line-height:1.25;margin:0 0 8px}.rva-line{font-size:16px;line-height:1.5;margin:0}' },
+    /* "What people say" (the owner, 5 Dec 2026): the event's testimonials (Content › Testimonials — the one list search
+       engines are given too), as cards, one to three across. Not in AUTO_KINDS: it is added by hand, once, from Add
+       section (insertSection, spec.records), never by the records themselves. Each card is a figure: the words in a
+       blockquote, who said them in its caption (photo, name, role, company — what the record does not have is left out). */
+    testimonials: { name: 'What people say', title: 'What people say', resource: 'testimonials',
+      item: '<figure class="rva-say" data-rv-repeat-template="testimonials"><blockquote class="rva-quote"><p data-rv-field="text">What they said about the event, in their own words.</p></blockquote>' +
+        '<figcaption class="rva-who"><img class="rva-face" data-rv-field="photo" alt=""><span class="rva-by"><span class="rva-name" data-rv-field="name">Name</span>' +
+        '<span class="rva-line" data-rv-field="role">Role</span><span class="rva-line rva-strong" data-rv-field="company">Company</span></span></figcaption></figure>',
+      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),420px));justify-content:center;gap:24px;align-items:stretch}' +
+        '.rva-say{margin:0;display:flex;flex-direction:column;justify-content:space-between;gap:22px;padding:28px;border-radius:var(--rv-radius,14px);background:var(--rv-surface,#f5f6f8);border-top:3px solid var(--theme-color,#186bf9);box-sizing:border-box;min-width:0}' +
+        '.rva-quote{margin:0;padding:0;border:0;background:none;font-size:18px;line-height:1.6;font-style:normal;quotes:"\\201C" "\\201D";overflow-wrap:anywhere}' +
+        '.rva-quote p{margin:0}.rva-quote p::before{content:open-quote}.rva-quote p::after{content:close-quote}' +
+        '.rva-who{display:flex;align-items:center;gap:12px;min-width:0}.rva-face{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 auto}.rva-face:not([src]){display:none}' +
+        '.rva-by{display:flex;flex-direction:column;min-width:0}.rva-name{font-size:16px;line-height:1.3;font-weight:700}.rva-line{font-size:14px;line-height:1.45;opacity:.8}.rva-strong{font-weight:600;opacity:1}' +
+        '@media (max-width:720px){.rva-say{padding:22px}.rva-quote{font-size:17px}}' }
   };
   /* what a section picked from the gallery of designs is called -> the kind of record it is for */
   function kindForName(name) {
@@ -1363,9 +1379,10 @@
     if (/glimpse|gallery/.test(n)) return 'glimpses';
     if (/faq|question/.test(n)) return 'faq';
     if (/contact/.test(n)) return 'contact';
+    if (/^what people say$/.test(n.trim())) return 'testimonials';
     return '';
   }
-  var CONTENT_MAP_KIND = { speakers: ['speakers'], sessions: ['agenda', 'sessions'], partners: ['partners'], glimpses: ['glimpses'], faq: ['faq'], contact: ['contact'] };
+  var CONTENT_MAP_KIND = { speakers: ['speakers'], sessions: ['agenda', 'sessions'], partners: ['partners'], glimpses: ['glimpses'], faq: ['faq'], contact: ['contact'], testimonials: [] };
   /* whether the page already shows the kind somewhere — or the owner took its section away on purpose */
   function kindPlaced(kind) {
     var doc = canvas.doc;
@@ -5147,6 +5164,19 @@
 
   /* spec: { libraryId } — one of the site's own sections — or { name, html } — one of the editor's generic
      designs. Goes after afterEl, else after the active section, else at the end of the page. */
+  /* whether the page shows the records of a kind in a list already (Add section offers such a section once) */
+  function recordSectionOnPage(kind) {
+    return !!(canvas && canvas.doc && canvas.doc.querySelector('[data-rv-repeat-template="' + kind + '"], [data-rv-auto="' + kind + '"]'));
+  }
+  /* the sections Add section offers for records that never bring one by themselves: [{ kind, name, about, onPage }]
+     (none on an imported site, which shows its own copy of everything) */
+  function recordSections() {
+    if (!canvas || remounting || /^imported-/.test(canvas.template.id || '')) return [];
+    return Object.keys(RevampRecords.OPTIONAL).filter(function (kind) { return AUTO_SECTIONS[kind]; }).map(function (kind) {
+      return { kind: kind, name: AUTO_SECTIONS[kind].name, onPage: recordSectionOnPage(kind),
+        about: 'Quotes from ' + RevampRecords.TABS[kind].label + ', as cards. It follows that list by itself.' };
+    });
+  }
   function insertSection(spec, afterEl) {
     if (!canvas || remounting || !spec) return null;
     if (editingEl) exitEdit(editingEl);
@@ -5164,7 +5194,13 @@
       /* A design for something the event keeps records of (speakers, agenda, partners…) is added as the
          section that shows those records, unless the page has one already: a sample with invented people
          in it would stay blank of the event's own. */
-      var recordKind = spec.plain || /^imported-/.test(canvas.template.id || '') ? '' : kindForName(spec.name);
+      /* spec.records names the kind itself ("What people say": the event's testimonials) */
+      var recordKind = spec.plain || /^imported-/.test(canvas.template.id || '') ? '' : (spec.records && AUTO_SECTIONS[spec.records] ? spec.records : kindForName(spec.name));
+      /* a section added by hand only, already on the page: a second one could only repeat the same records */
+      if (recordKind && RevampRecords.OPTIONAL[recordKind] && recordSectionOnPage(recordKind)) {
+        showToast('"' + AUTO_SECTIONS[recordKind].name + '" is already on your site: it shows everything in ' + RevampRecords.TABS[recordKind].label + '.');
+        return null;
+      }
       if (recordKind && !canvas.doc.querySelector('[data-rv-repeat-template="' + recordKind + '"], [data-rv-auto="' + recordKind + '"]')) {
         Array.prototype.forEach.call(canvas.doc.querySelectorAll('template[data-rv-auto-off="' + recordKind + '"]'), function (t) { t.remove(); });
         el = createAutoSection(recordKind);
@@ -10863,7 +10899,7 @@
     getDesign: getDesign, setDesign: whenPageFree(setDesign), designOptions: designOptions, checkImageUrl: checkImageUrl, themesInfo: themesInfo, applyTheme: whenPageFree(applyTheme),
     sectionEdgesInfo: sectionEdgesInfo, applySectionEdges: whenPageFree(applySectionEdges),
     selectedStyle: selectedStyle, styleSelected: whenPageFree(styleSelected),
-    listSections: listSections, librarySections: librarySections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
+    listSections: listSections, librarySections: librarySections, recordSections: recordSections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
     pages: function () { return sitePages().map(function (p) { return { slug: p.slug, title: p.title }; }); },
     currentPage: function () { return currentPage; }, showPage: function (slug) { return showPage(slug); },
     setHidden: whenPageFree(setHidden), duplicateSection: whenPageFree(duplicateSection), deleteSection: whenPageFree(deleteSection), renameSection: whenPageFree(renameSection),

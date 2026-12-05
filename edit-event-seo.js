@@ -539,12 +539,14 @@
       return richNote(n + ' ' + (n === 1 ? one + ' is' : many + ' are') + ' not on the site, so search engines are not given ' + it + '. ' +
         (has ? 'Show ' + it + ' in the site’s ' + section + ' section, in the ' + editor + '.' : 'Add ' + (section === 'FAQ' ? 'an ' : 'a ') + section + ' section in the ' + editor + ' to show ' + it + '.'), '', true);
     }
-    /* a testimonial is on the site when the site shows its very words (seo-schema.js showsTestimonial): a section of
-       testimonials is not filled from this list, so the words are what to put there */
+    /* a testimonial is on the site when the site shows its very words (seo-schema.js showsTestimonial). The site's
+       "What people say" section shows this very list (the owner, 5 Dec 2026: typed once), so adding that section is
+       all it takes; a section someone wrote by hand counts too, where it says the same words */
     function tmLeftOut(n, has) {
       var it = n === 1 ? 'it' : 'them';
-      return richNote(n + (n === 1 ? ' testimonial is' : ' testimonials are') + ' not on the site, so search engines are not given ' + it + '. To give ' + it + ', put the same words in ' +
-        (has ? 'the site’s testimonials section' : 'a testimonials section') + ' in the ' + editor + '.', '', true);
+      return richNote(n + (n === 1 ? ' testimonial is' : ' testimonials are') + ' not on the site, so search engines are not given ' + it + '. To show ' + it + ', ' +
+        (has ? 'add the “What people say” section in the ' + editor + ' (Add section): it shows every one of these by itself'
+          : 'add the “What people say” section in the ' + editor + ' (Add section): it shows this list by itself') + '.', '', true);
     }
 
     var speakers = '<div class="seo2-group">' + richHead('Speakers', sp.length ? linkTo('content/speakers', 'Edit in Content › Speakers') : '') +
@@ -555,7 +557,7 @@
         : richNote('No FAQs in ' + linkTo('content/faq', 'Content › FAQ') + ' yet. ETB2B AI can draft five or six from the event’s details and add them there, for you to check.') +
           '<div class="seo2-acts"><button class="btn btn-secondary btn-sm" type="button" data-seo="faq-draft"' + (ST.aiBusy ? ' disabled' : '') + '>' + svg(ST.ctx.IC.star, 13) + ' Draft FAQs with ETB2B AI</button></div>') + '</div>';
     n = F.testimonials.length;
-    var tms = '<div class="seo2-group">' + richHead('Testimonials', '') +
+    var tms = '<div class="seo2-group">' + richHead('Testimonials', n ? linkTo('content/testimonials', 'Also in Content › Testimonials') : '') +
       (n ? '<ul class="seo2-rows">' + ts.join('') + '</ul>' : richNote('None yet. Add what people who were there said, in their own words, or bring them in from the previous edition.')) +
       (notShownT ? tmLeftOut(notShownT, F.testimonials.some(function (t) { return d.testimonials[t.id] && d.testimonials[t.id].shown; })) : '') +
       '<div class="seo2-acts"><button class="btn btn-secondary btn-sm" type="button" data-seo="tm-add"' + (n >= 30 ? ' disabled aria-describedby="seo-tm-max"' : '') + '>Add a testimonial</button>' +
