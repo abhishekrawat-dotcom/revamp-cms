@@ -845,7 +845,7 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   check('E.10 Stop asks the editor to stop', env.seam.stops === 1);
   env.seam.view.status('thinking', 'ETB2B AI is reading your request…');
   env.seam.view.status('working', 'Applying your change — 1 of 3 steps done');
-  check('E.10 applying: the box stays locked and says so', !env.$('busy').hidden && env.$('input').readOnly && env.$('busy').textContent.indexOf('Applying your change — 1 of 3 steps done') !== -1);
+  check('E.10 applying: the strip says so, Send is off, and the box stays open for typing the next message (user test, 5 Dec 2026: words typed then were lost)', !env.$('busy').hidden && !env.$('input').readOnly && env.$('send').disabled && env.$('busy').textContent.indexOf('Applying your change — 1 of 3 steps done') !== -1);
   check('E.10 applying: the panel\'s Stop is not offered (it would give the words back for Try again; the card has its own Stop)', env.$('stop').hidden);
   env.seam.view.status('working', 'Showing it on the page…');
   check('E.10 showing the change: no panel Stop either (the change is on the page already)', env.$('stop').hidden && env.$('busy').textContent.indexOf('Showing it on the page…') !== -1);

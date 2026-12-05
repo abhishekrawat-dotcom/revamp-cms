@@ -1375,6 +1375,14 @@
       return CONTENT_MAP_KIND[kind].indexOf(m.from) !== -1 && !!doc.querySelector('[data-rv-section="' + String(m.section || '').replace(/["\\]/g, '\\$&') + '"]');
     });
   }
+  /* for the Add section dialog: the kind of record a design of this name shows ('faq', 'speakers'…) when the page has
+     its section already, else ''. A second one is not offered: its ready-made design would be added as a plain band
+     with no records in it ("FAQ - Focus" gave a heading and no questions: user test, 5 Dec 2026). */
+  function recordsOnPage(name) {
+    if (!canvas || remounting || /^imported-/.test(canvas.template.id || '')) return '';
+    var kind = kindForName(name);
+    try { return kind && kindPlaced(kind) ? kind : ''; } catch (e) { return ''; }
+  }
   function createAutoSection(kind) {
     var spec = AUTO_SECTIONS[kind], doc = canvas.doc, type = 'auto-' + kind;
     var scope = '[data-rv-auto="' + kind + '"]';
@@ -5143,6 +5151,28 @@
     sec.setAttribute('data-sec-name', name);
     commitNow();
     return true;
+  }
+
+  /* The section in the middle of what the person is looking at, for "Add section" with nothing selected: the new
+     section goes below it. Before (user test, 5 Dec 2026) it went to the end of the page and was then moved up one
+     place a click, up to 14 clicks. Never below the footer (the section above it then); null when it cannot be told
+     (the page's end is used). */
+  function sectionInView() {
+    if (!canvas || remounting || !canvas.doc) return null;
+    try {
+      var win = canvas.doc.defaultView, fr = win.frameElement ? win.frameElement.getBoundingClientRect() : { top: 0 };
+      var top = Math.max(0, -fr.top), bottom = Math.min(win.innerHeight, window.innerHeight - fr.top);
+      if (!(bottom > top)) return null;
+      var mid = (top + bottom) / 2, secs = canvas.sections().filter(function (sec) { return isLive(sec) && !sec.classList.contains('is-hidden-sec'); });
+      var hit = null;
+      secs.forEach(function (sec) { var r = sec.getBoundingClientRect(); if (r.height > 0 && r.top <= mid && r.bottom >= mid) hit = sec; });
+      if (!hit) return null;
+      if (hit.getAttribute('data-rv-section') === 'footer') {
+        var at = secs.indexOf(hit);
+        hit = at > 0 ? secs[at - 1] : null;
+      }
+      return hit;
+    } catch (e) { return null; }
   }
 
   /* spec: { libraryId } — one of the site's own sections — or { name, html } — one of the editor's generic
@@ -10863,7 +10893,7 @@
     getDesign: getDesign, setDesign: whenPageFree(setDesign), designOptions: designOptions, checkImageUrl: checkImageUrl, themesInfo: themesInfo, applyTheme: whenPageFree(applyTheme),
     sectionEdgesInfo: sectionEdgesInfo, applySectionEdges: whenPageFree(applySectionEdges),
     selectedStyle: selectedStyle, styleSelected: whenPageFree(styleSelected),
-    listSections: listSections, librarySections: librarySections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
+    listSections: listSections, sectionInView: sectionInView, recordsOnPage: recordsOnPage, librarySections: librarySections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
     pages: function () { return sitePages().map(function (p) { return { slug: p.slug, title: p.title }; }); },
     currentPage: function () { return currentPage; }, showPage: function (slug) { return showPage(slug); },
     setHidden: whenPageFree(setHidden), duplicateSection: whenPageFree(duplicateSection), deleteSection: whenPageFree(deleteSection), renameSection: whenPageFree(renameSection),

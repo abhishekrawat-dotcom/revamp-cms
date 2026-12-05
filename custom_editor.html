@@ -2240,13 +2240,14 @@
     return card;
   }
 
-  // afterEl: the section the new one goes below; null: below the selected section, else at the end of the page
+  // afterEl: the section the new one goes below; null: below the selected section, else below the one in view, else at the end of the page
   function openSectionPicker(afterEl){
     var api = window.RevampTemplateUI;
     if (!afterEl){
       // settled now: choosing in the dialog takes the selection off the canvas
       var current = api.listSections().filter(function(info){ return info.current; })[0];
-      afterEl = current ? current.el : null;
+      /* nothing selected: below the section in view, not at the page's end (user test, 5 Dec 2026) */
+      afterEl = current ? current.el : (api.sectionInView ? api.sectionInView() : null);
     }
     var own = api.librarySections();
     var categories = Object.keys(sectionTemplates).filter(function(k){ return predefinedDescriptions[k]; });
@@ -2472,7 +2473,17 @@
       }
       /* a kind of section only the gallery has: its designs alone */
       if (key.indexOf(KIND) === 0){ drawSaved(key, true); return; }
-      if (drawSaved(key, false)) gridLine('Ready-made designs', 'variant-group');
+      var saved = drawSaved(key, false);
+      /* a kind the event keeps records of, already on the page: said so, with where its content is changed; its
+         ready-made designs are not offered a second time */
+      var has = api.recordsOnPage ? api.recordsOnPage((sectionTemplates[key] || {}).name || key) : '';
+      if (has){
+        var WHERE = { faq: ['FAQs', 'FAQ'], speakers: ['speakers', 'Speakers'], sessions: ['agenda', 'Agenda'], partners: ['sponsors', 'Sponsors'], glimpses: ['gallery', 'Gallery'], contact: ['contacts', 'Contact'] }[has] || [has, 'Content'];
+        gridLine('Your site already has its ' + WHERE[0] + ' section, filled from Content › ' + WHERE[1] + ' in the event console. Add or change them there and the section follows.' +
+          (api.listSections().some(function(i){ return i.hidden; }) ? ' If you cannot see it on the page, it may be hidden: open Sections to show it.' : ''));
+        return;
+      }
+      if (saved) gridLine('Ready-made designs', 'variant-group');
       sectionVariants[key].forEach(function(variant){
         gridEl.appendChild(buildVariantCard(variant, function(){ use({ name: variant.name, html: variant.html }); }));
       });
