@@ -25,7 +25,8 @@ check('a design already in the gallery is answered in the dialog with its name, 
   /r\.status === 409 && r\.body\.existing/.test(ED) && /'This design is in the gallery already, as “' \+ r\.body\.existing\.name/.test(ED));
 check('Add section has no tab of the gallery\'s own: each design is under the tab of its kind, first, under its own heading (owner, 19 Nov 2026)',
   !/addTab\(GALLERY/.test(HTML) && /var t = api\.galleryTabOf\(item\) \|\| \{\};\n      if \(t\.key && categories\.indexOf\(t\.key\) !== -1\) return t\.key;/.test(HTML) &&
-  /if \(drawSaved\(key, false\)\) gridLine\('Ready-made designs', 'variant-group'\);/.test(HTML) && /gridLine\('From the template gallery', 'variant-group'\);/.test(HTML));
+  /* the saved designs first, then (unless the page already has the event's records of that kind: user test, 5 Dec 2026) the ready-made ones */
+  /var saved = drawSaved\(key, false\);[\s\S]{0,1200}if \(saved\) gridLine\('Ready-made designs', 'variant-group'\);/.test(HTML) && /gridLine\('From the template gallery', 'variant-group'\);/.test(HTML));
 check('…a kind Add section has no tab for gets one of its own, after the others; each tab counts its designs',
   /\.forEach\(function\(key\)\{ if \(!tabEl\(key\)\) addTab\(key, gal\.labels\[key\]\); \}\);/.test(HTML) && /Object\.keys\(gal\.byTab\)\.forEach\(markCount\);/.test(HTML) &&
   /if \(key\.indexOf\(KIND\) === 0\)\{ drawSaved\(key, true\); return; \}/.test(HTML));
