@@ -253,6 +253,8 @@ const { safeFetch, checkPublicUrl } = require('./safe-fetch');
 /* accessibility and search on every published page (site-a11y.js pagePass; site-seo.js robots.txt, sitemap.xml) */
 const siteA11y = require('./site-a11y');
 const siteSeo = require('./site-seo');
+/* after the event, the site switches by itself: what a publish writes on the page, what POST /api/register refuses */
+const siteAfter = require('./site-after');
 /* the one address of the published sites (UX-001) */
 const publicBase = require('./public-base');
 const sitePages = require('./site-pages');
@@ -3528,9 +3530,11 @@ function cleanSettings(v) {
     var perForm = ['fields', 'successMessage', 'duplicates'].filter(function (k) { return has(r, k); })[0];
     if (perForm) return { error: '"' + perForm + '" is now set per form: edit the form under Settings › Registration forms.', field: 'settings.registration.' + perForm };
     if (has(r, 'defaultFormId')) return { error: 'The default form is changed with POST /api/event/forms/default.', field: 'settings.registration.defaultFormId' };
-    if ((e = unknown(r, ['open', 'capacity', 'target'], 'settings.registration'))) return { error: e };
+    if ((e = unknown(r, ['open', 'capacity', 'target', 'afterEvent'], 'settings.registration'))) return { error: e };
     var reg = {};
     if (has(r, 'open')) { if (typeof r.open !== 'boolean') return { error: '"Registration open" must be on or off.' }; reg.open = r.open; }
+    /* after the event the site switches by itself and registration closes (lib/site-after.js); off keeps both as they are */
+    if (has(r, 'afterEvent')) { if (typeof r.afterEvent !== 'boolean') return { error: '"After the event, switch the site by itself" must be on or off.' }; reg.afterEvent = r.afterEvent; }
     var counts = ['capacity', 'target'];
     for (var i = 0; i < counts.length; i++) {
       var k = counts[i];
@@ -3643,7 +3647,7 @@ function suggestFreeEventId(fb, wanted) {
    theme, structurePlan, …), which the wizard runs BEFORE it creates the event. */
 var SHELL_STATE_FIELDS = ['published', 'publishedAt', 'publishedBy', 'publishedVersion', 'publishedPath', 'publishedUrl',
   'unpublishedAt', 'unpublishedBy', 'stagingUrl', 'site', 'siteLock', 'deletedAt', 'deletedBy', 'counters', 'settings',
-  'sections', 'nav', 'checklist', 'paletteTheme', 'cloningFrom', 'clonedFrom', 'publishedSeo'];
+  'sections', 'nav', 'checklist', 'paletteTheme', 'cloningFrom', 'clonedFrom', 'publishedSeo', 'publishedAfter'];
 
 /* POST /api/event. 200 { ok, eventId, createdAt, updatedAt }; 409 { error, code: 'slug-taken', suggestion }
    when the address belongs to an event (live or deleted); 400 { code: 'slug-reserved', suggestion } for an
@@ -4470,7 +4474,7 @@ var EDITOR_ONLY_ATTRS = ['data-rv-logo-note', 'data-editable', 'contenteditable'
   'data-rv-placeholder'];
 var EDITOR_ONLY_CLASSES = ['ed-selected', 'sec-active', 'show-ai-markers'];
 var AI_BADGE_CLASSES = ['ai-prov-badge', 'ai-skip-badge', 'ai-media-skip-badge'];
-var RUNTIME_SCRIPT = /\/(?:templates\/_shared\/(?:rv-data|rv-live|rv-forms|rv-blend|rv-award-cta|rv-pages)\.js|editor-fill\.js)$/;
+var RUNTIME_SCRIPT = /\/(?:templates\/_shared\/(?:rv-data|rv-live|rv-forms|rv-blend|rv-award-cta|rv-pages|rv-after)\.js|editor-fill\.js)$/;
 /* The forms runtime (templates/_shared/rv-forms.js: a button's form in a pop-up, a form placed in the page,
    validation and sending). Its address carries lib/forms.js FORMS_RUNTIME_V, bumped whenever the file
    changes: static files are cached for five minutes under an unhashed name. */
@@ -4683,7 +4687,7 @@ function withPictures(fb) {
     return pictures.prepare(fb, got[0]).then(function (pics) { return got.concat([pics]); });
   };
 }
-var RUNTIME_STYLE = /\/templates\/_shared\/rv-live\.css$/;
+var RUNTIME_STYLE = /\/templates\/_shared\/(?:rv-live|rv-after)\.css$/;
 /* the red ET square, exactly as it is in the ET B2B logo (assets/favicon.svg): the same icon as every CMS tab (UX-003) */
 var SITE_FAVICON = '/assets/favicon.svg';
 
@@ -4723,7 +4727,11 @@ function contentMapFor(templateId) {
            ribbonText: the team preview's ribbon in words that fit the page shown ("Preview — same as the live site"),
            noRibbon: true for none (a review page's pane), noTools: true for no theme switcher and no "Edit with AI",
            report: an object the page pass fills in: { shareCard } — what the page's share card needs
-           (share-card.js planOf), so a publish or a serve can have it made } */
+           (share-card.js planOf), so a publish or a serve can have it made,
+           after: true when the site is being published, or previewed as a publish would show it: <html> says when
+           the event is over and the page switches by itself from then on (lib/site-after.js, templates/_shared/
+           rv-after.js). Left out (a page published before this existed, on its way out; the editor's live view),
+           the page carries none of it and behaves as it always has } */
 function publishTransform(html, opts) {
   var tokens = tokenizeHtml(html);
   var out = tokens.map(function (t) { return html.slice(t.s, t.e); });
@@ -4928,6 +4936,18 @@ function publishTransform(html, opts) {
   if (sitePageList.length) tail.push('<script src="/templates/_shared/rv-pages.js" data-rv-runtime></script>');
   /* a speaker's profile and a gallery's photos, in a pop-up — on the visitor's page only, never in the editor */
   tail.push('<script src="/templates/_shared/rv-popups.js" data-rv-runtime></script>');
+  /* ---- after the event, the site switches by itself (lib/site-after.js, templates/_shared/rv-after.js) ----
+     Written on <html> with a publish (opts.after): whether the site switches, the moment the event is over with its
+     time zone, and the day it took place in words. The runtime is before the forms runtime, which asks it before a
+     form opens. Without opts.after nothing of it is on the page, an earlier copy included. */
+  if (htmlOpen !== -1) {
+    var afterAttrs = opts.after === true && opts.liveView !== true ? siteAfter.htmlAttrs(event) : null;
+    siteAfter.ATTRS.forEach(function (a) {
+      if (afterAttrs && afterAttrs[a] != null) setAttr(tokens[htmlOpen], a, afterAttrs[a]); else dropAttr(tokens[htmlOpen], a);
+    });
+    out[htmlOpen] = writeTag(tokens[htmlOpen]);
+    if (afterAttrs) { head.push(siteAfter.STYLE_TAG); tail.push(siteAfter.SCRIPT_TAG); }
+  }
   /* an award site's lifecycle buttons: their words and what they open, by the award's dates (before the forms
      runtime, which then opens the form a button names) */
   if (AWARD_CTA_MARK.test(html)) tail.push(AWARD_CTA_TAG);
@@ -5012,6 +5032,8 @@ function shareRibbonText(opts) {
    -> Promise<page> */
 function liveWithShareCard(fb, eventId, data, pageHtml, transformOpts) {
   var report = {};
+  /* a publish: from now on the site switches by itself once the event is over (lib/site-after.js) */
+  transformOpts = Object.assign({}, transformOpts, { after: true });
   var live = publishTransform(pageHtml, Object.assign({}, transformOpts, { report: report }));
   return shareCard.atPublish(fb, eventId, data, report.shareCard, function () { forgetCachedPage(eventId); }).then(function (rec) {
     if (!rec) return live;
@@ -5176,7 +5198,9 @@ function handleEventPublish(req, res) {
         return commitSiteLock(fb, eventId, token, Object.assign(changes, {
           published: true, publishedAt: now, publishedBy: actor, publishedVersion: version,
           publishedPath: publicPathOf(eventId), publishedUrl: fieldDelete(), updatedAt: now, publishedPages: livePages,
-          publishedSeo: data.publishedSeo
+          publishedSeo: data.publishedSeo,
+          /* the live page switches by itself after the event (lib/site-after.js): POST /api/register reads it */
+          publishedAfter: true
         }));
       }).then(function () {
         forgetCachedPage(eventId);
@@ -5724,7 +5748,7 @@ function publishVersion(fb, req, eventId, version, actor, origin, extra, opts) {
       return commitSiteLock(fb, eventId, token, Object.assign({
         published: true, publishedAt: now, publishedBy: actor, publishedVersion: version,
         publishedPath: publicPathOf(eventId), publishedUrl: fieldDelete(), updatedAt: now, publishedPages: livePages,
-        publishedSeo: data.publishedSeo
+        publishedSeo: data.publishedSeo, publishedAfter: true
       }, overtaken ? { approval: fieldDelete() } : {}, extra || {}));
     }).then(function () {
       forgetCachedPage(eventId);
@@ -7145,7 +7169,9 @@ function handlePublicPage(req, res, eventId, slug) {
     var qr = qrQueryOf(req.url);
     if (qr) return qrRedirect(req, res, eventId, slug, qr);
     /* the banner video is put on the page as it is served (applyHeroVideo): a change to it is a new page */
-    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data);
+    /* ...and so are the moment the event is over and its switch, which a page that switches by itself carries
+       as the event has them now (siteAfter.served) */
+    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data) + '|' + siteAfter.cacheKey(data);
     var slugKey = slug ? key + '|page:' + slug : '';
     /* the page as served: the document itself, or one of its internal pages selected on it */
     function send(entry) {
@@ -7210,6 +7236,9 @@ function handlePublicPage(req, res, eventId, slug) {
         /* and the buttons put right, an import's dead parts taken out, a test kept out of search (liveRepair) —
            so a page published before these needs no new publish */
         page = liveRepair(page, data, eventId, 'live', null);
+        /* a page that switches by itself after the event: the event's end and its switch as they are now (a page
+           published before that existed has no marker and is left as it is) */
+        page = siteAfter.served(page, data);
         return withHeroVideo(fb, page, data);
       }).then(function (page) {
         /* and the visit counter, on the live page only (withVisitCounter, TPL-039) */
@@ -7349,6 +7378,8 @@ function handlePreviewPage(req, res, eventId, slug) {
           var formsPayload = got[0];
           return withHeroVideo(fb, publishTransform(html, {
             eventId: eventId, event: data, mode: 'preview', publicBase: '',
+            /* shown as a publish would show it today: an event that is over has switched (lib/site-after.js) */
+            after: true,
             /* "Edit with AI" only for someone given ETB2B AI and the Site editor (Settings › Access sections) */
             editButton: !wantVersion && !(user.access && (!accessControl.sectionOk(user.access, 'ai') || !accessControl.sectionOk(user.access, 'design'))),
             forms: formsPayload, pictures: got[1],

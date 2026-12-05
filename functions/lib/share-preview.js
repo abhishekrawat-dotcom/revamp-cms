@@ -432,7 +432,7 @@ function handleSharedPage(req, res) {
           /* /preview/'s own pipeline (lib/api.js handlePreviewPage, no query), with shareView: the ribbon says
              "not live yet", no editor tools, the page links under /s/<token>, and #rv-site-config says shared */
           return H.withHeroVideo(fb, H.publishTransform(html, {
-            eventId: eventId, event: data, mode: 'preview', publicBase: '', editButton: false, shareView: true,
+            eventId: eventId, event: data, mode: 'preview', publicBase: '', editButton: false, shareView: true, after: true,
             shareLive: liveStateOf(data), pageBase: '/s/' + token, forms: got[0], pictures: got[1],
             templateId: (data.site && data.site.templateId) || data.templateId
           }), data);
