@@ -262,7 +262,7 @@ check('1 thinking: "still working on your request"', W.busyLine('thinking') === 
     (del.match(/if \(aiWorking\) \{ busyToast\(\); return false; \}\s*if \(!sec\.isConnected\) return;/g) || []).length === 2);
   var pic = body('openPictureDialog');
   check('7 UX-090 (B04 verify): a picture chosen while ETB2B AI applies a change waits in its dialog, an upload kept as its address',
-    /if \(aiWorking\) \{\s*urlBox\.value = url;/.test(pic) && pic.indexOf('if (aiWorking)') < pic.indexOf('apply(url)') && /uploadBtn\.disabled = false;/.test(pic.slice(pic.indexOf('if (aiWorking)'))));
+    /if \(aiWorking\) \{\s*urlBox\.value = url;/.test(pic) && pic.indexOf('if (aiWorking)') < pic.indexOf('apply(url') && /uploadBtn\.disabled = false;/.test(pic.slice(pic.indexOf('if (aiWorking)'))));
   var dev = body('openDevZone');
   check('7 UX-090 (B04 verify): the developer zone\'s Apply waits too, keeping the code', /if \(aiWorking\) return fail\(workSafety\.busyLine\('working'\) \+ '\. Apply again when it is done\.'\);/.test(dev) &&
     dev.indexOf("busyLine('working') + '. Apply again") < dev.indexOf('canvas.replaceSection('));

@@ -2420,7 +2420,10 @@
       html += look + (look && link ? '<span class="tpl-tb-sep"></span>' : '') + link + '<span class="tpl-tb-sep"></span>' + alignButtons('button');
     } else if (type === 'image') {
       html += '<button data-action="replace-image" title="Replace image">Replace image</button>' +
+        /* a picture its frame crops: dragged inside the frame to choose the part that shows (movePictureInFrame) */
+        (canMoveInFrame(el) ? '<button data-action="move-in-frame" title="Move picture in its frame: drag it to choose the part that shows. A double-click on the picture does the same">Move in frame</button>' : '') +
         '<button data-action="alt-text" title="Alt text">Alt text</button>' + link + '<span class="tpl-tb-sep"></span>' + alignButtons('picture');
+      eventPicturesSoon();
     } else if (el.hasAttribute('data-rv-form-embed')) {
       var hidesTitle = el.getAttribute('data-rv-form-title') === 'hide';
       var around = formBlockSiblings(el), pos = around.indexOf(el);
@@ -2703,6 +2706,8 @@
       if (linkPop.hidden) openLinkPop(); else closeLinkPop();
     } else if (action === 'replace-image') {
       replacePicture(selectedEl, 'Replace image');
+    } else if (action === 'move-in-frame') {
+      movePictureInFrame(selectedEl);
     } else if (action === 'alt-text') {
       askAltText(selectedEl);
     } else if (action === 'text-style') {
@@ -3692,6 +3697,42 @@
     load(sec);
   }
 
+  /* ---------- this event's pictures, and a picture moved in its frame (editor-picture-tools.js) ---------- */
+  function pictureTools() { return window.RevampPictureTools || null; }
+  /* asked for as soon as a picture is selected, so the dialog opens with them already there */
+  function eventPicturesSoon() {
+    if (pictureTools() && eventId && window.RevampAuth && RevampAuth.authedFetch) pictureTools().load(eventId, RevampAuth.authedFetch);
+  }
+  /* the description of one of the event's pictures goes with it where the picture on the page has none */
+  function altFromPicked(img, picked) {
+    if (!img || img.tagName !== 'IMG' || !picked || !picked.alt || (img.getAttribute('alt') || '').trim()) return;
+    img.setAttribute('alt', String(picked.alt).slice(0, 300));
+  }
+  /* A picture its frame crops (object-fit: cover) can be moved inside the frame. Not the event's records (speaker
+     photos, sponsor logos: Content's), not a logo, not with several things selected. */
+  var NOT_MOVED = '[data-rv-logo-unit], [data-rv-logo], [data-rv-et-logo], [data-rv-etnav], [data-rv-et-footer]';
+  function canMoveInFrame(img) {
+    if (!pictureTools() || !canvas || !img || img.tagName !== 'IMG' || !img.isConnected || groupSel.length) return false;
+    if (recordOf(img) || img.closest(NOT_MOVED) || document.body.classList.contains('ed-mode-ai')) return false;
+    return pictureTools().canMove(img, canvas.win);
+  }
+  /* The tool itself: drag, arrow keys, Enter or a click outside to end, Escape to put it back — ONE undo step. */
+  function movePictureInFrame(img) {
+    if (!canMoveInFrame(img)) return false;
+    if (aiWorking) { busyToast(); return false; }
+    if (editingEl) exitEdit(editingEl);
+    flush();                          // what was pending stays its own undo step
+    return pictureTools().startMove({
+      img: img, canvas: canvas,
+      busy: function () { return aiWorking; },
+      onBusy: busyToast,
+      onDone: function (changed) {
+        if (changed) { clearAiGenerated(img); commitNow(); }
+        positionToolbars();
+      }
+    });
+  }
+
   /* ---------- choosing a picture ----------
      For a picture on the page and for a section's background: a file from the computer (stored with the event,
      RevampCore.uploadImage) or the web address of a picture that is already online. The picture is only set
@@ -3702,6 +3743,8 @@
     var handle = host.openDialog({
       title: title,
       bodyHtml:
+        /* this event's pictures first, when it has any (filled below; hidden until then) */
+        (pictureTools() && eventId ? pictureTools().stripHtml() : '') +
         (canUpload
           ? '<button type="button" class="btn btn-secondary" id="rv-pic-upload">Upload from your computer</button>' +
             '<input type="file" id="rv-pic-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>' +
@@ -3720,7 +3763,8 @@
     urlBox.value = /^https?:/i.test(current || '') ? current : '';
     var busy = false;
     function fail(text) { problem.textContent = text; problem.hidden = false; }
-    function done(url) {
+    /* picked: the event's picture that was chosen ({ url, name, alt }), when it was one of them */
+    function done(url, picked) {
       /* ETB2B AI began applying a change while this was open: the picture waits here (an upload is kept as its
          address), so it goes on the page as a step of its own once the change is done (UX-090) */
       if (aiWorking) {
@@ -3732,7 +3776,21 @@
       if (handle && handle.close) handle.close();
       /* apply() answers false when the picture could not go where it was meant to (and has said why); said false:
          apply() says it itself (the Theme panel's background picture, with Undo) */
-      if (apply(url) !== false && said !== false) host.showToast(said || 'Picture updated');
+      if (apply(url, picked || null) !== false && said !== false) host.showToast(said || 'Picture updated');
+    }
+    /* This event's pictures (editor-picture-tools.js): one click on a picture uses it — it is the event's own and has
+       just been shown, so there is nothing to check or confirm. Upload and the web address stay as they are, below. */
+    var mine = document.getElementById('rv-pic-mine');
+    if (mine) {
+      pictureTools().load(eventId, window.RevampAuth && RevampAuth.authedFetch).then(function (list) {
+        if (!document.contains(mine) || !list.length) return;
+        var shown = pictureTools().fill(mine, list.filter(function (p) { return p.url !== current; }), function (p) {
+          if (busy) return;
+          problem.hidden = true;
+          done(p.url, p);
+        });
+        if (shown && handle && handle.el) handle.el.classList.add('rv-pic-dialog');
+      });
     }
     function useAddress() {
       if (busy) return;
@@ -3757,6 +3815,7 @@
         busy = true; uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading…';
         RevampCore.uploadImage(eventId, 'media', file).then(function (up) {
           busy = false;
+          if (pictureTools()) pictureTools().forget(eventId);     // it is one of the event's pictures from now on
           if (!document.contains(urlBox)) return;
           done(up.url);
         }, function (err) {
@@ -3868,7 +3927,7 @@
   /* A picture on the page replaced: from its toolbar (Replace image) and from the logo's notice (Replace logo). */
   function replacePicture(picEl, title) {
     if (!picEl || !picEl.isConnected) return;
-    openPictureDialog(title, canvas.pictureOf(picEl), function (url) {
+    openPictureDialog(title, canvas.pictureOf(picEl), function (url, picked) {
       if (!picEl.isConnected) return;
       /* a logo unit whose own picture the owner has replaced no longer needs the note about the one it replaced —
          not so the ET logo beside an event name set in type (rv-lu-et), which the note is not about — and the
@@ -3876,7 +3935,9 @@
       var unit = picEl.closest ? picEl.closest('[data-rv-logo-unit]') : null;
       var ownPicture = !!unit && picEl.classList.contains('rv-lu-img');
       if (ownPicture) unit.removeAttribute('data-rv-logo-note');
-      canvas.setPicture(picEl, url); clearAiGenerated(picEl); commitNow(); repositionToolbars();
+      canvas.setPicture(picEl, url); altFromPicked(picEl, picked); clearAiGenerated(picEl); commitNow(); repositionToolbars();
+      /* the new picture may be one its frame crops where the old one was not: its toolbar follows once it has loaded */
+      picEl.addEventListener('load', function () { if (selectedEl === picEl && !groupSel.length && !(pictureTools() && pictureTools().moving())) { buildToolbar(picEl); repositionToolbars(); } }, { once: true });
       if (ownPicture) { logoUnitNotice(); darkCopyFor(unit); }
     });
   }
@@ -5212,6 +5273,8 @@
         (canvas.backgroundHost(sec) || bannerImg(sec) || emptyBannerSpot(sec) ? '<button data-action="section-background" title="' +
           (emptyBannerSpot(sec) ? 'Put a picture behind the banner' : 'Change the picture behind this section') + '">Background picture</button>' : '') +
         (phoneBannerFor(sec) ? '<button data-action="phone-banner" title="A banner of its own for phones: made by ETB2B AI from this one, or uploaded">Phone banner</button>' : '') +
+        /* a real template's banner picture is an <img> under its words: moved in its frame from here */
+        (!canvas.backgroundHost(sec) && canMoveInFrame(bannerImg(sec)) ? '<button data-action="banner-move" title="Move the banner picture in its frame: drag it to choose the part that shows">Move picture</button>' : '') +
         (canAddToGallery(sec) ? '<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>' : '') +
         '<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate</button>' +
         '<button data-action="toggle-hide" title="Keep this section but leave it off the site">Hide</button>';
@@ -5304,6 +5367,8 @@
         canvas.setBackgroundPicture(bgEl, url); commitNow();
         offerPhone(url);
       }, hadPhone ? 'Picture updated. The phone banner was made for the old picture, so it was removed: make one for this picture.' : undefined);
+    } else if (action === 'banner-move') {
+      movePictureInFrame(bannerImg(sec));
     } else if (action === 'phone-banner') {
       if (phoneBannerFor(sec)) openPhoneBanner(sec);
     } else if (action === 'move-up' || action === 'move-down') {
@@ -6062,9 +6127,9 @@
        and goes where the selection was when Image was pressed (UX-079) */
     if (kind === 'image' && !opts.src) {
       var at0 = sec === activeSectionEl ? blockAnchor(sec) : null;
-      openPictureDialog('Add a picture', '', function (url) {
+      openPictureDialog('Add a picture', '', function (url, picked) {
         if (!isLive(sec) || sec.classList.contains('is-hidden-sec')) { showToast('The section you were adding to is no longer on the page, so the picture was not added.', { kind: 'error' }); return false; }
-        return !!addBlock('image', { src: url, section: sec, after: at0 && at0.isConnected && sec.contains(at0) ? at0 : null });
+        return !!addBlock('image', { src: url, alt: picked && picked.alt, section: sec, after: at0 && at0.isConnected && sec.contains(at0) ? at0 : null });
       }, 'Added a picture.');
       return null;
     }
@@ -6075,7 +6140,7 @@
     node.setAttribute('data-editable', spec.kind);
     if (spec.text) node.textContent = spec.text;
     if (kind === 'button') node.setAttribute('href', '#');
-    if (kind === 'image') { node.setAttribute('src', src); node.setAttribute('alt', ''); }
+    if (kind === 'image') { node.setAttribute('src', src); node.setAttribute('alt', opts.alt ? String(opts.alt).slice(0, 300) : ''); }
     var anchor = opts.after !== undefined ? opts.after : blockAnchor(sec);
     if (anchor) anchor.after(node); else contentBox(sec).appendChild(node);
     canvas.ensureBlockStyle();
@@ -6282,6 +6347,14 @@
       if (plain) { if (editingEl) exitEdit(editingEl); selectElement(plain); return; }
       if (sec) { selectSectionOnly(sec); return; }
       deselect();
+    }, true);
+    /* a double-click on a picture its frame crops starts moving it in the frame (the toolbar's "Move in frame"): the
+       first click has selected it, and a double-click did nothing on a picture before */
+    canvas.doc.addEventListener('dblclick', function (e) {
+      if (aiWorking || e.shiftKey || e.metaKey || e.ctrlKey) return;
+      var t = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+      var img = t && t.closest ? t.closest('img[data-editable="image"]') : null;
+      if (img && img === selectedEl) movePictureInFrame(img);
     }, true);
     // a link or a picture dragged out of the canvas would be dropped somewhere as a link to follow
     canvas.doc.addEventListener('dragstart', function (e) {

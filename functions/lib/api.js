@@ -59,6 +59,8 @@
 //                          (books, photos, manuscripts, IDML, fonts, versions, templates; its AI steps in lib/books-ai.js)
 //     lib/api-events.js    POST /api/event/upload, GET /api/event/slug-available, DELETE /api/event,
 //                          POST /api/event/restore, POST /api/event/clone
+//     lib/event-pictures.js GET /api/event/pictures (read-only): the pictures an event already has, for the
+//                          site editor's picture dialog
 //     lib/api-audience.js  GET /api/public/site-data, POST /api/register, POST /api/track (all PUBLIC),
 //                          POST /api/event/seed, GET/PATCH/DELETE /api/event/registrations,
 //                          POST /api/event/registrations/status (one status for several), GET /api/event/registrations/export (CSV),
@@ -8038,6 +8040,7 @@ var ROUTES = {
   'POST /api/event/restore': events('handleEventRestore'),
   'POST /api/event/clone': events('handleEventClone'),
   'POST /api/event/upload': events('handleUpload'),
+  'GET /api/event/pictures': inModule('event-pictures', 'handleList'),   // the pictures an event already has, for the editor's picture dialog (lib/event-pictures.js)
   'POST /api/event/embed-code': events('handleEmbedCode'),   // the copy's common code, too big for ETB2B's global section
   'GET /api/event/hero-video': heroVideo('handleHeroVideoGet'),
   'PUT /api/event/hero-video': heroVideo('handleHeroVideoSave'),
