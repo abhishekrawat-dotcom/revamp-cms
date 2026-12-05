@@ -203,7 +203,8 @@ var steps = [
       var sparse = Object.assign({}, rich(), { dateLabel: '', start: '', end: '' });
       check('deep test: nomination dates not set yet are "No nomination dates yet", never "closed"; a countdown with no date is held back',
         ex._test.stateOf('mailer.award-nominations', tbd) === 'no-nom-dates' && ex._test.stateOf('mailer.award-deadline', tbd) === 'no-nom-dates' &&
-        ex._test.stateOf('mailer.reminder', sparse) === 'no-date' && ex._test.stateOf('mailer.reminder', rich()) !== 'no-date',
+        ex._test.stateOf('mailer.reminder', sparse) === 'no-date' && ex._test.stateOf('mailer.reminder', rich()) !== 'no-date' &&
+        ex.fillFor('mailer.reminder', sparse, {}, {}).state === 'no-date' && ex.fillFor('mailer.reminder', rich(), {}, {}).state === null,
         [ex._test.stateOf('mailer.award-nominations', tbd), ex._test.stateOf('mailer.reminder', sparse), ex._test.stateOf('mailer.reminder', rich())]);
       check('award: its jury and ceremony mailers are its own', !k['tpl:mailer.award-jury'].example && !k['tpl:mailer.award-ceremony'].example && k['tpl:mailer.award-ceremony'].state === null);
       check('award: Winners announced stays an example (decision 4)', k['tpl:mailer.award-winners'].example === true && ex.isExample(k['tpl:mailer.award-winners'].html));

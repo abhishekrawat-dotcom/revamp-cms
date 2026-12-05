@@ -722,7 +722,7 @@ async function main() {
   check('5. …the edition the event starts from is kept with what it has, on this portal', from && from.id === 'hr-old' && from.name === 'HR Old' && from.portal === 'hr' &&
     JSON.stringify(from.counts) === JSON.stringify({ speakers: 1, partners: 0, glimpses: 1, agenda: 1 }) && from.carried === null &&
     JSON.stringify(p.ce('S.pulledEdition')) === JSON.stringify({ id: 'hr-old', name: 'HR Old' }), from);
-  check('5. …venue: this edition had none, so the previous edition\'s', p.ce('S.basics.venue') === 'Grand Hyatt, Mumbai');
+  check('5. …venue: this edition had none, so the previous edition\'s, the venue and the city each in their own box', p.ce('S.basics.venue') === 'Grand Hyatt' && p.ce('S.basics.city') === 'Mumbai', [p.ce('S.basics.venue'), p.ce('S.basics.city')]);
   check('5. …what no section shows comes at the hand-off (the design not read here: all it has)', JSON.stringify(p.ce('carryingNow()')) === JSON.stringify(['speakers', 'glimpses', 'agenda']));
   check('5. …and one line says it all', p.log.toasts.some(function (t) { return t.msg === 'Starting from “HR Old” on TECH500. Its speakers, glimpses and agenda come into this event when the editor opens. Venue: Grand Hyatt, Mumbai.' && t.opts.type === 'success'; }),
     p.log.toasts.map(function (t) { return t.msg; }));

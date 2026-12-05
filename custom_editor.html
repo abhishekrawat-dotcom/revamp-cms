@@ -2228,7 +2228,7 @@
     card.className = 'variant-card lib-card' + (item.onPage ? ' is-on-page' : '');
     card.innerHTML =
       '<span class="variant-card-body"><strong>' + escHtml(item.name) + '</strong>' +
-      '<span>' + escHtml(item.onPage ? 'It shows this event’s records from the Content tabs, so a second one would only repeat them.' : (item.snippet || 'A section of this site’s design.')) + '</span>' +
+      '<span>' + escHtml(item.onPage ? (item.single ? 'A site has one of these, and yours is on the page.' : 'It shows this event’s records from the Content tabs, so a second one would only repeat them.') : (item.snippet || 'A section of this site’s design.')) + '</span>' +
       '<span class="variant-card-use">' + (item.onPage ? 'Already on your site' : 'Add this section &rarr;') + '</span></span>';
     if (item.onPage){ card.setAttribute('aria-disabled', 'true'); return card; }
     card.setAttribute('role', 'button');

@@ -7724,7 +7724,7 @@
       return counts[k] + ' ' + one[k] + (counts[k] === 1 ? '' : 's');
     });
   }
-  /* a previous edition's venue as the details form's one box holds it ("Venue, City") */
+  /* a previous edition's venue in one line ("Venue, City"), as the confirm dialog says it */
   function editionVenue(pe){
     var v = String(pe.venue || '').trim(), c = String(pe.city || '').trim();
     return (v && c && v.toLowerCase().indexOf(c.toLowerCase()) === -1 ? v + ', ' + c : (v || c)).slice(0, 200);
@@ -7804,7 +7804,11 @@
     var b = S.basics;
     if (!CATS[b.category] || !CATS[b.category].venue || locLabel(b, false)) return '';
     var v = editionVenue(pe);
-    if (v) b.venue = v;
+    /* the venue and the city each in their own box, as the details form has them (closing round, 5 Dec 2026: "Taj
+       Lands End, Mumbai" went into Venue and City stayed empty, and the event was saved so) */
+    var pv = String(pe.venue || '').trim(), pc = String(pe.city || '').trim();
+    if (pv && pc && pv.toLowerCase().indexOf(pc.toLowerCase()) === -1) { b.venue = pv.slice(0, 200); b.city = pc.slice(0, 100); }
+    else if (v) b.venue = v;
     return v;
   }
   function cleanFromEdition(f){

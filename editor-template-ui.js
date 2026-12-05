@@ -4834,6 +4834,12 @@
     if (editingBeforeText !== null && editingEl.textContent !== editingBeforeText) clearAiGenerated(editingEl);
     clearTimeout(typingTimer);
     typingTimer = setTimeout(function () { typingTimer = null; commitTyping(); }, 600);
+    /* Save is there from the first changed keystroke, not 0.6 s after the last one: a click or Ctrl/Cmd+S straight
+       after typing was lost on a button still switched off, with nothing said (closing round, 5 Dec 2026; the save
+       itself records the typing first: saveToStaging's flush) */
+    var saveBtn = document.getElementById('btn-save');
+    if (saveBtn && saveBtn.disabled && !saveBtn.hidden && !saving && !aiWorking && eventId &&
+        editingBeforeText !== null && editingEl.textContent !== editingBeforeText) saveBtn.disabled = false;
   }
 
   /* ---------- internal pages (templates/_shared/rv-pages.js) ----------
@@ -5093,7 +5099,10 @@
     var onPage = {};
     canvas.sections().forEach(function (sec) { onPage[sec.getAttribute('data-rv-section')] = 1; });
     return canvas.library().map(function (it) {
-      return { id: it.id, name: it.name, snippet: it.snippet, onPage: !!onPage[it.id] && boundSource(it.id, it.html) };
+      /* the top bar, the banner and the footer are one of each: a second top bar landed above the footer with the
+         same id (closing round, 5 Dec 2026) */
+      var single = it.id === 'nav' || it.id === 'hero' || it.id === 'footer';
+      return { id: it.id, name: it.name, snippet: it.snippet, single: single, onPage: !!onPage[it.id] && (single ? true : boundSource(it.id, it.html)) };
     });
   }
 

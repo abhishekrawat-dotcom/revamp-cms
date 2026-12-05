@@ -294,6 +294,9 @@ function fillFor(id, ev, params, opts) {
 
   if (id === 'generic.testimonial') return String(p.quote == null ? '' : p.quote).trim() ? none : quoteFill(ev, p, base);
   if (Object.prototype.hasOwnProperty.call(FILLER_LINES, id)) return fillerLeft(id, p) ? { ev: ev, params: p, filled: ['prediction'], state: null } : none;
+  /* the countdown with no date is held back even though the engine would build it (its own gate asks only for a name):
+     checked before the gate, which would otherwise answer first (browser check, 5 Dec 2026) */
+  if (id === 'mailer.reminder' && stateOf(id, ev) === 'no-date') return { ev: ev, params: p, filled: [], state: 'no-date' };
   if (gateOk(id, ev)) return none;
   var state = stateOf(id, ev);
   if (state) return { ev: ev, params: p, filled: [], state: state };
