@@ -1361,10 +1361,23 @@
         n.classList.remove('ed-selected', 'sec-active');
         if (!n.className) n.removeAttribute('class');
       });
+      dropTypingMarks(root);
       unopen(root);
       root.querySelectorAll('[data-rv-section]').forEach(closeStray);
       dropLegacyHref(root);
       return '<!DOCTYPE html>\n' + root.outerHTML;
+    }
+
+    /* What a text carried only while it was typed in: spellcheck="false" and the Grammarly extension's own marks,
+       written by the browser's writing helpers onto the text being edited. They stayed on paragraphs of the saved
+       page (user test, 5 Dec 2026), where spellcheck says nothing to a visitor. A form field keeps its own. */
+    var TYPING_MARKS = ['spellcheck', 'data-gramm', 'data-gramm_editor', 'data-enable-grammarly', 'data-gr-ext-installed', 'data-new-gr-c-s-check-loaded'];
+    function dropTypingMarks(root) {
+      var sel = TYPING_MARKS.map(function (a) { return '[' + a + ']'; }).join(', ');
+      [root].concat(Array.prototype.slice.call(root.querySelectorAll(sel))).forEach(function (n) {
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) return;
+        TYPING_MARKS.forEach(function (a) { n.removeAttribute(a); });
+      });
     }
 
     /* the CSS made for a section's renamed ids: kept under its key, and under its id on pages saved earlier */
@@ -1444,12 +1457,33 @@
       return c.outerHTML;
     }
 
+    /* The theme the page is in (templates/_shared/rv-theme.js apply: <body data-rv-theme data-rv-mode>) is part of a
+       step, as the colours beside it in the body's style are: Undo after a theme was picked brought the colours back
+       and left the theme's name and its light-or-dark mark on the page, so the Theme panel went on showing the theme
+       taken back, and a dark theme's mark stayed over light colours (user test, 5 Dec 2026). A step made before the
+       page was given a theme carries no name: it is the page as the template mounted it (mountedLook). Kept out of
+       such a step, so a page nobody themed has the same steps, and the same saved state, as before. */
+    var mounted = null;
+    function mountedLook() {
+      if (!mounted) mounted = { theme: doc.body.getAttribute('data-rv-theme'), mode: doc.body.getAttribute('data-rv-mode') };
+      return mounted;
+    }
+    function setBodyAttr(name, value) {
+      if (value == null || value === '') doc.body.removeAttribute(name); else doc.body.setAttribute(name, value);
+    }
+    function restoreLook(snap) {
+      var was = mountedLook();
+      setBodyAttr('data-rv-theme', snap.theme || was.theme);
+      setBodyAttr('data-rv-mode', snap.theme ? (snap.mode || was.mode) : was.mode);
+    }
+
     function snapshot(prev) {
+      var was = mountedLook();
       var nodes = Array.prototype.map.call(api.contentRoot().children, function (n, i) {
         var h = nodeHtml(n);
         return prev && prev.nodes[i] === h ? prev.nodes[i] : h;     // same string: keep the one already held
       });
-      return {
+      var snap = {
         v: 1,
         html: doc.documentElement.getAttribute('style') || '',
         body: doc.body.getAttribute('style') || '',
@@ -1458,10 +1492,17 @@
         blocks: !!doc.querySelector('style[data-rv-blocks]'),
         nodes: nodes
       };
+      var theme = doc.body.getAttribute('data-rv-theme') || '';
+      if (theme && theme !== (was.theme || '')) {
+        snap.theme = theme;
+        snap.mode = doc.body.getAttribute('data-rv-mode') || '';
+      }
+      return snap;
     }
 
     function sameSnapshot(a, b) {
       if (!a || !b || a.html !== b.html || a.body !== b.body || a.design !== b.design || a.generic !== b.generic || !a.blocks !== !b.blocks || a.nodes.length !== b.nodes.length) return false;
+      if ((a.theme || '') !== (b.theme || '') || (a.theme ? (a.mode || '') !== (b.mode || '') : false)) return false;
       for (var i = 0; i < a.nodes.length; i++) if (a.nodes[i] !== b.nodes[i]) return false;
       return true;
     }
@@ -1476,6 +1517,7 @@
       opts = opts || {};
       setStyleAttr(doc.documentElement, snap.html);
       setStyleAttr(doc.body, snap.body);
+      restoreLook(snap);
       api.design.load(snap.design);
       if (snap.generic) ensureGenericStyle(opts.siteCss);
       if (snap.blocks) ensureBlockStyle();

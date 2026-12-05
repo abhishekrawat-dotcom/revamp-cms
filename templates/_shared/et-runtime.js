@@ -1296,6 +1296,23 @@
      down to 60% of its size (never under 16px), and only then allowed to break inside the word. Its size comes
      back whenever the window is wide enough again. Only on the live page and the preview: never while editing, so
      a size set here is never saved with the page. */
+  /* ---------- one text's own size, on a phone ----------
+     A size the site editor gave one text ("Aa") was written as plain pixels, the same on every screen: 52px at a
+     desk was 52px on a 390px phone. The editor now writes it so that a phone shows it at 9% of the screen's width at
+     most (templates/_shared/rv-type.js phoneSafeSize, which this value is); a page saved or published before that is
+     put right here as it opens. Only the editor's own sizes (pixels, marked important, on the element), over 22px;
+     wider than a phone nothing changes. Never while editing: the editor does it itself, as a step it saves. */
+  var PHONE_SIZE = 'max(22px, 9vw, (100vw - 640px) * 100)';
+  function phoneSafeSizes() {
+    if (editing()) return;
+    each(document.querySelectorAll('[data-rv-section] [style*="font-size"]'), function (el) {
+      if (el.style.getPropertyPriority('font-size') !== 'important') return;
+      var m = /^(\d+(?:\.\d+)?)px$/.exec(String(el.style.getPropertyValue('font-size')).trim());
+      if (!m || +m[1] <= 22) return;
+      el.style.setProperty('font-size', 'min(' + Math.round(+m[1]) + 'px, ' + PHONE_SIZE + ')', 'important');
+    });
+  }
+
   var fitTimer = 0;
   var FIT_HEADINGS = '[data-rv-section] h1, [data-rv-section] h2, [data-rv-section] h3, [data-rv-section] h4';
   /* a big numeral of a band of numbers ("300+", "₹50,000 Cr"): fitted the same way, never broken */
@@ -1307,17 +1324,20 @@
     if (!box || !h.offsetWidth || hs.display === 'inline') return;
     /* a decorative figure placed out of the flow (a large "2026" behind a section) is meant to be cut off */
     if (hs.position === 'absolute' || hs.position === 'fixed' || h.closest('[aria-hidden="true"]')) return;
+    /* measured with the word whole: the page's stylesheet lets a heading break inside a word (et-platform.css), which
+       is the last resort here too, after smaller type. While it is measured the heading may not break. */
+    h.style.overflowWrap = 'normal';
     var bs = getComputedStyle(box);
     var room = box.clientWidth - (parseFloat(bs.paddingLeft) || 0) - (parseFloat(bs.paddingRight) || 0);
     function over() { return h.scrollWidth > h.clientWidth + 1 || (room > 0 && h.offsetWidth > room + 1); }
-    if (!over()) return;
+    if (!over()) { h.style.overflowWrap = ''; return; }
     var size = parseFloat(getComputedStyle(h).fontSize), floor = Math.max(16, size * 0.6);
     h.__rvFitted = true;
     while (over() && size - 1 >= floor) { size -= 1; h.style.fontSize = size + 'px'; }
-    if (!over()) return;
+    if (!over()) { h.style.overflowWrap = ''; return; }
     /* smaller type did not help (the box itself is too wide): its own size back; a heading may then break */
     h.style.fontSize = h.__rvFitFrom;
-    if (heading) h.style.overflowWrap = 'anywhere';
+    h.style.overflowWrap = heading ? 'anywhere' : '';
   }
   function fitHeadings() {
     if (editing() || !document.body || !document.body.classList.contains('rv-generated')) return;
@@ -1986,7 +2006,7 @@
       if (sum && sum.tagName === 'SUMMARY') moreLess(sum, d.open);
     }, true);
   }
-  function start() { reveal(); settleImported(); emptySections(); plainDayChips(); sessionDays(); ownTabs(); carousels(); etNavs(document); easeIn(document); watchForReveals(); sectionScripts(document); watchHeadings(); detailsMoreLess(); arrive(); }
+  function start() { reveal(); settleImported(); emptySections(); plainDayChips(); sessionDays(); ownTabs(); carousels(); etNavs(document); easeIn(document); watchForReveals(); sectionScripts(document); phoneSafeSizes(); watchHeadings(); detailsMoreLess(); arrive(); }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

@@ -49,3 +49,12 @@ body{
 	outline:2px solid currentColor;
 	outline-offset:2px;
 }
+
+/* A long unbroken word (a web address, a hashtag, a name typed without spaces) wraps inside its box instead of
+   running across its neighbours: one in a heading measured 4,247px wide in a 1,440px section (user test, 5 Dec
+   2026). A heading may break anywhere, so that a column or card that holds it can also be as narrow as its place;
+   running text breaks only a word too long for its own line. Words that fit are set exactly as before. Weighs
+   nothing (:where), so a section's or a template's own rule still wins. On a live AI-designed page et-runtime.js
+   first sets such a heading smaller (fitHeading) and breaks it only when that is not enough. */
+:where([data-rv-section]) :where(h1,h2,h3,h4,h5,h6){overflow-wrap:anywhere}
+:where([data-rv-section]) :where(p,li,dd,dt,td,th,figcaption,blockquote,address){overflow-wrap:break-word}

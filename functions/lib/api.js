@@ -4468,6 +4468,7 @@ var EDITOR_ONLY_ATTRS = ['data-rv-logo-note', 'data-editable', 'contenteditable'
   /* the sample words an added section or block came with, kept so the editor can mark them until they are replaced
      (editor-template-ui.js markPlaceholders) */
   'data-rv-placeholder'];
+var TYPING_ONLY_ATTRS = ['spellcheck', 'data-gramm', 'data-gramm_editor', 'data-enable-grammarly'];
 var EDITOR_ONLY_CLASSES = ['ed-selected', 'sec-active', 'show-ai-markers'];
 var AI_BADGE_CLASSES = ['ai-prov-badge', 'ai-skip-badge', 'ai-media-skip-badge'];
 var RUNTIME_SCRIPT = /\/(?:templates\/_shared\/(?:rv-data|rv-live|rv-forms|rv-blend|rv-award-cta|rv-pages)\.js|editor-fill\.js)$/;
@@ -4797,6 +4798,9 @@ function publishTransform(html, opts) {
 
     var changed = false;
     EDITOR_ONLY_ATTRS.forEach(function (a) { if (dropAttr(t, a)) changed = true; });
+    /* left on a text by the browser's writing helpers while it was typed in (the editor's serialize() leaves them
+       out now; pages saved before carry them). A form field keeps its own spellcheck. */
+    if (!/^(input|textarea|select)$/.test(t.name)) TYPING_ONLY_ATTRS.forEach(function (a) { if (dropAttr(t, a)) changed = true; });
     /* every AI-review mark, including ones a later editor version adds */
     if (t.attrs.some(function (a) { return a.name.indexOf('data-ai-') === 0; })) {
       t.attrs = t.attrs.filter(function (a) { return a.name.indexOf('data-ai-') !== 0; });
@@ -6301,8 +6305,10 @@ function siteCheckOf(fb, eventId, data, html, opts) {
     /* BE-043: never a block — the owner may have written them in since, from what they know */
     var unsupported = got[4] || [];
     if (unsupported.length) {
-      items.push({ code: 'facts', level: 'warn', title: unsupported.length === 1 ? 'A fact to check: nothing this event supplied says it' : unsupported.length + ' facts to check: nothing this event supplied says them',
-        lines: capLines(unsupported.map(function (f) { return quoteText(f.text, 60) + ' (' + f.label + ')' + (f.count > 1 ? ' ×' + f.count : '') + ' — ' + f.sections.join(', '); })),
+      /* each line a whole sentence: the title and a line read together said `nothing this event supplied says it
+         "India's largest"` (user test, 5 Dec 2026) */
+      items.push({ code: 'facts', level: 'warn', title: unsupported.length === 1 ? 'Check one fact: it is not in this event’s details' : 'Check ' + unsupported.length + ' facts: they are not in this event’s details',
+        lines: capLines(unsupported.map(function (f) { return 'The site says ' + quoteText(f.text, 60) + ' (' + f.label + ') in ' + f.sections.join(', ') + (f.count > 1 ? ', ' + f.count + ' times' : '') + '.'; })),
         hint: 'The event’s details, brief, previous edition and Content do not mention them, so ETB2B AI may have made them up. Make sure each is true for this event, or take it out in the site editor, then save.',
         fix: inEditor(placesOf(unsupported)) });
     }
