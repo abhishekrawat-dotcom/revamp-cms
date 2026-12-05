@@ -101,7 +101,10 @@ var IFRAME_SOURCES = [
   { host: /^(?:www\.)?youtube\.com$/, path: /^\/embed\// },
   { host: /^(?:www\.)?youtube-nocookie\.com$/, path: /^\/embed\// },
   { host: /^player\.vimeo\.com$/, path: /^\/video\// },
-  { host: /^(?:www\.)?google\.com$/, path: /^\/maps\/embed/ }
+  { host: /^(?:www\.)?google\.com$/, path: /^\/maps\/embed/ },
+  /* Google Maps' plain embed, a place as a query and no key (the editor's "Venue map" block, rv-blocks.js mapUrl):
+     only with output=embed, the one form of /maps that Google lets a page frame */
+  { host: /^(?:www\.)?google\.com$/, path: /^\/maps$/, query: /(?:^|[?&])output=embed(?:&|$)/ }
 ];
 
 function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
@@ -139,7 +142,7 @@ function iframeSourceAllowed(src) {
   var u;
   try { u = new URL(String(src || '').trim()); } catch (e) { return false; }
   if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
-  return IFRAME_SOURCES.some(function (rule) { return rule.host.test(u.hostname) && rule.path.test(u.pathname); });
+  return IFRAME_SOURCES.some(function (rule) { return rule.host.test(u.hostname) && rule.path.test(u.pathname) && (!rule.query || rule.query.test(u.search)); });
 }
 
 function attrAllowed(profile, tag, attr) {

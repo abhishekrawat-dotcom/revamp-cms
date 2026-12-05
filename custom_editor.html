@@ -679,6 +679,10 @@
   .tpl-rz:hover{ background:#ED1C24; }
   .tpl-rz-size{ position:absolute; z-index:41; padding:3px 7px; border-radius:5px; background:#241B1A; color:#fff; font-size:11.5px; pointer-events:none; white-space:nowrap; }
   .tpl-rz-shield{ position:fixed; inset:0; z-index:2147483000; }
+  /* a video block's link box, in its toolbar (editor-template-ui.js setVideoLink) */
+  .tpl-sel-toolbar .tpl-tb-input{ width:250px; max-width:46vw; height:26px; padding:0 8px; border:1px solid rgba(255,255,255,.35); border-radius:5px; background:#fff; color:#241B1A; font:inherit; font-size:12.5px; }
+  .tpl-sel-toolbar .tpl-tb-input:focus-visible{ outline:2px solid #fff; outline-offset:1px; }
+  .tpl-sel-toolbar .tpl-tb-input[aria-invalid="true"]{ border-color:#ED1C24; box-shadow:0 0 0 2px rgba(237,28,36,.55); }
   .tpl-sel-toolbar .tpl-tb-sep, .tpl-sec-toolbar .tpl-tb-sep{ width:1px; height:16px; background:rgba(255,255,255,.25); margin:0 2px; }
   /* a record from Content: where it is edited, instead of tools (editor-template-ui.js recordPill) */
   .tpl-sel-toolbar .tpl-tb-text{ padding:4px 6px; color:rgba(255,255,255,.86); font-size:12.5px; }
@@ -1431,6 +1435,10 @@
             <button class="blk-card" data-add-block="divider"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16"/></svg></span><span class="lbl">Divider</span></button>
             <button class="blk-card" data-add-block="spacer"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"/></svg></span><span class="lbl">Spacer</span></button>
             <button class="blk-card" data-add-block="form" title="One of this event’s registration forms, filled in right on the page"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></svg></span><span class="lbl">Form</span></button>
+            <button class="blk-card" data-add-block="countdown" title="Days, hours and minutes to the event’s start, from the date in Basics"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></span><span class="lbl">Countdown</span></button>
+            <button class="blk-card" data-add-block="video" title="A YouTube or Vimeo video: paste its link"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg></span><span class="lbl">Video</span></button>
+            <button class="blk-card" data-add-block="map" title="A map of the venue in Basics, with Get directions"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg></span><span class="lbl">Venue map</span></button>
+            <button class="blk-card" data-add-block="share" title="LinkedIn, X, WhatsApp and Copy link, so visitors can pass the page on"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="6" r="2.5"/><circle cx="17.5" cy="18" r="2.5"/><path d="M8.3 10.9l6.9-3.7M8.3 13.1l6.9 3.7"/></svg></span><span class="lbl">Share buttons</span></button>
           </div>
           <p class="blk-none" id="blk-none" hidden>No element matches that.</p>
         </div>
@@ -1675,6 +1683,8 @@
 <script src="editor-fill.js"></script>
 <script src="templates/_shared/rv-records.js"></script>
 <!-- the event's records in a real template's own lists, and its name, date and place from Basics (the server draws the same) -->
+<!-- the blocks of "Add element" that do something on the page; here only for its functions (data-rv-lib) -->
+<script src="templates/_shared/rv-blocks.js" data-rv-lib></script>
 <script src="templates/_shared/rv-draw.js"></script>
 <!-- the design's samples still on the page: the check before publishing's own rule (functions/lib/site-checks.js) -->
 <script src="templates/_shared/rv-samples.js"></script>

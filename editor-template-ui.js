@@ -24,7 +24,8 @@
      librarySections() -> [{ id, name, snippet, onPage }] the site's own sections that can be added again
      selectSection(el), moveSection(el, toIndex), setHidden(el, hide), duplicateSection(el), deleteSection(el)
      (asks first), renameSection(el, name), insertSection({ libraryId } | { name, html, plain }, afterEl)
-     addBlock(kind, opts) adds a heading / text / button / image / divider / spacer / form where the selection is
+     addBlock(kind, opts) adds a heading / text / button / image / divider / spacer / form / countdown / video / map /
+     share where the selection is
      (a form: opts.formId, else the owner picks one; opts.section to add to another section than the selected one).
    Forms (editor-forms.js has the event's forms): formsChanged(), onFormsChange(fn), unlinkForm(formId),
      placeFormSection(formId, afterEl), revealElement(el).
@@ -2130,6 +2131,7 @@
 
     selToolbar.addEventListener('mousedown', function (e) { if (!e.target.closest('select, input')) e.preventDefault(); });
     selToolbar.addEventListener('click', onToolbarClick);
+    wireVideoBox();
     secToolbar.addEventListener('click', onSecToolbarClick);
     document.addEventListener('mousedown', function (e) {
       if (frame.contains(e.target)) return;   // clicks inside the canvas/toolbars are handled on their own listeners
@@ -2428,6 +2430,12 @@
         '<span class="tpl-tb-sep"></span>' +
         '<button class="icon-only" data-action="form-earlier" title="Move the form up"' + (pos <= 0 ? ' disabled' : '') + ' aria-label="Move the form up">&#8593;</button>' +
         '<button class="icon-only" data-action="form-later" title="Move the form down"' + (pos === around.length - 1 ? ' disabled' : '') + ' aria-label="Move the form down">&#8595;</button>';
+    } else if (el.getAttribute('data-rv-block') === 'video') {
+      /* a video block asks for one thing, its link, right here (setVideoLink; Enter or pasting shows it) */
+      var videoLink = el.getAttribute('data-rv-video') || '';
+      html += '<input type="url" class="tpl-tb-input" data-video-link placeholder="Paste a YouTube or Vimeo link" aria-label="YouTube or Vimeo link" autocomplete="off" spellcheck="false" value="' +
+        videoLink.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">' +
+        '<button data-action="video-set" title="Show the video this link leads to">' + (videoLink ? 'Change video' : 'Show video') + '</button>';
     }
     var item = repeatItemOf(el);
     if (item) {
@@ -2713,6 +2721,8 @@
       if (clone.hasAttribute('data-rv-form-embed')) drawFormPreviews(false);
     } else if (action === 'form-change' || action === 'form-edit' || action === 'form-title' || action === 'form-earlier' || action === 'form-later') {
       onFormBlockAction(action.slice(5), selectedEl);
+    } else if (action === 'video-set') {
+      setVideoLink(selectedEl, (videoBox() || {}).value);
     } else if (action === 'delete') {
       deleteElement(selectedEl);
     } else if (action === 'move-earlier' || action === 'move-later') {
@@ -4258,7 +4268,7 @@
     if (!el.isConnected) return '';
     var sec = el.closest('[data-rv-section]');
     var item = repeatItemLabelled(el);
-    var what = item ? 'Item' : el.hasAttribute('data-rv-form-embed') ? KIND_NAMES.form : (KIND_NAMES[el.getAttribute('data-editable')] || 'Element');
+    var what = item ? 'Item' : el.hasAttribute('data-rv-form-embed') ? KIND_NAMES.form : liveBlockName(el) || (KIND_NAMES[el.getAttribute('data-editable')] || 'Element');
     if (item) return removeRepeatItem(sec, item, true) ? what : '';
     clearAiGenerated(el);    // closest() needs it still attached — before remove(), not after
     var box = el.parentElement, wasColumn = isColumn(el);
@@ -5910,6 +5920,94 @@
     form: { tag: 'div', cls: 'rv-block-form', kind: 'block', name: 'form' }
   };
 
+  /* ---------- the blocks that do something on the page: countdown, video, venue map, share buttons ----------
+     Their markup and rules are templates/_shared/rv-blocks.js (window.RevampBlocks), the same file the published page
+     runs; their looks are rv-blocks.css, which the canvas links (editor-canvas.js) and a published page with such a
+     block gets (functions/lib/api.js). Each is added in one click and is one block on the canvas
+     (data-rv-block="<kind>", data-editable="block": selected, moved, copied and deleted whole).
+       countdown  counts to the start date in Basics; the canvas shows the numbers of the moment without changing
+                  the page (rv-blocks.js keeps them in a stylesheet of its own), so nothing here is an edit
+       video      asks for one thing, a YouTube or Vimeo link, in a box in the block's own toolbar (setVideoLink)
+       map        the venue and city from Basics, in Google Maps, with "Get directions"
+       share      LinkedIn, X, WhatsApp and Copy link, for the page's own address when a visitor opens it
+     The countdown and the map follow Basics afterwards (rv-draw.js drawFacts: here as the editor opens, on the
+     server whenever Basics change). What a block is still waiting for is said in its place by rv-blocks.css. */
+  var LIVE_BLOCKS = {
+    countdown: { name: 'Countdown', said: function (el) {
+      return el.getAttribute('data-rv-countdown') ? 'Added a countdown to the event’s start.' : 'Added a countdown. It shows once the event has a date in Basics.';
+    } },
+    video: { name: 'Video', said: function () { return 'Added a video. Paste its YouTube or Vimeo link in the box.'; } },
+    map: { name: 'Venue map', said: function (el) {
+      var place = el.getAttribute('data-rv-map');
+      return place ? 'Added a map of ' + place + '.' : 'Added a venue map. It shows once the event has a venue in Basics.';
+    } },
+    share: { name: 'Share buttons', said: function () { return 'Added share buttons.'; } }
+  };
+  function liveBlockName(el) {
+    var kind = el && el.getAttribute ? el.getAttribute('data-rv-block') : '';
+    return kind && LIVE_BLOCKS[kind] ? LIVE_BLOCKS[kind].name : '';
+  }
+  function addLiveBlock(kind, sec) {
+    var lib = window.RevampBlocks;
+    if (!lib) return null;
+    if (editingEl) exitEdit(editingEl);
+    var holder = canvas.doc.createElement('div');
+    holder.innerHTML = lib.html(kind, { event: currentEvent || {} });
+    var node = holder.firstElementChild;
+    if (!node) return null;
+    node.setAttribute('data-editable', 'block');
+    var at = sec === activeSectionEl ? blockAnchor(sec) : null;
+    if (at) at.after(node); else contentBox(sec).appendChild(node);
+    clearAiGenerated(node);
+    commitNow();
+    selectElement(node);
+    node.scrollIntoView({ block: 'nearest' });
+    repositionToolbars();
+    showToast(LIVE_BLOCKS[kind].said(node));
+    // the one thing a video asks for: the box is ready to be pasted into
+    if (kind === 'video') setTimeout(function () { var box = videoBox(); if (box && selectedEl === node) box.focus(); }, 80);
+    return node;
+  }
+  function videoBox() { return selToolbar ? selToolbar.querySelector('[data-video-link]') : null; }
+  /* The link in a video block's box becomes its player (YouTube from youtube-nocookie.com, or Vimeo). A link that
+     is neither says so and changes nothing. One undo step. */
+  function setVideoLink(el, link) {
+    var lib = window.RevampBlocks, box = videoBox();
+    if (!lib || !el || !el.isConnected || el.getAttribute('data-rv-block') !== 'video') return false;
+    if (aiWorking) { busyToast(); return false; }
+    link = String(link == null ? '' : link).trim();
+    if (!link) { showToast('Paste a YouTube or Vimeo link in the box first.'); if (box) box.focus(); return false; }
+    var player = lib.videoPlayer(link, window.RevampFill && RevampFill.videoInfo);
+    if (!player) {
+      showToast(lib.VIDEO_WRONG, { kind: 'error' });
+      if (box) { box.setAttribute('aria-invalid', 'true'); box.focus(); box.select(); }
+      return false;
+    }
+    if (el.getAttribute('data-rv-video') === link && el.querySelector('iframe')) return true;
+    el.setAttribute('data-rv-video', link);
+    el.innerHTML = lib.videoInner(player);
+    clearAiGenerated(el);
+    commitNow();
+    if (selectedEl === el) { buildToolbar(el); positionToolbars(); }
+    showToast('The video is on the page.');
+    return true;
+  }
+  /* the box in the toolbar: Enter shows the video, and so does pasting a link; its other keys are its own (Ctrl+Z
+     there undoes the typing, not the page) */
+  function wireVideoBox() {
+    selToolbar.addEventListener('keydown', function (e) {
+      if (!e.target || e.target !== videoBox()) return;
+      if (e.key === 'Enter') { e.preventDefault(); if (selectedEl) setVideoLink(selectedEl, e.target.value); }
+      else if (e.key !== 'Escape') e.stopPropagation();
+    });
+    selToolbar.addEventListener('input', function (e) { if (e.target === videoBox()) e.target.removeAttribute('aria-invalid'); });
+    selToolbar.addEventListener('paste', function (e) {
+      var box = videoBox(), el = selectedEl;
+      if (!box || e.target !== box) return;
+      setTimeout(function () { if (el && el === selectedEl && videoBox() === box && box.value.trim()) setVideoLink(el, box.value); }, 0);
+    });
+  }
+
   /* the element a new block follows: the selected one — as a whole, when it sits inside another editable element
      or inside a link or button */
   function blockAnchor(sec) {
@@ -5933,10 +6031,11 @@
   function addBlock(kind, opts) {
     opts = opts || {};
     var spec = BLOCKS[kind];
-    if (!canvas || remounting || !spec) return null;
+    if (!canvas || remounting || !(spec || LIVE_BLOCKS[kind])) return null;
     var sec = opts.section && isLive(opts.section) ? opts.section : activeSectionEl;
     if (!sec || !sec.isConnected) { showToast('Click a section first, then choose what to add to it.'); return null; }
     if (sec.classList.contains('is-hidden-sec')) { showToast('This section is hidden. Show it first, then add to it.'); return null; }
+    if (LIVE_BLOCKS[kind]) return addLiveBlock(kind, sec);
     if (kind === 'form') {
       var api = formsApi();
       if (!api) return null;
