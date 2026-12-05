@@ -211,6 +211,8 @@
   function narrow(){ return !!(window.matchMedia && matchMedia('(max-width: 900px)').matches); }
   var KIND = { text:'Text', look:'Look', pictures:'Pictures', added:'Added', removed:'Removed', moved:'Moved', hidden:'Hidden', shown:'Shown again', design:'Site design',
     'record-added':'Added', 'record-removed':'Removed', 'record-changed':'Changed', 'record-order':'New order',
+    /* a page of the site added, renamed or removed (page-diff.js: the change's name says it, "Page added: Travel and stay") */
+    page:'Pages',
     /* a change in Settings › URL & SEO (the search and sharing settings that go live with this version) */
     seo:'Search & sharing' };
   /* the class that colours a change's badge */
