@@ -8,7 +8,8 @@
        stands where the editor knows it (how many of the design's sample texts are left, whether the site is saved).
        For a site ETB2B AI generated from a brief it is the editor's welcome ("Your site is ready to review"), with
        what that welcome said before: the draft is the person's own, and generating again makes a new draft.
-     - Help, in the tools row above the page, opens the same steps again, as they stand then.
+     - Help, in the tools row above the page, opens the same steps again, as they stand then, and under them the
+       keyboard shortcuts (editor-keys.js), Mac and Windows.
      - while the design's sample texts or pictures are still on the page, a line above the page says how many, what
        their dashed amber outline means, and "Show next" brings each into view (NU-009). It can be dismissed for the
        visit. The outline also says it when pointed at (editor-template-ui.js placeSampleTag).
@@ -151,6 +152,10 @@
     /* "Edit with AI" only for someone given ETB2B AI (Settings › Access sections) */
     var noAi = typeof window !== 'undefined' && window.RevampAuth && RevampAuth.sectionOk && !RevampAuth.sectionOk('ai');
     html += '<p class="ed-steps-foot">' + esc(st.phone || noAi ? TEXT.footPhone : TEXT.foot) + '</p>';
+    /* Help (not the first-time welcome, kept short; not a phone, which has no keys) also lists the keyboard shortcuts
+       (editor-keys.js) */
+    var K = root.RevampEditorKeys;
+    if (!st.first && !st.phone && K && isFn(K.shortcutsHtml)) html += K.shortcutsHtml(!!st.mac);
     return html;
   }
   /* the dialog; first: the first-time welcome, remembered as seen once the person has closed it (not when another of
