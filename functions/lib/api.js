@@ -7972,6 +7972,7 @@ var ROUTES = {
   'GET /api/event/site-check': handleSiteCheck,
   'GET /api/event/site-outline': handleSiteOutline,
   'POST /api/event/site/repair': handleSiteRepair,
+  'POST /api/event/site/file': inModule('api-site-file', 'handleSiteFile'),   // a document a link of the site opens (lib/api-site-file.js)
   'PUT /api/event/site': handleSitePut,
   'POST /api/event/site/records': handleSiteRecords,
   'POST /api/event/publish': handleEventPublish,

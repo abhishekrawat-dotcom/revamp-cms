@@ -13,6 +13,8 @@ service firebase.storage {
     //   events/<id>/generated/            pictures ETB2B AI made: hero backgrounds, section pictures, the chat's and
     //                                     the phone banner's (lib/api.js, ai-hero.js, chat-picture.js, phone-banner.js)
     //   events/<id>/media/                banner videos (lib/api-hero-video.js)
+    //   events/<id>/files/                documents a link of the site opens: PDF, Word, PowerPoint, Excel
+    //                                     (lib/api-site-file.js)
     //   events/<id>/promo-art/, promo-layouts/, promo-mail/, promo-banner/   Promotions' pictures
     //   events/<id>/share-card/           the share picture of a published page (lib/share-card.js)
     //   events/import-<id>/assets/        a Lovable import's pictures; today also its index.html and section.html

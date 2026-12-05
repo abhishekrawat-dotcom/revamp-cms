@@ -386,6 +386,7 @@ var WRITE_SECTIONS = {
   '/api/event/hero-video': ['design', 'content'], '/api/event/hero-video/upload': ['design', 'content'],
   '/api/event/hero-video/check': ['design', 'content'],
   '/api/event/site/repair': ['design', 'dashboard'],
+  '/api/event/site/file': ['design'],
   '/api/event/forms': ['settings', 'design'], '/api/event/forms/default': ['settings', 'design'], '/api/event/forms/order': ['settings', 'design'],
   '/api/event/seo': ['settings'], '/api/event/seo/write': ['settings'], '/api/event/unpublish': ['settings'],
   '/api/event/promo-templates': ['marketing'], '/api/event/promo-audiences': ['marketing'], '/api/event/leads/bulk': ['marketing'],
