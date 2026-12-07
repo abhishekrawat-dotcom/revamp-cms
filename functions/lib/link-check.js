@@ -53,11 +53,12 @@ function verdict(status, type, kind) {
     if (kind === 'picture' && /^text\/html\b/i.test(String(type || ''))) return { state: 'broken', status: status, why: 'it answers with a web page, not a picture' };
     return { state: 'ok', status: status, why: '' };
   }
-  if (status === 404 || status === 410) return { state: 'broken', status: status, why: 'that page is not there (' + status + ')' };
+  /* in words: "(404)" says nothing to an event manager (user test, 5 Dec 2026); the number stays in `status` */
+  if (status === 404 || status === 410) return { state: 'broken', status: status, why: kind === 'picture' ? 'the picture was not found' : 'the page was not found' };
   /* 401, 403, 429, LinkedIn's 999, a server error: the site would not answer a check, which says nothing about a
      visitor's browser, so it is "could not be checked", never "broken" */
-  if (status >= 500 && status < 600) return { state: 'unknown', status: status, why: 'its site answered with an error (' + status + '); open it to be sure' };
-  return { state: 'unknown', status: status, why: 'its site would not let us check it' + (status ? ' (' + status + ')' : '') + '; open it to be sure' };
+  if (status >= 500 && status < 600) return { state: 'unknown', status: status, why: 'its site answered with an error; open it to be sure' };
+  return { state: 'unknown', status: status, why: 'its site would not let us check it; open it to be sure' };
 }
 
 /* An address safe-fetch.js would refuse for a reason that is not the visitor's problem (a port other than the web's

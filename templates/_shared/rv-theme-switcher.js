@@ -21,7 +21,12 @@
   var edges = onPage === 'smooth' || onPage === 'sharp' ? onPage : savedEdges;
 
   var ET_LOGO = { dark: '/templates/_shared/img/et-business-verticals-on-dark.svg', light: '/templates/_shared/img/et-business-verticals-on-light.svg' };
-  var converted = false, current = data.current || 'original';
+  /* the theme this page is in: the one its <body> names (rv-theme.js apply writes it, and a page saved or previewed
+     from the editor carries it), else the one the site is kept in. The page's own word comes first: a preview of a
+     page not saved yet showed one theme while this box marked another (user test, 5 Dec 2026). */
+  var onBody = hasThemes && document.body ? document.body.getAttribute('data-rv-theme') : '';
+  var shown = onBody && data.themes.some(function (t) { return t.id === onBody; }) ? onBody : (data.current || 'original');
+  var converted = false, current = shown;
 
   function fireChange() {
     var detail = { theme: current, edges: edges }, ev;
@@ -156,7 +161,7 @@
       er.appendChild(b);
     });
     box.appendChild(er);
-    var themeChanged = hasThemes && current !== (data.current || 'original'), edgesChanged = edges !== savedEdges;
+    var themeChanged = hasThemes && current !== shown, edgesChanged = edges !== savedEdges;
     var href = data.editorBase || String(data.editor || '').replace(/&theme=$/, '');
     if (themeChanged) href += '&theme=' + encodeURIComponent(current);
     if (edgesChanged) href += '&edges=' + edges;

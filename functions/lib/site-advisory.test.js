@@ -154,7 +154,7 @@ pending.push(hooks.siteCheckOf(fakeFb({ 'events/a/x.png': 'x' }), 'qa-a', EVENT,
   ok(['links', 'outside-pictures', 'links-unchecked', 'empty-sections', 'dates', 'venue', 'logo-unit', 'et-logo', 'forms-off'].every(function (c) { return by[c] && by[c].advisory; }), 'each kind is found and marked advisory', codes);
   ok(r.pending === 0 && !by['links-pending'], 'every outside site answered within the wait: nothing pending', r.pending);
   var L = by.links;
-  ok(L.title === '4 links lead nowhere' && /“Download the agenda” \(About\) goes to dead\.example\/agenda\.pdf: that page is not there \(404\)/.test(L.lines.join('\n')) &&
+  ok(L.title === '4 links lead nowhere' && /“Download the agenda” \(About\) goes to dead\.example\/agenda\.pdf: the page was not found$/m.test(L.lines.join('\n')) &&
     /“Meta” \(About\) goes to 169\.254\.169\.254\/latest\/meta-data\/: it points to a private or internal network address/.test(L.lines.join('\n')) &&
     /“Gone” \(About\) goes to gone\.example: its site could not be reached/.test(L.lines.join('\n')) && /“FAQ page” \(About\) goes to a page this site does not have \(“faq”\)/.test(L.lines.join('\n')),
     'broken links in words: not there, a private address, a site that cannot be reached, an internal page the site does not have', L.lines);
@@ -163,9 +163,9 @@ pending.push(hooks.siteCheckOf(fakeFb({ 'events/a/x.png': 'x' }), 'qa-a', EVENT,
   ok(!/nohead|ok\.example/.test(L.lines.join()), 'a site that refuses HEAD but answers GET works, and links that work are not listed', L.lines);
   ok(asked.indexOf('GET https://nohead.example/page') !== -1 && asked.indexOf('GET https://ok.example/') === -1, 'HEAD first, GET only when HEAD does not say it works', asked);
   var U = by['links-unchecked'];
-  ok(U.level === 'info' && /LinkedIn.*would not let us check it \(999\)/.test(U.lines.join('\n')) && /Slow site.*took too long/.test(U.lines.join('\n')), 'what could not be checked is said so, never as broken', U && U.lines);
+  ok(U.level === 'info' && /LinkedIn.*would not let us check it; open it to be sure$/m.test(U.lines.join('\n')) && /Slow site.*took too long/.test(U.lines.join('\n')), 'what could not be checked is said so, never as broken', U && U.lines);
   var P = by['outside-pictures'];
-  ok(P.title === '3 pictures do not load' && /“photo-404\.jpg” \(Glimpses\) from cdn\.example: that page is not there/.test(P.lines.join('\n')) && /“login\.png”.*answers with a web page, not a picture/.test(P.lines.join('\n')) &&
+  ok(P.title === '3 pictures do not load' && /“photo-404\.jpg” \(Glimpses\) from cdn\.example: the picture was not found$/m.test(P.lines.join('\n')) && /“login\.png”.*answers with a web page, not a picture/.test(P.lines.join('\n')) &&
     /“none-such\.png” \(Glimpses\): there is no such file/.test(P.lines.join('\n')) && !/fine\.jpg|et-b2b-logo/.test(P.lines.join()), 'pictures that do not load: not there, a web page instead, a missing file of ours; those that load are not listed', P.lines);
   ok(by['empty-sections'].lines[0] === '“Speakers” shows only its heading, “Speakers”' && by['empty-sections'].fix[0].key === 'speakers', 'an empty section, with the way to it', by['empty-sections']);
   var D = by.dates;

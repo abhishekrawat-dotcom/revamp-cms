@@ -315,6 +315,7 @@
       var putRight = [];
       if (syncEtLogos()) putRight.push('the portal\u2019s logo and menu');
       if (calmHeadings()) putRight.push('heading sizes');
+      if (phoneSafeSizes()) putRight.push('text sizes on phones');
       if (putRight.length) bakeAuto(putRight);
       [400, 1500].forEach(function (ms) { setTimeout(function () { if (canvas && !remounting && !aiWorking && syncEtLogos()) bakeAuto(['the portal\u2019s logo and menu']); }, ms); });
       /* opened from the preview's "Apply in editor": that theme */
@@ -2369,6 +2370,34 @@
     /* no way to a Content tab this person was not given (Settings › Access sections) */
     return href && window.RevampAuth && RevampAuth.urlOk && !RevampAuth.urlOk(href) ? '' : href;
   }
+  /* ---------- the event's date and place on the canvas ----------
+     The banner's and the top bar's date, venue and city are the event's own, from Basics (data-rv-bind="event.date |
+     event.venue | event.city": templates/_shared/rv-draw.js; drawEventFacts). They could be typed over like any text:
+     the banner then said "12 March 2027" while the top bar still said 11-14 Mar, and nothing warned (user test, 5 Dec
+     2026). A click on one now selects it and says where it is changed, with the link to Basics, as a click on a
+     speaker's photo does (recordPill): its look (Aa), place and Delete stay, typing does not start. One somebody
+     rewrote by hand before this (data-rv-unbound) no longer follows Basics and stays free text.
+     -> null, or { el (the element that follows Basics), key, what: 'date' | 'venue' | 'city', empty } */
+  var BASICS_FACTS = { 'event.date': 'date', 'event.venue': 'venue', 'event.city': 'city' };
+  function basicsFactOf(el) {
+    var bound = el && el.nodeType === 1 && el.closest ? el.closest('[data-rv-bind]') : null;
+    if (!bound || bound.hasAttribute('data-rv-unbound') || !bound.closest('[data-rv-section]')) return null;
+    var key = bound.getAttribute('data-rv-bind');
+    return BASICS_FACTS[key] ? { el: bound, key: key, what: BASICS_FACTS[key], empty: bound.hasAttribute('data-rv-bind-empty') } : null;
+  }
+  function basicsHref() {
+    var href = eventId ? '/edit-event.html?event=' + encodeURIComponent(eventId) + '#content/basics' : '';
+    /* no way to a tab this person was not given (Settings › Access sections) */
+    return href && window.RevampAuth && RevampAuth.urlOk && !RevampAuth.urlOk(href) ? '' : href;
+  }
+  function basicsPill(fact) {
+    var href = basicsHref();
+    return '<span class="tpl-tb-text">From Basics</span>' +
+      (href ? '<a class="tpl-tb-link" href="' + escHtml(href) + '" target="_blank" rel="noopener" title="Opens Basics in a new tab. The ' + fact.what +
+        ' you save there is shown here in the banner and the top bar alike, and on your site straight away; visitors see it once the site is published. This editor shows it the next time it opens.">' +
+        (fact.empty ? 'Add' : 'Change') + ' the ' + fact.what + ' in Basics ↗</a>' : '');
+  }
+
   function recordPill(rec) {
     var t = rec.tab, href = contentHref(rec.kind);
     var hidden = rec.state === 'empty' || !!rec.el.closest('[data-rv-empty]');
@@ -2399,17 +2428,19 @@
       return;
     }
     var type = el.getAttribute('data-editable');
-    var link = canLink(el) ? '<button data-action="link" title="Where this leads when clicked">Link</button>' : '';
+    /* the event's date or place: said where it is changed; no tools that would start typing in it */
+    var fact = basicsFactOf(el);
+    var link = !fact && canLink(el) ? '<button data-action="link" title="Where this leads when clicked">Link</button>' : '';
     /* the font, size, weight and color of this one text or button, right where it is selected: the Theme panel's
        settings are the whole site's (UX-075) */
     var look = host && host.styleSelection ? '<button class="tpl-tb-style" data-action="text-style" title="Font, size, weight and color of this ' + (type === 'button' ? 'button' : 'text') + ' only" aria-label="Style this ' + (type === 'button' ? 'button' : 'text') + '" aria-haspopup="dialog"><span aria-hidden="true">Aa</span></button>' : '';
-    var html = '';
+    var html = fact ? basicsPill(fact) : '';
     if (type === 'text') {
-      html +=
+      html += (fact ? '' :
         '<button class="icon-only" data-action="bold" title="Bold" aria-label="Bold"><b aria-hidden="true">B</b></button>' +
         '<button class="icon-only" data-action="italic" title="Italic" aria-label="Italic"><i aria-hidden="true">I</i></button>' +
         '<button class="icon-only" data-action="underline" title="Underline" aria-label="Underline"><u aria-hidden="true">U</u></button>' +
-        '<button class="icon-only" data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s aria-hidden="true">S</s></button>' +
+        '<button class="icon-only" data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s aria-hidden="true">S</s></button>') +
         (look ? '<span class="tpl-tb-sep"></span>' + look : '') +
         '<span class="tpl-tb-sep"></span>' +
         '<button class="icon-only" data-action="align-left" title="Align left" aria-label="Align left">' + TB_ICON.alignLeft + '</button>' +
@@ -4907,7 +4938,17 @@
     Array.prototype.forEach.call(el.querySelectorAll('[data-rv-bind-hint]'), function (h) { h.setAttribute('contenteditable', 'false'); });
     editingEl = el;
     editingBeforeText = el.textContent;
+    editingHadSpell = el.hasAttribute('spellcheck');
     el.focus({ preventScroll: true });
+  }
+  /* spellcheck="false" and its like, put on a text while it is typed in by the browser's writing helpers (the
+     Grammarly extension), are not the page's: they stayed on paragraphs of the saved page (user test, 5 Dec 2026).
+     Taken off as the typing ends, unless the text had it before; the saved page leaves them out too
+     (editor-canvas.js dropTypingMarks). */
+  var editingHadSpell = false;
+  function dropTypingMarks(el) {
+    if (!editingHadSpell) el.removeAttribute('spellcheck');
+    ['data-gramm', 'data-gramm_editor', 'data-enable-grammarly'].forEach(function (a) { el.removeAttribute(a); });
   }
 
   /* One of the event's own details (data-rv-bind: the banner's date, say) rewritten here by hand is the owner's from
@@ -4924,6 +4965,7 @@
 
   function exitEdit(el) {
     el.removeAttribute('contenteditable');
+    dropTypingMarks(el);
     Array.prototype.forEach.call(el.querySelectorAll('[data-rv-bind-hint]'), function (h) { h.removeAttribute('contenteditable'); });
     editingEl = null;
     var sel = canvas.win.getSelection();
@@ -5974,7 +6016,7 @@
   /* ---------- Add elements (heading / text / button / image / divider / spacer) ----------
      A block is a plain element of the page with the editor's marker and a neutral class; its CSS is the canvas's
      (ensureBlockStyle). It goes right after the selected element, or at the end of the active section's content
-     when only a section is selected. */
+     when only a section is selected; never into a grid's cells or a row of items alike (blockPlace). */
   var BLOCKS = {
     heading: { tag: 'h3', cls: 'rv-block-heading', kind: 'text', text: 'New heading', name: 'heading' },
     text: { tag: 'p', cls: 'rv-block-text', kind: 'text', text: 'Write your text here.', name: 'text' },
@@ -6081,6 +6123,31 @@
     while ((up = at.parentElement && at.parentElement.closest('[data-editable], a, button, summary')) && up !== sec && sec.contains(up)) at = up;
     return at;
   }
+  /* the element a new block is put after: the one it follows, or the box around that while a new child of the box
+     would be one more cell of a grid or one more item of a row of items alike (editorPolish.rowOfItems). Never past
+     the section. */
+  function isRowBox(box, alike) {
+    var cs = canvas.win.getComputedStyle(box);
+    return editorPolish.rowOfItems({
+      display: cs.display, direction: cs.flexDirection, columns: cs.gridTemplateColumns,
+      list: /^(UL|OL)$/.test(box.tagName) || box.hasAttribute('data-rv-carousel-track'), alike: alike
+    });
+  }
+  function blockPlace(at, sec) {
+    if (!at || !sec) return at || null;
+    for (var box = at.parentElement; box && box !== sec && sec.contains(box); box = at.parentElement) {
+      if (!isRowBox(box, brothers(at).length >= 2)) break;
+      at = box;
+    }
+    return at;
+  }
+  /* with nothing selected in the section the block goes at the end of its content: after its grid or row of items,
+     when that is what the content is, not into it as one more cell */
+  function appendBlock(sec, node) {
+    var box = contentBox(sec), last = box.lastElementChild;
+    if (box !== sec && box.parentElement && sec.contains(box.parentElement) && isRowBox(box, !!last && brothers(last).length >= 2)) blockPlace(box, sec).after(node);
+    else box.appendChild(node);
+  }
   // where a section's content sits: inside the wrappers that hold nothing else (container > row > column …)
   function contentBox(sec) {
     var box = sec;
@@ -6112,8 +6179,8 @@
       }
       if (editingEl) exitEdit(editingEl);
       var embed = api.makeEmbed(canvas.doc, opts.formId, !!opts.hideTitle);
-      var at = sec === activeSectionEl ? blockAnchor(sec) : null;
-      if (at) at.after(embed); else contentBox(sec).appendChild(embed);
+      var at = blockPlace(sec === activeSectionEl ? blockAnchor(sec) : null, sec);
+      if (at) at.after(embed); else appendBlock(sec, embed);
       clearAiGenerated(embed);
       commitNow();
       selectElement(embed);
@@ -6126,7 +6193,7 @@
     /* a picture is chosen first, in the same dialog as Replace image — from the computer or by its web address —
        and goes where the selection was when Image was pressed (UX-079) */
     if (kind === 'image' && !opts.src) {
-      var at0 = sec === activeSectionEl ? blockAnchor(sec) : null;
+      var at0 = blockPlace(sec === activeSectionEl ? blockAnchor(sec) : null, sec);
       openPictureDialog('Add a picture', '', function (url, picked) {
         if (!isLive(sec) || sec.classList.contains('is-hidden-sec')) { showToast('The section you were adding to is no longer on the page, so the picture was not added.', { kind: 'error' }); return false; }
         return !!addBlock('image', { src: url, alt: picked && picked.alt, section: sec, after: at0 && at0.isConnected && sec.contains(at0) ? at0 : null });
@@ -6141,8 +6208,8 @@
     if (spec.text) node.textContent = spec.text;
     if (kind === 'button') node.setAttribute('href', '#');
     if (kind === 'image') { node.setAttribute('src', src); node.setAttribute('alt', opts.alt ? String(opts.alt).slice(0, 300) : ''); }
-    var anchor = opts.after !== undefined ? opts.after : blockAnchor(sec);
-    if (anchor) anchor.after(node); else contentBox(sec).appendChild(node);
+    var anchor = blockPlace(opts.after !== undefined ? opts.after : blockAnchor(sec), sec);
+    if (anchor) anchor.after(node); else appendBlock(sec, node);
     canvas.ensureBlockStyle();
     // "New heading", "Write your text here." and "Button" are placeholders until they are written over
     markPlaceholders(node);
@@ -6337,6 +6404,8 @@
            double-click step. An image has no in-place "edit" (its toolbar is Replace/Alt text), so a click
            there only selects, same as before. */
         var type = editable.getAttribute('data-editable');
+        /* the event's date or place is changed in Basics (its toolbar says so, with the link): no typing here */
+        if (basicsFactOf(target) || basicsFactOf(editable)) { if (editingEl) exitEdit(editingEl); return; }
         if ((type === 'text' || type === 'button') && editingEl !== editable) enterEdit(editable);
         return;
       }
@@ -6760,8 +6829,8 @@
   /* ---------- themes (an AI-designed site; templates/_shared/rv-theme.js) ----------
      The site's themes come with its template (the original design, its opposite mode, a third format). Applying
      one: the colours a section wrote as fixed values become the page's variables (the hero keeps its own tone),
-     the theme's variables go on <body>, the ET logo takes the version for its ground — one undoable step — and
-     the choice is kept for the site, so it opens in it next time. */
+     the theme's variables go on <body>, the ET logo takes the version for its ground — one undoable step. The
+     choice is kept for the site when the page is saved (keepThemeChoice), so it opens in it next time. */
   function themesInfo() {
     var list = canvas && canvas.template && canvas.template.themes;
     if (!list || !list.length || !window.RevampTheme) return null;
@@ -6783,11 +6852,24 @@
     syncEtLogos();
     commit();
     designChanged();
-    if (eventId && window.RevampAuth) {
-      RevampAuth.authedFetch('/api/event/theme', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: eventId, themeId: id }) }).catch(function () {});
-    }
     if (!quiet) showToast('“' + t.label + '” applied to the whole site. Save to keep it, and publish to put it live.');
     return true;
+  }
+  /* The theme the site is kept in (designPlan.themeId: the one its template opens in, and the one the preview's Theme
+     box starts from) is written with Save, for the theme of the page that was saved. It was written the moment a
+     theme was picked: Undo then brought the page back while the event kept the theme taken back, and so did leaving
+     without saving (user test, 5 Dec 2026). A pick is an unsaved change like any other now: Undo and Redo carry it
+     (editor-canvas.js snapshot), and the saved page, a reload, the preview and the published page show one theme.
+     Never fails a save: a choice that could not be written is written with the next one. */
+  var keptTheme = null;
+  function themeOfStep(snap) { return (snap && snap.theme) || (canvas && canvas.template && canvas.template.themeId) || 'original'; }
+  function keepThemeChoice(snap) {
+    if (!eventId || !window.RevampAuth || !themesInfo()) return Promise.resolve(false);
+    if (keptTheme === null) keptTheme = canvas.template.themeId || 'original';
+    var id = themeOfStep(snap);
+    if (id === keptTheme) return Promise.resolve(false);
+    return Promise.resolve(RevampAuth.authedFetch('/api/event/theme', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: eventId, themeId: id }) }))
+      .then(function (r) { if (!r || !r.ok) return false; keptTheme = id; return true; }, function () { return false; });
   }
 
   /* ---------- section edges (every site but an imported one) ----------
@@ -6895,7 +6977,36 @@
     var el = styleTarget();
     if (!el) return null;
     var cs = canvas.win.getComputedStyle(el);
-    return { fontFamily: firstFamily(cs.fontFamily), fontSize: Math.round(parseFloat(cs.fontSize)) || 16, fontWeight: cs.fontWeight, color: hexOf(cs.color) };
+    /* a size of its own is the one that was set, also while the canvas is at a phone's width, where the page shows
+       it smaller (ownSize) */
+    return { fontFamily: firstFamily(cs.fontFamily), fontSize: ownSize(el) || Math.round(parseFloat(cs.fontSize)) || 16, fontWeight: cs.fontWeight, color: hexOf(cs.color) };
+  }
+  /* The size one text was given here, in pixels (0 for none). It is written so that a phone shows a large one
+     smaller (templates/_shared/rv-type.js phoneSafeSize: 52px set at a desk was 52px on a 390px phone, user test
+     5 Dec 2026); wider than a phone it is exactly the size set. */
+  function ownSize(el) {
+    var T = window.RevampType;
+    return T && T.ownSizePx && el.style.getPropertyPriority('font-size') === 'important' ? Math.round(T.ownSizePx(el.style.getPropertyValue('font-size'))) : 0;
+  }
+  function sizeValue(px) {
+    var T = window.RevampType, n = parseInt(px, 10);
+    return (T && T.phoneSafeSize && T.phoneSafeSize(n)) || n + 'px';
+  }
+  /* sizes set before they were written that way, on a site saved earlier: put right as it opens -> true when any changed */
+  function phoneSafeSizes() {
+    var T = window.RevampType;
+    if (!canvas || !canvas.doc || !T || !T.phoneSafeSize) return false;
+    var changed = false;
+    Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-section] [style*="font-size"]'), function (el) {
+      if (el.style.getPropertyPriority('font-size') !== 'important') return;
+      var was = String(el.style.getPropertyValue('font-size')).trim();
+      if (!/^\d+(?:\.\d+)?px$/.test(was)) return;
+      var safe = T.phoneSafeSize(was);
+      if (!safe || safe === was || /^\d+px$/.test(safe)) return;
+      el.style.setProperty('font-size', safe, 'important');
+      changed = true;
+    });
+    return changed;
   }
   function styleSelected(props) {
     var el = styleTarget();
@@ -6903,7 +7014,7 @@
     props = props || {};
     function put(name, value) { el.style.setProperty(name, value, 'important'); }
     if (props.fontFamily) put('font-family', stackFor(props.fontFamily));
-    if (props.fontSize) put('font-size', parseInt(props.fontSize, 10) + 'px');
+    if (props.fontSize) put('font-size', sizeValue(props.fontSize));
     if (props.fontWeight) put('font-weight', String(props.fontWeight));
     if (props.color) put('color', props.color);
     if (props.fontFamily) canvas.design.syncFonts();
@@ -10731,7 +10842,31 @@
       return out.join('\n');
     }
 
-    return { stepWhat: stepWhat, topbarMeta: topbarMeta, navRule: navRule };
+    /* Where "Add element" may not put a new element: beside something whose box lays its children out as cells or
+       as a row of items alike. A new child there is one more cell or one more item: a Button added with a row of
+       pills selected filled a grid cell and pushed the picture beside it down (user test, 5 Dec 2026). The new
+       element goes after that box instead (editor-template-ui.js blockPlace climbs while this says true).
+         box: { display, direction, columns } as the browser computes them for the box (display, flex-direction,
+              grid-template-columns), list: it is a list of items by its markup (ul, ol, a carousel's track),
+              alike: the thing the element would follow has a brother built the same way (same tag and classes)
+       A grid of two or more columns: always (every child is a cell). A row (a flex box set in a row) or a list by
+       its markup: when the items are alike. A column, a plain box, a grid of one column: never, the new element
+       simply stacks there as before. Two different buttons side by side are not items alike: a third joins them. */
+    function gridColumns(columns) {
+      var c = squash(columns).toLowerCase();
+      if (!c || c === 'none') return 0;
+      if (/repeat\(/.test(c)) return 2;                 // not laid out yet (a hidden box): as written, more than one
+      return c.replace(/\[[^\]]*\]/g, ' ').replace(/\([^()]*\)/g, '').split(/\s+/).filter(function (t) { return !!t; }).length;
+    }
+    function rowOfItems(box) {
+      box = box || {};
+      var display = squash(box.display).toLowerCase();
+      if (/grid/.test(display) && gridColumns(box.columns) >= 2) return true;
+      if (box.list && box.alike) return true;
+      return /flex/.test(display) && /^row/.test(squash(box.direction).toLowerCase() || 'row') && !!box.alike;
+    }
+
+    return { stepWhat: stepWhat, topbarMeta: topbarMeta, navRule: navRule, rowOfItems: rowOfItems, gridColumns: gridColumns };
   })();
   /* editorPolish:end */
 
@@ -10969,7 +11104,9 @@
     unsavedNoted = true;
     var key = 'revamp.editorSaveNote.' + personKey();
     try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
-    showToast('The site editor keeps your changes in this browser until you press Save (' + saveKeys() + '). Nothing goes live until it is published.', { duration: 9000 });
+    /* said short, and for the usual time of a message: the longer sentence stayed about 12 seconds and lay over the
+       buttons of a dialog opened meanwhile (user test, 5 Dec 2026) */
+    showToast('Press Save (' + saveKeys() + ') to keep your changes. Nothing goes live until it is published.');
   }
   /* who is signed in, for what this browser remembers per person */
   function personKey() {
@@ -11248,6 +11385,7 @@
       // what was saved is this browser's copy; an edit made while the save was on its way is still unsaved
       if (undoStack[undoPtr] === snap) localEdited = false;
       persist(undoStack[undoPtr]);
+      keepThemeChoice(snap);          // the theme of the page just saved is the one the site is kept in
       siteInfo = siteInfo || { required: true };
       siteInfo.savedVersion = out.version;
       savedPtr = keptPtr;

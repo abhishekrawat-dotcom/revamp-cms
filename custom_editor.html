@@ -854,6 +854,10 @@
   a.site-state[href]:hover{ text-decoration: underline; }
   /* the last request was rejected (UX-103) */
   .site-state.bad{ color: var(--accent-strong); font-weight:700; }
+  /* While a dialog is open the passing messages (RevampCore.toast, bottom centre, above everything) sit at the top of
+     the window instead: at the bottom they lay over the dialog's buttons (user test, 5 Dec 2026). The class is set by
+     the script below (watchDialogs), whichever script opened the dialog. */
+  body.has-open-dialog .rv-toasts{ top:16px; bottom:auto; }
   .scrim{ position: fixed; inset: 0; background: rgba(30,26,10,.5); z-index: 90; display:flex; align-items:center; justify-content:center; padding: 22px; }
   .modal{ background: var(--surface); border: 1px solid var(--border); border-radius: 14px; width: 100%; max-width: 420px; box-shadow: var(--shadow-lg); overflow:hidden; text-align:center; }
   .modal-body{ padding: 30px 26px 22px; display:flex; flex-direction:column; align-items:center; gap:12px; }
@@ -1545,7 +1549,7 @@
         <div class="th-row" data-design-key="radius">
           <label class="th-label" for="theme-radius">Corner roundness</label>
           <select class="th-ctl" id="theme-radius" data-dp-control>
-            <option value="">Template default</option>
+            <option value="">As designed</option>
             <option value="2px">Sharp corners</option>
             <option value="10px">Soft corners</option>
             <option value="100px">Pill corners</option>
@@ -1836,6 +1840,23 @@
     var close = window.RevampCore.toast(msg, { kind: kind, action: opts.action, sticky: opts.sticky, duration: opts.duration });
     return { dismiss: close };
   }
+
+  /* A dialog is open (this page's own, Publish, the developer zone, a form's): <body class="has-open-dialog">, which
+     moves the messages clear of its buttons (the rule is beside .scrim). Read from the page itself, so a dialog any
+     script opens or closes counts. */
+  (function watchDialogs(){
+    var due = false;
+    function mark(){
+      due = false;
+      var open = false, all = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      for (var i = 0; i < all.length && !open; i++) open = all[i].getClientRects().length > 0;
+      document.body.classList.toggle('has-open-dialog', open);
+    }
+    function soon(){ if (due) return; due = true; (window.requestAnimationFrame || setTimeout)(mark); }
+    if (!window.MutationObserver) return;
+    new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-modal'] });
+    soon();
+  })();
 
   /* ---------- notices: stay above the canvas until dealt with ----------
      showNotice(id, { text, details, kind:'info'|'warn'|'error'|'ok', actions:[{ label, onClick }], dismissible })
@@ -2158,9 +2179,27 @@
      again); from 1600px both fit. */
   var SIDE_BY_SIDE_MIN = 1600;
   function bothFit(){ return window.innerWidth >= SIDE_BY_SIDE_MIN; }
+  /* Which tool of the row is marked as open (underlined) is read from the panels themselves: the one whose panel is
+     shown, and no other. Each path that opened or closed a panel marked the buttons by itself, and "Add element" was
+     seen still underlined while Theme was open (user test, 5 Dec 2026): now whatever shows or hides a panel, here or
+     from another script, the row follows (the panels are watched). */
+  function syncRail(){
+    railBtns.forEach(function(b){
+      var panel = panels[b.getAttribute('data-panel')];
+      if (!panel) return;                                   // "Add section" opens a dialog, not a panel
+      var on = !panel.hidden;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  if (window.MutationObserver){
+    var railWatch = new MutationObserver(syncRail);
+    Object.keys(panels).forEach(function(k){ railWatch.observe(panels[k], { attributes: true, attributeFilter: ['hidden'] }); });
+  }
+  syncRail();
   function closeToolPanels(){
     Object.keys(panels).forEach(function(k){ panels[k].hidden = true; });
-    railBtns.forEach(function(b){ b.classList.remove('active'); });
+    syncRail();
     window.dispatchEvent(new Event('resize'));
   }
   function aiDockedOpen(){
@@ -2181,7 +2220,7 @@
   function openPanel(name){
     if (!bothFit() && aiDockedOpen()) window.RevampAssistant.close();
     Object.keys(panels).forEach(function(k){ panels[k].hidden = (k !== name); });
-    railBtns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-panel') === name); });
+    syncRail();
     // a panel of the same width as the one before changes no size: the row still brings its tool into view
     refitToolsRow();
     if (name === 'layers') rebuildLayersPanel();
@@ -2194,7 +2233,7 @@
       if (siteOpening()) return;
       if (name === 'predefined'){ openSectionPicker(null); return; }
       var isOpen = !panels[name].hidden;
-      if (isOpen){ panels[name].hidden = true; b.classList.remove('active'); }
+      if (isOpen){ panels[name].hidden = true; syncRail(); }
       else openPanel(name);
     });
   });
@@ -2202,7 +2241,7 @@
     btn.addEventListener('click', function(){
       var panel = btn.closest('.side-panel');
       panel.hidden = true;
-      railBtns.forEach(function(b){ b.classList.remove('active'); });
+      syncRail();
     });
   });
   /* ---------- section picker ----------
@@ -3242,7 +3281,7 @@
   var gtStylePop = document.getElementById('gt-style-pop');
   var gtStylePopTitle = document.getElementById('gt-style-pop-title');
   var gtStylePopBody = document.getElementById('gt-style-pop-body');
-  var TEMPLATE_DEFAULT = ['', 'Template default'];
+  var TEMPLATE_DEFAULT = ['', 'As designed'];
   var WEIGHT_NAMES = { 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
   function weights(from, to){
     var out = [];

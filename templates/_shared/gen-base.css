@@ -86,8 +86,8 @@ body[data-rv-mode="dark"] .hero-on-light .rv-lu > .rv-lu-dark{display:block}
    (functions/lib/gen-markup.js, mobileSafeCss: a grid's cells may shrink, no box is wider than its place), and
    et-runtime.js fits a heading whose longest word is wider than the screen. */
 /* a long word or address in running text wraps instead of running past the edge (the links and words inside
-   inherit it). Not headings (et-runtime.js sets those smaller instead), and not a lone span or link: a big
-   numeral such as "300+" is never cut in two. */
+   inherit it). Headings have their own rule (et-platform.css: they may break anywhere; on a live page et-runtime.js
+   first sets them smaller). Not a lone span or link: a big numeral such as "300+" is never cut in two. */
 :where(.rv-generated [data-rv-section]) :where(p,li,dd,dt,td,th,figcaption,blockquote,address){overflow-wrap:break-word}
 :where(.rv-generated [data-rv-section]) :where(iframe,video,embed,object,canvas){max-width:100%}
 @media (max-width:640px){

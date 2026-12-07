@@ -132,7 +132,34 @@
     });
   }
 
+  /* ---------- one text's own size, on a phone ----------
+     The editor's "Aa" gives one text or button a size of its own, written on the element (important, so it holds
+     against the site-wide heading rules). Written as plain pixels it was the same on every screen: 52px set at a desk
+     was 52px on a 390px phone, where a heading that size runs off the page (user test, 5 Dec 2026). It is now written
+     so that it is exactly that size on every screen wider than a phone (over 640px the last term grows by 100px
+     for each pixel of width, so the smaller of the two is the size itself), and on a phone at most 9% of the screen's width (35px at 390px, the
+     site-wide heading size's own share), never under 22px. A size of 22px or less is the same everywhere and stays
+     plain pixels. The value stands by itself: no stylesheet has to be on the page for it to hold.
+       phoneSafeSize(px)   -> the CSS value to write ('' for no size)
+       ownSizePx(value)    -> the size in pixels such a value (or plain pixels) was set to, 0 for anything else
+     et-runtime.js writes sizes saved before this the same way as a live page opens (PHONE_SIZE there is this
+     value: rv-type.test.js holds the two together); the editor does when it opens the site. */
+  var PHONE_SIZE_FLOOR_PX = 22;
+  var PHONE_SIZE_TAIL = 'max(22px, 9vw, (100vw - 640px) * 100)';
+  function phoneSafeSize(px) {
+    px = Math.round(parseFloat(px));
+    if (!(px > 0)) return '';
+    return px <= PHONE_SIZE_FLOOR_PX ? px + 'px' : 'min(' + px + 'px, ' + PHONE_SIZE_TAIL + ')';
+  }
+  function ownSizePx(value) {
+    var v = String(value == null ? '' : value).trim().toLowerCase();
+    /* as written here, or as a browser writes it back from an element's style ("max(22px, 9vw, -64000px + 10000vw)") */
+    var m = /^(\d+(?:\.\d+)?)px$/.exec(v) || /^min\(\s*(\d+(?:\.\d+)?)px\s*,\s*max\(\s*22px\s*,\s*9vw\s*,[^;]*\)\s*\)$/.exec(v);
+    return m ? +m[1] : 0;
+  }
+
   return {
+    phoneSafeSize: phoneSafeSize, ownSizePx: ownSizePx, PHONE_SIZE_TAIL: PHONE_SIZE_TAIL, PHONE_SIZE_FLOOR_PX: PHONE_SIZE_FLOOR_PX,
     capHeadingSizes: capHeadingSizes, headingClasses: headingClasses,
     SECTION_HEADING: SECTION_HEADING, SUB_HEADING: SUB_HEADING,
     SECTION_MAX_PX: SECTION_MAX_PX, SECTION_MIN_PX: SECTION_MIN_PX, SUB_MAX_PX: SUB_MAX_PX, SUB_MIN_PX: SUB_MIN_PX
