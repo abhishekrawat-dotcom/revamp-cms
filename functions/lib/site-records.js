@@ -20,6 +20,8 @@
                  links to it)
        unplaced  kinds that have records but no list on the page: the site editor adds a section for them when it
                  opens (editor-template-ui.js ensureAutoSections), the server does not design sections
+     markMany(html) -> html   a list of more than 12 speakers marked data-rv-many="speakers" (renderRecords does it
+                 too; the publish transform calls it for a page saved before the mark existed)
 
    Only the editor's own list convention is drawn here — an element with data-rv-repeat-template="<kind>" is the
    model of one item, its data-rv-field descendants the item's values — which is what every AI-designed site and
@@ -460,7 +462,38 @@ function drawOwn(html, rows, opts) {
   return out;
 }
 
+/* ---------- a long list of speakers (templates/_shared/rv-draw.js markMany) ----------
+   The mark a list of more than 12 speakers carries (data-rv-many="speakers"), written into the page's text: only the
+   start tags whose mark changed are written again, every other byte stays. The same rule the editor runs on its
+   canvas, on the same page parsed into a small DOM, so the two always agree. A page with no such list comes back as
+   it came, without being parsed. -> the page */
+var MANY_CARD = /data-rv-(?:repeat-template|item)="speakers"/g;
+function markMany(html) {
+  html = String(html || '');
+  var cards = html.match(MANY_CARD);
+  if ((!cards || cards.length <= RR.MANY.over) && html.indexOf(RR.MANY.attr) === -1) return html;
+  try {
+    var raw = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false });
+    var edits = [];
+    RD.markMany(miniDom.wrapDocument(raw)).forEach(function (w) {
+      var el = miniDom.unwrap(w), end = el && el.startIndex != null ? startTagEnd(html, el.startIndex) : -1;
+      if (end !== -1) edits.push({ start: el.startIndex, end: end + 1, text: startTag(el) });
+    });
+    edits.sort(function (a, b) { return b.start - a.start; });
+    edits.forEach(function (e) { html = html.slice(0, e.start) + e.text + html.slice(e.end); });
+  } catch (err) {
+    console.error('site-records: a long list of speakers could not be marked, so the page is kept as it was: ' + ((err && err.stack) || err));
+  }
+  return html;
+}
+
 function renderRecords(html, rows, opts) {
+  var report = drawRecords(html, rows, opts);
+  var marked = markMany(report.html);
+  if (marked !== report.html) { report.html = marked; report.changed = marked !== String(html || ''); }
+  return report;
+}
+function drawRecords(html, rows, opts) {
   var report = drawLists(html, rows);
   report.facts = 0;
   if (!opts) return report;
@@ -475,4 +508,4 @@ function renderRecords(html, rows, opts) {
   return report;
 }
 
-module.exports = { renderRecords: renderRecords, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent };
+module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent };

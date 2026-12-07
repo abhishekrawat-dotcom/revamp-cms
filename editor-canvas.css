@@ -145,3 +145,8 @@ html[data-rv-editing] .rv-form-missing{ margin:8px 0; padding:12px 14px; border:
 html[data-rv-editing] .rv-form-plain{ margin:8px 0; padding:12px 14px; border:1px dashed rgba(128,128,128,.6); border-radius:8px; font:500 13px/1.5 Inter,Arial,sans-serif; color:inherit; }
 html[data-rv-editing] .rv-form-plain b{ display:block; margin-bottom:4px; }
 html[data-rv-editing] .rv-form-plain ul{ margin:0; padding-left:18px; }
+
+/* A list of more than 12 speakers (editor-template-ui.js noteManySpeakers): the canvas shows everyone, and says what a
+   visitor gets. The words are drawn here, never text in the page. */
+html[data-rv-editing] [data-rv-many-note]{ box-sizing:border-box; grid-column:1/-1; flex:1 1 100%; width:100%; margin:0 0 12px; padding:8px 12px; border:1px dashed rgba(128,128,128,.6); border-radius:8px; font:500 14px/1.5 Inter,Arial,sans-serif; color:inherit; opacity:.85; text-align:left; cursor:default; }
+html[data-rv-editing] [data-rv-many-note]::before{ content:attr(data-rv-many-note) "."; }
