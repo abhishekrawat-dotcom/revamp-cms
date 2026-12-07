@@ -5473,8 +5473,11 @@ function handleTestimonialsList(req, res) {
     }).catch(function (err) { sendFailure(res, 'testimonials list', err, 'Could not load the testimonials. Please try again.'); });
   });
 }
+/* who may not come in is told so first (signed out, Books only…), as on every other route; then the one answer */
 function testimonialsWriteRefused(req, res) {
-  sendJson(res, 405, { error: 'Testimonials are saved with the event’s settings (PATCH /api/event, settings.seo.testimonials).' });
+  withAdmin(req, res, function () {
+    sendJson(res, 405, { error: 'Testimonials are saved with the event’s settings (PATCH /api/event, settings.seo.testimonials).' });
+  });
 }
 RESOURCES['testimonials'] = { list: handleTestimonialsList, create: testimonialsWriteRefused, update: testimonialsWriteRefused, remove: testimonialsWriteRefused };
 /* Draws the event's records — and its name, date and place from Basics — into its saved site and keeps the result as
