@@ -212,7 +212,7 @@ let R = readyOf(base);
 ok(R.description.level === 'warn' && R.description.text === LONG_DESC.length + ' characters: a search result shows about 160', 'a description past 160 characters is said to be cut (measured as written, not as the page already cut it)', R.description);
 ok(R.indexing.level === 'info' && R.h1.level === 'info' && R.address.level === 'info' && R.speakers.level === 'info' && R.faqs.level === 'info' && R.reviews.level === 'info' && R.rating.level === 'info',
   'not counted: Show in Google before the site is live, the main heading while the event\'s name stands in, and the optional extras', readiness(base).map(function (i) { return i.id + ':' + i.level; }));
-ok(R.reviews.text === 'Not on the site: put the same words in a testimonials section in the site editor', 'a testimonial not on the site: its words are what to put there', R.reviews.text);
+ok(R.reviews.text === 'Not on the site: add the “What people say” section in the site editor (Add section)', 'a testimonial not on the site: the section that shows the list is what to add', R.reviews.text);
 ok(R.title.level === 'ok' && R.keywords.level === 'warn' && R.image.level === 'ok' && R.image.text === 'Made when the site is published', 'counted: the title, description and search words, and the share picture (made when the site is published)', R.image);
 R = readyOf(Object.assign({}, base, { event: { published: true } }));
 ok(R.image.text === 'Being made', 'live, with no card made yet: "Being made"', R.image);

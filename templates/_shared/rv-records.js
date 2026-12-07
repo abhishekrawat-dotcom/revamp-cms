@@ -1,4 +1,4 @@
-/* The event's records (Content › Speakers, Agenda, Sponsors, Gallery, FAQ and Contact) in the words a site's lists
+/* The event's records (Content › Speakers, Agenda, Sponsors, Gallery, FAQ, Contact and Testimonials) in the words a site's lists
    use. Shared by the site editor (editor-template-ui.js, which draws them into an AI-designed site's lists when it
    opens a site) and the server (functions/lib/site-records.js, which draws them into the saved site as soon as
    Content changes, so the staged copy shows the change at once and it goes live through approval like any edit).
@@ -31,6 +31,11 @@
      contact   { id, label, name, email, phone }
      glimpses  { id, imageUrl, caption }
      sessions  { id, title, time, desc, room, speakers, dayKey, dayName, dayDate, startAt, endAt, dayIso }
+     testimonials { id, text, name, role, company, photo }
+
+   Testimonials (the owner, 5 Dec 2026: typed once) are the one list the event keeps for search engines too
+   (settings.seo.testimonials, functions/lib/seo-fields.js): GET /api/event/testimonials lists it. Their section
+   ("What people say") is OPTIONAL: someone adds it from the editor's Add section; records never bring it by themselves.
 
    A plain script, ES5, no dependencies: window.RevampRecords in a browser, module.exports in Node. */
 (function (root, factory) {
@@ -39,14 +44,19 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var KINDS = ['speakers', 'sessions', 'partners', 'glimpses', 'faq', 'contact'];
+  var KINDS = ['speakers', 'sessions', 'partners', 'glimpses', 'faq', 'contact', 'testimonials'];
+  /* a kind whose section is added by hand only: never reported as waiting for a section (unplaced) */
+  var OPTIONAL = { testimonials: 1 };
   var TABS = {
     speakers: { tab: 'speakers', route: 'content/speakers', label: 'Content › Speakers', one: 'speaker', many: 'speakers' },
     sessions: { tab: 'agenda', route: 'content/agenda', label: 'Content › Agenda', one: 'session', many: 'sessions' },
     partners: { tab: 'sponsors', route: 'content/sponsors', label: 'Content › Sponsors', one: 'sponsor', many: 'sponsors' },
     glimpses: { tab: 'gallery', route: 'content/gallery', label: 'Content › Gallery', one: 'gallery picture', many: 'gallery pictures' },
     faq: { tab: 'faq', route: 'content/faq', label: 'Content › FAQ', one: 'FAQ', many: 'FAQs' },
-    contact: { tab: 'contact', route: 'content/contact', label: 'Content › Contact', one: 'contact', many: 'contacts' }
+    contact: { tab: 'contact', route: 'content/contact', label: 'Content › Contact', one: 'contact', many: 'contacts' },
+    /* hint: what the editor's empty section says in place of "Add testimonials in …" */
+    testimonials: { tab: 'testimonials', route: 'content/testimonials', label: 'Content › Testimonials', one: 'testimonial', many: 'testimonials',
+      hint: 'Add what people said in Content › Testimonials' }
   };
   var SOURCES = {
     sessions: ['sessions', 'agenda-groups', 'speakers'],
@@ -54,7 +64,8 @@
     faq: ['faqs'],
     partners: ['partners'],
     contact: ['contacts'],
-    glimpses: ['gallery']
+    glimpses: ['gallery'],
+    testimonials: ['testimonials']
   };
   var EMPTY_PLACE_CHARS = 600;
   var LABEL_LINE_CHARS = 30;
@@ -173,6 +184,16 @@
     if (!items || !items.length) return null;
     return items.map(function (c) { return { id: idOf(c), label: c.label || '', name: c.name || '', email: c.email || '', phone: c.phone || '' }; });
   }
+  /* what people said, in the list's order: each needs the words and who said them (the rating and the tick for
+     search engines are the SEO section's own; the site shows every one) */
+  function testimonials(items) {
+    items = (items || []).filter(function (t) { return t && String(t.text || '').trim() && String(t.name || '').trim(); });
+    if (!items.length) return null;
+    return items.map(function (t) {
+      return { id: idOf(t), text: String(t.text).trim(), name: String(t.name).trim(), role: String(t.role || '').trim(),
+        company: String(t.company || '').trim(), photo: t.photoUrl || '' };
+    });
+  }
   /* no tier grouping in a flat list: one item per partner, in the flat display order; only the sponsors on the
      site (isOnSite) */
   function partners(items) {
@@ -200,9 +221,9 @@
   }
 
   return {
-    KINDS: KINDS, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
+    KINDS: KINDS, OPTIONAL: OPTIONAL, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
     isOnSite: isOnSite, onSite: onSite, isImageField: isImageField, isLinkField: isLinkField, clockLabel: clockLabel,
     SESSION_MARKS: SESSION_MARKS, markSession: markSession,
-    translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact }
+    translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact, testimonials: testimonials }
   };
 });

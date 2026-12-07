@@ -120,6 +120,8 @@
 <script src="edit-event-dashboard.js"></script>
 <!-- Settings › Search and sharing (route settings/seo): every search and sharing setting in one section -->
 <script src="edit-event-seo.js"></script>
+<!-- Content › Testimonials (the one list, typed once) and Basics › Announcement (window.EditEventSaid) -->
+<script src="edit-event-said.js"></script>
 <script src="library-suggest.js"></script>
 <script src="edit-event-speaker-tools.js"></script>
 <script src="sidebar.js"></script>
@@ -937,6 +939,7 @@
         { id:'sponsors', label:'Sponsors' },
         { id:'gallery',  label:'Gallery' },
         { id:'faq',      label:'FAQ' },
+        { id:'testimonials', label:'Testimonials' },
         { id:'contact',  label:'Contact' }
     ]},
 
@@ -973,6 +976,8 @@
       if (tab === 'gallery')  return SUB.gallery  ? galAll().length : null;
       if (tab === 'faq')      return SUB.faq      ? faqAll().length : null;
       if (tab === 'contact')  return SUB.contact  ? ctAll().length  : null;
+      /* kept on the event itself (settings.seo.testimonials): known as soon as the event is */
+      if (tab === 'testimonials') return window.EditEventSaid && EV ? window.EditEventSaid.testimonials.count(EV) : null;
     }
     return null;
   }
@@ -1326,6 +1331,8 @@
     /* the banner video (hero-video-ui.js, mounted by mountHeroVideo): saved on its own, as it is changed —
        it is not part of this form's Save */
     if (window.RevampHeroVideoUI) form += panel('Banner video', 'A silent loop behind the top of the site', '<div id="b-herovideo"></div>');
+    /* the announcement bar above the top of the site (edit-event-said.js): three boxes, saved on their own */
+    if (window.EditEventSaid) form += window.EditEventSaid.announcement.panel(CTX);
     /* the picture a shared link of the site shows is in Settings › Search and sharing now, with every other search and sharing
        setting (the owner, 6 Nov 2026: everything SEO in one section): Basics says where it went */
     form += '<p class="seo-moved" id="b-share-moved">' + svg(IC.image, 14) + '<span>The share picture, and how this event appears in Google, are in ' +
@@ -5371,6 +5378,11 @@
      picture panel (sharePictureField / wireSharePicture, unchanged), its dialogs and field errors, the leave guard,
      the header's Publish (doPublish: send for approval where that is required) and the Content tab cache.
      ============================================================ */
+  /* Content › Testimonials (edit-event-said.js): the one list of what people said, for the site and for search */
+  function viewTestimonials(){
+    if (!window.EditEventSaid) return vhead('Testimonials', '') + panel('Testimonials', '', '<p class="seo-lead">This part of the console could not be loaded. Reload the page.</p>');
+    return window.EditEventSaid.testimonials.view(CTX);
+  }
   function viewSEO(){
     if (!window.EditEventSEO) return vhead('Search and sharing', '') + panel('Search and sharing', '', '<p class="seo-lead">This part of the console could not be loaded. Reload the page.</p>');
     return window.EditEventSEO.view(CTX);
@@ -6736,6 +6748,13 @@
     forgetTab: function(key){ if (SUB.hasOwnProperty(key) && !SUB_BUSY[key]) SUB[key] = false; }
   };
 
+  /* what Content › Testimonials and Basics › Announcement (edit-event-said.js) use of the console's own */
+  CTX.said = {
+    openModal: openModal, closeBtn: closeBtn, showFieldErrors: showFieldErrors, imgTag: imgTag,
+    editorUrl: function(){ return editorUrl(); },
+    contentChanged: function(any){ contentChanged(any); }
+  };
+
   var VIEWS = {
     'dashboard':            function(){ return DASH.view(CTX); },
 
@@ -6746,6 +6765,7 @@
     'content/gallery':      viewGallery,
     'content/faq':          viewFAQ,
     'content/contact':      viewContact,
+    'content/testimonials': viewTestimonials,
 
     'settings/form':        viewSetForm,
     'settings/seo':         viewSEO,
@@ -6759,7 +6779,7 @@
      the rest, auth.js hides the rail items). A view outside them moves to the first one they have, in rail order. */
   var VIEW_SECTION = {
     'dashboard': 'dashboard', 'content/basics': 'content', 'content/gallery': 'content', 'content/faq': 'content',
-    'content/contact': 'content', 'content/speakers': 'speakers', 'content/agenda': 'agenda', 'content/sponsors': 'sponsors',
+    'content/contact': 'content', 'content/testimonials': 'content', 'content/speakers': 'speakers', 'content/agenda': 'agenda', 'content/sponsors': 'sponsors',
     'settings/form': 'settings', 'settings/seo': 'settings', 'settings/visibility': 'settings', 'activity': 'activity', 'payment': 'payment'
   };
   var SECTION_HOME = [['dashboard', 'dashboard'], ['content', 'content/basics'], ['speakers', 'content/speakers'], ['agenda', 'content/agenda'],
@@ -6825,7 +6845,7 @@
     /* the view that is about to be replaced has been left; the new one registers itself if it
        has a form to guard */
     LEAVE = NOT_DIRTY;
-    $('view').innerHTML = tabsHTML() + (SUB_ROUTE_KEY[r] || r === 'content/basics' ? siteBarHTML() : '') + fn();
+    $('view').innerHTML = tabsHTML() + (SUB_ROUTE_KEY[r] || r === 'content/basics' || r === 'content/testimonials' ? siteBarHTML() : '') + fn();
     wireSiteBar();
 
     /* [data-tab] and [data-goto] are handled by the one listener boot() puts on #view, so they also work on
@@ -6834,13 +6854,14 @@
 
     /* per-view wiring */
     if (r === 'dashboard') DASH.wire(CTX);
-    if (r === 'content/basics'){ wireBasics(); mountHeroVideo(); }
+    if (r === 'content/basics'){ wireBasics(); mountHeroVideo(); if (window.EditEventSaid) window.EditEventSaid.announcement.wire(CTX); }
     if (r === 'content/speakers') wireSpeakers();
     if (r === 'content/agenda') wireAgenda();
     if (r === 'content/sponsors') wireSponsors();
     if (r === 'content/gallery') wireGallery();
     if (r === 'content/faq') wireFaq();
     if (r === 'content/contact') wireContact();
+    if (r === 'content/testimonials' && window.EditEventSaid) window.EditEventSaid.testimonials.wire(CTX);
     if (r === 'settings/visibility') wireVisibility();
     if (r === 'settings/form') wireSetForm();
     if (r === 'settings/seo') wireSeo();
@@ -6937,14 +6958,15 @@
   var SITE_BAR = null;                 // the last answer of stageSiteContent, or { busy } / { error }
   var siteBarTimer = null, siteBarAsk = 0;
   /* a Content tab -> the kind of record the site shows from it */
-  var TAB_KIND = { speakers:'speakers', agenda:'sessions', sponsors:'partners', gallery:'glimpses', faq:'faq', contact:'contact' };
-  var KIND_WORDS = { speakers:'speakers', sessions:'sessions', partners:'sponsors', glimpses:'gallery pictures', faq:'FAQs', contact:'contacts' };
+  var TAB_KIND = { speakers:'speakers', agenda:'sessions', sponsors:'partners', gallery:'glimpses', faq:'faq', contact:'contact', testimonials:'testimonials' };
+  var KIND_WORDS = { speakers:'speakers', sessions:'sessions', partners:'sponsors', glimpses:'gallery pictures', faq:'FAQs', contact:'contacts', testimonials:'testimonials' };
   function siteSaved(){ return !!(EV && EV.site && +EV.site.version > 0); }
   function siteTemplate(){ return String((EV && ((EV.site && EV.site.templateId) || EV.templateId)) || ''); }
   function liveVersion(){ return EV && EV.published === true ? (+EV.publishedVersion || 0) : 0; }
 
-  function contentChanged(){
-    if (!siteSaved() || /^imported-/.test(siteTemplate())) return;
+  /* any: a change every kind of site shows, an imported one too (the announcement bar is the event's, not the design's) */
+  function contentChanged(any){
+    if (!siteSaved() || (!any && /^imported-/.test(siteTemplate()))) return;
     siteBarAsk++;
     clearTimeout(siteBarTimer);
     SITE_BAR = { busy: true };
@@ -6991,7 +7013,7 @@
     var editor = '<a class="btn btn-secondary btn-sm" href="' + esc(editorUrl()) + '">Open the site editor</a>';
     var send = barButton('publish', b.approvalRequired === false ? 'Publish' : 'Send for approval', true);
     var review = pending ? barLink('/review.html?event=' + encodeURIComponent(EV.id) + '&request=' + encodeURIComponent(pending.id), 'Review') : '';
-    if (/^imported-/.test(tpl)) return { tone: '', text: 'This site was imported, so it shows its own copy of this content: changes made here do not reach it.', acts: '' };
+    if (/^imported-/.test(tpl) && !(b.busy || b.error || b.staged)) return { tone: '', text: 'This site was imported, so it shows its own copy of this content: changes made here do not reach it.', acts: '' };
     if (b.busy) return { tone: '', text: '<span class="spin"></span> Adding this change to your site…', acts: '' };
     if (b.error) return { tone: 'bad', text: 'This change is saved here, but it could not be added to your site: ' + esc(b.error), acts: barButton('retry', 'Try again', true) };
     if (b.needsEditor && b.needsEditor.indexOf(kind) !== -1) {

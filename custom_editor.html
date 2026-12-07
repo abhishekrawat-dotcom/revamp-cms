@@ -2418,8 +2418,12 @@
        relevant sections create a section for that"): a kind with no tab here gets one, after the others. */
     var KIND = ':kind:', hasGallery = typeof api.galleryList === 'function' && typeof api.galleryTabOf === 'function';
     var gal = { state: hasGallery ? 'loading' : 'none', byTab: {}, labels: {}, error: '' };
+    /* sections that show a list the event keeps and are added by hand, once ("What people say": the testimonials of
+       Content › Testimonials): a tab each, by its name */
+    var REC = ':records:', recordSecs = typeof api.recordSections === 'function' ? api.recordSections() : [];
     if (own.length) addTab(OWN, 'From this site');
     if (formsApi) addTab(FORMS, 'Form');
+    recordSecs.forEach(function(r){ addTab(REC + r.kind, r.name); });
     categories.forEach(function(key){ addTab(key, sectionTemplates[key].name); });
     /* where the tabs scroll (a phone; elsewhere they wrap onto a second row), the edge with more tabs behind it
        fades, so none is taken for the last (UX-081) */
@@ -2594,6 +2598,14 @@
     function drawTab(key){
       gridEl.innerHTML = '';
       if (key === FORMS){ drawFormCards(); return; }
+      if (key.indexOf(REC) === 0){
+        recordSecs.filter(function(r){ return REC + r.kind === key; }).forEach(function(r){
+          var card = buildLibraryCard({ name: r.name, snippet: r.about, onPage: r.onPage }, function(){ use({ name: r.name, records: r.kind }); });
+          if (r.onPage) card.querySelector('.variant-card-body span').textContent = 'It is on your site already, and shows everything in the list: a second one would only repeat it.';
+          gridEl.appendChild(card);
+        });
+        return;
+      }
       if (key === OWN){
         own.forEach(function(item){
           gridEl.appendChild(buildLibraryCard(item, function(){ use({ libraryId: item.id }); }));

@@ -237,7 +237,7 @@ function placeOf(c) {
 
 /* the sections the site editor adds for the event's records when it opens (editor-template-ui.js AUTO_SECTIONS:
    data-rv-section="auto-<kind>"), by the names it lists them under */
-var AUTO_NAMES = { speakers: 'Speakers', sessions: 'Agenda', partners: 'Partners', glimpses: 'Gallery', faq: 'FAQs', contact: 'Contact' };
+var AUTO_NAMES = { speakers: 'Speakers', sessions: 'Agenda', partners: 'Partners', glimpses: 'Gallery', faq: 'FAQs', contact: 'Contact', testimonials: 'What people say' };
 function own(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
 /* a section's id as a name: what the editor shows for a section its design gives no name of its own */
 function idWords(id) {

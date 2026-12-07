@@ -971,8 +971,8 @@
      drafts on the events list. */
   var SECTION_LINKS = {
     dashboard: ['a[href*="#dashboard"]', '[data-goto="dashboard"]', '[data-goto="audience/insights"]'],
-    content: ['a[href*="#content/basics"]', 'a[href*="#content/gallery"]', 'a[href*="#content/faq"]', 'a[href*="#content/contact"]',
-      '[data-goto="content"]', '[data-goto^="content/basics"]', '[data-goto^="content/gallery"]', '[data-goto^="content/faq"]', '[data-goto^="content/contact"]'],
+    content: ['a[href*="#content/basics"]', 'a[href*="#content/gallery"]', 'a[href*="#content/faq"]', 'a[href*="#content/contact"]', 'a[href*="#content/testimonials"]',
+      '[data-goto="content"]', '[data-goto^="content/basics"]', '[data-goto^="content/gallery"]', '[data-goto^="content/faq"]', '[data-goto^="content/contact"]', '[data-goto^="content/testimonials"]'],
     speakers: ['a[href*="#content/speakers"]', '[data-goto^="content/speakers"]'],
     agenda: ['a[href*="#content/agenda"]', '[data-goto^="content/agenda"]'],
     sponsors: ['a[href*="#content/sponsors"]', '[data-goto^="content/sponsors"]'],

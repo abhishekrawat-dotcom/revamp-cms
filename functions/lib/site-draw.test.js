@@ -285,7 +285,7 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
     /var when = s\.a \? fmtDT\(localIso\(s\.a\)\) : \(trimmed\('datelabel'\) \|\| 'Date to be announced'\);/.test(CON) && /EV\.start \? fmtDT\(EV\.start\) : \(String\(EV\.dateLabel \|\| ''\)\.trim\(\)/.test(CON));
   check('6.3 a saved change to what the site shows (name, dates, place) is drawn into the site\'s staged copy at once, with the site bar on Basics',
     /var ON_SITE = \{ name: 1, start: 1, end: 1, venue: 1, city: 1, datelabel: 1 \};/.test(CON) && /if \(changed\.some\(function\(k\)\{ return ON_SITE\[k\]; \}\)\) contentChanged\(\);/.test(CON) &&
-    /SUB_ROUTE_KEY\[r\] \|\| r === 'content\/basics' \? siteBarHTML\(\) : ''/.test(CON));
+    /SUB_ROUTE_KEY\[r\] \|\| r === 'content\/basics' \|\| r === 'content\/testimonials' \? siteBarHTML\(\) : ''/.test(CON));
   var FX = require('./fixtures/create-event-page');
   var p = FX.load();
   p.ce('S.creationMethod = "brief"; S.basics.category = "IP"; S.basics.name = "QA Summit"; S.basics.dateMode = "month"; S.basics.month = "2027-03"; S.basics.venue = "Grand Hyatt"; S.basics.city = "Mumbai"');
@@ -321,8 +321,9 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
   /* ===================== 7. the API: a Basics change reaches the staged copy ===================== */
   var siteRec = read('functions/lib/api.js');
   check('7.1 every draw of the saved site (a save, a Content or Basics change, a request for approval) is given the template and the event',
-    /siteRecords\.renderRecords\(pageHtml, got\[2\] \|\| \{\}, \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
-    /siteRecords\.renderRecords\(page, got\[1\], \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
+    /* …and the event's testimonials (withTestimonials: the one list, kept with the event's search settings) */
+    /siteRecords\.renderRecords\(pageHtml, withTestimonials\(got\[2\], data\) \|\| \{\}, \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
+    /siteRecords\.renderRecords\(page, withTestimonials\(got\[1\], data\), \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
     /var RECORD_RESOURCES = \['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery'\];/.test(siteRec));
 
   check('7.2 a rename keeps the name it replaces (previousNames, newest first, at most 10), which the top bar and footer follow',

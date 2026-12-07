@@ -96,8 +96,8 @@ ok((rich.match(/<li class="seo2-row"><input type="checkbox" id="seo-sp-/g) || []
 T.ST.more = { sp: true };
 ok(/data-seo-more="sp" open>/.test(T.richHtml()), 'and it stays open after a redraw once opened');
 ok(/1 FAQ is not on the site, so search engines are not given it\. Show it in the site’s FAQ section, in the <a class="seo2-link" href="#design\/editor" data-goto="design\/editor">site editor<\/a>\./.test(rich) &&
-  /1 testimonial is not on the site, so search engines are not given it\. To give it, put the same words in the site’s testimonials section in the <a class="seo2-link" href="#design\/editor" data-goto="design\/editor">site editor<\/a>\./.test(rich),
-  'what is left out is one muted line each, with the way to show it: the site already has FAQs and testimonials, so in its own section (a testimonial, by its very words)');
+  /1 testimonial is not on the site, so search engines are not given it\. To show it, add the “What people say” section in the <a class="seo2-link" href="#design\/editor" data-goto="design\/editor">site editor<\/a> \(Add section\): it shows every one of these by itself\./.test(rich),
+  'what is left out is one muted line each, with the way to show it: the site already has FAQs, so in its own section; a testimonial by adding the “What people say” section, which shows the list itself');
 ok(rich.indexOf('speaker is not on the site') === -1 && rich.indexOf('speakers are not on the site') === -1, 'every speaker that counts is on the site here: no speakers line');
 ok(/Ticked speakers, FAQs and testimonials go to search engines when the site shows them; untick one to leave it out\./.test(rich) && rich.indexOf('Only what the site itself shows is given') === -1,
   'what a tick does is said once, under the switch');
