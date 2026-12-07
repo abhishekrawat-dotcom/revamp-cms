@@ -734,6 +734,22 @@
   .tpl-pop select{ text-overflow:ellipsis; }
   .tpl-pop button.tpl-pop-link{ height:auto; padding:0; border:0; background:none; color:#fff; text-decoration:underline; font-weight:600; }
   .tpl-pop button.tpl-pop-link:hover{ background:none; color:#FFD2D0; }
+  /* a section's own background and spacing (editor-template-ui.js sectionLook, templates/_shared/rv-look.js): one
+     small pop-up under the section's pill, one click a choice. The pill itself takes a second row before it runs
+     past the edge of a narrow editor. */
+  .tpl-sec-toolbar{ flex-wrap:wrap; max-width:calc(100% - 12px); }
+  .tpl-pop.tpl-look{ width:auto; }
+  .tpl-look .tpl-look-list{ display:flex; flex-wrap:wrap; gap:4px; }
+  .tpl-look button.tpl-look-opt{ height:auto; min-width:60px; padding:6px 6px 5px; display:flex; flex-direction:column; align-items:center; gap:5px; border-color:transparent; }
+  .tpl-look button.tpl-look-opt.is-on{ border-color:#fff; background:rgba(255,255,255,.16); }
+  .tpl-look .tpl-look-chip{ width:46px; height:32px; border-radius:6px; border:1px solid rgba(255,255,255,.55); display:flex; align-items:center; justify-content:center;
+    font-size:13px; font-weight:700; line-height:1; background-size:cover; background-position:center; }
+  .tpl-look .tpl-look-gap{ width:46px; height:32px; border-radius:6px; border:1px solid rgba(255,255,255,.3); display:flex; align-items:center; justify-content:center; }
+  .tpl-look .tpl-look-gap i{ display:block; width:28px; border-radius:2px; background:#fff; }
+  .tpl-look .tpl-look-gap.is-compact i{ height:22px; }
+  .tpl-look .tpl-look-gap.is-normal i{ height:14px; }
+  .tpl-look .tpl-look-gap.is-roomy i{ height:6px; }
+  .tpl-look .tpl-pop-acts button.tpl-look-opt{ flex-direction:row; min-width:0; padding:5px 10px; }
   /* the Forms panel holds the forms builder (forms-builder.js), a little wider than the other panels */
   #panel-forms{ width: 340px; max-width: 100%; }
   #panel-forms .side-panel-body{ gap: 0; padding-top: 8px; }
@@ -1695,6 +1711,7 @@
 <script src="ag-psd.bundle.js"></script>
 <script src="templates/_shared/rv-theme.js"></script>
 <script src="templates/_shared/rv-type.js"></script>
+<script src="templates/_shared/rv-look.js"></script>
 <script src="editor-store.js"></script>
 <!-- registration forms: the runtime only draws previews here (RV_FORMS_NO_AUTO), the builder edits them -->
 <script>window.RV_FORMS_NO_AUTO = true;</script>

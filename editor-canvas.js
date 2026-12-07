@@ -53,6 +53,8 @@
      canvas.setHidden(sec, hide)             a hidden section stays in the editor as a slim bar (editor-canvas.css)
                                              and is left out of the published page
      canvas.ensureBlockStyle()               the CSS of the Add panel's blocks (.rv-block-*), added once
+     canvas.ensureLookStyle()                the rules of a section's own background and spacing (templates/_shared/
+                                             rv-look.js), added once; left out of a page no section uses them on
      canvas.anchorFor(sec)                   the id a link to this section uses ("#<id>"); gives the section one if it has none
      canvas.retag(el)                        after changing markup in place: marks what has become editable
      canvas.openItem(el)                     opens the accordion item around el (template.json → sections[].toggle)
@@ -384,6 +386,9 @@
         if (rules.bodySize) css.push(PROSE + '{ font-size: ' + rules.bodySize + 'px !important; }');
         if (rules.bodyWeight) css.push(PROSE + '{ font-weight: ' + rules.bodyWeight + ' !important; }');
         if (rules.sectionSpacing != null) css.push(MIDDLE + '{ padding-top: ' + rules.sectionSpacing + 'px !important; padding-bottom: ' + rules.sectionSpacing + 'px !important; }');
+        /* the same measure for a section with a spacing of its own (Compact, Normal, Roomy: templates/_shared/rv-look.js),
+           which is half, once or one and a half times it; nothing else reads it */
+        if (rules.sectionSpacing != null) css.push('body{ --rv-section-space: ' + rules.sectionSpacing + 'px; }');
       }
       /* the banner's white overlay (the veil over its picture), as strong as the owner set it: 100 is as designed */
       if (rules.heroVeil != null) css.push(HERO_VEIL + '{ opacity: ' + Math.max(0, Math.min(100, rules.heroVeil)) / 100 + ' !important; }');
@@ -888,6 +893,7 @@
     function adopt(el) {
       ensureKey(el);
       renameDuplicateIds(el, el);
+      syncLookStyle();
       if (win.RevampSections) win.RevampSections.init(el);
       return el;
     }
@@ -1167,6 +1173,7 @@
       if (st && css != null) st.textContent = String(css);       // null: the CSS is not this call's to change
       descend(fresh, false);
       if (win.RevampSections) win.RevampSections.init(fresh);
+      syncLookStyle();
       return fresh;
     }
 
@@ -1352,6 +1359,11 @@
         sec.remove();
       });
       root.querySelectorAll('[data-rv-editor]').forEach(function (n) { n.remove(); });
+      /* the rules of a section's own background and spacing stay only while a section on the page uses them (one
+         hidden, and so left out above, does not count) */
+      if (!root.querySelector('[data-rv-section][data-rv-bg], [data-rv-section][data-rv-space]')) {
+        root.querySelectorAll('style[data-rv-look]').forEach(function (n) { n.remove(); });
+      }
       /* The AI-review pills and marks (editor-template-ui.js, renderAiProvenanceBadges) are the editor's working
          notes. Only the editor's stylesheet keeps the pills out of sight, so on a page without it they would print
          as text at the top of each section. */
@@ -1411,6 +1423,28 @@
       st.setAttribute('data-rv-generic', '');
       st.textContent = scopeGenericCss(siteCss || '');
       doc.head.appendChild(st);
+    }
+
+    /* The rules of a section's own background and spacing (templates/_shared/rv-look.js: data-rv-bg, data-rv-space),
+       on the page from the moment one section has such a choice, and saved with it: the preview, the published site
+       and "Copy for another website" read them from the page. A page where no section has one carries no such rules
+       (serialize() leaves them out). */
+    function ensureLookStyle() {
+      var L = typeof window !== 'undefined' ? window.RevampLook : null;
+      if (!L) return false;
+      var st = doc.querySelector('style[data-rv-look]'), text = L.css();
+      if (!st) {
+        st = doc.createElement('style');
+        st.setAttribute('data-rv-look', '');
+        doc.head.appendChild(st);
+      }
+      if (st.textContent !== text) st.textContent = text;
+      return true;
+    }
+    /* after sections came onto the page from somewhere else (a saved page, a copy, the gallery, the developer zone) */
+    function syncLookStyle() {
+      var L = typeof window !== 'undefined' ? window.RevampLook : null;
+      if (L && L.used(doc.body)) ensureLookStyle();
     }
 
     /* ---------- saving ----------
@@ -1560,6 +1594,7 @@
         if (root.children[i] !== n) root.insertBefore(n, root.children[i] || null);
       });
       api.design.syncFonts();           // again now that the content is back: a single text may have a font of its own
+      syncLookStyle();                  // a section with a background or spacing of its own: the rules for it
 
       return built.filter(function (n) { return n.hasAttribute('data-rv-section'); }).map(function (sec) {
         /* Pages saved earlier named a copy "<type>-2" in data-rv-section itself, which cut it off from its type's
@@ -1632,6 +1667,7 @@
       moveSection: moveSection,
       setHidden: setHidden,
       ensureBlockStyle: ensureBlockStyle,
+      ensureLookStyle: ensureLookStyle,                   // the rules of a section's own background and spacing (rv-look.js)
       anchorFor: function (sec) {
         if (!sec.id) {
           var own = ensureKey(sec);

@@ -22,12 +22,16 @@
    text), so anything that searches the markup for substrings must search the sanitised result.
    data-* attributes stay in both profiles (the site's own scripts — et-runtime.js, rv-popups.js, rv-blend.js,
    rv-award-cta.js, rv-data.js — read them, and a browser does nothing with them by itself); a value that is an
-   address a script could run (javascript:, vbscript:, data: other than a bitmap) is taken out. */
+   address a script could run (javascript:, vbscript:, data: other than a bitmap) is taken out. data-rv-bg and
+   data-rv-space (a section's own background and spacing, templates/_shared/rv-look.js) stay only with one of their
+   own values. */
 
 const sanitizeHtmlLib = require('sanitize-html');
 const htmlparser2 = require('htmlparser2');
 const postcss = require('postcss');
 const valueParser = require('postcss-value-parser');
+/* a section's own background and spacing (the editor's Background and Spacing): which values their marks may have */
+const rvLook = require('../../templates/_shared/rv-look.js');
 
 /* ---------- what may stay ---------- */
 
@@ -348,6 +352,9 @@ function sanitizeHtml(html, opts) {
       }
       if (URL_ATTRS.indexOf(attr) !== -1 && !urlAllowed(tag, attr, value)) { removed('unsafe address in ' + attr); return; }
       if (/^data-/.test(attr) && !dataValueAllowed(value)) { removed('unsafe address in ' + attr); return; }
+      /* a section's background and spacing are a short list of words each (rv-look.js ATTRS): anything else is
+         not a choice the page's rules know, and does not stay */
+      if (!rvLook.valueAllowed(attr, value)) { removed('unknown value in ' + attr); return; }
       if (tag === 'use' && (attr === 'href' || attr === 'xlink:href') && !/^\s*#/.test(value)) { removed('external <use> reference'); return; }
       if (attr === 'srcset' && /data\s*:/i.test(value)) { removed('unsafe address in srcset'); return; }
       out[attr] = value;
