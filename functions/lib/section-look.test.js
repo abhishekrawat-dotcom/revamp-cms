@@ -286,7 +286,8 @@ check('4 the buttons are words, in sentence case', />Background<\/button>/.test(
 /* what a page offers: 4 or 5 swatches with "As designed" (or "Picture"), never more than 6 */
 check('4 an AI-designed light site: Page, Soft, Brand, Dark', JSON.stringify(L.backgroundChoices({ themed: true, brand: true, dark: false }).map(function (c) { return c.label; })) === '["Page","Soft","Brand","Dark"]');
 check('4 an AI-designed dark site: Page, Soft, Brand, Light', JSON.stringify(L.backgroundChoices({ themed: true, brand: true, dark: true }).map(function (c) { return c.label; })) === '["Page","Soft","Brand","Light"]');
-check('4 a site with no theme of its own: Brand (where it has one), Light, Dark', JSON.stringify(L.backgroundChoices({ themed: false, brand: true }).map(function (c) { return c.id; })) === '["brand","light","dark"]' &&
+/* 7 Dec 2026: no Brand without a theme: such a page's own buttons and accents are often the brand colour itself */
+check('4 a site with no theme of its own: Light and Dark only (no Brand, even with a brand colour)', JSON.stringify(L.backgroundChoices({ themed: false, brand: true }).map(function (c) { return c.id; })) === '["light","dark"]' &&
   JSON.stringify(L.backgroundChoices({}).map(function (c) { return c.id; })) === '["light","dark"]');
 check('4 "As designed" leads the list, shown as "Picture" where the section has one behind it', /lookButton\('', designed\.picture \? 'Picture' : 'As designed', !now, first\)/.test(body('renderLookPop')) &&
   /lookButton\('', 'As designed', !space, ''\)/.test(body('renderLookPop')));

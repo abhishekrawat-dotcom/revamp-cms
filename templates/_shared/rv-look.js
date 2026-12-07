@@ -182,6 +182,12 @@
       if (h.length !== 6 && h.length !== 8) return null;
       return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1];
     }
+    /* what Chrome computes for contrast-color() and colour mixes: color(srgb …) or color(srgb-linear …), 0–1 each */
+    if ((m = /^color\((srgb|srgb-linear)\s+([\d.e+-]+)\s+([\d.e+-]+)\s+([\d.e+-]+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)$/.exec(s))) {
+      var lin = m[1] === 'srgb-linear';
+      var enc = function (v) { v = Math.max(0, Math.min(1, +v)); return Math.round(255 * (lin ? (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) : v)); };
+      return [enc(m[2]), enc(m[3]), enc(m[4]), m[5] == null ? 1 : (m[6] ? +m[5] / 100 : +m[5])];
+    }
     if ((m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)\s*(?:[,/]\s*([\d.]+)(%?))?\s*\)$/.exec(s))) {
       return [+m[1], +m[2], +m[3], m[4] == null ? 1 : (m[5] ? +m[4] / 100 : +m[4])];
     }
@@ -387,7 +393,10 @@
   function backgroundChoices(page) {
     page = page || {};
     var list = page.themed ? ['page', 'soft'] : [];
-    if (page.brand) list.push('brand');
+    /* Brand only where the theme says what reads on it (--rv-on-theme and the theme's own button colours): on a page
+       with no theme its buttons and accents are often the brand colour itself, so a brand ground hid them ("Register
+       now" read at 1:1 on a test page, 7 Dec 2026) */
+    if (page.brand && page.themed) list.push('brand');
     if (!page.themed) list.push('light', 'dark'); else list.push(page.dark ? 'light' : 'dark');
     return list.map(function (id) { return { id: id, label: LABELS[id] }; });
   }
