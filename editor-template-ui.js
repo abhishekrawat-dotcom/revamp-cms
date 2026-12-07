@@ -43,6 +43,8 @@
    switcher in the top bar; the canvas shows one page at a time (the top bar and footer on every page), the
    section list, moves and the section picker work on the page shown, and a section added there is on that page.
    pages() -> [{ slug, title }], currentPage() -> slug | "home", showPage(slug). Saving keeps one document.
+   Pages by hand (editor-pages.js), from the menu of the page switcher: canEditPages(), addPage(name),
+   renamePage(slug, name), removePage(slug) -> { page } | { error } — each one undo step.
    flush() records an edit that is still pending (text being typed, a slider still moving).
    leave(url) is how the page is left for another one: what is pending is recorded first.
    handoffFor(eventId) is the Create Event hand-off waiting in this browser, when it belongs to that event.
@@ -126,7 +128,12 @@
     return Promise.resolve(RevampAuth.authedFetch(url));
   }
   function escHtml(s) { return host && host.escHtml ? host.escHtml(s) : String(s == null ? '' : s); }
-  function sectionsChanged() { notifyFocus(); if (host && host.onSectionsChanged) host.onSectionsChanged(); }
+  function sectionsChanged() {
+    /* the page list may have changed with the page (Undo of "Add a page", a version opened): the switcher and the
+       page shown follow it */
+    if (canvas && !remounting) showPage(currentPage, true);
+    notifyFocus(); if (host && host.onSectionsChanged) host.onSectionsChanged();
+  }
   function designChanged() { if (host && host.onDesignChange) host.onDesignChange(); }
   /* the page itself changed (a new undo step, an undo / redo, a canvas put back): editor-ai-mode.js redraws
      its live view from it — see onChange() */
@@ -2090,7 +2097,8 @@
     dismissUndoToast();
     /* what this step was, named before the pointer moves: Undo takes back the step from ptr to the page shown,
        Redo puts back the step from the page shown to ptr (UX-084) */
-    var what = by < 0 ? editorPolish.stepWhat(undoStack[ptr], undoStack[undoPtr]) : editorPolish.stepWhat(undoStack[undoPtr], undoStack[ptr]);
+    var pagesBase = typeof canvas.pagesBase === 'function' ? canvas.pagesBase() : '';
+    var what = by < 0 ? editorPolish.stepWhat(undoStack[ptr], undoStack[undoPtr], pagesBase) : editorPolish.stepWhat(undoStack[undoPtr], undoStack[ptr], pagesBase);
     undoPtr = ptr;
     canvas.restore(undoStack[undoPtr], restoreOpts());
     /* a step back or forward is the person's own page unless it is the one saved, or that page with only what the
@@ -4573,6 +4581,7 @@
     }
     var toPage = linkPageOf(a);
     if (toPage) return 'Goes to the page “' + toPage.title + '”.';
+    if (a.hasAttribute('data-rv-page-link') && sitePages().length) return 'Goes to a page this site no longer has. Choose another.';
     if (!href || href === '#') return 'No link yet.';
     if (isCalendarLink(href)) return 'Gives the visitor the event as a calendar file.';
     if (linkFileName(href)) return 'Opens the file “' + linkFileName(href) + '”.';
@@ -5300,7 +5309,17 @@
   function showPage(slug, quiet) {
     if (!canvas || remounting || !pagesLib()) return currentPage;
     var pages = sitePages();
-    if (!pages.length) { currentPage = 'home'; renderPageSwitch(pages); return currentPage; }
+    if (!pages.length) {
+      /* no page list (any more: the first page added by hand was taken back): nothing is hidden */
+      if (canvas.doc.documentElement.hasAttribute('data-rv-current-page')) {
+        canvas.doc.documentElement.removeAttribute('data-rv-current-page');
+        var rule = canvas.doc.getElementById(pagesLib().STYLE_ID);
+        if (rule && rule.hasAttribute('data-rv-editor')) rule.parentNode.removeChild(rule);
+        previewNav();
+        repositionToolbars();
+      }
+      currentPage = 'home'; renderPageSwitch(pages); return currentPage;
+    }
     var was = currentPage;
     var next = slug === 'home' || pages.some(function (p) { return p.slug === slug; }) ? slug : 'home';
     if (next !== was) {
@@ -5329,24 +5348,171 @@
       pageSwitch.hidden = true;
       pageSwitch.innerHTML = '<span class="ed-page-switch-label">Page</span><select id="ed-page-select" aria-label="Page of the site shown"></select>';
       row.insertBefore(pageSwitch, row.firstChild);
-      pageSwitch.querySelector('select').addEventListener('change', function (e) { showPage(e.target.value); });
+      pageSwitch.querySelector('select').addEventListener('change', function (e) {
+        var v = e.target.value;
+        /* the menu's own lines (pages by hand, below): the page shown stays picked while its dialog is open */
+        if (PAGE_ACTS[v]) { e.target.value = currentPage; PAGE_ACTS[v](); return; }
+        showPage(v);
+      });
     }
     var select = pageSwitch.querySelector('select');
-    pageSwitch.hidden = !pages.length;
+    var byHand = canEditPages();
+    pageSwitch.hidden = !pages.length && !byHand;
     var want = [{ slug: 'home', title: 'Home' }].concat(pages);
+    var shown = want.filter(function (p) { return p.slug === currentPage; })[0];
+    if (byHand) {
+      /* after the pages, in the same list: no button of its own anywhere (the owner's rule: no new place to look) */
+      want = want.concat([{ slug: '__line', title: '──────────', off: true }, { slug: '__add', title: '+ Add a page…' }]);
+      if (shown && currentPage !== 'home') want.push({ slug: '__rename', title: 'Rename this page…' }, { slug: '__remove', title: 'Remove this page…' });
+    }
     var same = select.options.length === want.length && want.every(function (p, i) { return select.options[i].value === p.slug && select.options[i].textContent === p.title; });
     if (!same) {
       select.innerHTML = '';
       want.forEach(function (p) {
         var o = document.createElement('option');
         o.value = p.slug; o.textContent = p.title;
+        if (p.off) o.disabled = true;
         select.appendChild(o);
       });
     }
     select.value = currentPage;
     // a tight tools row narrows the switch (custom_editor.html .is-snugger) and can cut a long page name: in full on hover
-    var shown = want.filter(function (p) { return p.slug === currentPage; })[0];
     select.title = shown ? shown.title : '';
+  }
+
+  /* ---------- pages by hand (editor-pages.js) ----------
+     Add a page, rename it, remove it: the three last lines of the page switcher's list. The page list is the
+     document's (<meta name="rv-pages">), kept with each undo step (editor-canvas.js snapshot: `pages`), so every one
+     of these is one step that Undo takes back whole — the list, the page's sections and its link in the top bar —
+     and Save keeps as any other change. An imported page is one section holding the whole design, top bar included:
+     it has no pages. Pages are not put in another order here (the list is a plain menu; nothing to drag). */
+  var PAGE_ACTS = { __add: askAddPage, __rename: askRenamePage, __remove: askRemovePage };
+  function pagesKit() { return window.RevampEditorPages || null; }
+  function canEditPages() {
+    return !!(canvas && !remounting && pagesLib() && pagesKit() && typeof canvas.pagesBase === 'function' && !/^imported-/.test(templateId || ''));
+  }
+  function pageBySlug(slug) { return sitePages().filter(function (p) { return p.slug === slug; })[0] || null; }
+  /* a page the design did not come with was made here: its address may still follow its name */
+  function madeByHand(slug) {
+    var base = [];
+    try { base = canvas.pagesBase() ? JSON.parse(canvas.pagesBase()) : []; } catch (e) { base = []; }
+    return !base.some(function (p) { return p.slug === slug; });
+  }
+  /* whether visitors have had this page's address: the site is live (or was) and its published pages name it */
+  function wasPublished(slug) {
+    var ev = currentEvent || {};
+    if (!(ev.published || ev.publishedAt || (siteInfo && siteInfo.published))) return false;
+    return !Array.isArray(ev.publishedPages) || ev.publishedPages.some(function (p) { return p && p.slug === slug; });
+  }
+  function pageReady() {
+    if (!canEditPages()) return { error: 'This site cannot have pages of its own.' };
+    if (aiWorking) { busyToast(); return { error: 'busy' }; }
+    deselect();       // leaves any text being edited, which records it
+    flush();
+    return null;
+  }
+  function addPage(name) {
+    var no = pageReady();
+    if (no) return no;
+    /* the list, the page's first section (never blank) and its link in the top bar: editor-pages.js addTo */
+    var made = pagesKit().addTo(canvas, name, { siteCss: restoreOpts().siteCss });
+    if (made.error) return made;
+    var page = made.page;
+    commitNow();
+    showPage(page.slug);
+    if (isLive(made.section)) selectSectionOnly(made.section);
+    showToast('Page “' + page.title + '” added.' + (made.linked ? ' The top bar links to it.' : ' To link to it from the home page, select a button or a link there, press Link, and choose this page.'));
+    return { page: page, linked: made.linked };
+  }
+
+  function renamePage(slug, name) {
+    var no = pageReady();
+    if (no) return no;
+    var K = pagesKit();
+    if (slug === 'home') return { error: 'The home page keeps its name.' };
+    var old = pageBySlug(slug);
+    if (old && K.cleanName(name) === old.title) return { page: old, same: true };
+    var done = K.renameOn(canvas, slug, name, { reslug: madeByHand(slug) && !wasPublished(slug) });
+    if (done.error) return done;
+    if (done.page.slug !== slug && currentPage === slug) currentPage = done.page.slug;
+    commitNow();
+    showPage(currentPage, true);
+    /* the address is said only when it changed, and it only does before the page was ever published */
+    showToast('Page renamed “' + done.page.title + '”.' + (done.page.slug !== slug ? ' Its address is now /' + done.page.slug + '.' : ''));
+    return { page: done.page, was: done.was };
+  }
+
+  function removePage(slug) {
+    var no = pageReady();
+    if (no) return no;
+    var done = pagesKit().removeFrom(canvas, slug);
+    if (done.error) return done;
+    var left = done.linksLeft;
+    commitNow();
+    showPage(currentPage === slug ? 'home' : currentPage);
+    offerUndo('Page “' + done.page.title + '” removed.' + (left ? ' ' + (left === 1 ? '1 link on the site still points to it' : left + ' links on the site still point to it') + ': the check before publishing lists ' + (left === 1 ? 'it' : 'them') + '.' : ''));
+    return { page: done.page, sections: done.sections, linksLeft: left };
+  }
+
+  /* one question, one box: the page's name (its address is made from it and never asked for) */
+  function askPageName(spec, done) {
+    if (!host || !host.openDialog) return;
+    var dialog = null;
+    function input() { return dialog && dialog.el.querySelector('input'); }
+    function say(msg) {
+      var box = dialog.el.querySelector('[data-page-error]');
+      box.textContent = msg; box.hidden = !msg;
+    }
+    function go() {
+      var out = done(input().value);
+      if (out && out.error) { if (out.error !== 'busy') say(out.error); input().focus(); return false; }
+    }
+    dialog = host.openDialog({
+      title: spec.title,
+      bodyHtml: '<label class="ed-page-name">' + escHtml(spec.label) + '<input type="text" maxlength="60" autocomplete="off" value="' + escHtml(spec.value || '').replace(/"/g, '&quot;') + '" placeholder="' + escHtml(spec.placeholder || '') + '"></label>' +
+        (spec.note ? '<p>' + escHtml(spec.note) + '</p>' : '') + '<p class="ed-page-error" data-page-error role="alert" hidden></p>',
+      actions: [{ label: 'Cancel', kind: 'secondary' }, { label: spec.ok, kind: 'primary', onClick: go }]
+    });
+    var box = input();
+    if (!box) return;
+    box.addEventListener('input', function () { say(''); });
+    box.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (go() !== false) dialog.close();
+    });
+    box.focus();
+    box.select();
+  }
+  function askAddPage() {
+    if (!canEditPages()) return;
+    var K = pagesKit();
+    /* the most a site can have: said at once, not after a name was typed */
+    if (sitePages().length >= K.CAP) { showToast(K.add(sitePages(), 'x').error); return; }
+    askPageName({ title: 'Add a page', label: 'Page name', placeholder: 'Travel and stay', ok: 'Add page',
+      note: 'It opens with a heading and a text block for you to write in.' }, addPage);
+  }
+  function askRenamePage() {
+    var page = pageBySlug(currentPage);
+    if (!page || !canEditPages()) return;
+    askPageName({ title: 'Rename this page', label: 'Page name', value: page.title, ok: 'Rename' }, function (name) { return renamePage(page.slug, name); });
+  }
+  function askRemovePage() {
+    var page = pageBySlug(currentPage);
+    if (!page || !canEditPages() || !host || !host.openDialog) return;
+    var K = pagesKit(), n = K.sectionsOf(canvas.doc, page.slug).length;
+    host.openDialog({
+      title: 'Remove this page?',
+      bodyHtml: '<p>' + escHtml(K.removeWords(page.title, n)) + '</p>',
+      actions: [
+        { label: 'Cancel', kind: 'secondary', autofocus: true },
+        { label: 'Remove page', kind: 'danger', onClick: function () {
+          var out = removePage(page.slug);
+          if (out && out.error === 'busy') return false;
+          if (out && out.error) showToast(out.error, { kind: 'error' });
+        } }
+      ]
+    });
   }
 
   /* ---------- section toolbar (move / add / duplicate / hide / delete) ---------- */
@@ -11031,8 +11197,28 @@
 
     /* older: the page before the step, newer: after it. Undo passes the step it takes back the other way round
        than Redo would, so both read the step itself: "Undone: “Agenda” deleted", "Redone: “Agenda” deleted". */
-    function stepWhat(older, newer) {
+    /* base: the page list the design came with, as a snapshot holds one (editor-canvas.js snapshot: `pages`, a
+       string, only while it differs from that) — a page added, renamed or removed by hand is named first */
+    function pagesOf(snap, base) {
+      var text = typeof snap.pages === 'string' ? snap.pages : (base || '');
+      try { var list = text ? JSON.parse(text) : []; return Array.isArray(list) ? list : []; } catch (e) { return []; }
+    }
+    function pageStep(older, newer, base) {
+      var a = pagesOf(older, base), b = pagesOf(newer, base);
+      function has(list, slug) { return list.filter(function (p) { return p.slug === slug; })[0] || null; }
+      var come = b.filter(function (p) { return !has(a, p.slug); }), gone = a.filter(function (p) { return !has(b, p.slug); });
+      if (come.length === 1 && gone.length === 1) return 'the page ' + quoted(gone[0].title) + ' renamed ' + quoted(come[0].title);
+      if (come.length === 1 && !gone.length) return 'the page ' + quoted(come[0].title) + ' added';
+      if (gone.length === 1 && !come.length) return 'the page ' + quoted(gone[0].title) + ' removed';
+      if (come.length || gone.length) return 'changes to the site’s pages';
+      var named = b.filter(function (p) { return has(a, p.slug).title !== p.title; });
+      if (named.length === 1) return 'the page ' + quoted(has(a, named[0].slug).title) + ' renamed ' + quoted(named[0].title);
+      return named.length ? 'changes to the site’s pages' : '';
+    }
+    function stepWhat(older, newer, base) {
       if (!older || !newer) return 'the last change';
+      var paged = pageStep(older, newer, base);
+      if (paged) return paged;
       var a = sectionsOf(older), b = sectionsOf(newer), ak = keys(a), bk = keys(b);
       var added = b.filter(function (s) { return ak.indexOf(s.key) === -1; });
       var gone = a.filter(function (s) { return bk.indexOf(s.key) === -1; });
@@ -11849,6 +12035,7 @@
     listSections: listSections, sectionInView: sectionInView, recordsOnPage: recordsOnPage, librarySections: librarySections, recordSections: recordSections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
     pages: function () { return sitePages().map(function (p) { return { slug: p.slug, title: p.title }; }); },
     currentPage: function () { return currentPage; }, showPage: function (slug) { return showPage(slug); },
+    canEditPages: canEditPages, addPage: addPage, renamePage: renamePage, removePage: removePage,
     setHidden: whenPageFree(setHidden), duplicateSection: whenPageFree(duplicateSection), deleteSection: whenPageFree(deleteSection), renameSection: whenPageFree(renameSection),
     insertSection: whenPageFree(insertSection), addBlock: whenPageFree(addBlock),
     galleryFamily: galleryFamily, galleryFits: galleryFits, galleryTabOf: galleryTabOf, galleryList: galleryList, galleryItem: galleryItem,

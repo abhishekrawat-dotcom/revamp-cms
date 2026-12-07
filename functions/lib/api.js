@@ -6851,6 +6851,16 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
       navOpts.cta = false;
       navOpts.tabs = pages.map(function (pg) { return { label: AWARD_TAB_LABELS[pg.slug] || pg.title, page: pg.slug }; });
     }
+    /* pages added, renamed or removed by hand in the site editor (editor-pages.js): the saved site's own page list
+       is then not the one generation made, and the bar links to the pages the site has, in its order, by their
+       names (a generated page nobody renamed keeps its short label). The same list as generation's: as above. */
+    var made = sitePages.cleanPages(pages), own = sitePages.readPages(page, TOKEN_KIT);
+    if (own.length && JSON.stringify(own.map(pageNameOf)) !== JSON.stringify(made.map(pageNameOf))) {
+      navOpts.tabs = own.map(function (pg) {
+        var same = made.filter(function (m) { return m.slug === pg.slug && m.title === pg.title; })[0];
+        return { label: (same && AWARD_TAB_LABELS[pg.slug]) || pg.title, page: pg.slug };
+      });
+    }
     var nav = etNav.sectionFor(Object.assign({}, meta, { designPlan: plan }), navOpts);
     function firstOf(kind) { return planned.filter(function (x) { return x.kind === kind; })[0]; }
     var contact = firstOf('contact'), partners = firstOf('partners');
@@ -6863,6 +6873,7 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
     });
   });
 }
+function pageNameOf(p) { return [p.slug, p.title]; }
 /* the ids of a page's sections, in page order */
 function pageSectionOrder(html) {
   var ids = [];
@@ -8458,6 +8469,8 @@ module.exports._testHooks.CALLER_CHECKED = CALLER_CHECKED;
 /* the record of the versions that have been live (events/<id>/publishes), for tools/draw-logo-unit.js: a version it puts
    live is noted as the console notes one, so an approver can put the version before it back (UX-107) */
 module.exports._testHooks.recordPublish = recordPublish;
+/* the pages a publish records for the sitemap (editor-pages-browser.test.js: a page added by hand is one of them) */
+module.exports._testHooks.publishedPagesOf = publishedPagesOf;
 module.exports._testHooks.liveVersionsOf = liveVersionsOf;
 module.exports._testHooks.previousLiveOf = previousLiveOf;
 module.exports._testHooks.isoOf = isoOf;

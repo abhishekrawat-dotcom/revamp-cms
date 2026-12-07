@@ -1005,6 +1005,12 @@
   .ver-status .btn{ margin-left:4px; }
   .ver-more{ text-align:center; }
   @media (max-width: 560px){ .ver-row{ flex-direction:column; align-items:stretch; } .ver-acts{ flex-direction:row; } }
+  /* the one box of "Add a page" and "Rename this page" (editor-template-ui.js askPageName) */
+  .ed-page-name{ display:flex; flex-direction:column; gap:6px; font-size:12.5px; font-weight:700; color: var(--text); }
+  .ed-page-name input{ height:38px; padding:0 11px; border:1px solid var(--border); border-radius:9px; background: var(--surface); color: var(--text); font: inherit; font-size:14px; font-weight:500; }
+  .ed-page-name input:focus-visible{ outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ed-page-error{ color: var(--danger, #b3261e); font-weight:600; }
+  .ed-page-error[hidden]{ display:none; }
   /* the first steps (editor-start.js, NU-008): five numbered steps, each with where it stands when the editor knows */
   .modal.ed-steps-dialog{ max-width:540px; }
   .ed-steps-lead{ margin:0; padding:10px 12px; border-radius:10px; background: var(--review-soft, var(--surface-2)); color: var(--text); font-weight:600; }
@@ -1721,6 +1727,8 @@
 <script src="templates/_shared/rv-hero-video-core.js"></script>
 <script src="hero-video-ui.js"></script>
 <script src="templates/_shared/rv-pages.js"></script>
+<!-- pages added, renamed and removed by hand (the page switcher's menu; before the canvas, which keeps the page list with each undo step) -->
+<script src="editor-pages.js"></script>
 <script src="templates/_shared/template-loader.js"></script>
 <script src="editor-canvas.js"></script>
 <script src="editor-fill.js"></script>

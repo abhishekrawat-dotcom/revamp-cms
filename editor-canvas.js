@@ -1519,6 +1519,13 @@
       setBodyAttr('data-rv-mode', snap.theme ? (snap.mode || was.mode) : was.mode);
     }
 
+    /* The site's page list (templates/_shared/rv-pages.js: <meta name="rv-pages">, in <head>) once pages were added,
+       renamed or removed by hand (editor-pages.js): a snapshot holds it as `pages` — the list as one string, "" for
+       none — only while it differs from the list the design itself came with (pagesBase), so the snapshot of a
+       site nobody changed the pages of is what it always was, and a step back from the first change puts the
+       design's own list back. */
+    var EP = window.RevampEditorPages || null;
+    var pagesBase = EP ? EP.state(doc) : '';
     function snapshot(prev) {
       var was = mountedLook();
       var nodes = Array.prototype.map.call(api.contentRoot().children, function (n, i) {
@@ -1539,10 +1546,14 @@
         snap.theme = theme;
         snap.mode = doc.body.getAttribute('data-rv-mode') || '';
       }
+      var pagesNow = EP ? EP.state(doc) : pagesBase;
+      if (pagesNow !== pagesBase) snap.pages = pagesNow;
       return snap;
     }
+    function pagesOf(snap) { return snap && typeof snap.pages === 'string' ? snap.pages : pagesBase; }
 
     function sameSnapshot(a, b) {
+      if (a && b && pagesOf(a) !== pagesOf(b)) return false;
       if (!a || !b || a.html !== b.html || a.body !== b.body || a.design !== b.design || a.generic !== b.generic || !a.blocks !== !b.blocks || a.nodes.length !== b.nodes.length) return false;
       if ((a.theme || '') !== (b.theme || '') || (a.theme ? (a.mode || '') !== (b.mode || '') : false)) return false;
       for (var i = 0; i < a.nodes.length; i++) if (a.nodes[i] !== b.nodes[i]) return false;
@@ -1557,6 +1568,7 @@
        section scripts or jump the page; only the rest is rebuilt from the snapshot. */
     function restore(snap, opts) {
       opts = opts || {};
+      if (EP) EP.setState(doc, pagesOf(snap));
       setStyleAttr(doc.documentElement, snap.html);
       setStyleAttr(doc.body, snap.body);
       restoreLook(snap);
@@ -1629,6 +1641,8 @@
       snapshot: snapshot,
       restore: restore,
       sameSnapshot: sameSnapshot,
+      /* the page list the design itself came with, as one string ("" for a one-page design): see snapshot() */
+      pagesBase: function () { return pagesBase; },
 
       library: function () { return library.slice(); },
       createLibrarySection: function (id) {

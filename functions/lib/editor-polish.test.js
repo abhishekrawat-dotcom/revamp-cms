@@ -100,7 +100,7 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
 
   var step = body('step');
   check('1 Undo names the step it takes back, Redo the step it puts back, read before the pointer moves',
-    /var what = by < 0 \? editorPolish\.stepWhat\(undoStack\[ptr\], undoStack\[undoPtr\]\) : editorPolish\.stepWhat\(undoStack\[undoPtr\], undoStack\[ptr\]\);\s*\n\s*undoPtr = ptr;/.test(step), step.slice(0, 400));
+    /var what = by < 0 \? editorPolish\.stepWhat\(undoStack\[ptr\], undoStack\[undoPtr\], pagesBase\) : editorPolish\.stepWhat\(undoStack\[undoPtr\], undoStack\[ptr\], pagesBase\);\s*\n\s*undoPtr = ptr;/.test(step), step.slice(0, 400));
   check('1 … and says it once the page is back', /sayStep\(\(by < 0 \? 'Undone: ' : 'Redone: '\) \+ what \+ '\.'\);\s*\}$/.test(step));
   // one line at a time: six Undos in a row leave one toast, not six
   var said = [], live = 0;
