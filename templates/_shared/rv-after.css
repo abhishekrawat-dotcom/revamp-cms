@@ -1,0 +1,49 @@
+/* After the event, the site switches by itself (templates/_shared/rv-after.js, functions/lib/site-after.js).
+   Linked by the publish transform on a page that carries <html data-rv-after>; every rule here waits for the
+   runtime's own mark (<html data-rv-after-state="ended">, [data-rv-after-…]), so a page whose event is not over,
+   or a visitor without JavaScript, sees the page exactly as it was published. */
+
+/* what only made sense before the event: a countdown, a line marked as urgency, a registration button with no
+   highlights to lead to, and the fields of a registration form drawn in the page */
+html[data-rv-after-state="ended"] [data-rv-countdown],
+html[data-rv-after-state="ended"] [data-rv-urgency],
+html[data-rv-after-state="ended"] [data-rv-after-cta="hidden"],
+html[data-rv-after-state="ended"] [data-rv-after-closed] > :not([data-rv-after-note]) { display: none !important; }
+
+/* the slim line under the top bar: the site's own colours and type, quiet */
+.rv-after-bar {
+  position: relative; z-index: 5; box-sizing: border-box; width: 100%; margin: 0;
+  background: var(--rv-surface, var(--rv-bg, #f4f5f7)); color: var(--rv-text, #191b1f);
+  border-bottom: 1px solid rgba(127, 127, 127, .28);
+  font: 500 14px/1.45 var(--body-font-family, Inter, Arial, sans-serif); letter-spacing: 0; text-transform: none;
+}
+.rv-after-bar:focus { outline: none; }
+.rv-after-bar:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.rv-after-in {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 16px;
+  max-width: 1200px; margin: 0 auto; padding: 9px 52px 9px 16px; position: relative; text-align: center;
+}
+.rv-after-text { margin: 0; padding: 0; font: inherit; color: inherit; }
+.rv-after-link, .rv-after-link:visited {
+  color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.rv-after-link:hover { text-decoration-thickness: 2px; }
+.rv-after-x {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit;
+  font: 400 22px/1 Arial, sans-serif; cursor: pointer; opacity: .7;
+}
+.rv-after-x:hover, .rv-after-x:focus-visible { opacity: 1; background: rgba(127, 127, 127, .16); }
+.rv-after-x:focus-visible, .rv-after-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* in place of a registration form drawn in the page */
+.rv-after-note {
+  margin: 0; padding: 20px 16px; border: 1px solid rgba(127, 127, 127, .28); border-radius: 12px;
+  font: 500 16px/1.5 var(--body-font-family, Inter, Arial, sans-serif); color: inherit; text-align: center;
+}
+
+@media (max-width: 600px) {
+  .rv-after-bar { font-size: 13px; }
+  .rv-after-in { padding: 8px 46px 8px 12px; gap: 2px 12px; }
+}
+@media print { .rv-after-x { display: none; } }

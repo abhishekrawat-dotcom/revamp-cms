@@ -39,6 +39,7 @@ templates/
     rv-popups.js           a speaker's or sponsor's page, a juror's profile, a gallery's photos large
     rv-pages.js            internal pages of a multi-page site
     rv-agenda.js, .css     the agenda for visitors: "Happening now", "Up next", "Jump to now", today's day, room chips
+    rv-after.js, .css      after the event the site switches by itself: registration buttons lead to the gallery, one line says when it took place (functions/lib/site-after.js)
     rv-live.css            what a published or previewed page hides before any script runs (sections with no records)
     rv-visit.js            counts one page view of a live site
     rv-blend.js            "Smooth" section edges

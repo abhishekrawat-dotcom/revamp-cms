@@ -2315,7 +2315,15 @@
     return copy;
   }
 
+  /* After the event a site that switches by itself takes no registrations (templates/_shared/rv-after.js, on the
+     page only when the publish put it there): asked before any form opens. It says why itself. */
+  function afterRefuses(formId, opener) {
+    try { return !!(window.RevampAfter && window.RevampAfter.refuse && window.RevampAfter.refuse(str(formId), opener || null)); }
+    catch (e) { return false; }
+  }
+
   function openModal(formId, opener, fallbackDefault, fromHash) {
+    if (afterRefuses(formId, opener)) return false;
     if (page.modal) closeModal(true);
     /* one pop-up at a time: a speaker's profile or a photo (rv-popups.js) is closed first */
     if (html.hasAttribute('data-rv-modal')) {
@@ -2390,7 +2398,9 @@
     var t = target && (target.nodeType === 1 ? target : target.parentElement);
     if (!t || !t.closest) return null;
     if (t.closest('[data-rv-form-root]')) return null;
-    return t.closest(CTA);
+    var cta = t.closest(CTA);
+    /* after the event such a button leads to the highlights (rv-after.js): it is a plain link again */
+    return cta && cta.hasAttribute('data-rv-after-cta') ? null : cta;
   }
   function formIdOf(el) {
     var id = str(el.getAttribute('data-rv-form')).trim();
@@ -2430,7 +2440,7 @@
   function onKey(e) {
     if (!page.started || editing() || (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar')) return;
     var t = e.target;
-    if (!t || !t.matches || t.tagName === 'A' || t.tagName === 'BUTTON' || !t.matches(CTA)) return;
+    if (!t || !t.matches || t.tagName === 'A' || t.tagName === 'BUTTON' || !t.matches(CTA) || t.hasAttribute('data-rv-after-cta')) return;
     e.preventDefault();
     open(formIdOf(t), t);
   }

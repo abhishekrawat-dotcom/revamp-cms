@@ -62,6 +62,8 @@ const {
 } = require('./http');
 const { logActivity, listActivity, actorOf, maskEmail } = require('./activity');
 const forms = require('./forms');
+/* after the event, registration is closed for a site that switches by itself (refusal) */
+const siteAfter = require('./site-after');
 const phone = require('./phone');
 const pictures = require('./pictures');
 const RR = require('../../templates/_shared/rv-records.js');
@@ -1027,6 +1029,9 @@ function storeRegistrations(fb, eventId, items) {
           var form = formsById[it.formId];
           if (!form) return { error: registerError(404, FORM_MISSING_MESSAGE, 'form-missing') };
           if (form.open === false) return { error: registerError(403, FORM_CLOSED_MESSAGE, 'form-closed') };
+          /* the event ended while this response was waiting (site-after.js: a registration or a seat, never an enquiry) */
+          var over = siteAfter.refusal(ev, { counts: form.countsAsRegistration === true, enquiry: it.enquiry }, Date.now());
+          if (over) return { error: registerError(403, over, 'ended') };
           /* a request (forms.ENQUIRIES) has an id of its own: sent again, it is the same request */
           if (it.enquiry) return { it: it, form: form, reject: true, enquiry: it.enquiry, ref: refs.regs.doc(forms.enquiryDocId(form.id, it.enquiry, it.reg.email)) };
           var reject = form.duplicates !== 'allow';
@@ -1165,6 +1170,12 @@ function handleRegister(req, res) {
               var form = loaded[0], consent = loaded[1];
               if (!form) throw registerError(404, FORM_MISSING_MESSAGE, 'form-missing');
               if (form.open === false) throw registerError(403, FORM_CLOSED_MESSAGE, 'form-closed');
+              /* the event is over and its live site has switched by itself (lib/site-after.js): a registration, or a
+                 request for a seat, is refused in plain words; a partner enquiry and any other form are taken as
+                 before. Not for an event whose site was published before this existed, nor one whose switch
+                 (Settings › Registration forms) is off; an admin's test from the preview is checked, not refused. */
+              var over = preview ? '' : siteAfter.refusal(ev, { counts: form.countsAsRegistration === true, enquiry: enquiry ? enquiry.kind : '' }, Date.now());
+              if (over) throw registerError(403, over, 'ended');
 
               // only what this form asks for is kept; what it requires must be there
               // every form ends with the consent box (forms.storedForm puts it there); asked here whatever the form says
