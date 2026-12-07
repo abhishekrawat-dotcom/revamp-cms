@@ -401,6 +401,7 @@ var WRITE_SECTIONS = {
 };
 var READ_SECTIONS = {
   '/api/event/registrations': ['audience'], '/api/event/registrations/export': ['audience'],
+  '/api/event/registrations/file': ['audience'],   // a file attached to a response (lib/form-files.js)
   '/api/insights': ['audience', 'dashboard'], '/api/event/dashboard-stats': ['dashboard'],
   '/api/event/promo-templates': ['marketing'], '/api/event/promo-audiences': ['marketing'],
   '/api/event/history': ['activity'], '/api/event/seo': ['settings'], '/api/event/seo/previous': ['settings'],

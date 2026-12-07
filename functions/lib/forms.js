@@ -8,8 +8,12 @@
 //     { id, name, title, intro, purpose, fields: [Field], submitLabel, successMessage,
 //       countsAsRegistration, needsApproval, open, duplicates, order, template, rev,
 //       createdAt, createdBy, updatedAt, updatedBy }
-//   Field { id, type, label, required, placeholder, help, options?, maxWords?, requiredWhen? }
+//   Field { id, type, label, required, placeholder, help, options?, maxWords?, requiredWhen?, accept? }
 //     options       select / radio / multiselect only
+//     accept        File upload (file) only: what a visitor may attach — 'documents' (PDF, Word, PowerPoint, Excel;
+//                   the default), 'pictures' (JPG, PNG) or 'both'. One file per field, at most 10 MB (FILE_MAX_BYTES):
+//                   neither is a setting. The file is uploaded before the form is sent (lib/form-files.js) and the
+//                   answer is a reference to it, { file: <token> }; the stored response keeps { file, name, size, kind }.
 //     maxWords      Long text (textarea) only: at most this many words (10–1000); the page counts them as the
 //                   visitor types, and the answer may then be longer than the usual 2,000 characters
 //                   (textareaMax). Absent: no word limit.
@@ -54,13 +58,37 @@ var etFooter = require('./et-footer');
 var etEvents = require('./et-events');
 var etPrevious = require('./et-previous');
 
-var FIELD_TYPES = ['text', 'textarea', 'email', 'phone', 'number', 'url', 'date', 'select', 'radio', 'multiselect', 'checkbox', 'country', 'location'];
+var FIELD_TYPES = ['text', 'textarea', 'email', 'phone', 'number', 'url', 'date', 'select', 'radio', 'multiselect', 'checkbox', 'country', 'location', 'file'];
 var FIELD_TYPE_LABELS = {
   consent: 'Consent (always required)',
   text: 'Short text', textarea: 'Long text', email: 'Email', phone: 'Mobile (with country code)', number: 'Number', url: 'Web address',
   date: 'Date', select: 'Dropdown', radio: 'Single choice', multiselect: 'Multiple choice', checkbox: 'Tick box (yes/no)',
-  country: 'Country', location: 'Location (city, state, country)'
+  country: 'Country', location: 'Location (city, state, country)', file: 'File upload'
 };
+/* ---------- a File upload field (Field.accept; lib/form-files.js checks, stores and serves the files) ----------
+   One choice, with a default: what may be attached. One file per field and 10 MB each are fixed. The sentences
+   are the visitor's, and templates/_shared/rv-forms.js says the same ones (form-files.test.js checks). */
+var FILE_ACCEPTS = ['documents', 'pictures', 'both'];
+var FILE_ACCEPT_DEFAULT = 'documents';
+var FILE_ACCEPT_LABELS = { documents: 'Documents: PDF, Word, PowerPoint, Excel', pictures: 'Pictures: JPG, PNG', both: 'Documents and pictures' };
+var FILE_MAX_BYTES = 10 * 1024 * 1024;
+/* said under the field */
+var FILE_HINTS = {
+  documents: 'PDF, Word, PowerPoint or Excel, up to 10 MB', pictures: 'JPG or PNG, up to 10 MB',
+  both: 'PDF, Word, PowerPoint, Excel, JPG or PNG, up to 10 MB'
+};
+var FILE_WRONG_KIND = {
+  documents: 'That file is not a PDF, Word, PowerPoint or Excel file. Please choose one of those.',
+  pictures: 'That file is not a JPG or PNG picture. Please choose one of those.',
+  both: 'That file is not a PDF, Word, PowerPoint, Excel, JPG or PNG file. Please choose one of those.'
+};
+var FILE_TOO_LARGE = 'That file is larger than 10 MB. Please choose a smaller one.';
+var FILE_EMPTY = 'That file is empty. Please choose another.';
+var FILE_UPLOAD_FAILED = 'The upload did not finish. Please try again.';
+/* an uploaded file's name on the server: 32 random hex characters, never anything the visitor wrote */
+var FILE_TOKEN_RE = /^[a-f0-9]{32}$/;
+function fileAccept(f) { return FILE_ACCEPTS.indexOf(f && f.accept) !== -1 ? f.accept : FILE_ACCEPT_DEFAULT; }
+function fileAgainMessage(f) { return 'Please attach the file for ' + f.label + ' again.'; }
 var OPTION_TYPES = ['select', 'radio', 'multiselect'];
 var PURPOSES = ['register', 'interest', 'partner', 'vip', 'speaker', 'nomination', 'custom'];
 /* a registration's own columns: their values are stored as reg[MAPPED_KEY[id] || id], every other answer
@@ -367,7 +395,7 @@ var FIELD_PRESETS = [
   { presetId: 'website', label: 'Website', field: F('website', 'url', 'Website', false) },
   { presetId: 'message', label: 'Message', field: F('message', 'textarea', 'Message', false) }
 ].concat(FIELD_TYPES.map(function (type) {
-  var extra = OPTION_TYPES.indexOf(type) !== -1 ? { options: ['Option 1', 'Option 2'] } : null;
+  var extra = OPTION_TYPES.indexOf(type) !== -1 ? { options: ['Option 1', 'Option 2'] } : type === 'file' ? { accept: FILE_ACCEPT_DEFAULT } : null;
   return { presetId: 'blank-' + type, label: FIELD_TYPE_LABELS[type], field: F('', type, '', false, extra) };
 }));
 
@@ -377,7 +405,7 @@ var FORM_KEYS = ['id', 'name', 'title', 'intro', 'purpose', 'fields', 'submitLab
   'needsApproval', 'open', 'duplicates', 'template'];
 /* what the server itself keeps on a form, and a builder may send back as it was given: ignored, never refused */
 var SERVER_KEYS = ['rev', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'order', 'submissions', 'pending'];
-var FIELD_KEYS = ['id', 'type', 'label', 'required', 'placeholder', 'help', 'options', 'maxWords', 'requiredWhen'];
+var FIELD_KEYS = ['id', 'type', 'label', 'required', 'placeholder', 'help', 'options', 'maxWords', 'requiredWhen', 'accept'];
 var CONDITION_TYPES = ['select', 'radio'];
 
 function fail(error, field) { return { error: error, field: field || '' }; }
@@ -508,6 +536,11 @@ function cleanFields(list) {
       }
       out.maxWords = f.maxWords;
     }
+    if (f.accept != null && f.accept !== '') {
+      if (f.type !== 'file') return fail('Only a File upload field says what may be attached (“' + label + '”).', where + '.accept');
+      if (FILE_ACCEPTS.indexOf(f.accept) === -1) return fail('“' + label + '” can accept: ' + FILE_ACCEPTS.join(', ') + '.', where + '.accept');
+    }
+    if (f.type === 'file') out.accept = fileAccept(f);
     if (f.requiredWhen != null) {
       var rw = f.requiredWhen;
       if (!isObj(rw) || typeof rw.field !== 'string' || typeof rw.equals !== 'string' || Object.keys(rw).some(function (k) { return k !== 'field' && k !== 'equals'; })) {
@@ -800,6 +833,7 @@ function migrationPlan(id, data, ev, nowIso) {
 function copyExtras(f, out) {
   var mw = Number(f && f.maxWords);
   if (out.type === 'textarea' && isFinite(mw) && Math.floor(mw) === mw && mw >= WORDS.min && mw <= WORDS.max) out.maxWords = mw;
+  if (out.type === 'file') out.accept = fileAccept(f);
   var rw = f && f.requiredWhen;
   if (!out.required && isObj(rw) && typeof rw.field === 'string' && rw.field && typeof rw.equals === 'string') out.requiredWhen = { field: rw.field, equals: rw.equals };
   return out;
@@ -889,6 +923,7 @@ function requiredMessage(f) {
   if (f.type === 'checkbox') return 'Please tick ' + f.label + ' to continue.';
   if (f.type === 'select' || f.type === 'radio' || f.type === 'country') return 'Please choose ' + f.label + '.';
   if (f.type === 'multiselect') return 'Please choose at least one option for ' + f.label + '.';
+  if (f.type === 'file') return 'Please attach a file for ' + f.label + '.';
   return 'Please fill in ' + f.label + '.';
 }
 function optionMessage(f) { return 'Please choose one of the options for ' + f.label + '.'; }
@@ -921,7 +956,10 @@ function isTicked(v) { return v === true || v === 1 || v === '1' || v === 'true'
      phone     { country: 'IN', number: '98765 43210' } (or text) -> { value: '+919876543210', country: 'IN' }
                (lib/phone.js: checked for that country; text from an older page as before)
      location  the text -> { value, place }: place is the place's parts when it is one of lib/places.js's
-               (value is then its own spelling, "Noida, Uttar Pradesh, India"), null when typed by hand */
+               (value is then its own spelling, "Noida, Uttar Pradesh, India"), null when typed by hand
+     file      { file: '<token>' } (or the token as text): the reference POST /api/public/form-file gave the page
+               -> { value: { file: token } }. Only its shape is checked here; POST /api/register then finds the
+               file itself (lib/form-files.js claim) and keeps its name, size and kind with the reference */
 function cleanAnswer(f, raw) {
   var s, n;
   switch (f.type) {
@@ -989,6 +1027,10 @@ function cleanAnswer(f, raw) {
     case 'checkbox':
       var t = isTicked(raw);
       return { value: t, empty: !t };
+    case 'file':
+      s = isObj(raw) ? raw.file : raw;
+      if (s == null || s === '') return { value: '', empty: true };
+      return typeof s === 'string' && FILE_TOKEN_RE.test(s) ? { value: { file: s } } : { error: fileAgainMessage(f) };
     case 'consent':
       /* only a real yes: the page sends true once the box is ticked */
       return { value: raw === true, empty: raw !== true };
@@ -1009,6 +1051,7 @@ function cleanAnswer(f, raw) {
                     countryCode, verified } — verified: it is one of the places the field suggests
    answers / answerLabels: every other field that was answered, with its label at the time; errors:
    { fieldId: message } in the form's field order. Keys the form does not have are dropped.
+   files: [{ field, token }] — the File upload answers, for the route to find and keep (lib/form-files.js claim).
    consent: whether the visitor ticked the form's consent box — body.consent === true (also read from
    answers.consent); without it errors.consent is CONSENT_MESSAGE. Every form a reader gets (storedForm,
    legacyDefaultForm) ends with the box, and POST /api/register checks with withConsent besides. The
@@ -1021,7 +1064,7 @@ function validateAnswers(form, body) {
   var reg = { name: '', firstName: '', lastName: '', email: '', phone: '', phoneCountry: '', company: '', designation: '', city: '',
     location: '', source: line(body.source, 60).toLowerCase() || 'website',
     utm: { source: line(utm.source, 80), medium: line(utm.medium, 80), campaign: line(utm.campaign, 120) } };
-  var answers = {}, answerLabels = {}, errors = {}, consent = false;
+  var answers = {}, answerLabels = {}, errors = {}, consent = false, files = [];
   (form.fields || []).forEach(function (f) {
     if (isConsentField(f)) {
       consent = body.consent === true || src[CONSENT_ID] === true;
@@ -1043,6 +1086,7 @@ function validateAnswers(form, body) {
     }
     /* a tick box that was left unticked is an answer ("No"); any other empty answer is left out */
     if (c.empty && f.type !== 'checkbox') return;
+    if (f.type === 'file') files.push({ field: f.id, token: c.value.file });
     answers[f.id] = c.value;
     answerLabels[f.id] = f.label;
   });
@@ -1050,7 +1094,7 @@ function validateAnswers(form, body) {
      its one name */
   if (!reg.name) reg.name = (reg.firstName + ' ' + reg.lastName).trim().slice(0, MAPPED_MAX.name);
   var big = Buffer.byteLength(JSON.stringify(answers), 'utf8') > MAX_ANSWERS_BYTES;
-  return { reg: reg, answers: answers, answerLabels: answerLabels, errors: errors, tooLong: big, consent: consent };
+  return { reg: reg, answers: answers, answerLabels: answerLabels, errors: errors, tooLong: big, consent: consent, files: files };
 }
 
 /* The first problem in field order -> { message, fields } (the 400's error and its per-field map), or null. */
@@ -1306,5 +1350,7 @@ module.exports = {
   formUsage, csvEscape, cleanAiForm, cleanAiFormOps, line, multiline, isoOf,
   WORDS, wordCount, textareaMax, conditionMet, STORED_TEMPLATE_IDS, NOMINATION_TEMPLATE, NOMINEE_TYPES, CATEGORY_SEP,
   AWARD_NOMINATION_NAME, AWARD_INTEREST_NAME, ENTRY_SUMMARY_WORDS,
+  FILE_ACCEPTS, FILE_ACCEPT_DEFAULT, FILE_ACCEPT_LABELS, FILE_MAX_BYTES, FILE_HINTS, FILE_WRONG_KIND, FILE_TOO_LARGE, FILE_EMPTY,
+  FILE_UPLOAD_FAILED, FILE_TOKEN_RE, fileAccept, fileAgainMessage,
   awardCategoryOptions, awardNominationForm, awardInterestForm, findAwardForms, withCategoryOptions
 };

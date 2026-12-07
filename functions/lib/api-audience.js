@@ -8,6 +8,7 @@
 //   POST   /api/event/registrations/status  handleRegistrationsStatus  admin — one status for several at once
 //   DELETE /api/event/registrations     handleRegistrationDelete  admin
 //   GET    /api/event/registrations/export  handleRegistrationsExport  admin — CSV
+//   (GET   /api/event/registrations/file    lib/form-files.js handleDownload — a file a visitor attached to a response)
 //   POST   /api/track                   handleTrack               public — one page view
 //   GET    /api/event/dashboard-stats   handleDashboardStats      admin
 //   GET    /api/insights                handleInsights            admin
@@ -114,6 +115,8 @@ function eventDoc(fb, eventId) { return fb.db.collection('events').doc(eventId);
 /* lib/api-forms.js (an event's forms) builds on this module's helpers, so it is required where it is used,
    never at the top: the two load in either order. */
 function formsApi() { return require('./api-forms'); }
+/* lib/form-files.js (the files of a form's File upload fields) builds on this module too: required where used */
+function formFiles() { return require('./form-files'); }
 
 /* The event's data, or null when there is no such event as far as anybody outside is concerned — the
    same rule lib/api.js (eventStateOf) and lib/api-events.js (isTaken) use. A deleted event keeps its
@@ -930,7 +933,8 @@ function handleSeed(req, res) {
    a request that is going to be refused costs as little as possible:
      per-address rate limit -> 32 KB body cap -> a JSON object -> honeypot -> per-event-and-address limit
      -> the event exists and is published (or this is an admin's test from the preview) -> registration is
-     open -> the form exists and takes responses -> the answers are what the form asks for -> then ONE
+     open -> the form exists and takes responses -> the answers are what the form asks for -> the files it
+     attached are found and kept (a form with a File upload field: lib/form-files.js claim) -> then ONE
      transaction that decides duplicate / approval / capacity and stores the response together with every
      total it changes.
    Errors are read by visitors, in the form, next to the field: { error, code, fields: { fieldId: message } }.
@@ -1198,9 +1202,32 @@ function handleRegister(req, res) {
               /* what the visitor agreed to (the box is ticked: validateAnswers refuses a response without it);
                  its time is set again when the response is stored */
               reg.consent = forms.consentRecord(consent, new Date().toISOString());
-              return storeRegistration(fb, eventId, { reg: reg, formId: form.id, answers: read.answers, answerLabels: read.answerLabels, enquiry: enquiry ? enquiry.kind : '' }).then(function (stored) {
-                sendPublicJson(res, 200, { ok: true, id: stored.id, status: stored.status, formId: stored.formId, enquiry: stored.enquiry || '',
-                  message: enquiry ? enquiry.done : stored.status === 'waitlist' ? WAITLIST_MESSAGE : stored.successMessage, event: eventFacts(ev, eventId) });
+              /* the files the visitor attached (uploaded before this submit: POST /api/public/form-file) are found
+                 among the event's temporary uploads and kept; the answer then says which file, its name and size.
+                 One that is not there (a day old and removed, or never uploaded to this form) is attached again. */
+              var hasFiles = !!(read.files && read.files.length);
+              var kept = hasFiles ? formFiles().claim(fb, eventId, form.id, read.files) : Promise.resolve(null);
+              return kept.then(function (files) {
+                if (files) {
+                  if (files.missing.length) {
+                    var again = {};
+                    form.fields.forEach(function (f) { if (files.missing.indexOf(f.id) !== -1) again[f.id] = forms.fileAgainMessage(f); });
+                    var firstAgain = forms.firstFieldError(form, again);
+                    return formFiles().unclaim(fb, eventId, form.id, files.answers).then(function () {
+                      throw registerError(400, firstAgain ? firstAgain.message : 'Please attach your file again.', 'invalid', again);
+                    });
+                  }
+                  Object.keys(files.answers).forEach(function (k) { read.answers[k] = files.answers[k]; });
+                }
+                return storeRegistration(fb, eventId, { reg: reg, formId: form.id, answers: read.answers, answerLabels: read.answerLabels, enquiry: enquiry ? enquiry.kind : '' }).then(function (stored) {
+                  sendPublicJson(res, 200, { ok: true, id: stored.id, status: stored.status, formId: stored.formId, enquiry: stored.enquiry || '',
+                    message: enquiry ? enquiry.done : stored.status === 'waitlist' ? WAITLIST_MESSAGE : stored.successMessage, event: eventFacts(ev, eventId) });
+                  if (hasFiles) formFiles().sweep(fb, eventId);
+                }, function (err) {
+                  /* not stored (a duplicate, a form closed meanwhile): the kept copies go; the upload itself stays for the next try */
+                  if (!files) throw err;
+                  return formFiles().unclaim(fb, eventId, form.id, files.answers).then(function () { throw err; });
+                });
               });
             });
           });
@@ -1597,7 +1624,7 @@ function handleRegistrationDelete(req, res) {
       var qs = query(req), eventId = str(qs.get('eventId'), 100), id = str(qs.get('id'), 200);
       if (!validEventId(eventId)) return sendJson(res, 400, { error: 'A valid eventId is required.' });
       if (!isDocId(id)) return sendJson(res, 400, { error: 'A valid registration id is required.' });
-      var refs = audienceRefs(fb, eventId), regRef = refs.regs.doc(id);
+      var refs = audienceRefs(fb, eventId), regRef = refs.regs.doc(id), gone = null;
 
       withAudienceCounters(fb, eventId, function () {
         return fb.db.runTransaction(function (tx) {
@@ -1629,11 +1656,15 @@ function handleRegistrationDelete(req, res) {
               });
               if (Object.keys(aggPatch).length) tx.set(refs.agg, aggPatch, { merge: true });
             }
+            gone = old;
             return old.name || old.email || id;
           });
         });
       }).then(function (name) {
-        return logActivity(fb, eventId, decoded, 'registration-deleted', maskEmail(name), { area: 'registrations' }).then(function () { sendJson(res, 200, { ok: true }); });
+        /* the files the visitor attached go with the response (lib/form-files.js; never rejects) */
+        return formFiles().removeFor(fb, eventId, gone).then(function () {
+          return logActivity(fb, eventId, decoded, 'registration-deleted', maskEmail(name), { area: 'registrations' });
+        }).then(function () { sendJson(res, 200, { ok: true }); });
       }).catch(function (err) { answerError(res, sendJson, err, 'delete this registration'); });
     });
   });
@@ -1643,7 +1674,9 @@ function handleRegistrationDelete(req, res) {
    opens (UTF-8 with a byte-order mark, every cell quoted, nothing a spreadsheet would run as a formula),
    newest first, at most EXPORT_MAX rows. The columns every response has, then one per answer: with a form,
    that form's questions in its current order (and any answer to a question it no longer has); for every
-   form, each question in the order it is first met, headed by its label. */
+   form, each question in the order it is first met, headed by its label. A File upload question has two columns:
+   the file's name, and "<label> (link)" — the address the file downloads from for someone signed in with access to
+   this event's registrations (GET /api/event/registrations/file); never a public link. */
 var EXPORT_MAX = 50000, EXPORT_SCAN_MAX = 200000, EXPORT_CHUNK = 1000;
 function istStamp(iso) {
   var t = Date.parse(iso);
@@ -1711,18 +1744,24 @@ function handleRegistrationsExport(req, res) {
           formList.forEach(function (f) { byId[f.id] = f; });
           /* the answer columns */
           var cols = [], colIndex = {};
-          function addCol(key, label) { if (colIndex[key] == null) { colIndex[key] = cols.length; cols.push({ key: key, label: label || key }); } }
+          function addCol(key, label, file) {
+            if (colIndex[key] == null) { colIndex[key] = cols.length; cols.push({ key: key, label: label || key, file: false }); }
+            if (file) cols[colIndex[key]].file = true;
+          }
+          var FF = formFiles(), origin = FF.requestOrigin(req);
           if (formId && byId[formId]) {
-            byId[formId].fields.forEach(function (f) { if (forms.MAPPED_FIELDS.indexOf(f.id) === -1) addCol(f.id, f.label); });
+            byId[formId].fields.forEach(function (f) { if (forms.MAPPED_FIELDS.indexOf(f.id) === -1) addCol(f.id, f.label, f.type === 'file'); });
           }
           rows.forEach(function (row) {
             var labels = isObj(row.r.answerLabels) ? row.r.answerLabels : {}, answers = isObj(row.r.answers) ? row.r.answers : {};
-            Object.keys(answers).forEach(function (k) { addCol(k, line(labels[k], 200) || k); });
+            Object.keys(answers).forEach(function (k) { addCol(k, line(labels[k], 200) || k, FF.isFileAnswer(answers[k])); });
           });
+          var answerHead = [];
+          cols.forEach(function (c) { answerHead.push(c.label); if (c.file) answerHead.push(c.label + ' (link)'); });
           var head = ['Submitted', 'Form', 'Status', 'Name', 'First name', 'Last name', 'Email', 'Phone', 'Phone country', 'Company', 'Designation',
             'Location', 'Location verified', 'City', 'State', 'Country', 'Source',
             'UTM source', 'UTM medium', 'UTM campaign', 'Device', 'Referrer', 'Checked in', 'Notes', 'Tags', 'Consent']
-            .concat(cols.map(function (c) { return c.label; }));
+            .concat(answerHead);
           var lines = [head.map(forms.csvEscape).join(',')];
           rows.forEach(function (row) {
             var d = row.r, utm = isObj(d.utm) ? d.utm : {}, fid = formOf(d), answers = isObj(d.answers) ? d.answers : {};
@@ -1734,7 +1773,11 @@ function handleRegistrationsExport(req, res) {
               d.source, utm.source, utm.medium, utm.campaign,
               d.device, d.referrer, d.checkedInAt ? istStamp(d.checkedInAt) : '', d.notes,
               Array.isArray(d.tags) ? d.tags.join('; ') : '', consentCell(d.consent)];
-            cols.forEach(function (c) { cells.push(answers[c.key]); });
+            cols.forEach(function (c) {
+              var v = answers[c.key], isFile = FF.isFileAnswer(v);
+              cells.push(isFile ? (line(v.name, 200) || 'file') : v);
+              if (c.file) cells.push(isFile ? origin + FF.downloadPath(eventId, row.id, c.key) : '');
+            });
             lines.push(cells.map(function (v) { return forms.csvEscape(exportCell(v)); }).join(','));
           });
           var name = eventId + '-registrations' + (formId ? '-' + formId : '') + '.csv';
@@ -2197,5 +2240,7 @@ module.exports = {
 /* the small helpers lib/api-forms.js shares with this module, so the two answer alike */
 module.exports._shared = {
   httpError, answerError, guard, query, validEventId, bodyId, liveEvent, eventDoc, isObj, num, line, multiline,
-  hasAudienceCounters, scanAudience, NOT_AVAILABLE, UNAVAILABLE
+  hasAudienceCounters, scanAudience, NOT_AVAILABLE, UNAVAILABLE,
+  /* for lib/form-files.js: a visitor's upload is refused in the words a response would be */
+  CLOSED_MESSAGE, FORM_CLOSED_MESSAGE, FORM_MISSING_MESSAGE
 };

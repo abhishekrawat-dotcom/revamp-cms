@@ -94,6 +94,7 @@ window.RevampEditorForms = (function () {
         if (x.options) o.options = x.options.slice();
         if (x.type === 'country') o.options = (state.countries || []).slice();
         if (x.maxWords) o.maxWords = x.maxWords;
+        if (x.type === 'file') o.accept = x.accept || 'documents';
         if (x.requiredWhen) o.requiredWhen = { field: x.requiredWhen.field, equals: x.requiredWhen.equals };
         return o;
       }),
