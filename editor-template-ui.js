@@ -24,7 +24,8 @@
      librarySections() -> [{ id, name, snippet, onPage }] the site's own sections that can be added again
      selectSection(el), moveSection(el, toIndex), setHidden(el, hide), duplicateSection(el), deleteSection(el)
      (asks first), renameSection(el, name), insertSection({ libraryId } | { name, html, plain }, afterEl)
-     addBlock(kind, opts) adds a heading / text / button / image / divider / spacer / form where the selection is
+     addBlock(kind, opts) adds a heading / text / button / image / divider / spacer / form / countdown / video / map /
+     share where the selection is
      (a form: opts.formId, else the owner picks one; opts.section to add to another section than the selected one).
    Forms (editor-forms.js has the event's forms): formsChanged(), onFormsChange(fn), unlinkForm(formId),
      placeFormSection(formId, afterEl), revealElement(el).
@@ -42,6 +43,8 @@
    switcher in the top bar; the canvas shows one page at a time (the top bar and footer on every page), the
    section list, moves and the section picker work on the page shown, and a section added there is on that page.
    pages() -> [{ slug, title }], currentPage() -> slug | "home", showPage(slug). Saving keeps one document.
+   Pages by hand (editor-pages.js), from the menu of the page switcher: canEditPages(), addPage(name),
+   renamePage(slug, name), removePage(slug) -> { page } | { error } — each one undo step.
    flush() records an edit that is still pending (text being typed, a slider still moving).
    leave(url) is how the page is left for another one: what is pending is recorded first.
    handoffFor(eventId) is the Create Event hand-off waiting in this browser, when it belongs to that event.
@@ -125,7 +128,12 @@
     return Promise.resolve(RevampAuth.authedFetch(url));
   }
   function escHtml(s) { return host && host.escHtml ? host.escHtml(s) : String(s == null ? '' : s); }
-  function sectionsChanged() { notifyFocus(); if (host && host.onSectionsChanged) host.onSectionsChanged(); }
+  function sectionsChanged() {
+    /* the page list may have changed with the page (Undo of "Add a page", a version opened): the switcher and the
+       page shown follow it */
+    if (canvas && !remounting) showPage(currentPage, true);
+    notifyFocus(); if (host && host.onSectionsChanged) host.onSectionsChanged();
+  }
   function designChanged() { if (host && host.onDesignChange) host.onDesignChange(); }
   /* the page itself changed (a new undo step, an undo / redo, a canvas put back): editor-ai-mode.js redraws
      its live view from it — see onChange() */
@@ -314,6 +322,7 @@
       var putRight = [];
       if (syncEtLogos()) putRight.push('the portal\u2019s logo and menu');
       if (calmHeadings()) putRight.push('heading sizes');
+      if (phoneSafeSizes()) putRight.push('text sizes on phones');
       if (putRight.length) bakeAuto(putRight);
       [400, 1500].forEach(function (ms) { setTimeout(function () { if (canvas && !remounting && !aiWorking && syncEtLogos()) bakeAuto(['the portal\u2019s logo and menu']); }, ms); });
       /* opened from the preview's "Apply in editor": that theme */
@@ -1176,6 +1185,12 @@
     clone.setAttribute('data-rv-filled', '');
     /* the record it shows, so the approval page names a record that was added, changed or removed (page-diff.js) */
     if (item.id) clone.setAttribute('data-rv-id', item.id); else clone.removeAttribute('data-rv-id');
+    /* a session's start, end, date and room for the page's agenda runtime (templates/_shared/rv-agenda.js:
+       "Happening now", "Up next", the room chips), as the server writes them (site-records.js fillClone). Not
+       part of what a visitor sees (pageSeen): a site opened with an agenda nobody changed gets no update for them. */
+    if (kind === 'sessions' && RevampRecords.markSession) {
+      RevampRecords.markSession(item, function (name, value) { clone.setAttribute(name, value); }, function (name) { clone.removeAttribute(name); });
+    }
   }
 
   /* items null/empty -> do nothing, leave Gemini's own markup exactly as written (no template element to
@@ -1209,7 +1224,8 @@
     if (!tab) return;
     var link = note.ownerDocument.createElement('span');
     link.setAttribute('data-rv-content-link', '');
-    link.textContent = (waiting ? 'Confirm ' : 'Add ') + tab.many + ' in ' + tab.label + ' ↗';
+    /* a kind with words of its own for this (testimonials: "Add what people said in Content › Testimonials") */
+    link.textContent = (!waiting && tab.hint ? tab.hint : (waiting ? 'Confirm ' : 'Add ') + tab.many + ' in ' + tab.label) + ' ↗';
     note.appendChild(link);
   }
   function emptyPlaceOf(listParent) {
@@ -1352,7 +1368,22 @@
       css: '.rva-list{display:flex;flex-direction:column;max-width:860px}.rva-qa{padding:22px 0;border-top:1px solid rgba(128,128,128,.3)}.rva-qa:last-child{border-bottom:1px solid rgba(128,128,128,.3)}.rva-name{font-size:20px;line-height:1.3;margin:0 0 8px}.rva-line{font-size:17px;line-height:1.65;margin:0;opacity:.85}' },
     contact: { name: 'Contact', title: 'Contact Us', resource: 'contacts',
       item: '<div class="rva-contact" data-rv-repeat-template="contact"><p class="rva-label" data-rv-field="label">For queries</p><h3 class="rva-name" data-rv-field="name">Contact name</h3><p class="rva-line" data-rv-field="email">name@example.com</p><p class="rva-line" data-rv-field="phone">+00 00000 00000</p></div>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}.rva-contact{background:var(--rv-surface,#f5f6f8);border-radius:12px;padding:24px}.rva-label{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--theme-color,#186bf9);margin:0 0 8px}.rva-name{font-size:20px;line-height:1.25;margin:0 0 8px}.rva-line{font-size:16px;line-height:1.5;margin:0}' }
+      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}.rva-contact{background:var(--rv-surface,#f5f6f8);border-radius:12px;padding:24px}.rva-label{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--theme-color,#186bf9);margin:0 0 8px}.rva-name{font-size:20px;line-height:1.25;margin:0 0 8px}.rva-line{font-size:16px;line-height:1.5;margin:0}' },
+    /* "What people say" (the owner, 5 Dec 2026): the event's testimonials (Content › Testimonials — the one list search
+       engines are given too), as cards, one to three across. Not in AUTO_KINDS: it is added by hand, once, from Add
+       section (insertSection, spec.records), never by the records themselves. Each card is a figure: the words in a
+       blockquote, who said them in its caption (photo, name, role, company — what the record does not have is left out). */
+    testimonials: { name: 'What people say', title: 'What people say', resource: 'testimonials',
+      item: '<figure class="rva-say" data-rv-repeat-template="testimonials"><blockquote class="rva-quote"><p data-rv-field="text">What they said about the event, in their own words.</p></blockquote>' +
+        '<figcaption class="rva-who"><img class="rva-face" data-rv-field="photo" alt=""><span class="rva-by"><span class="rva-name" data-rv-field="name">Name</span>' +
+        '<span class="rva-line" data-rv-field="role">Role</span><span class="rva-line rva-strong" data-rv-field="company">Company</span></span></figcaption></figure>',
+      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),420px));justify-content:center;gap:24px;align-items:stretch}' +
+        '.rva-say{margin:0;display:flex;flex-direction:column;justify-content:space-between;gap:22px;padding:28px;border-radius:var(--rv-radius,14px);background:var(--rv-surface,#f5f6f8);border-top:3px solid var(--theme-color,#186bf9);box-sizing:border-box;min-width:0}' +
+        '.rva-quote{margin:0;padding:0;border:0;background:none;font-size:18px;line-height:1.6;font-style:normal;quotes:"\\201C" "\\201D";overflow-wrap:anywhere}' +
+        '.rva-quote p{margin:0}.rva-quote p::before{content:open-quote}.rva-quote p::after{content:close-quote}' +
+        '.rva-who{display:flex;align-items:center;gap:12px;min-width:0}.rva-face{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 auto}.rva-face:not([src]){display:none}' +
+        '.rva-by{display:flex;flex-direction:column;min-width:0}.rva-name{font-size:16px;line-height:1.3;font-weight:700}.rva-line{font-size:14px;line-height:1.45;opacity:.8}.rva-strong{font-weight:600;opacity:1}' +
+        '@media (max-width:720px){.rva-say{padding:22px}.rva-quote{font-size:17px}}' }
   };
   /* what a section picked from the gallery of designs is called -> the kind of record it is for */
   function kindForName(name) {
@@ -1363,9 +1394,10 @@
     if (/glimpse|gallery/.test(n)) return 'glimpses';
     if (/faq|question/.test(n)) return 'faq';
     if (/contact/.test(n)) return 'contact';
+    if (/^what people say$/.test(n.trim())) return 'testimonials';
     return '';
   }
-  var CONTENT_MAP_KIND = { speakers: ['speakers'], sessions: ['agenda', 'sessions'], partners: ['partners'], glimpses: ['glimpses'], faq: ['faq'], contact: ['contact'] };
+  var CONTENT_MAP_KIND = { speakers: ['speakers'], sessions: ['agenda', 'sessions'], partners: ['partners'], glimpses: ['glimpses'], faq: ['faq'], contact: ['contact'], testimonials: [] };
   /* whether the page already shows the kind somewhere — or the owner took its section away on purpose */
   function kindPlaced(kind) {
     var doc = canvas.doc;
@@ -1374,6 +1406,14 @@
     return map.some(function (m) {
       return CONTENT_MAP_KIND[kind].indexOf(m.from) !== -1 && !!doc.querySelector('[data-rv-section="' + String(m.section || '').replace(/["\\]/g, '\\$&') + '"]');
     });
+  }
+  /* for the Add section dialog: the kind of record a design of this name shows ('faq', 'speakers'…) when the page has
+     its section already, else ''. A second one is not offered: its ready-made design would be added as a plain band
+     with no records in it ("FAQ - Focus" gave a heading and no questions: user test, 5 Dec 2026). */
+  function recordsOnPage(name) {
+    if (!canvas || remounting || /^imported-/.test(canvas.template.id || '')) return '';
+    var kind = kindForName(name);
+    try { return kind && kindPlaced(kind) ? kind : ''; } catch (e) { return ''; }
   }
   function createAutoSection(kind) {
     var spec = AUTO_SECTIONS[kind], doc = canvas.doc, type = 'auto-' + kind;
@@ -1666,8 +1706,34 @@
         });
       }
       if (drawEventFacts()) changed = true;
+      if (noteManySpeakers()) changed = true;
       return changed;
     });
+  }
+  /* A list of more than 12 speakers is marked (RevampDraw.markMany: data-rv-many="speakers", as the server marks it
+     on every save), and says here what a visitor gets of it: the canvas always shows everyone, the published and
+     previewed page the first 12 with "View all" and a search (templates/_shared/rv-speakers.js). The note is the
+     editor's own (data-rv-editor: never saved) and carries no text of its own (its words are drawn by
+     editor-canvas.css from data-rv-many-note), so it is nothing a visitor would see and never makes the page read
+     as changed. -> true when a mark changed */
+  var MANY_NOTE = 'Visitors see the first 12 with View all and a search';
+  function noteManySpeakers() {
+    if (!canvas || !canvas.doc || !window.RevampDraw || typeof RevampDraw.markMany !== 'function') return false;
+    var changed = RevampDraw.markMany(canvas.doc).length > 0;
+    Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-many-note]'), function (n) {
+      if (!n.parentNode || !n.parentNode.hasAttribute || !n.parentNode.hasAttribute('data-rv-many')) n.remove();
+    });
+    Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-many="speakers"]'), function (list) {
+      if (list.querySelector(':scope > [data-rv-many-note]')) return;
+      var note = canvas.doc.createElement('div');
+      note.setAttribute('data-rv-many-note', MANY_NOTE);
+      note.setAttribute('data-rv-editor', '');
+      note.setAttribute('data-ed', 'none');
+      note.setAttribute('role', 'note');
+      note.setAttribute('aria-label', MANY_NOTE);
+      list.insertBefore(note, list.firstChild);
+    });
+    return changed;
   }
   function drawRecords(sectionsAdded) {
     /* whether the page stands as the version it was saved as (Save has nothing to do), and what a visitor sees on it */
@@ -2031,7 +2097,8 @@
     dismissUndoToast();
     /* what this step was, named before the pointer moves: Undo takes back the step from ptr to the page shown,
        Redo puts back the step from the page shown to ptr (UX-084) */
-    var what = by < 0 ? editorPolish.stepWhat(undoStack[ptr], undoStack[undoPtr]) : editorPolish.stepWhat(undoStack[undoPtr], undoStack[ptr]);
+    var pagesBase = typeof canvas.pagesBase === 'function' ? canvas.pagesBase() : '';
+    var what = by < 0 ? editorPolish.stepWhat(undoStack[ptr], undoStack[undoPtr], pagesBase) : editorPolish.stepWhat(undoStack[undoPtr], undoStack[ptr], pagesBase);
     undoPtr = ptr;
     canvas.restore(undoStack[undoPtr], restoreOpts());
     /* a step back or forward is the person's own page unless it is the one saved, or that page with only what the
@@ -2116,6 +2183,7 @@
 
     selToolbar.addEventListener('mousedown', function (e) { if (!e.target.closest('select, input')) e.preventDefault(); });
     selToolbar.addEventListener('click', onToolbarClick);
+    wireVideoBox();
     secToolbar.addEventListener('click', onSecToolbarClick);
     document.addEventListener('mousedown', function (e) {
       if (frame.contains(e.target)) return;   // clicks inside the canvas/toolbars are handled on their own listeners
@@ -2156,6 +2224,7 @@
   }
 
   function clearActiveSection() {
+    closeLookPop();
     var had = activeSectionEl;
     if (activeSectionEl) unmark(activeSectionEl, 'sec-active');
     activeSectionEl = null;
@@ -2164,6 +2233,7 @@
   }
 
   function setActiveSection(sec) {
+    closeLookPop();                // the section's Background / Spacing pop-up: a press on the page closes it
     var had = activeSectionEl;
     if (activeSectionEl && activeSectionEl !== sec) unmark(activeSectionEl, 'sec-active');
     activeSectionEl = sec; sec.classList.add('sec-active');
@@ -2207,11 +2277,16 @@
      Shift-, Cmd- or Ctrl-click adds a thing to what is selected, or takes it out again. With two or more selected, the
      toolbar holds what works on all of them together (align, duplicate, delete), each as ONE undo step. selectedEl is
      the one picked last: the toolbar sits by it. The event's records and whole sections are not taken into a group. */
-  var MULTI_KEYS = (function () {
+  var ON_MAC = (function () {
     var p = '';
     try { p = String((navigator && (navigator.platform || navigator.userAgent)) || ''); } catch (e) { p = ''; }
-    return /Mac|iPhone|iPad|iPod/i.test(p) ? 'Shift or ⌘' : 'Shift or Ctrl';
+    return /Mac|iPhone|iPad|iPod/i.test(p);
   })();
+  var MULTI_KEYS = ON_MAC ? 'Shift or ⌘' : 'Shift or Ctrl';
+  /* editor-keys.js: which key means what, one place earlier or later. A page that somehow came without it (an old
+     copy of custom_editor.html kept by a browser) still edits: the keys and the two move buttons are then left out. */
+  var KEYS = window.RevampEditorKeys || null;
+  function keyTip(id) { return KEYS ? ' (' + KEYS.keyName(id, ON_MAC) + ')' : ''; }
   function toggleInGroup(el) {
     if (editingEl) exitEdit(editingEl);
     try { canvas.win.getSelection().removeAllRanges(); } catch (e) { /* nothing selected */ }
@@ -2270,8 +2345,8 @@
     selToolbar.innerHTML =
       '<span class="tpl-tb-text">' + n + ' selected</span><span class="tpl-tb-hint">' + MULTI_KEYS + '-click to add or remove</span><span class="tpl-tb-sep"></span>' +
       alignButtons(n + ' selected', true) + '<span class="tpl-tb-sep"></span>' +
-      '<button class="icon-only" data-action="group-duplicate" title="Duplicate all ' + n + '" aria-label="Duplicate all ' + n + '">' + TB_ICON.duplicate + '</button>' +
-      '<button class="icon-only danger" data-action="group-delete" title="Delete all ' + n + '" aria-label="Delete all ' + n + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
+      '<button class="icon-only" data-action="group-duplicate" title="Duplicate all ' + n + keyTip('duplicate') + '" aria-label="Duplicate all ' + n + '">' + TB_ICON.duplicate + '</button>' +
+      '<button class="icon-only danger" data-action="group-delete" title="Delete all ' + n + keyTip('delete') + '" aria-label="Delete all ' + n + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
       '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
   }
   function onGroupAction(action) {
@@ -2348,6 +2423,34 @@
     /* no way to a Content tab this person was not given (Settings › Access sections) */
     return href && window.RevampAuth && RevampAuth.urlOk && !RevampAuth.urlOk(href) ? '' : href;
   }
+  /* ---------- the event's date and place on the canvas ----------
+     The banner's and the top bar's date, venue and city are the event's own, from Basics (data-rv-bind="event.date |
+     event.venue | event.city": templates/_shared/rv-draw.js; drawEventFacts). They could be typed over like any text:
+     the banner then said "12 March 2027" while the top bar still said 11-14 Mar, and nothing warned (user test, 5 Dec
+     2026). A click on one now selects it and says where it is changed, with the link to Basics, as a click on a
+     speaker's photo does (recordPill): its look (Aa), place and Delete stay, typing does not start. One somebody
+     rewrote by hand before this (data-rv-unbound) no longer follows Basics and stays free text.
+     -> null, or { el (the element that follows Basics), key, what: 'date' | 'venue' | 'city', empty } */
+  var BASICS_FACTS = { 'event.date': 'date', 'event.venue': 'venue', 'event.city': 'city' };
+  function basicsFactOf(el) {
+    var bound = el && el.nodeType === 1 && el.closest ? el.closest('[data-rv-bind]') : null;
+    if (!bound || bound.hasAttribute('data-rv-unbound') || !bound.closest('[data-rv-section]')) return null;
+    var key = bound.getAttribute('data-rv-bind');
+    return BASICS_FACTS[key] ? { el: bound, key: key, what: BASICS_FACTS[key], empty: bound.hasAttribute('data-rv-bind-empty') } : null;
+  }
+  function basicsHref() {
+    var href = eventId ? '/edit-event.html?event=' + encodeURIComponent(eventId) + '#content/basics' : '';
+    /* no way to a tab this person was not given (Settings › Access sections) */
+    return href && window.RevampAuth && RevampAuth.urlOk && !RevampAuth.urlOk(href) ? '' : href;
+  }
+  function basicsPill(fact) {
+    var href = basicsHref();
+    return '<span class="tpl-tb-text">From Basics</span>' +
+      (href ? '<a class="tpl-tb-link" href="' + escHtml(href) + '" target="_blank" rel="noopener" title="Opens Basics in a new tab. The ' + fact.what +
+        ' you save there is shown here in the banner and the top bar alike, and on your site straight away; visitors see it once the site is published. This editor shows it the next time it opens.">' +
+        (fact.empty ? 'Add' : 'Change') + ' the ' + fact.what + ' in Basics ↗</a>' : '');
+  }
+
   function recordPill(rec) {
     var t = rec.tab, href = contentHref(rec.kind);
     var hidden = rec.state === 'empty' || !!rec.el.closest('[data-rv-empty]');
@@ -2378,17 +2481,19 @@
       return;
     }
     var type = el.getAttribute('data-editable');
-    var link = canLink(el) ? '<button data-action="link" title="Where this leads when clicked">Link</button>' : '';
+    /* the event's date or place: said where it is changed; no tools that would start typing in it */
+    var fact = basicsFactOf(el);
+    var link = !fact && canLink(el) ? '<button data-action="link" title="Where this leads when clicked">Link</button>' : '';
     /* the font, size, weight and color of this one text or button, right where it is selected: the Theme panel's
        settings are the whole site's (UX-075) */
     var look = host && host.styleSelection ? '<button class="tpl-tb-style" data-action="text-style" title="Font, size, weight and color of this ' + (type === 'button' ? 'button' : 'text') + ' only" aria-label="Style this ' + (type === 'button' ? 'button' : 'text') + '" aria-haspopup="dialog"><span aria-hidden="true">Aa</span></button>' : '';
-    var html = '';
+    var html = fact ? basicsPill(fact) : '';
     if (type === 'text') {
-      html +=
+      html += (fact ? '' :
         '<button class="icon-only" data-action="bold" title="Bold" aria-label="Bold"><b aria-hidden="true">B</b></button>' +
         '<button class="icon-only" data-action="italic" title="Italic" aria-label="Italic"><i aria-hidden="true">I</i></button>' +
         '<button class="icon-only" data-action="underline" title="Underline" aria-label="Underline"><u aria-hidden="true">U</u></button>' +
-        '<button class="icon-only" data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s aria-hidden="true">S</s></button>' +
+        '<button class="icon-only" data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s aria-hidden="true">S</s></button>') +
         (look ? '<span class="tpl-tb-sep"></span>' + look : '') +
         '<span class="tpl-tb-sep"></span>' +
         '<button class="icon-only" data-action="align-left" title="Align left" aria-label="Align left">' + TB_ICON.alignLeft + '</button>' +
@@ -2399,7 +2504,10 @@
       html += look + (look && link ? '<span class="tpl-tb-sep"></span>' : '') + link + '<span class="tpl-tb-sep"></span>' + alignButtons('button');
     } else if (type === 'image') {
       html += '<button data-action="replace-image" title="Replace image">Replace image</button>' +
+        /* a picture its frame crops: dragged inside the frame to choose the part that shows (movePictureInFrame) */
+        (canMoveInFrame(el) ? '<button data-action="move-in-frame" title="Move picture in its frame: drag it to choose the part that shows. A double-click on the picture does the same">Move in frame</button>' : '') +
         '<button data-action="alt-text" title="Alt text">Alt text</button>' + link + '<span class="tpl-tb-sep"></span>' + alignButtons('picture');
+      eventPicturesSoon();
     } else if (el.hasAttribute('data-rv-form-embed')) {
       var hidesTitle = el.getAttribute('data-rv-form-title') === 'hide';
       var around = formBlockSiblings(el), pos = around.indexOf(el);
@@ -2409,6 +2517,12 @@
         '<span class="tpl-tb-sep"></span>' +
         '<button class="icon-only" data-action="form-earlier" title="Move the form up"' + (pos <= 0 ? ' disabled' : '') + ' aria-label="Move the form up">&#8593;</button>' +
         '<button class="icon-only" data-action="form-later" title="Move the form down"' + (pos === around.length - 1 ? ' disabled' : '') + ' aria-label="Move the form down">&#8595;</button>';
+    } else if (el.getAttribute('data-rv-block') === 'video') {
+      /* a video block asks for one thing, its link, right here (setVideoLink; Enter or pasting shows it) */
+      var videoLink = el.getAttribute('data-rv-video') || '';
+      html += '<input type="url" class="tpl-tb-input" data-video-link placeholder="Paste a YouTube or Vimeo link" aria-label="YouTube or Vimeo link" autocomplete="off" spellcheck="false" value="' +
+        videoLink.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">' +
+        '<button data-action="video-set" title="Show the video this link leads to">' + (videoLink ? 'Change video' : 'Show video') + '</button>';
     }
     var item = repeatItemOf(el);
     if (item) {
@@ -2423,9 +2537,10 @@
     if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) html += (html ? '<span class="tpl-tb-sep"></span>' : '') + alignButtons('box');
     if (parentBoxOf(el)) html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
       '<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Box around it</button>';
+    html += moveButtons(el, !!html);
     html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
-      '<button class="icon-only" data-action="duplicate" title="Duplicate" aria-label="Duplicate">' + TB_ICON.duplicate + '</button>' +
-      '<button class="icon-only danger" data-action="delete" title="Delete. ' + MULTI_KEYS + '-click other things to select several and delete or align them together" aria-label="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
+      '<button class="icon-only" data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '" aria-label="Duplicate">' + TB_ICON.duplicate + '</button>' +
+      '<button class="icon-only danger" data-action="delete" title="Delete' + keyTip('delete') + '. ' + MULTI_KEYS + '-click other things to select several and delete or align them together" aria-label="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
       '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
     selToolbar.innerHTML = html;
   }
@@ -2573,7 +2688,7 @@
     if (!canvas || remounting || !selToolbar) return;
     /* while ETB2B AI is applying a change neither pill shows: their tools would change the page under it (UX-090).
        Anything still selected gets its pills back when the change is on the page (setAiWorking). */
-    if (aiWorking) { selToolbar.hidden = true; secToolbar.hidden = true; placeResizeHandles(null); return; }
+    if (aiWorking) { selToolbar.hidden = true; secToolbar.hidden = true; placeResizeHandles(null); closeLookPop(); return; }
     var fr = frame.getBoundingClientRect();
     var selBox = null, elBox = null;
     if (!groupSel.length && selToolbar.classList.contains('is-docked')) dockGroupBar(false);
@@ -2608,9 +2723,9 @@
       else linkPop.style.visibility = linkPop.hidden ? '' : 'hidden';      // scrolled away with its element
     }
 
-    if (!activeSectionEl || !activeSectionEl.isConnected) { secToolbar.hidden = true; return; }
+    if (!activeSectionEl || !activeSectionEl.isConnected) { secToolbar.hidden = true; closeLookPop(); return; }
     var s = canvas.screenRect(activeSectionEl);
-    if (s.bottom <= fr.top || s.top >= fr.bottom) { secToolbar.hidden = true; return; }
+    if (s.bottom <= fr.top || s.top >= fr.bottom) { secToolbar.hidden = true; closeLookPop(); return; }
     secToolbar.hidden = false;
     var sw = secToolbar.offsetWidth, sh = secToolbar.offsetHeight;
     var secTop = Math.max(s.top - fr.top, 0) + 8;
@@ -2634,14 +2749,19 @@
     var best = spots.filter(function (b) { return !overlaps(b, selBox) && !overlaps(b, elBox); })[0] ||
       spots.filter(function (b) { return !overlaps(b, selBox); })[0] || spots[0];
     place(secToolbar, best);
+    positionLookPop();             // the section's Background / Spacing pop-up stays under its pill
   }
 
   function onToolbarClick(e) {
     var btn = e.target.closest('[data-action]');
     if (!btn || !selectedEl) return;
+    runToolbarAction(btn.getAttribute('data-action'), btn);
+  }
+  /* one of the selection's tools, from its button or from its key (runPageKey); btn: the button pressed, if any */
+  function runToolbarAction(action, btn) {
+    if (!selectedEl) return;
     // the element's tools wait too while ETB2B AI is applying a change (onSecToolbarClick says why)
     if (aiWorking) { busyToast(); return; }
-    var action = btn.getAttribute('data-action');
     if (action !== 'link') closeLinkPop();
     if (groupSel.length && action !== 'deselect') { onGroupAction(action); return; }
     if (TEXT_FORMAT_ACTIONS[action]) {
@@ -2671,6 +2791,8 @@
       if (linkPop.hidden) openLinkPop(); else closeLinkPop();
     } else if (action === 'replace-image') {
       replacePicture(selectedEl, 'Replace image');
+    } else if (action === 'move-in-frame') {
+      movePictureInFrame(selectedEl);
     } else if (action === 'alt-text') {
       askAltText(selectedEl);
     } else if (action === 'text-style') {
@@ -2689,8 +2811,12 @@
       if (clone.hasAttribute('data-rv-form-embed')) drawFormPreviews(false);
     } else if (action === 'form-change' || action === 'form-edit' || action === 'form-title' || action === 'form-earlier' || action === 'form-later') {
       onFormBlockAction(action.slice(5), selectedEl);
+    } else if (action === 'video-set') {
+      setVideoLink(selectedEl, (videoBox() || {}).value);
     } else if (action === 'delete') {
       deleteElement(selectedEl);
+    } else if (action === 'move-earlier' || action === 'move-later') {
+      moveElement(selectedEl, action === 'move-earlier' ? -1 : 1);
     } else if (action === 'select-parent') {
       var around = parentBoxOf(selectedEl);
       if (around) { if (editingEl) exitEdit(editingEl); selectElement(around); }
@@ -2756,6 +2882,9 @@
       });
       // an embedded form's preview is the editor's drawing, not the section's markup
       Array.prototype.forEach.call(copy.querySelectorAll('[data-rv-form-preview], [data-rv-hv-preview], [data-rv-ai-mark], [data-rv-ed-note]'), function (n) { n.remove(); });
+      /* the section's own background and spacing (sectionLook) are the owner's choices over the design, not the
+         design: the AI designs from the section as designed */
+      if (lookLib()) lookLib().strip(copy);
       RevampAuth.authedFetch('/api/redesign-section', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2791,6 +2920,9 @@
           var fresh = canvas.replaceSection(sec, r.body.html, r.body.css);
           if (!fresh) return fail('The AI did not return a usable section. It is unchanged — try again.');
           fresh.setAttribute('data-ai-generated', 'true');       // written by the AI: asked about before publishing
+          /* a redesign keeps the section's spacing (Compact / Normal / Roomy, found again in the new markup) and
+             clears its background: the new design brings its own colours (rv-look.js afterRedesign) */
+          if (lookLib()) lookLib().afterRedesign(sec, fresh, { win: canvas.win });
           commitNow();
           if (keptLists.length) applySubcollectionOverlay();     // the event's records, drawn into the new design
           if (open && handle && handle.close) handle.close();
@@ -3656,6 +3788,42 @@
     load(sec);
   }
 
+  /* ---------- this event's pictures, and a picture moved in its frame (editor-picture-tools.js) ---------- */
+  function pictureTools() { return window.RevampPictureTools || null; }
+  /* asked for as soon as a picture is selected, so the dialog opens with them already there */
+  function eventPicturesSoon() {
+    if (pictureTools() && eventId && window.RevampAuth && RevampAuth.authedFetch) pictureTools().load(eventId, RevampAuth.authedFetch);
+  }
+  /* the description of one of the event's pictures goes with it where the picture on the page has none */
+  function altFromPicked(img, picked) {
+    if (!img || img.tagName !== 'IMG' || !picked || !picked.alt || (img.getAttribute('alt') || '').trim()) return;
+    img.setAttribute('alt', String(picked.alt).slice(0, 300));
+  }
+  /* A picture its frame crops (object-fit: cover) can be moved inside the frame. Not the event's records (speaker
+     photos, sponsor logos: Content's), not a logo, not with several things selected. */
+  var NOT_MOVED = '[data-rv-logo-unit], [data-rv-logo], [data-rv-et-logo], [data-rv-etnav], [data-rv-et-footer]';
+  function canMoveInFrame(img) {
+    if (!pictureTools() || !canvas || !img || img.tagName !== 'IMG' || !img.isConnected || groupSel.length) return false;
+    if (recordOf(img) || img.closest(NOT_MOVED) || document.body.classList.contains('ed-mode-ai')) return false;
+    return pictureTools().canMove(img, canvas.win);
+  }
+  /* The tool itself: drag, arrow keys, Enter or a click outside to end, Escape to put it back — ONE undo step. */
+  function movePictureInFrame(img) {
+    if (!canMoveInFrame(img)) return false;
+    if (aiWorking) { busyToast(); return false; }
+    if (editingEl) exitEdit(editingEl);
+    flush();                          // what was pending stays its own undo step
+    return pictureTools().startMove({
+      img: img, canvas: canvas,
+      busy: function () { return aiWorking; },
+      onBusy: busyToast,
+      onDone: function (changed) {
+        if (changed) { clearAiGenerated(img); commitNow(); }
+        positionToolbars();
+      }
+    });
+  }
+
   /* ---------- choosing a picture ----------
      For a picture on the page and for a section's background: a file from the computer (stored with the event,
      RevampCore.uploadImage) or the web address of a picture that is already online. The picture is only set
@@ -3666,6 +3834,8 @@
     var handle = host.openDialog({
       title: title,
       bodyHtml:
+        /* this event's pictures first, when it has any (filled below; hidden until then) */
+        (pictureTools() && eventId ? pictureTools().stripHtml() : '') +
         (canUpload
           ? '<button type="button" class="btn btn-secondary" id="rv-pic-upload">Upload from your computer</button>' +
             '<input type="file" id="rv-pic-file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>' +
@@ -3684,7 +3854,8 @@
     urlBox.value = /^https?:/i.test(current || '') ? current : '';
     var busy = false;
     function fail(text) { problem.textContent = text; problem.hidden = false; }
-    function done(url) {
+    /* picked: the event's picture that was chosen ({ url, name, alt }), when it was one of them */
+    function done(url, picked) {
       /* ETB2B AI began applying a change while this was open: the picture waits here (an upload is kept as its
          address), so it goes on the page as a step of its own once the change is done (UX-090) */
       if (aiWorking) {
@@ -3696,7 +3867,21 @@
       if (handle && handle.close) handle.close();
       /* apply() answers false when the picture could not go where it was meant to (and has said why); said false:
          apply() says it itself (the Theme panel's background picture, with Undo) */
-      if (apply(url) !== false && said !== false) host.showToast(said || 'Picture updated');
+      if (apply(url, picked || null) !== false && said !== false) host.showToast(said || 'Picture updated');
+    }
+    /* This event's pictures (editor-picture-tools.js): one click on a picture uses it — it is the event's own and has
+       just been shown, so there is nothing to check or confirm. Upload and the web address stay as they are, below. */
+    var mine = document.getElementById('rv-pic-mine');
+    if (mine) {
+      pictureTools().load(eventId, window.RevampAuth && RevampAuth.authedFetch).then(function (list) {
+        if (!document.contains(mine) || !list.length) return;
+        var shown = pictureTools().fill(mine, list.filter(function (p) { return p.url !== current; }), function (p) {
+          if (busy) return;
+          problem.hidden = true;
+          done(p.url, p);
+        });
+        if (shown && handle && handle.el) handle.el.classList.add('rv-pic-dialog');
+      });
     }
     function useAddress() {
       if (busy) return;
@@ -3721,6 +3906,7 @@
         busy = true; uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading…';
         RevampCore.uploadImage(eventId, 'media', file).then(function (up) {
           busy = false;
+          if (pictureTools()) pictureTools().forget(eventId);     // it is one of the event's pictures from now on
           if (!document.contains(urlBox)) return;
           done(up.url);
         }, function (err) {
@@ -3832,7 +4018,7 @@
   /* A picture on the page replaced: from its toolbar (Replace image) and from the logo's notice (Replace logo). */
   function replacePicture(picEl, title) {
     if (!picEl || !picEl.isConnected) return;
-    openPictureDialog(title, canvas.pictureOf(picEl), function (url) {
+    openPictureDialog(title, canvas.pictureOf(picEl), function (url, picked) {
       if (!picEl.isConnected) return;
       /* a logo unit whose own picture the owner has replaced no longer needs the note about the one it replaced —
          not so the ET logo beside an event name set in type (rv-lu-et), which the note is not about — and the
@@ -3840,7 +4026,9 @@
       var unit = picEl.closest ? picEl.closest('[data-rv-logo-unit]') : null;
       var ownPicture = !!unit && picEl.classList.contains('rv-lu-img');
       if (ownPicture) unit.removeAttribute('data-rv-logo-note');
-      canvas.setPicture(picEl, url); clearAiGenerated(picEl); commitNow(); repositionToolbars();
+      canvas.setPicture(picEl, url); altFromPicked(picEl, picked); clearAiGenerated(picEl); commitNow(); repositionToolbars();
+      /* the new picture may be one its frame crops where the old one was not: its toolbar follows once it has loaded */
+      picEl.addEventListener('load', function () { if (selectedEl === picEl && !groupSel.length && !(pictureTools() && pictureTools().moving())) { buildToolbar(picEl); repositionToolbars(); } }, { once: true });
       if (ownPicture) { logoUnitNotice(); darkCopyFor(unit); }
     });
   }
@@ -4232,7 +4420,7 @@
     if (!el.isConnected) return '';
     var sec = el.closest('[data-rv-section]');
     var item = repeatItemLabelled(el);
-    var what = item ? 'Item' : el.hasAttribute('data-rv-form-embed') ? KIND_NAMES.form : (KIND_NAMES[el.getAttribute('data-editable')] || 'Element');
+    var what = item ? 'Item' : el.hasAttribute('data-rv-form-embed') ? KIND_NAMES.form : liveBlockName(el) || (KIND_NAMES[el.getAttribute('data-editable')] || 'Element');
     if (item) return removeRepeatItem(sec, item, true) ? what : '';
     clearAiGenerated(el);    // closest() needs it still attached — before remove(), not after
     var box = el.parentElement, wasColumn = isColumn(el);
@@ -4246,6 +4434,124 @@
     if (!what) return;
     commitNow();
     offerUndo(what + ' deleted.');
+  }
+
+  /* ---------- one place up or down (the owner's rule: fewer steps) ----------
+     A heading, a text, a button, a picture, a divider, a form or a box moves one place among what stands beside it,
+     inside its own section or column: "Move up" and "Move down" in its tools, and the arrow keys. Putting a text
+     above another took a delete and a rebuild before. What never moves this way: ETB2B's top bar and footer and what
+     is in them, the logo, the event's records and the items of a list (those have their own "earlier / later"), and a
+     link inside a sentence. Each move is one undo step. */
+  function moveKids(box) {
+    return visibleKids(box).filter(function (c) { return !/^ai-.*-badge$/.test(c.getAttribute('class') || ''); });
+  }
+  function moveUnitOf(el) {
+    if (!KEYS || !el || !el.isConnected || groupSel.length || recordOf(el)) return null;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || el === sec || pinnedSection(sec) || el.closest(PLAIN_KEEP)) return null;
+    if (repeatItemOf(el) === el) return null;
+    return KEYS.moveUnit(el, {
+      section: sec, kids: moveKids,
+      stop: function (box) { return isColumn(box) || repeatItemOf(box) === box || !!recordOf(box) || box.classList.contains('hero-root') || !!box.closest(PLAIN_KEEP); },
+      mixed: function (box) { return Array.prototype.some.call(box.childNodes, function (c) { return c.nodeType === 3 && !!c.nodeValue.trim(); }); }
+    });
+  }
+  /* do the things beside it stand in a row (Move left / right) or one under another (Move up / down)? */
+  function movesSideways(unit) {
+    var other = KEYS.moveOther(unit, -1, moveKids) || KEYS.moveOther(unit, 1, moveKids);
+    if (!other) return false;
+    var a = unit.getBoundingClientRect(), b = other.getBoundingClientRect();
+    return Math.abs(a.top - b.top) < Math.min(a.height, b.height) / 2 && Math.abs(a.left - b.left) > 4;
+  }
+  function moveButtons(el, sep) {
+    // a form block has its own two arrows already (form-earlier, form-later)
+    var unit = el.hasAttribute('data-rv-form-embed') ? null : moveUnitOf(el);
+    if (!unit) return '';
+    var side = movesSideways(unit);
+    var up = side ? 'Move left' : 'Move up', down = side ? 'Move right' : 'Move down';
+    return (sep ? '<span class="tpl-tb-sep"></span>' : '') +
+      '<button class="icon-only" data-action="move-earlier" title="' + up + (side ? ' (←)' : ' (↑)') + '" aria-label="' + up + '"' + (KEYS.moveOther(unit, -1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8592;' : '&#8593;') + '</button>' +
+      '<button class="icon-only" data-action="move-later" title="' + down + (side ? ' (→)' : ' (↓)') + '" aria-label="' + down + '"' + (KEYS.moveOther(unit, 1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8594;' : '&#8595;') + '</button>';
+  }
+  function moveElement(el, dir) {
+    var unit = moveUnitOf(el);
+    if (!unit) return false;
+    if (editingEl) exitEdit(editingEl);
+    if (!KEYS.moveBy(unit, dir, moveKids)) return false;
+    clearAiGenerated(el);
+    commitNow();
+    if (selectedEl === el) buildToolbar(el);
+    el.scrollIntoView({ block: 'nearest' });
+    positionToolbars();
+    return true;
+  }
+
+  /* ---------- copy and paste (Ctrl/Cmd+C, Ctrl/Cmd+V) ----------
+     Within the page: what is selected is copied (one thing, several, or a section alone), and pasted after what is
+     selected then; with nothing else selected, after the original. A pasted copy is made as Duplicate makes one
+     (canvas.adoptElement: every id the page already uses is given a fresh one; a section gets its own key), and is
+     ONE undo step. The event's records are not copied (Content draws them), nor ETB2B's top bar and footer. */
+  var pageClip = null;
+  function cleanClone(n) {
+    var c = n.cloneNode(true);
+    [c].concat(Array.prototype.slice.call(c.querySelectorAll('.ed-selected, [contenteditable]'))).forEach(function (x) {
+      x.classList.remove('ed-selected');
+      x.removeAttribute('contenteditable');
+      if (!x.getAttribute('class')) x.removeAttribute('class');
+    });
+    return c;
+  }
+  function sectionByKey(key) {
+    return key ? canvas.sections().filter(function (s) { return s.getAttribute('data-rv-key') === key; })[0] || null : null;
+  }
+  function copySelection() {
+    var roots = groupSel.length ? groupRoots() : (selectedEl && selectedEl.isConnected ? [selectedEl] : []);
+    if (roots.length) {
+      if (roots.some(function (n) { return !!recordOf(n); })) return false;
+      pageClip = { kind: 'element', nodes: roots.map(cleanClone), from: roots[roots.length - 1] };
+    } else if (activeSectionEl && activeSectionEl.isConnected) {
+      if (pinnedSection(activeSectionEl)) { showToast('The top bar and the footer are on the site once: they cannot be copied.'); return false; }
+      pageClip = { kind: 'section', key: activeSectionEl.getAttribute('data-rv-key') || '', sec: activeSectionEl };
+    } else return false;
+    showToast(KEYS.TEXT.copied(ON_MAC));
+    return true;
+  }
+  function pasteClip() {
+    if (!pageClip) return false;
+    if (pageClip.kind === 'section') {
+      var src = pageClip.sec && isLive(pageClip.sec) ? pageClip.sec : sectionByKey(pageClip.key);
+      if (!src || pageSections().indexOf(src) === -1) { showToast('The section you copied is not on this page. Select it and copy it again.'); return false; }
+      var copy = canvas.duplicateSection(src, (src.getAttribute('data-sec-name') || 'Section') + ' copy');
+      // after the section selected now, when that is another one and nothing pinned is in the way; else after the original
+      var after = activeSectionEl && activeSectionEl !== src && activeSectionEl.isConnected ? activeSectionEl : null;
+      if (after) {
+        var secs = pageSections(), at = secs.indexOf(after), before = at === -1 ? undefined : (secs[at + 1] || null);
+        if (before !== undefined && before !== copy) canvas.moveSection(copy, before);
+      }
+      commitNow();
+      selectSectionOnly(copy);
+      canvas.scrollToSection(copy);
+      return true;
+    }
+    var ref = groupSel.length ? groupRoots().pop() : (selectedEl && selectedEl.isConnected ? selectedEl
+      : (pageClip.from && pageClip.from.isConnected && pageClip.from.ownerDocument === canvas.doc ? pageClip.from : null));
+    if (!ref) { showToast('Select the thing it should go after, then paste.'); return false; }
+    if (recordOf(ref)) { showToast('This comes from the event’s Content: select a text, a picture or a box to paste after.'); return false; }
+    var copies = pageClip.nodes.map(function (n) {
+      var c = n.cloneNode(true);
+      ref.after(c);
+      ref = c;
+      canvas.adoptElement(c);
+      canvas.retag(c);
+      return c;
+    });
+    clearAiGenerated(copies[0]);
+    commitNow();
+    if (copies.length === 1) selectElement(copies[0]); else setGroup(copies);
+    if (copies.some(function (c) { return c.hasAttribute('data-rv-form-embed') || !!c.querySelector('[data-rv-form-embed]'); })) drawFormPreviews(false);
+    copies[0].scrollIntoView({ block: 'nearest' });
+    positionToolbars();
+    return true;
   }
 
   /* ---------- Link pop-over ----------
@@ -4273,7 +4579,12 @@
       var def = formsApi() && formsApi().defaultForm();
       return def ? 'Opens the default form (“' + def.name + '”).' : 'Opens the default form.';
     }
+    var toPage = linkPageOf(a);
+    if (toPage) return 'Goes to the page “' + toPage.title + '”.';
+    if (a.hasAttribute('data-rv-page-link') && sitePages().length) return 'Goes to a page this site no longer has. Choose another.';
     if (!href || href === '#') return 'No link yet.';
+    if (isCalendarLink(href)) return 'Gives the visitor the event as a calendar file.';
+    if (linkFileName(href)) return 'Opens the file “' + linkFileName(href) + '”.';
     if (href.charAt(0) === '#') {
       var target = canvas.doc.getElementById(href.slice(1));
       var sec = target && target.closest('[data-rv-section]');
@@ -4306,9 +4617,51 @@
     return { error: 'That does not look like a web address. Try something like https://example.org/tickets.' };
   }
 
+  /* ---------- three more places a link can go (5 Dec 2026) ----------
+     A page of this site: on a site with internal pages (rv-pages.js), the link the top bar's own tabs are —
+       data-rv-page-link="<slug>" ("home" for the home page); the page's address is set wherever the site is
+       viewed, so nobody types "award-categories".
+     Add to calendar: the event as a calendar file, from Basics (GET /api/public/calendar, functions/lib/api.js:
+       public, a published event with an exact date).
+     A file: a PDF, Word, PowerPoint or Excel file picked in the pop-up, kept with the event
+       (RevampCore.uploadFile -> POST /api/event/site/file, functions/lib/api-site-file.js); opens in a new tab. */
+  var CALENDAR_PATH = '/api/public/calendar?eventId=';
+  var NO_DATE_YET = 'Add the event date in Basics first';
+  var FILE_TYPES = '.pdf,.docx,.pptx,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,' +
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  /* the pages a link can go to: the home page first, then the site's pages by their names; [] on a one-page site */
+  function linkPages() {
+    var pages = sitePages();
+    return pages.length ? [{ slug: 'home', title: 'Home' }].concat(pages.map(function (p) { return { slug: p.slug, title: p.title }; })) : [];
+  }
+  /* the page a link goes to ({ slug, title }), or null: not a page link, or to a page the site no longer has */
+  function linkPageOf(a) {
+    if (!a || !a.hasAttribute('data-rv-page-link')) return null;
+    var to = (a.getAttribute('data-rv-page-link') || '').trim() || 'home';
+    return linkPages().filter(function (p) { return p.slug === to; })[0] || null;
+  }
+  function isCalendarLink(href) { return String(href || '').indexOf(CALENDAR_PATH) === 0; }
+  function calendarHref() { return CALENDAR_PATH + encodeURIComponent(eventId); }
+  /* an exact date, as the server's calendar file needs one (functions/lib/site-seo.js calendarIcs) */
+  function eventHasDate() {
+    var ev = currentEvent || {};
+    return /^\d{4}-\d{2}-\d{2}/.test(String(ev.start || '')) && (!ev.dateMode || ev.dateMode === 'exact');
+  }
+  /* the name of the file a link opens ("brochure.pdf"), or '' when the link is not to a file kept with an event */
+  function linkFileName(href) {
+    var m = /^https:\/\/storage\.googleapis\.com\/[^\/?#]+\/events\/[^\/?#]+\/files\/([^\/?#]+\.(?:pdf|docx|pptx|xlsx))$/i.exec(String(href || '').trim());
+    if (!m) return '';
+    var name = m[1];
+    try { name = decodeURIComponent(name); } catch (e) { /* as written */ }
+    return name.replace(/^[a-z0-9]+-[0-9a-f]{12}-/, '');
+  }
+
   function linkKindOf(a) {
     var href = a ? (a.getAttribute('href') || '').trim() : '';
     if (a && (a.hasAttribute('data-rv-form') || a.hasAttribute('data-register-cta'))) return 'form';
+    if (linkPageOf(a)) return 'page';
+    if (eventId && isCalendarLink(href)) return 'calendar';
+    if (eventId && linkFileName(href)) return 'file';
     if (/^mailto:/i.test(href)) return 'email';
     if (href.length > 1 && href.charAt(0) === '#' && canvas.doc.getElementById(href.slice(1))) return 'section';
     return 'web';
@@ -4323,9 +4676,11 @@
       if (sel.rangeCount && !sel.isCollapsed && el.contains(sel.getRangeAt(0).commonAncestorContainer)) range = sel.getRangeAt(0).cloneRange();
       if (!range) { showToast('Select the words to link first, then press Link.'); return; }
     }
-    linkCtx = { el: el, anchor: anchor, range: range, sections: sectionChoices() };
+    linkCtx = { el: el, anchor: anchor, range: range, sections: sectionChoices(), pages: linkPages(), file: null, uploading: false };
     var href = anchor ? (anchor.getAttribute('href') || '').trim() : '';
     var kind = linkKindOf(anchor);
+    if (kind === 'file') linkCtx.file = { url: href, name: linkFileName(href) };
+    var hasDate = eventHasDate();
     var hasLink = !!(anchor && (href || anchor.hasAttribute('data-register-cta') || anchor.hasAttribute('data-rv-form')));
     /* the event's forms: the default one (whatever it is at the time a visitor clicks), or one by name */
     var api = formsApi(), forms = api ? api.list() : [], def = api ? api.defaultForm() : null;
@@ -4341,9 +4696,19 @@
       '<label>Goes to<select data-link="kind">' +
         '<option value="web">A web address</option>' +
         '<option value="section">A section on this page</option>' +
+        (linkCtx.pages.length ? '<option value="page">A page of this site</option>' : '') +
         '<option value="email">An email address</option>' +
         '<option value="form">A form</option>' +
+        (eventId ? '<option value="calendar"' + (hasDate ? '' : ' disabled') + '>Add to calendar' + (hasDate ? '' : ' (' + NO_DATE_YET.charAt(0).toLowerCase() + NO_DATE_YET.slice(1) + ')') + '</option>' +
+          '<option value="file">A file (PDF brochure, agenda…)</option>' : '') +
       '</select></label>' +
+      '<label data-link-row="page">Page<select data-link="page">' +
+        linkCtx.pages.map(function (p) { return '<option value="' + escHtml(p.slug) + '">' + escHtml(shortName(p.title)) + '</option>'; }).join('') +
+      '</select></label>' +
+      '<span class="tpl-pop-now" data-link-row="calendar">Visitors who click it get the event in their calendar: its name, date and place, as Basics has them.</span>' +
+      '<span class="tpl-pop-now" data-link-row="file"><span data-link="file-name"></span> ' +
+        '<button type="button" class="tpl-pop-link" data-link="file-pick"></button>' +
+        '<input type="file" data-link="file-input" accept="' + FILE_TYPES + '" hidden></span>' +
       '<label data-link-row="form">Opens form<select data-link="form">' + formOptions + '</select></label>' +
       '<span class="tpl-pop-now" data-link-row="form">Visitors who click it get this form in a pop-up on the published site. ' +
         '<button type="button" class="tpl-pop-link" data-link="manage-forms">Manage forms…</button></span>' +
@@ -4369,6 +4734,9 @@
       var target = canvas.doc.getElementById(href.slice(1));
       linkCtx.sections.forEach(function (c, i) { if (target && c.sec.contains(target)) f('section').value = String(i); });
     }
+    if (kind === 'page') f('page').value = linkPageOf(anchor).slug;
+    else if (linkCtx.pages.length > 1) f('page').value = linkCtx.pages[1].slug;      // the first page that is not the one most links are on
+    showLinkFile();
     f('newtab').checked = !!(anchor && anchor.getAttribute('target') === '_blank');
     syncLinkRows();
     linkPop.hidden = false;
@@ -4387,6 +4755,43 @@
       row.hidden = row.getAttribute('data-link-row') !== kind;
     });
     linkError('');
+  }
+
+  /* the file row: the chosen file's name and "Replace" — or "Choose a file" while there is none */
+  function showLinkFile() {
+    var name = linkField('file-name'), pick = linkField('file-pick');
+    if (!name || !linkCtx) return;
+    name.textContent = linkCtx.uploading ? 'Adding “' + linkCtx.uploading + '”…' : linkCtx.file ? linkCtx.file.name : 'PDF, Word, PowerPoint or Excel, up to 20 MB.';
+    pick.textContent = linkCtx.file ? 'Replace' : 'Choose a file';
+    pick.hidden = !!linkCtx.uploading;
+    linkField('apply').disabled = !!linkCtx.uploading;
+  }
+  function pickLinkFile() {
+    var input = linkField('file-input');
+    if (!input || (linkCtx && linkCtx.uploading)) return;
+    try { input.value = ''; input.click(); } catch (e) { /* the browser did not open its file window: "Choose a file" is there */ }
+  }
+  /* The file picked: stored with the event, then the link is set to it at once (one Undo step: applyLink). A pop-up
+     closed or moved to another element meanwhile gets nothing; the file stays with the event, unused. */
+  function uploadLinkFile(file) {
+    var ctx = linkCtx;
+    if (!ctx || !file || ctx.uploading) return;
+    if (!window.RevampCore || !RevampCore.uploadFile) { linkError('The file could not be added: this page did not load completely. Reload it and try again.'); return; }
+    ctx.uploading = String(file.name || 'the file');
+    linkError('');
+    showLinkFile();
+    RevampCore.uploadFile(eventId, file).then(function (up) {
+      if (linkCtx !== ctx) return;
+      ctx.uploading = false;
+      ctx.file = { url: up.url, name: up.name || linkFileName(up.url) || String(file.name || '') };
+      showLinkFile();
+      if (linkField('kind').value === 'file') applyLink();
+    }, function (err) {
+      if (linkCtx !== ctx) return;
+      ctx.uploading = false;
+      showLinkFile();
+      linkError((err && err.message) || 'The file could not be added. Please try again.');
+    });
   }
 
   function linkError(msg) {
@@ -4413,12 +4818,20 @@
 
   function wireLinkPop() {
     linkPop.addEventListener('change', function (e) {
-      if (e.target.getAttribute('data-link') === 'kind') { syncLinkRows(); positionToolbars(); }
+      var which = e.target.getAttribute('data-link');
+      if (which === 'kind') {
+        syncLinkRows(); positionToolbars();
+        /* "A file" with none yet: the computer's own file window opens straight away, one click less */
+        if (e.target.value === 'file' && linkCtx && !linkCtx.file) pickLinkFile();
+      } else if (which === 'file-input') {
+        uploadLinkFile(e.target.files && e.target.files[0]);
+      }
     });
     linkPop.addEventListener('input', function () { linkError(''); });
     linkPop.addEventListener('click', function (e) {
       var which = e.target.getAttribute('data-link');
       if (which === 'manage-forms') { closeLinkPop(); if (formsApi()) formsApi().openPanel(); }
+      else if (which === 'file-pick') pickLinkFile();
       else if (which === 'cancel') closeLinkPop();
       else if (which === 'apply') applyLink();
       else if (which === 'remove') removeLink();
@@ -4446,6 +4859,22 @@
       if (!choice || !choice.sec.isConnected) return { error: 'That section is no longer on the page. Choose another.' };
       return { href: '#' + canvas.anchorFor(choice.sec) };
     }
+    if (kind === 'page') {
+      var slug = linkField('page').value;
+      var page = linkCtx.pages.filter(function (p) { return p.slug === slug; })[0];
+      if (!page || !linkPages().some(function (p) { return p.slug === slug; })) return { error: 'That page is no longer on the site. Choose another.' };
+      /* the slug stands as the address until the page is viewed, as the top bar's own tabs (functions/lib/et-nav.js) */
+      return { href: page.slug === 'home' ? '#' : page.slug, page: page.slug, pageTitle: page.title };
+    }
+    if (kind === 'calendar') {
+      if (!eventHasDate()) return { error: NO_DATE_YET + '.' };
+      return { href: calendarHref(), calendar: true };
+    }
+    if (kind === 'file') {
+      if (linkCtx.uploading) return { error: 'The file is still being added. One moment.' };
+      if (!linkCtx.file) return { error: 'Choose a file first.' };
+      return { href: linkCtx.file.url, newTab: true, fileName: linkCtx.file.name };
+    }
     if (kind === 'email') {
       var mail = linkField('email').value.trim().replace(/^mailto:/i, '');
       if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(mail)) return { error: 'Enter an email address, like name@example.org.' };
@@ -4456,10 +4885,13 @@
     return { href: res.href, newTab: linkField('newtab').checked && /^https?:/i.test(res.href) };
   }
 
-  /* dest: { href, register, form, newTab }. form: the form a click opens in a pop-up (data-rv-form); register: a
-     Register button (data-register-cta) — on its own, the event's default form. Any other link loses both. */
+  /* dest: { href, register, form, page, newTab }. form: the form a click opens in a pop-up (data-rv-form); register: a
+     Register button (data-register-cta) — on its own, the event's default form; page: a page of this site
+     (data-rv-page-link, which sets the address where the site is viewed). Any other link loses all three: a page
+     link given a web address would otherwise go on opening the page. */
   function writeLink(a, dest) {
     a.setAttribute('href', dest.href);
+    if (dest.page) a.setAttribute('data-rv-page-link', dest.page); else a.removeAttribute('data-rv-page-link');
     if (dest.form) a.setAttribute('data-rv-form', dest.form); else a.removeAttribute('data-rv-form');
     if (dest.register) a.setAttribute('data-register-cta', ''); else a.removeAttribute('data-register-cta');
     if (dest.newTab) { a.setAttribute('target', '_blank'); a.setAttribute('rel', 'noopener'); }
@@ -4518,7 +4950,11 @@
     if (reselect !== selectedEl) selectElement(reselect); else { buildToolbar(reselect); positionToolbars(); }
     var linkedForm = dest.form ? formName(dest.form) : dest.register ? ((formsApi() && formsApi().defaultForm()) || {}).name : '';
     if (formsApi() && formsApi().panelRedraw) formsApi().panelRedraw();
-    showToast(dest.form || dest.register ? (linkedForm ? 'Linked to the form “' + linkedForm + '”.' : 'Linked to the default form.') : 'Link set to ' + dest.href);
+    showToast(dest.form || dest.register ? (linkedForm ? 'Linked to the form “' + linkedForm + '”.' : 'Linked to the default form.')
+      : dest.page ? 'Linked to the page “' + dest.pageTitle + '”.'
+      : dest.calendar ? 'Visitors who click it get the event in their calendar.'
+      : dest.fileName ? 'Linked to the file “' + dest.fileName + '”. It opens in a new tab.'
+      : 'Link set to ' + dest.href);
   }
 
   function removeLink() {
@@ -4538,6 +4974,7 @@
       a.removeAttribute('href');
       a.removeAttribute('data-register-cta');
       a.removeAttribute('data-rv-form');
+      a.removeAttribute('data-rv-page-link');
       a.removeAttribute('target');
       if (a.getAttribute('rel') === 'noopener') a.removeAttribute('rel');
       commitNow();
@@ -4562,7 +4999,17 @@
     Array.prototype.forEach.call(el.querySelectorAll('[data-rv-bind-hint]'), function (h) { h.setAttribute('contenteditable', 'false'); });
     editingEl = el;
     editingBeforeText = el.textContent;
+    editingHadSpell = el.hasAttribute('spellcheck');
     el.focus({ preventScroll: true });
+  }
+  /* spellcheck="false" and its like, put on a text while it is typed in by the browser's writing helpers (the
+     Grammarly extension), are not the page's: they stayed on paragraphs of the saved page (user test, 5 Dec 2026).
+     Taken off as the typing ends, unless the text had it before; the saved page leaves them out too
+     (editor-canvas.js dropTypingMarks). */
+  var editingHadSpell = false;
+  function dropTypingMarks(el) {
+    if (!editingHadSpell) el.removeAttribute('spellcheck');
+    ['data-gramm', 'data-gramm_editor', 'data-enable-grammarly'].forEach(function (a) { el.removeAttribute(a); });
   }
 
   /* One of the event's own details (data-rv-bind: the banner's date, say) rewritten here by hand is the owner's from
@@ -4579,6 +5026,7 @@
 
   function exitEdit(el) {
     el.removeAttribute('contenteditable');
+    dropTypingMarks(el);
     Array.prototype.forEach.call(el.querySelectorAll('[data-rv-bind-hint]'), function (h) { h.removeAttribute('contenteditable'); });
     editingEl = null;
     var sel = canvas.win.getSelection();
@@ -4861,7 +5309,17 @@
   function showPage(slug, quiet) {
     if (!canvas || remounting || !pagesLib()) return currentPage;
     var pages = sitePages();
-    if (!pages.length) { currentPage = 'home'; renderPageSwitch(pages); return currentPage; }
+    if (!pages.length) {
+      /* no page list (any more: the first page added by hand was taken back): nothing is hidden */
+      if (canvas.doc.documentElement.hasAttribute('data-rv-current-page')) {
+        canvas.doc.documentElement.removeAttribute('data-rv-current-page');
+        var rule = canvas.doc.getElementById(pagesLib().STYLE_ID);
+        if (rule && rule.hasAttribute('data-rv-editor')) rule.parentNode.removeChild(rule);
+        previewNav();
+        repositionToolbars();
+      }
+      currentPage = 'home'; renderPageSwitch(pages); return currentPage;
+    }
     var was = currentPage;
     var next = slug === 'home' || pages.some(function (p) { return p.slug === slug; }) ? slug : 'home';
     if (next !== was) {
@@ -4890,24 +5348,171 @@
       pageSwitch.hidden = true;
       pageSwitch.innerHTML = '<span class="ed-page-switch-label">Page</span><select id="ed-page-select" aria-label="Page of the site shown"></select>';
       row.insertBefore(pageSwitch, row.firstChild);
-      pageSwitch.querySelector('select').addEventListener('change', function (e) { showPage(e.target.value); });
+      pageSwitch.querySelector('select').addEventListener('change', function (e) {
+        var v = e.target.value;
+        /* the menu's own lines (pages by hand, below): the page shown stays picked while its dialog is open */
+        if (PAGE_ACTS[v]) { e.target.value = currentPage; PAGE_ACTS[v](); return; }
+        showPage(v);
+      });
     }
     var select = pageSwitch.querySelector('select');
-    pageSwitch.hidden = !pages.length;
+    var byHand = canEditPages();
+    pageSwitch.hidden = !pages.length && !byHand;
     var want = [{ slug: 'home', title: 'Home' }].concat(pages);
+    var shown = want.filter(function (p) { return p.slug === currentPage; })[0];
+    if (byHand) {
+      /* after the pages, in the same list: no button of its own anywhere (the owner's rule: no new place to look) */
+      want = want.concat([{ slug: '__line', title: '──────────', off: true }, { slug: '__add', title: '+ Add a page…' }]);
+      if (shown && currentPage !== 'home') want.push({ slug: '__rename', title: 'Rename this page…' }, { slug: '__remove', title: 'Remove this page…' });
+    }
     var same = select.options.length === want.length && want.every(function (p, i) { return select.options[i].value === p.slug && select.options[i].textContent === p.title; });
     if (!same) {
       select.innerHTML = '';
       want.forEach(function (p) {
         var o = document.createElement('option');
         o.value = p.slug; o.textContent = p.title;
+        if (p.off) o.disabled = true;
         select.appendChild(o);
       });
     }
     select.value = currentPage;
     // a tight tools row narrows the switch (custom_editor.html .is-snugger) and can cut a long page name: in full on hover
-    var shown = want.filter(function (p) { return p.slug === currentPage; })[0];
     select.title = shown ? shown.title : '';
+  }
+
+  /* ---------- pages by hand (editor-pages.js) ----------
+     Add a page, rename it, remove it: the three last lines of the page switcher's list. The page list is the
+     document's (<meta name="rv-pages">), kept with each undo step (editor-canvas.js snapshot: `pages`), so every one
+     of these is one step that Undo takes back whole — the list, the page's sections and its link in the top bar —
+     and Save keeps as any other change. An imported page is one section holding the whole design, top bar included:
+     it has no pages. Pages are not put in another order here (the list is a plain menu; nothing to drag). */
+  var PAGE_ACTS = { __add: askAddPage, __rename: askRenamePage, __remove: askRemovePage };
+  function pagesKit() { return window.RevampEditorPages || null; }
+  function canEditPages() {
+    return !!(canvas && !remounting && pagesLib() && pagesKit() && typeof canvas.pagesBase === 'function' && !/^imported-/.test(templateId || ''));
+  }
+  function pageBySlug(slug) { return sitePages().filter(function (p) { return p.slug === slug; })[0] || null; }
+  /* a page the design did not come with was made here: its address may still follow its name */
+  function madeByHand(slug) {
+    var base = [];
+    try { base = canvas.pagesBase() ? JSON.parse(canvas.pagesBase()) : []; } catch (e) { base = []; }
+    return !base.some(function (p) { return p.slug === slug; });
+  }
+  /* whether visitors have had this page's address: the site is live (or was) and its published pages name it */
+  function wasPublished(slug) {
+    var ev = currentEvent || {};
+    if (!(ev.published || ev.publishedAt || (siteInfo && siteInfo.published))) return false;
+    return !Array.isArray(ev.publishedPages) || ev.publishedPages.some(function (p) { return p && p.slug === slug; });
+  }
+  function pageReady() {
+    if (!canEditPages()) return { error: 'This site cannot have pages of its own.' };
+    if (aiWorking) { busyToast(); return { error: 'busy' }; }
+    deselect();       // leaves any text being edited, which records it
+    flush();
+    return null;
+  }
+  function addPage(name) {
+    var no = pageReady();
+    if (no) return no;
+    /* the list, the page's first section (never blank) and its link in the top bar: editor-pages.js addTo */
+    var made = pagesKit().addTo(canvas, name, { siteCss: restoreOpts().siteCss });
+    if (made.error) return made;
+    var page = made.page;
+    commitNow();
+    showPage(page.slug);
+    if (isLive(made.section)) selectSectionOnly(made.section);
+    showToast('Page “' + page.title + '” added.' + (made.linked ? ' The top bar links to it.' : ' To link to it from the home page, select a button or a link there, press Link, and choose this page.'));
+    return { page: page, linked: made.linked };
+  }
+
+  function renamePage(slug, name) {
+    var no = pageReady();
+    if (no) return no;
+    var K = pagesKit();
+    if (slug === 'home') return { error: 'The home page keeps its name.' };
+    var old = pageBySlug(slug);
+    if (old && K.cleanName(name) === old.title) return { page: old, same: true };
+    var done = K.renameOn(canvas, slug, name, { reslug: madeByHand(slug) && !wasPublished(slug) });
+    if (done.error) return done;
+    if (done.page.slug !== slug && currentPage === slug) currentPage = done.page.slug;
+    commitNow();
+    showPage(currentPage, true);
+    /* the address is said only when it changed, and it only does before the page was ever published */
+    showToast('Page renamed “' + done.page.title + '”.' + (done.page.slug !== slug ? ' Its address is now /' + done.page.slug + '.' : ''));
+    return { page: done.page, was: done.was };
+  }
+
+  function removePage(slug) {
+    var no = pageReady();
+    if (no) return no;
+    var done = pagesKit().removeFrom(canvas, slug);
+    if (done.error) return done;
+    var left = done.linksLeft;
+    commitNow();
+    showPage(currentPage === slug ? 'home' : currentPage);
+    offerUndo('Page “' + done.page.title + '” removed.' + (left ? ' ' + (left === 1 ? '1 link on the site still points to it' : left + ' links on the site still point to it') + ': the check before publishing lists ' + (left === 1 ? 'it' : 'them') + '.' : ''));
+    return { page: done.page, sections: done.sections, linksLeft: left };
+  }
+
+  /* one question, one box: the page's name (its address is made from it and never asked for) */
+  function askPageName(spec, done) {
+    if (!host || !host.openDialog) return;
+    var dialog = null;
+    function input() { return dialog && dialog.el.querySelector('input'); }
+    function say(msg) {
+      var box = dialog.el.querySelector('[data-page-error]');
+      box.textContent = msg; box.hidden = !msg;
+    }
+    function go() {
+      var out = done(input().value);
+      if (out && out.error) { if (out.error !== 'busy') say(out.error); input().focus(); return false; }
+    }
+    dialog = host.openDialog({
+      title: spec.title,
+      bodyHtml: '<label class="ed-page-name">' + escHtml(spec.label) + '<input type="text" maxlength="60" autocomplete="off" value="' + escHtml(spec.value || '').replace(/"/g, '&quot;') + '" placeholder="' + escHtml(spec.placeholder || '') + '"></label>' +
+        (spec.note ? '<p>' + escHtml(spec.note) + '</p>' : '') + '<p class="ed-page-error" data-page-error role="alert" hidden></p>',
+      actions: [{ label: 'Cancel', kind: 'secondary' }, { label: spec.ok, kind: 'primary', onClick: go }]
+    });
+    var box = input();
+    if (!box) return;
+    box.addEventListener('input', function () { say(''); });
+    box.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (go() !== false) dialog.close();
+    });
+    box.focus();
+    box.select();
+  }
+  function askAddPage() {
+    if (!canEditPages()) return;
+    var K = pagesKit();
+    /* the most a site can have: said at once, not after a name was typed */
+    if (sitePages().length >= K.CAP) { showToast(K.add(sitePages(), 'x').error); return; }
+    askPageName({ title: 'Add a page', label: 'Page name', placeholder: 'Travel and stay', ok: 'Add page',
+      note: 'It opens with a heading and a text block for you to write in.' }, addPage);
+  }
+  function askRenamePage() {
+    var page = pageBySlug(currentPage);
+    if (!page || !canEditPages()) return;
+    askPageName({ title: 'Rename this page', label: 'Page name', value: page.title, ok: 'Rename' }, function (name) { return renamePage(page.slug, name); });
+  }
+  function askRemovePage() {
+    var page = pageBySlug(currentPage);
+    if (!page || !canEditPages() || !host || !host.openDialog) return;
+    var K = pagesKit(), n = K.sectionsOf(canvas.doc, page.slug).length;
+    host.openDialog({
+      title: 'Remove this page?',
+      bodyHtml: '<p>' + escHtml(K.removeWords(page.title, n)) + '</p>',
+      actions: [
+        { label: 'Cancel', kind: 'secondary', autofocus: true },
+        { label: 'Remove page', kind: 'danger', onClick: function () {
+          var out = removePage(page.slug);
+          if (out && out.error === 'busy') return false;
+          if (out && out.error) showToast(out.error, { kind: 'error' });
+        } }
+      ]
+    });
   }
 
   /* ---------- section toolbar (move / add / duplicate / hide / delete) ---------- */
@@ -4925,16 +5530,22 @@
           /* a list the wizard left empty: its first item, from the design's own model (NU-018) */
           : listModelOf(sec) && !listModelOf(sec).list.children.length ? '<button data-action="add-first-item" title="Add an item to this section">+ Item</button>' : '') +
         (canvas.canRedesign(sec) ? '<button data-action="redesign-section" title="Have the AI design this section again, keeping its content">&#10024; Redesign with AI</button>' : '') +
+        /* its own background and spacing, each one click in a small pop-up (sectionLook below); never on ETB2B's top
+           bar, footer or the banner */
+        (lookOffered(sec) ? '<button data-action="section-look-bg" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'bg') + '" title="Give this section another background from the site’s own colours">Background</button>' +
+          '<button data-action="section-look-space" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'space') + '" title="More or less space above and below this section">Spacing</button>' : '') +
         (canvas.backgroundHost(sec) || bannerImg(sec) || emptyBannerSpot(sec) ? '<button data-action="section-background" title="' +
           (emptyBannerSpot(sec) ? 'Put a picture behind the banner' : 'Change the picture behind this section') + '">Background picture</button>' : '') +
         (phoneBannerFor(sec) ? '<button data-action="phone-banner" title="A banner of its own for phones: made by ETB2B AI from this one, or uploaded">Phone banner</button>' : '') +
+        /* a real template's banner picture is an <img> under its words: moved in its frame from here */
+        (!canvas.backgroundHost(sec) && canMoveInFrame(bannerImg(sec)) ? '<button data-action="banner-move" title="Move the banner picture in its frame: drag it to choose the part that shows">Move picture</button>' : '') +
         (canAddToGallery(sec) ? '<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>' : '') +
-        '<button data-action="duplicate-section" title="Duplicate section">Duplicate</button>' +
+        '<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate</button>' +
         '<button data-action="toggle-hide" title="Keep this section but leave it off the site">Hide</button>';
     }
     /* the developer zone is not on every section's pill: it is for developers, under the tools row's ⋯ More, where it
        opens on the section selected (UX-080) */
-    html += '<button class="danger" data-action="delete-section" title="Delete section">Delete</button>';
+    html += '<button class="danger" data-action="delete-section" title="Delete section' + keyTip('delete') + '">Delete</button>';
     secToolbar.innerHTML = html;
   }
 
@@ -4984,6 +5595,11 @@
        half of its change, and the section it is rewriting could be hidden or deleted under it (QA, UX-090) */
     if (aiWorking) { busyToast(); return; }
     var action = btn.getAttribute('data-action'), sec = activeSectionEl;
+    if (action === 'section-look-bg' || action === 'section-look-space') {
+      toggleLookPop(sec, action === 'section-look-bg' ? 'bg' : 'space');
+      return;
+    }
+    closeLookPop();
     if (action === 'duplicate-section') {
       duplicateSection(sec);
     } else if (action === 'toggle-hide') {
@@ -5020,6 +5636,8 @@
         canvas.setBackgroundPicture(bgEl, url); commitNow();
         offerPhone(url);
       }, hadPhone ? 'Picture updated. The phone banner was made for the old picture, so it was removed: make one for this picture.' : undefined);
+    } else if (action === 'banner-move') {
+      movePictureInFrame(bannerImg(sec));
     } else if (action === 'phone-banner') {
       if (phoneBannerFor(sec)) openPhoneBanner(sec);
     } else if (action === 'move-up' || action === 'move-down') {
@@ -5027,6 +5645,168 @@
       if (before !== undefined) moveSectionBefore(sec, before);
     }
   }
+
+  /* ---------- a section's own background and spacing ----------
+     Two buttons on the section's pill, each opening one small pop-up; a choice is one click, applied at once and one
+     Undo step. Background: swatches from the site's own theme (Page, Soft, Brand, and Dark or Light), never a free
+     colour, so the words always read; Spacing: Compact, Normal, Roomy. "As designed" (shown as "Picture" where the
+     section has one behind it) takes the choice off again. The choice is an attribute on the section (data-rv-bg,
+     data-rv-space) and the rules for it are the page's own: templates/_shared/rv-look.js has both, and says what an
+     AI redesign does with them (spacing kept, background cleared). Before: a colour could only be asked of ETB2B AI,
+     and a gap was a Spacer element. */
+  /* sectionLook:begin */
+  var lookPop = null, lookFor = null, lookKind = '';
+  function lookLib() { return window.RevampLook || null; }
+  function lookAttr(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function lookOffered(sec) {
+    var L = lookLib();
+    return !!(L && canvas && canvas.ensureLookStyle && sec && L.offered(sec) && !sec.classList.contains('is-hidden-sec'));
+  }
+  function lookOpen(sec, kind) { return !!(lookPop && !lookPop.hidden && lookFor === sec && lookKind === kind); }
+  /* the section as it was designed, whatever background it has now: the picture behind it (and the element that
+     carries it), and its ground. Read with the choice lifted for the moment; nothing is drawn in between. */
+  function lookDesigned(sec) {
+    var now = sec.getAttribute('data-rv-bg');
+    if (now !== null) sec.removeAttribute('data-rv-bg');
+    var host = canvas.backgroundHost(sec);
+    /* its ground: its own colour, or what shows through it (the page's) */
+    var colour = '', L = lookLib();
+    for (var n = sec; n && n.nodeType === 1 && !colour; n = n.parentElement) {
+      var c = L.parseColour(canvas.win.getComputedStyle(n).backgroundColor);
+      if (c && c[3] > 0.5) colour = 'rgb(' + Math.round(c[0]) + ', ' + Math.round(c[1]) + ', ' + Math.round(c[2]) + ')';
+    }
+    var out = { host: host, picture: host ? canvas.backgroundOf(host) : '', colour: colour || '#ffffff' };
+    if (now !== null) sec.setAttribute('data-rv-bg', now);
+    return out;
+  }
+  /* what the page's theme offers: its own grounds (an AI-designed site), a brand colour, light or dark */
+  function lookPage() {
+    var L = lookLib(), body = canvas.doc.body, cs = canvas.win.getComputedStyle(body);
+    function v(name) { return cs.getPropertyValue(name).trim(); }
+    var ground = L.parseColour(cs.backgroundColor);
+    var dark = body.getAttribute('data-rv-mode') === 'dark' || (body.getAttribute('data-rv-mode') !== 'light' && !!ground && ground[3] > 0.5 && L.luminance(ground) < 0.2);
+    return { themed: !!v('--rv-bg'), brand: !!(v('--rv-theme-fill') || v('--theme-color')), dark: dark };
+  }
+  /* the ground and the words of each swatch as this page's theme makes them, read from the page's own rules */
+  function lookSwatchColours(ids) {
+    var out = {}, probe = canvas.doc.createElement('i');
+    probe.setAttribute('data-rv-editor', '');
+    probe.setAttribute('data-rv-section', 'rv-look-probe');
+    probe.style.display = 'none';
+    canvas.doc.body.appendChild(probe);
+    ids.forEach(function (id) {
+      probe.setAttribute('data-rv-bg', id);
+      var cs = canvas.win.getComputedStyle(probe);
+      out[id] = { ground: cs.backgroundColor, text: cs.color };
+    });
+    probe.remove();
+    return out;
+  }
+  function lookButton(value, label, on, chip) {
+    return '<button type="button" class="tpl-look-opt' + (on ? ' is-on' : '') + '" data-look="' + lookAttr(value) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      (chip || '') + '<span class="tpl-look-name">' + escHtml(label) + '</span></button>';
+  }
+  function renderLookPop() {
+    var L = lookLib(), sec = lookFor;
+    if (!L || !lookPop || !sec) return;
+    var html;
+    if (lookKind === 'bg') {
+      var now = L.backgroundOf(sec), designed = lookDesigned(sec);
+      var choices = L.backgroundChoices(lookPage());
+      var colours = lookSwatchColours(choices.map(function (c) { return c.id; }));
+      var first = designed.picture
+        ? '<span class="tpl-look-chip is-picture" style="background-image:url(&quot;' + lookAttr(designed.picture.replace(/"/g, '%22')) + '&quot;)"></span>'
+        : '<span class="tpl-look-chip is-designed" style="background-color:' + lookAttr(designed.colour) + '"></span>';
+      html = '<h4 id="tpl-look-title">Background</h4><div class="tpl-look-list" role="group" aria-labelledby="tpl-look-title">' +
+        lookButton('', designed.picture ? 'Picture' : 'As designed', !now, first) +
+        choices.map(function (c) {
+          var col = colours[c.id];
+          return lookButton(c.id, c.label, now === c.id,
+            '<span class="tpl-look-chip" style="background-color:' + lookAttr(col.ground) + ';color:' + lookAttr(col.text) + '" aria-hidden="true">Aa</span>');
+        }).join('') + '</div>';
+    } else {
+      var space = L.spacingOf(sec);
+      html = '<h4 id="tpl-look-title">Spacing</h4><div class="tpl-look-list is-space" role="group" aria-labelledby="tpl-look-title">' +
+        L.spacingChoices().map(function (c) {
+          return lookButton(c.id, c.label, space === c.id, '<span class="tpl-look-gap is-' + c.id + '" aria-hidden="true"><i></i></span>');
+        }).join('') + '</div>' +
+        '<div class="tpl-pop-acts">' + lookButton('', 'As designed', !space, '') + '</div>';
+    }
+    lookPop.innerHTML = html;
+  }
+  function positionLookPop() {
+    if (!lookPop || lookPop.hidden) return;
+    if (!lookFor || !lookFor.isConnected || lookFor !== activeSectionEl || secToolbar.hidden || aiWorking) { closeLookPop(); return; }
+    var fr = frame.getBoundingClientRect(), bar = secToolbar.getBoundingClientRect();
+    var btn = secToolbar.querySelector('[data-action="section-look-' + lookKind + '"]');
+    var at = (btn || secToolbar).getBoundingClientRect();
+    var w = lookPop.offsetWidth, h = lookPop.offsetHeight;
+    var top = bar.bottom - fr.top + 6;
+    if (top + h > fr.height - 4) top = Math.max(4, bar.top - fr.top - h - 6);       // no room below the pill: above it
+    place(lookPop, { left: Math.max(6, Math.min(at.left - fr.left, fr.width - w - 6)), top: top });
+  }
+  function closeLookPop(refocus) {
+    if (!lookPop || lookPop.hidden) return;
+    var sec = lookFor, kind = lookKind;
+    lookPop.hidden = true; lookFor = null; lookKind = '';
+    if (sec && sec === activeSectionEl && secToolbar && !secToolbar.hidden) {
+      var btn = secToolbar.querySelector('[data-action="section-look-' + kind + '"]');
+      if (btn) { btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); }
+    }
+  }
+  function toggleLookPop(sec, kind) {
+    if (lookOpen(sec, kind)) { closeLookPop(); return; }
+    if (!lookOffered(sec)) return;
+    closeLookPop();
+    if (!lookPop) {
+      lookPop = document.createElement('div');
+      lookPop.id = 'tpl-look-pop';
+      lookPop.className = 'tpl-pop tpl-look';
+      lookPop.hidden = true;
+      frame.appendChild(lookPop);
+      lookPop.addEventListener('click', function (e) {
+        var opt = e.target.closest('[data-look]');
+        if (opt && lookFor) applyLook(lookFor, lookKind, opt.getAttribute('data-look'));
+      });
+      lookPop.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); closeLookPop(true); } });
+      /* a press anywhere else in the editor closes it (one on the page does through the selection: setActiveSection) */
+      document.addEventListener('mousedown', function (e) {
+        if (!lookPop || lookPop.hidden || lookPop.contains(e.target)) return;
+        if (e.target.nodeType === 1 && e.target.closest('[data-action^="section-look-"]')) return;     // its own button: toggleLookPop
+        closeLookPop();
+      });
+    }
+    canvas.ensureLookStyle();           // the page's rules for the swatches, read below for their colours
+    lookFor = sec; lookKind = kind;
+    renderLookPop();
+    lookPop.hidden = false;
+    var btn = secToolbar.querySelector('[data-action="section-look-' + kind + '"]');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    positionLookPop();
+    var on = lookPop.querySelector('.tpl-look-opt.is-on') || lookPop.querySelector('.tpl-look-opt');
+    if (on) on.focus();
+  }
+  /* one click, one Undo step. value '': as designed. */
+  function applyLook(sec, kind, value) {
+    var L = lookLib();
+    if (!L || !isLive(sec) || !lookOffered(sec)) return false;
+    if (aiWorking) { busyToast(); return false; }
+    if (editingEl) exitEdit(editingEl);
+    flush();                            // what was pending stays its own undo step
+    canvas.ensureLookStyle();
+    if (kind === 'bg') L.setBackground(sec, value, { win: canvas.win, host: value ? lookDesigned(sec).host : null });
+    else L.setSpacing(sec, value, { win: canvas.win });
+    commitNow();
+    if (activeSectionEl === sec) { buildSecToolbar(sec); positionToolbars(); }
+    if (lookFor === sec) {
+      renderLookPop();
+      positionLookPop();
+      var on = lookPop.querySelector('.tpl-look-opt.is-on');
+      if (on) on.focus();
+    }
+    return true;
+  }
+  /* sectionLook:end */
 
   function confirmDeleteSection(sec) {
     var name = sec.getAttribute('data-sec-name') || 'this section';
@@ -5145,8 +5925,43 @@
     return true;
   }
 
+  /* The section in the middle of what the person is looking at, for "Add section" with nothing selected: the new
+     section goes below it. Before (user test, 5 Dec 2026) it went to the end of the page and was then moved up one
+     place a click, up to 14 clicks. Never below the footer (the section above it then); null when it cannot be told
+     (the page's end is used). */
+  function sectionInView() {
+    if (!canvas || remounting || !canvas.doc) return null;
+    try {
+      var win = canvas.doc.defaultView, fr = win.frameElement ? win.frameElement.getBoundingClientRect() : { top: 0 };
+      var top = Math.max(0, -fr.top), bottom = Math.min(win.innerHeight, window.innerHeight - fr.top);
+      if (!(bottom > top)) return null;
+      var mid = (top + bottom) / 2, secs = canvas.sections().filter(function (sec) { return isLive(sec) && !sec.classList.contains('is-hidden-sec'); });
+      var hit = null;
+      secs.forEach(function (sec) { var r = sec.getBoundingClientRect(); if (r.height > 0 && r.top <= mid && r.bottom >= mid) hit = sec; });
+      if (!hit) return null;
+      if (hit.getAttribute('data-rv-section') === 'footer') {
+        var at = secs.indexOf(hit);
+        hit = at > 0 ? secs[at - 1] : null;
+      }
+      return hit;
+    } catch (e) { return null; }
+  }
+
   /* spec: { libraryId } — one of the site's own sections — or { name, html } — one of the editor's generic
      designs. Goes after afterEl, else after the active section, else at the end of the page. */
+  /* whether the page shows the records of a kind in a list already (Add section offers such a section once) */
+  function recordSectionOnPage(kind) {
+    return !!(canvas && canvas.doc && canvas.doc.querySelector('[data-rv-repeat-template="' + kind + '"], [data-rv-auto="' + kind + '"]'));
+  }
+  /* the sections Add section offers for records that never bring one by themselves: [{ kind, name, about, onPage }]
+     (none on an imported site, which shows its own copy of everything) */
+  function recordSections() {
+    if (!canvas || remounting || /^imported-/.test(canvas.template.id || '')) return [];
+    return Object.keys(RevampRecords.OPTIONAL).filter(function (kind) { return AUTO_SECTIONS[kind]; }).map(function (kind) {
+      return { kind: kind, name: AUTO_SECTIONS[kind].name, onPage: recordSectionOnPage(kind),
+        about: 'Quotes from ' + RevampRecords.TABS[kind].label + ', as cards. It follows that list by itself.' };
+    });
+  }
   function insertSection(spec, afterEl) {
     if (!canvas || remounting || !spec) return null;
     if (editingEl) exitEdit(editingEl);
@@ -5164,7 +5979,13 @@
       /* A design for something the event keeps records of (speakers, agenda, partners…) is added as the
          section that shows those records, unless the page has one already: a sample with invented people
          in it would stay blank of the event's own. */
-      var recordKind = spec.plain || /^imported-/.test(canvas.template.id || '') ? '' : kindForName(spec.name);
+      /* spec.records names the kind itself ("What people say": the event's testimonials) */
+      var recordKind = spec.plain || /^imported-/.test(canvas.template.id || '') ? '' : (spec.records && AUTO_SECTIONS[spec.records] ? spec.records : kindForName(spec.name));
+      /* a section added by hand only, already on the page: a second one could only repeat the same records */
+      if (recordKind && RevampRecords.OPTIONAL[recordKind] && recordSectionOnPage(recordKind)) {
+        showToast('"' + AUTO_SECTIONS[recordKind].name + '" is already on your site: it shows everything in ' + RevampRecords.TABS[recordKind].label + '.');
+        return null;
+      }
       if (recordKind && !canvas.doc.querySelector('[data-rv-repeat-template="' + recordKind + '"], [data-rv-auto="' + recordKind + '"]')) {
         Array.prototype.forEach.call(canvas.doc.querySelectorAll('template[data-rv-auto-off="' + recordKind + '"]'), function (t) { t.remove(); });
         el = createAutoSection(recordKind);
@@ -5603,7 +6424,7 @@
   /* ---------- Add elements (heading / text / button / image / divider / spacer) ----------
      A block is a plain element of the page with the editor's marker and a neutral class; its CSS is the canvas's
      (ensureBlockStyle). It goes right after the selected element, or at the end of the active section's content
-     when only a section is selected. */
+     when only a section is selected; never into a grid's cells or a row of items alike (blockPlace). */
   var BLOCKS = {
     heading: { tag: 'h3', cls: 'rv-block-heading', kind: 'text', text: 'New heading', name: 'heading' },
     text: { tag: 'p', cls: 'rv-block-text', kind: 'text', text: 'Write your text here.', name: 'text' },
@@ -5614,6 +6435,94 @@
     form: { tag: 'div', cls: 'rv-block-form', kind: 'block', name: 'form' }
   };
 
+  /* ---------- the blocks that do something on the page: countdown, video, venue map, share buttons ----------
+     Their markup and rules are templates/_shared/rv-blocks.js (window.RevampBlocks), the same file the published page
+     runs; their looks are rv-blocks.css, which the canvas links (editor-canvas.js) and a published page with such a
+     block gets (functions/lib/api.js). Each is added in one click and is one block on the canvas
+     (data-rv-block="<kind>", data-editable="block": selected, moved, copied and deleted whole).
+       countdown  counts to the start date in Basics; the canvas shows the numbers of the moment without changing
+                  the page (rv-blocks.js keeps them in a stylesheet of its own), so nothing here is an edit
+       video      asks for one thing, a YouTube or Vimeo link, in a box in the block's own toolbar (setVideoLink)
+       map        the venue and city from Basics, in Google Maps, with "Get directions"
+       share      LinkedIn, X, WhatsApp and Copy link, for the page's own address when a visitor opens it
+     The countdown and the map follow Basics afterwards (rv-draw.js drawFacts: here as the editor opens, on the
+     server whenever Basics change). What a block is still waiting for is said in its place by rv-blocks.css. */
+  var LIVE_BLOCKS = {
+    countdown: { name: 'Countdown', said: function (el) {
+      return el.getAttribute('data-rv-countdown') ? 'Added a countdown to the event’s start.' : 'Added a countdown. It shows once the event has a date in Basics.';
+    } },
+    video: { name: 'Video', said: function () { return 'Added a video. Paste its YouTube or Vimeo link in the box.'; } },
+    map: { name: 'Venue map', said: function (el) {
+      var place = el.getAttribute('data-rv-map');
+      return place ? 'Added a map of ' + place + '.' : 'Added a venue map. It shows once the event has a venue in Basics.';
+    } },
+    share: { name: 'Share buttons', said: function () { return 'Added share buttons.'; } }
+  };
+  function liveBlockName(el) {
+    var kind = el && el.getAttribute ? el.getAttribute('data-rv-block') : '';
+    return kind && LIVE_BLOCKS[kind] ? LIVE_BLOCKS[kind].name : '';
+  }
+  function addLiveBlock(kind, sec) {
+    var lib = window.RevampBlocks;
+    if (!lib) return null;
+    if (editingEl) exitEdit(editingEl);
+    var holder = canvas.doc.createElement('div');
+    holder.innerHTML = lib.html(kind, { event: currentEvent || {} });
+    var node = holder.firstElementChild;
+    if (!node) return null;
+    node.setAttribute('data-editable', 'block');
+    var at = sec === activeSectionEl ? blockAnchor(sec) : null;
+    if (at) at.after(node); else contentBox(sec).appendChild(node);
+    clearAiGenerated(node);
+    commitNow();
+    selectElement(node);
+    node.scrollIntoView({ block: 'nearest' });
+    repositionToolbars();
+    showToast(LIVE_BLOCKS[kind].said(node));
+    // the one thing a video asks for: the box is ready to be pasted into
+    if (kind === 'video') setTimeout(function () { var box = videoBox(); if (box && selectedEl === node) box.focus(); }, 80);
+    return node;
+  }
+  function videoBox() { return selToolbar ? selToolbar.querySelector('[data-video-link]') : null; }
+  /* The link in a video block's box becomes its player (YouTube from youtube-nocookie.com, or Vimeo). A link that
+     is neither says so and changes nothing. One undo step. */
+  function setVideoLink(el, link) {
+    var lib = window.RevampBlocks, box = videoBox();
+    if (!lib || !el || !el.isConnected || el.getAttribute('data-rv-block') !== 'video') return false;
+    if (aiWorking) { busyToast(); return false; }
+    link = String(link == null ? '' : link).trim();
+    if (!link) { showToast('Paste a YouTube or Vimeo link in the box first.'); if (box) box.focus(); return false; }
+    var player = lib.videoPlayer(link, window.RevampFill && RevampFill.videoInfo);
+    if (!player) {
+      showToast(lib.VIDEO_WRONG, { kind: 'error' });
+      if (box) { box.setAttribute('aria-invalid', 'true'); box.focus(); box.select(); }
+      return false;
+    }
+    if (el.getAttribute('data-rv-video') === link && el.querySelector('iframe')) return true;
+    el.setAttribute('data-rv-video', link);
+    el.innerHTML = lib.videoInner(player);
+    clearAiGenerated(el);
+    commitNow();
+    if (selectedEl === el) { buildToolbar(el); positionToolbars(); }
+    showToast('The video is on the page.');
+    return true;
+  }
+  /* the box in the toolbar: Enter shows the video, and so does pasting a link; its other keys are its own (Ctrl+Z
+     there undoes the typing, not the page) */
+  function wireVideoBox() {
+    selToolbar.addEventListener('keydown', function (e) {
+      if (!e.target || e.target !== videoBox()) return;
+      if (e.key === 'Enter') { e.preventDefault(); if (selectedEl) setVideoLink(selectedEl, e.target.value); }
+      else if (e.key !== 'Escape') e.stopPropagation();
+    });
+    selToolbar.addEventListener('input', function (e) { if (e.target === videoBox()) e.target.removeAttribute('aria-invalid'); });
+    selToolbar.addEventListener('paste', function (e) {
+      var box = videoBox(), el = selectedEl;
+      if (!box || e.target !== box) return;
+      setTimeout(function () { if (el && el === selectedEl && videoBox() === box && box.value.trim()) setVideoLink(el, box.value); }, 0);
+    });
+  }
+
   /* the element a new block follows: the selected one — as a whole, when it sits inside another editable element
      or inside a link or button */
   function blockAnchor(sec) {
@@ -5621,6 +6530,31 @@
     var at = selectedEl, up;
     while ((up = at.parentElement && at.parentElement.closest('[data-editable], a, button, summary')) && up !== sec && sec.contains(up)) at = up;
     return at;
+  }
+  /* the element a new block is put after: the one it follows, or the box around that while a new child of the box
+     would be one more cell of a grid or one more item of a row of items alike (editorPolish.rowOfItems). Never past
+     the section. */
+  function isRowBox(box, alike) {
+    var cs = canvas.win.getComputedStyle(box);
+    return editorPolish.rowOfItems({
+      display: cs.display, direction: cs.flexDirection, columns: cs.gridTemplateColumns,
+      list: /^(UL|OL)$/.test(box.tagName) || box.hasAttribute('data-rv-carousel-track'), alike: alike
+    });
+  }
+  function blockPlace(at, sec) {
+    if (!at || !sec) return at || null;
+    for (var box = at.parentElement; box && box !== sec && sec.contains(box); box = at.parentElement) {
+      if (!isRowBox(box, brothers(at).length >= 2)) break;
+      at = box;
+    }
+    return at;
+  }
+  /* with nothing selected in the section the block goes at the end of its content: after its grid or row of items,
+     when that is what the content is, not into it as one more cell */
+  function appendBlock(sec, node) {
+    var box = contentBox(sec), last = box.lastElementChild;
+    if (box !== sec && box.parentElement && sec.contains(box.parentElement) && isRowBox(box, !!last && brothers(last).length >= 2)) blockPlace(box, sec).after(node);
+    else box.appendChild(node);
   }
   // where a section's content sits: inside the wrappers that hold nothing else (container > row > column …)
   function contentBox(sec) {
@@ -5637,10 +6571,11 @@
   function addBlock(kind, opts) {
     opts = opts || {};
     var spec = BLOCKS[kind];
-    if (!canvas || remounting || !spec) return null;
+    if (!canvas || remounting || !(spec || LIVE_BLOCKS[kind])) return null;
     var sec = opts.section && isLive(opts.section) ? opts.section : activeSectionEl;
     if (!sec || !sec.isConnected) { showToast('Click a section first, then choose what to add to it.'); return null; }
     if (sec.classList.contains('is-hidden-sec')) { showToast('This section is hidden. Show it first, then add to it.'); return null; }
+    if (LIVE_BLOCKS[kind]) return addLiveBlock(kind, sec);
     if (kind === 'form') {
       var api = formsApi();
       if (!api) return null;
@@ -5652,8 +6587,8 @@
       }
       if (editingEl) exitEdit(editingEl);
       var embed = api.makeEmbed(canvas.doc, opts.formId, !!opts.hideTitle);
-      var at = sec === activeSectionEl ? blockAnchor(sec) : null;
-      if (at) at.after(embed); else contentBox(sec).appendChild(embed);
+      var at = blockPlace(sec === activeSectionEl ? blockAnchor(sec) : null, sec);
+      if (at) at.after(embed); else appendBlock(sec, embed);
       clearAiGenerated(embed);
       commitNow();
       selectElement(embed);
@@ -5666,10 +6601,10 @@
     /* a picture is chosen first, in the same dialog as Replace image — from the computer or by its web address —
        and goes where the selection was when Image was pressed (UX-079) */
     if (kind === 'image' && !opts.src) {
-      var at0 = sec === activeSectionEl ? blockAnchor(sec) : null;
-      openPictureDialog('Add a picture', '', function (url) {
+      var at0 = blockPlace(sec === activeSectionEl ? blockAnchor(sec) : null, sec);
+      openPictureDialog('Add a picture', '', function (url, picked) {
         if (!isLive(sec) || sec.classList.contains('is-hidden-sec')) { showToast('The section you were adding to is no longer on the page, so the picture was not added.', { kind: 'error' }); return false; }
-        return !!addBlock('image', { src: url, section: sec, after: at0 && at0.isConnected && sec.contains(at0) ? at0 : null });
+        return !!addBlock('image', { src: url, alt: picked && picked.alt, section: sec, after: at0 && at0.isConnected && sec.contains(at0) ? at0 : null });
       }, 'Added a picture.');
       return null;
     }
@@ -5680,9 +6615,9 @@
     node.setAttribute('data-editable', spec.kind);
     if (spec.text) node.textContent = spec.text;
     if (kind === 'button') node.setAttribute('href', '#');
-    if (kind === 'image') { node.setAttribute('src', src); node.setAttribute('alt', ''); }
-    var anchor = opts.after !== undefined ? opts.after : blockAnchor(sec);
-    if (anchor) anchor.after(node); else contentBox(sec).appendChild(node);
+    if (kind === 'image') { node.setAttribute('src', src); node.setAttribute('alt', opts.alt ? String(opts.alt).slice(0, 300) : ''); }
+    var anchor = blockPlace(opts.after !== undefined ? opts.after : blockAnchor(sec), sec);
+    if (anchor) anchor.after(node); else appendBlock(sec, node);
     canvas.ensureBlockStyle();
     // "New heading", "Write your text here." and "Button" are placeholders until they are written over
     markPlaceholders(node);
@@ -5877,6 +6812,8 @@
            double-click step. An image has no in-place "edit" (its toolbar is Replace/Alt text), so a click
            there only selects, same as before. */
         var type = editable.getAttribute('data-editable');
+        /* the event's date or place is changed in Basics (its toolbar says so, with the link): no typing here */
+        if (basicsFactOf(target) || basicsFactOf(editable)) { if (editingEl) exitEdit(editingEl); return; }
         if ((type === 'text' || type === 'button') && editingEl !== editable) enterEdit(editable);
         return;
       }
@@ -5887,6 +6824,14 @@
       if (plain) { if (editingEl) exitEdit(editingEl); selectElement(plain); return; }
       if (sec) { selectSectionOnly(sec); return; }
       deselect();
+    }, true);
+    /* a double-click on a picture its frame crops starts moving it in the frame (the toolbar's "Move in frame"): the
+       first click has selected it, and a double-click did nothing on a picture before */
+    canvas.doc.addEventListener('dblclick', function (e) {
+      if (aiWorking || e.shiftKey || e.metaKey || e.ctrlKey) return;
+      var t = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+      var img = t && t.closest ? t.closest('img[data-editable="image"]') : null;
+      if (img && img === selectedEl) movePictureInFrame(img);
     }, true);
     // a link or a picture dragged out of the canvas would be dropped somewhere as a link to follow
     canvas.doc.addEventListener('dragstart', function (e) {
@@ -6014,12 +6959,78 @@
     /* a key typed in ETB2B AI's panel is the panel's: Esc there must not let go of the section the message is
        about, and Ctrl+Z there must not undo the page (the panel stops its keys too; this holds either way) */
     var at = e.target && e.target.nodeType === 1 ? e.target : null;
+    /* Ctrl/Cmd+S with the caret or the selection in the page: the page is a frame, so the key never reaches the
+       editor's own document, where Save listens (custom_editor.html). Same road as the Save button, also while a
+       text is being typed in (saving records the words first); never the browser's own "Save page" dialog. */
+    if (KEYS && KEYS.isSaveKey(e) && inCanvas(e.target)) { e.preventDefault(); saveFromKey(); return; }
     if (at && at.closest && at.closest('.rvc')) return;
-    if (e.key === 'Escape') { deselect(); return; }
+    /* Escape while typing stops the typing and keeps the text selected, so the keys below work on it (a click on a
+       text starts typing at once); Escape again, or with nothing being typed, lets go of the selection */
+    if (e.key === 'Escape') { if (editingEl && canvas && !remounting) leaveText(); else deselect(); return; }
+    if (runPageKey(e, at)) return;
     var mod = e.ctrlKey || e.metaKey;
     if (!mod || editingEl) return;
     if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
     else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') { e.preventDefault(); redo(); }
+  }
+  function inCanvas(target) {
+    if (!canvas || !target) return false;
+    return target === canvas.win || target === canvas.doc || target.ownerDocument === canvas.doc;
+  }
+  function saveFromKey() {
+    var b = document.getElementById('btn-save');
+    if (!b || b.hidden) return;
+    if (!b.disabled) b.click();
+    // while ETB2B AI is busy Save waits; saving says why rather than the shortcut doing nothing
+    else if (workSafety.busyLine(aiState)) saveToStaging().then(null, function () {});
+  }
+  function leaveText() {
+    var el = editingEl;
+    exitEdit(el);
+    if (selectedEl === el && el.isConnected) { buildToolbar(el); positionToolbars(); }
+  }
+  /* The keys of what is selected (editor-keys.js keyAction says which, and when a key is left alone: while typing, in
+     a field, in a dialog, in ETB2B AI's panel, in a side panel or a menu). Each runs the same code as its button, so
+     the Undo toast, the question before a section goes and the one undo step are the same. -> true when the key was
+     taken */
+  function runPageKey(e, at) {
+    if (!canvas || remounting || !KEYS) return false;
+    var onPage = inCanvas(e.target) || !at || at === document.body || at === document.documentElement || at === canvasStop() ||
+      !!(at.closest && at.closest('#tpl-sel-toolbar, #tpl-sec-toolbar'));
+    var one = !groupSel.length && selectedEl && selectedEl.isConnected ? selectedEl : null;
+    var sec = !one && !groupSel.length && activeSectionEl && activeSectionEl.isConnected ? activeSectionEl : null;
+    var isRecord = one ? !!recordOf(one) : false;
+    var words = false;
+    try {
+      var s1 = canvas.win.getSelection(), s2 = window.getSelection();
+      words = !!((s1 && !s1.isCollapsed && String(s1)) || (s2 && !s2.isCollapsed && String(s2)));
+    } catch (err) { words = false; }
+    var what = KEYS.keyAction(e, {
+      typing: !!editingEl,
+      inField: !!(at && (/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || at.isContentEditable)),
+      aiPanel: !!(at && at.closest && at.closest('.rvc')),
+      dialog: !!document.querySelector('.scrim'),
+      aiMode: document.body.classList.contains('ed-mode-ai'),
+      onPage: onPage,
+      element: !!one, group: groupSel.length > 1, section: !!sec,
+      canDelete: !isRecord,
+      canCopy: !isRecord && !(sec && sec.classList.contains('is-hidden-sec')),
+      movable: !!(one && moveUnitOf(one)),
+      words: words, clip: !!pageClip, busy: aiWorking
+    });
+    if (!what) return false;
+    e.preventDefault();
+    if (what === 'busy') { busyToast(); return true; }
+    if (what === 'copy') { copySelection(); return true; }
+    if (what === 'paste') { pasteClip(); return true; }
+    if (groupSel.length) { onGroupAction(what === 'delete' ? 'group-delete' : 'group-duplicate'); return true; }
+    if (one) { runToolbarAction(what, null); return true; }
+    if (what === 'delete') confirmDeleteSection(sec);
+    else if (what === 'duplicate') {
+      if (pinnedSection(sec)) showToast('The top bar and the footer are on the site once: they cannot be duplicated.');
+      else duplicateSection(sec);
+    }
+    return true;
   }
   function wireGlobalKeys() {
     document.addEventListener('keydown', onGlobalKey);
@@ -6226,8 +7237,8 @@
   /* ---------- themes (an AI-designed site; templates/_shared/rv-theme.js) ----------
      The site's themes come with its template (the original design, its opposite mode, a third format). Applying
      one: the colours a section wrote as fixed values become the page's variables (the hero keeps its own tone),
-     the theme's variables go on <body>, the ET logo takes the version for its ground — one undoable step — and
-     the choice is kept for the site, so it opens in it next time. */
+     the theme's variables go on <body>, the ET logo takes the version for its ground — one undoable step. The
+     choice is kept for the site when the page is saved (keepThemeChoice), so it opens in it next time. */
   function themesInfo() {
     var list = canvas && canvas.template && canvas.template.themes;
     if (!list || !list.length || !window.RevampTheme) return null;
@@ -6249,11 +7260,24 @@
     syncEtLogos();
     commit();
     designChanged();
-    if (eventId && window.RevampAuth) {
-      RevampAuth.authedFetch('/api/event/theme', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: eventId, themeId: id }) }).catch(function () {});
-    }
     if (!quiet) showToast('“' + t.label + '” applied to the whole site. Save to keep it, and publish to put it live.');
     return true;
+  }
+  /* The theme the site is kept in (designPlan.themeId: the one its template opens in, and the one the preview's Theme
+     box starts from) is written with Save, for the theme of the page that was saved. It was written the moment a
+     theme was picked: Undo then brought the page back while the event kept the theme taken back, and so did leaving
+     without saving (user test, 5 Dec 2026). A pick is an unsaved change like any other now: Undo and Redo carry it
+     (editor-canvas.js snapshot), and the saved page, a reload, the preview and the published page show one theme.
+     Never fails a save: a choice that could not be written is written with the next one. */
+  var keptTheme = null;
+  function themeOfStep(snap) { return (snap && snap.theme) || (canvas && canvas.template && canvas.template.themeId) || 'original'; }
+  function keepThemeChoice(snap) {
+    if (!eventId || !window.RevampAuth || !themesInfo()) return Promise.resolve(false);
+    if (keptTheme === null) keptTheme = canvas.template.themeId || 'original';
+    var id = themeOfStep(snap);
+    if (id === keptTheme) return Promise.resolve(false);
+    return Promise.resolve(RevampAuth.authedFetch('/api/event/theme', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: eventId, themeId: id }) }))
+      .then(function (r) { if (!r || !r.ok) return false; keptTheme = id; return true; }, function () { return false; });
   }
 
   /* ---------- section edges (every site but an imported one) ----------
@@ -6361,7 +7385,36 @@
     var el = styleTarget();
     if (!el) return null;
     var cs = canvas.win.getComputedStyle(el);
-    return { fontFamily: firstFamily(cs.fontFamily), fontSize: Math.round(parseFloat(cs.fontSize)) || 16, fontWeight: cs.fontWeight, color: hexOf(cs.color) };
+    /* a size of its own is the one that was set, also while the canvas is at a phone's width, where the page shows
+       it smaller (ownSize) */
+    return { fontFamily: firstFamily(cs.fontFamily), fontSize: ownSize(el) || Math.round(parseFloat(cs.fontSize)) || 16, fontWeight: cs.fontWeight, color: hexOf(cs.color) };
+  }
+  /* The size one text was given here, in pixels (0 for none). It is written so that a phone shows a large one
+     smaller (templates/_shared/rv-type.js phoneSafeSize: 52px set at a desk was 52px on a 390px phone, user test
+     5 Dec 2026); wider than a phone it is exactly the size set. */
+  function ownSize(el) {
+    var T = window.RevampType;
+    return T && T.ownSizePx && el.style.getPropertyPriority('font-size') === 'important' ? Math.round(T.ownSizePx(el.style.getPropertyValue('font-size'))) : 0;
+  }
+  function sizeValue(px) {
+    var T = window.RevampType, n = parseInt(px, 10);
+    return (T && T.phoneSafeSize && T.phoneSafeSize(n)) || n + 'px';
+  }
+  /* sizes set before they were written that way, on a site saved earlier: put right as it opens -> true when any changed */
+  function phoneSafeSizes() {
+    var T = window.RevampType;
+    if (!canvas || !canvas.doc || !T || !T.phoneSafeSize) return false;
+    var changed = false;
+    Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-section] [style*="font-size"]'), function (el) {
+      if (el.style.getPropertyPriority('font-size') !== 'important') return;
+      var was = String(el.style.getPropertyValue('font-size')).trim();
+      if (!/^\d+(?:\.\d+)?px$/.test(was)) return;
+      var safe = T.phoneSafeSize(was);
+      if (!safe || safe === was || /^\d+px$/.test(safe)) return;
+      el.style.setProperty('font-size', safe, 'important');
+      changed = true;
+    });
+    return changed;
   }
   function styleSelected(props) {
     var el = styleTarget();
@@ -6369,7 +7422,7 @@
     props = props || {};
     function put(name, value) { el.style.setProperty(name, value, 'important'); }
     if (props.fontFamily) put('font-family', stackFor(props.fontFamily));
-    if (props.fontSize) put('font-size', parseInt(props.fontSize, 10) + 'px');
+    if (props.fontSize) put('font-size', sizeValue(props.fontSize));
     if (props.fontWeight) put('font-weight', String(props.fontWeight));
     if (props.color) put('color', props.color);
     if (props.fontFamily) canvas.design.syncFonts();
@@ -10041,7 +11094,9 @@
       if (s.ai === 'thinking') return { kind: 'ai', title: 'ETB2B AI is still working on your request', text: 'Leave anyway? The change you asked for will not be made.' + rest };
       if (s.saving) return { kind: 'wait' };
       /* s.added: a section the editor added as it opened, which the site shows only once it is saved (NEW-1) */
-      if (s.dirty) return { kind: 'unsaved', title: 'Leave without saving?', text: s.added
+      /* s.back: the earlier version the person is going back to (More › Earlier versions): the same question, asked
+         before that version takes the place of what is in the editor */
+      if (s.dirty) return { kind: 'unsaved', title: s.back ? 'Go back to version ' + s.back + ' without saving?' : 'Leave without saving?', text: s.added
         ? 'You have changes that are not saved, among them ' + s.added + '. They stay only in this browser until you save, and the site does not show them.'
         : 'You have changes that are not saved. They stay only in this browser until you save.' };
       return null;
@@ -10142,8 +11197,28 @@
 
     /* older: the page before the step, newer: after it. Undo passes the step it takes back the other way round
        than Redo would, so both read the step itself: "Undone: “Agenda” deleted", "Redone: “Agenda” deleted". */
-    function stepWhat(older, newer) {
+    /* base: the page list the design came with, as a snapshot holds one (editor-canvas.js snapshot: `pages`, a
+       string, only while it differs from that) — a page added, renamed or removed by hand is named first */
+    function pagesOf(snap, base) {
+      var text = typeof snap.pages === 'string' ? snap.pages : (base || '');
+      try { var list = text ? JSON.parse(text) : []; return Array.isArray(list) ? list : []; } catch (e) { return []; }
+    }
+    function pageStep(older, newer, base) {
+      var a = pagesOf(older, base), b = pagesOf(newer, base);
+      function has(list, slug) { return list.filter(function (p) { return p.slug === slug; })[0] || null; }
+      var come = b.filter(function (p) { return !has(a, p.slug); }), gone = a.filter(function (p) { return !has(b, p.slug); });
+      if (come.length === 1 && gone.length === 1) return 'the page ' + quoted(gone[0].title) + ' renamed ' + quoted(come[0].title);
+      if (come.length === 1 && !gone.length) return 'the page ' + quoted(come[0].title) + ' added';
+      if (gone.length === 1 && !come.length) return 'the page ' + quoted(gone[0].title) + ' removed';
+      if (come.length || gone.length) return 'changes to the site’s pages';
+      var named = b.filter(function (p) { return has(a, p.slug).title !== p.title; });
+      if (named.length === 1) return 'the page ' + quoted(has(a, named[0].slug).title) + ' renamed ' + quoted(named[0].title);
+      return named.length ? 'changes to the site’s pages' : '';
+    }
+    function stepWhat(older, newer, base) {
       if (!older || !newer) return 'the last change';
+      var paged = pageStep(older, newer, base);
+      if (paged) return paged;
       var a = sectionsOf(older), b = sectionsOf(newer), ak = keys(a), bk = keys(b);
       var added = b.filter(function (s) { return ak.indexOf(s.key) === -1; });
       var gone = a.filter(function (s) { return bk.indexOf(s.key) === -1; });
@@ -10195,7 +11270,31 @@
       return out.join('\n');
     }
 
-    return { stepWhat: stepWhat, topbarMeta: topbarMeta, navRule: navRule };
+    /* Where "Add element" may not put a new element: beside something whose box lays its children out as cells or
+       as a row of items alike. A new child there is one more cell or one more item: a Button added with a row of
+       pills selected filled a grid cell and pushed the picture beside it down (user test, 5 Dec 2026). The new
+       element goes after that box instead (editor-template-ui.js blockPlace climbs while this says true).
+         box: { display, direction, columns } as the browser computes them for the box (display, flex-direction,
+              grid-template-columns), list: it is a list of items by its markup (ul, ol, a carousel's track),
+              alike: the thing the element would follow has a brother built the same way (same tag and classes)
+       A grid of two or more columns: always (every child is a cell). A row (a flex box set in a row) or a list by
+       its markup: when the items are alike. A column, a plain box, a grid of one column: never, the new element
+       simply stacks there as before. Two different buttons side by side are not items alike: a third joins them. */
+    function gridColumns(columns) {
+      var c = squash(columns).toLowerCase();
+      if (!c || c === 'none') return 0;
+      if (/repeat\(/.test(c)) return 2;                 // not laid out yet (a hidden box): as written, more than one
+      return c.replace(/\[[^\]]*\]/g, ' ').replace(/\([^()]*\)/g, '').split(/\s+/).filter(function (t) { return !!t; }).length;
+    }
+    function rowOfItems(box) {
+      box = box || {};
+      var display = squash(box.display).toLowerCase();
+      if (/grid/.test(display) && gridColumns(box.columns) >= 2) return true;
+      if (box.list && box.alike) return true;
+      return /flex/.test(display) && /^row/.test(squash(box.direction).toLowerCase() || 'row') && !!box.alike;
+    }
+
+    return { stepWhat: stepWhat, topbarMeta: topbarMeta, navRule: navRule, rowOfItems: rowOfItems, gridColumns: gridColumns };
   })();
   /* editorPolish:end */
 
@@ -10433,7 +11532,9 @@
     unsavedNoted = true;
     var key = 'revamp.editorSaveNote.' + personKey();
     try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) { return; }
-    showToast('The site editor keeps your changes in this browser until you press Save (' + saveKeys() + '). Nothing goes live until it is published.', { duration: 9000 });
+    /* said short, and for the usual time of a message: the longer sentence stayed about 12 seconds and lay over the
+       buttons of a dialog opened meanwhile (user test, 5 Dec 2026) */
+    showToast('Press Save (' + saveKeys() + ') to keep your changes. Nothing goes live until it is published.');
   }
   /* who is signed in, for what this browser remembers per person */
   function personKey() {
@@ -10495,6 +11596,72 @@
       drawRecords(false);
     }).catch(function (err) {
       showToast('Could not open the saved version — ' + whyNot(err), { kind: 'error' });
+    });
+  }
+
+  /* ---------- More › Earlier versions (editor-versions.js; the owner, 5 Dec 2026) ----------
+     The list of this site's saved versions, newest first. "Go back to this version" puts that version's page in the
+     editor the way "Open version N" does (a step of its own, so Undo brings back what was there), but as UNSAVED work:
+     the editor stays on the newest saved version, the chip says "Unsaved changes", and Save keeps it as a NEW version.
+     Nothing is deleted; the history only grows. */
+  var broughtBack = null;     // { version, ptr }: the earlier version in the editor, while it stands unsaved on that step
+  function versionsState() {
+    var dirty = isDirty();
+    var back = broughtBack && dirty && broughtBack.ptr === undoPtr ? broughtBack.version : 0;
+    return { here: back || (siteInfo && siteInfo.savedVersion) || baseVersion || 0, dirty: dirty && !back && hasUnsavedWork() };
+  }
+  function openVersions() {
+    if (!eventId || !canvas || !window.RevampVersions) return null;
+    flush();
+    return RevampVersions.open({ eventId: eventId, core: RevampCore, host: host, state: versionsState, bringBack: bringBackVersion });
+  }
+  /* -> Promise<true when that version is now in the editor> */
+  function bringBackVersion(version) {
+    if (!canvas || !eventId) return Promise.resolve(false);
+    var busy = workSafety.busyLine(aiState);
+    if (busy) { showToast(busy + '.'); return Promise.resolve(false); }
+    if (saving) {
+      showToast('Finishing the save first…');
+      var again = function () { return bringBackVersion(version); };
+      return (savingNow || Promise.resolve()).then(again, again);
+    }
+    deselect();
+    flush();
+    /* unsaved changes: the question the editor asks before it is left, about going back (workSafety.leaveAsk). Not
+       asked from one earlier version to another: an earlier version nobody has touched is kept already. */
+    var untouched = !!broughtBack && broughtBack.ptr === undoPtr;
+    var q = !untouched && hasUnsavedWork() ? workSafety.leaveAsk({ ai: aiState, saving: false, dirty: true, back: version,
+      added: addedUnsaved() ? addedPhrase(addedSectionsLeft()) : '' }) : null;
+    var ready = !q ? Promise.resolve(true) : ask({ title: q.title, text: q.text, actions: [
+      { key: 'stay', label: 'Cancel', kind: 'ghost', aside: true },
+      { key: 'discard', label: 'Go back without saving', kind: 'secondary' },
+      { key: 'save', label: 'Save, then go back', kind: 'primary', autofocus: true }
+    ] }).then(function (answer) {
+      if (answer === 'discard') return true;
+      // not saved (the reason has been shown, or the person cancelled): the editor stays as it is
+      if (answer === 'save') return saveToStaging({ quiet: true }).then(function () { return true; }, function () { return false; });
+      return false;
+    });
+    return ready.then(function (go) {
+      if (!go) return false;
+      return RevampCore.fetchSiteVersion(eventId, version).then(function (v) {
+        if (!v || !v.snapshot || !canvas || remounting || aiWorking) throw new Error('That version could not be opened here. Reload the editor and try again.');
+        if (v.templateId && templateId && v.templateId !== templateId) throw new Error('That version was made on another design.');
+        deselect();
+        flush();
+        canvas.restore(v.snapshot, restoreOpts());
+        /* a step of the person's own: unsaved until they press Save, which makes a new version of it */
+        if (!commitNow()) { showToast('Version ' + version + ' is what the editor shows already.'); return true; }
+        broughtBack = { version: version, ptr: undoPtr };
+        renderSiteState();
+        showToast(RevampVersions.backDoneLine(version) + ' Undo brings back what you had.');
+        // Content's records are drawn as they are today, as on opening
+        drawRecords(false);
+        return true;
+      }).catch(function (err) {
+        showToast('Could not go back to version ' + version + ' — ' + whyNot(err), { kind: 'error' });
+        return false;
+      });
     });
   }
 
@@ -10646,6 +11813,7 @@
       // what was saved is this browser's copy; an edit made while the save was on its way is still unsaved
       if (undoStack[undoPtr] === snap) localEdited = false;
       persist(undoStack[undoPtr]);
+      keepThemeChoice(snap);          // the theme of the page just saved is the one the site is kept in
       siteInfo = siteInfo || { required: true };
       siteInfo.savedVersion = out.version;
       savedPtr = keptPtr;
@@ -10837,6 +12005,7 @@
 
   window.RevampTemplateUI = {
     openDevZone: whenPageFree(openDevZone),
+    openVersions: whenPageFree(openVersions),     // More › Earlier versions (editor-versions.js)
     open: open, leave: leave, handoffFor: handoffFor,
     setDevice: setDevice, openPreview: openPreview, publish: publish, save: saveToStaging, siteState: function () { return { info: siteInfo, dirty: isDirty(), saving: saving, firstSave: firstSaveDue || firstSavePending }; }, undo: undo, redo: redo, flush: flush,
     /* why Save, Publish changes, Undo and Redo wait while ETB2B AI is busy ('' when they need not): the Ctrl/Cmd+S
@@ -10863,9 +12032,10 @@
     getDesign: getDesign, setDesign: whenPageFree(setDesign), designOptions: designOptions, checkImageUrl: checkImageUrl, themesInfo: themesInfo, applyTheme: whenPageFree(applyTheme),
     sectionEdgesInfo: sectionEdgesInfo, applySectionEdges: whenPageFree(applySectionEdges),
     selectedStyle: selectedStyle, styleSelected: whenPageFree(styleSelected),
-    listSections: listSections, librarySections: librarySections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
+    listSections: listSections, sectionInView: sectionInView, recordsOnPage: recordsOnPage, librarySections: librarySections, recordSections: recordSections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
     pages: function () { return sitePages().map(function (p) { return { slug: p.slug, title: p.title }; }); },
     currentPage: function () { return currentPage; }, showPage: function (slug) { return showPage(slug); },
+    canEditPages: canEditPages, addPage: addPage, renamePage: renamePage, removePage: removePage,
     setHidden: whenPageFree(setHidden), duplicateSection: whenPageFree(duplicateSection), deleteSection: whenPageFree(deleteSection), renameSection: whenPageFree(renameSection),
     insertSection: whenPageFree(insertSection), addBlock: whenPageFree(addBlock),
     galleryFamily: galleryFamily, galleryFits: galleryFits, galleryTabOf: galleryTabOf, galleryList: galleryList, galleryItem: galleryItem,

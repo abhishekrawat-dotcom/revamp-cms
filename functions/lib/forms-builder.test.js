@@ -174,6 +174,36 @@ ok(pv.fields[4].maxWords === 300 && pv.fields[2].requiredWhen && pv.fields[2].re
 ok(/nomination: 'Award nomination'/.test(src), 'a nomination form\'s purpose has words in the builder');
 ok(/data-fb-k="maxWords"/.test(src) && /data-fb-k="requiredWhen"/.test(src), 'the field editor has a Word limit and the condition');
 
+/* ---------- a File upload field: one choice (what visitors can attach), documents by default ---------- */
+var SF = require('./forms');
+var withFile = { name: 'Nomination', fields: [{ id: 'email', type: 'email', label: 'Email', required: true }, { type: 'file', label: 'Supporting document', required: true }], submitLabel: 'Send', successMessage: 'Thanks.' };
+var fin = P.formInput(withFile);
+ok(fin.fields[1].type === 'file' && fin.fields[1].accept === 'documents' && !('accept' in fin.fields[0]), 'a File upload field is sent with what it accepts, documents unless chosen; no other type sends one', JSON.stringify(fin.fields));
+ok(!SF.cleanFormInput(fin, { creating: true }).error, 'the server stores what the builder sends for it', JSON.stringify(SF.cleanFormInput(fin, { creating: true })));
+var dfile = P.draftOf(Object.assign({}, withFile, { fields: [withFile.fields[0], { id: 'doc', type: 'file', label: 'Doc', required: false, accept: 'pictures' }] }));
+ok(dfile.fields[1].accept === 'pictures' && P.formInput(dfile).fields[1].accept === 'pictures', 'a stored choice is kept while the form is edited');
+dfile.fields[1].accept = 'both';
+ok(!P.sameDraft(dfile, { name: 'Nomination', fields: [withFile.fields[0], { id: 'doc', type: 'file', label: 'Doc', required: false, accept: 'pictures' }], submitLabel: 'Send', successMessage: 'Thanks.' }), 'changing the choice is a change to save');
+dfile.fields[1].accept = 'zip files';
+ok(P.formInput(dfile).fields[1].accept === 'documents', 'anything else is documents');
+dfile.fields[1].type = 'text';
+ok(!('accept' in P.formInput(dfile).fields[1]), 'a field that is no longer a File upload sends no choice');
+var pvFile = P.previewForm(P.draftOf(Object.assign({}, withFile, { fields: [withFile.fields[0], { id: 'doc', type: 'file', label: 'Doc', accept: 'both' }] })), 'nominate', [], null);
+ok(pvFile.fields[1].type === 'file' && pvFile.fields[1].accept === 'both', 'the preview draws it with its choice');
+var bAccepts = /var FILE_ACCEPTS = (\[\[[\s\S]*?\]\]);/.exec(src), bHints = /var FILE_HINTS = (\{[^}]*\});/.exec(src);
+var bA = bAccepts ? (new Function('return ' + bAccepts[1]))() : [], bH = bHints ? (new Function('return ' + bHints[1]))() : {};
+ok(JSON.stringify(bA.map(function (a) { return a[0]; })) === JSON.stringify(SF.FILE_ACCEPTS) && bA.every(function (a) { return a[1] === SF.FILE_ACCEPT_LABELS[a[0]]; }), 'the builder offers the server\'s three choices, in its words, documents first', JSON.stringify(bA));
+ok(JSON.stringify(bH) === JSON.stringify(SF.FILE_HINTS), 'and says what visitors will read under the field, as the server has it', JSON.stringify(bH));
+ok(/data-fb-k="accept"/.test(src) && /Visitors can attach/.test(src) && /One file, up to 10 MB\./.test(src), 'the field editor has the one choice, and says the fixed limits');
+ok((src.match(/data-fb-k="accept"/g) || []).length === 1 && !/data-fb-k="(maxSize|maxFiles|multiple)"/.test(src), 'and no other setting for it');
+ok(/k === 'accept'\) \{ f\.accept = acceptOf\(\{ accept: t\.value \}\); return afterEdit\(true\); \}/.test(src) && /if \(f\.type === 'file'\) f\.accept = acceptOf\(f\); else delete f\.accept;/.test(src) && /if \(f\.type === 'file'\) f\.accept = acceptOf\(field\);/.test(src),
+  'choosing it, changing a field to or from File upload, and adding one all keep the draft right');
+ok(SF.FIELD_TYPES.indexOf('file') !== -1 && SF.FIELD_TYPE_LABELS.file === 'File upload' && SF.FIELD_PRESETS.some(function (p) { return p.presetId === 'blank-file' && p.label === 'File upload'; }),
+  'the server offers "File upload" in the builder\'s "Add field" and Type lists (GET /api/event/forms fieldTypes, presets)');
+ok(!/placeholder/.test(String(Object.keys({ text: 1 }))) && !/file: 1/.test((/var TEXT_LIKE = \{[^}]*\}/.exec(src) || [''])[0]), 'a File upload has no placeholder box');
+var edSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'editor-forms.js'), 'utf8');
+ok(/if \(x\.type === 'file'\) o\.accept = x\.accept \|\| 'documents';/.test(edSrc), 'the site editor\'s previews draw it with its choice too');
+
 if (failures.length) {
   console.error('forms-builder.test.js: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - '));
   process.exit(1);

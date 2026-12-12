@@ -218,7 +218,7 @@ function fakeDoc() {
   check('4.16 applyGenericRepeat passes the count to the notice', /markEmpty\(canvas\.doc, kind, items\.waiting \|\| 0\)/.test(body('applyGenericRepeat')));
   var api = src('functions/lib/api.js');
   check('4.17 a real template\'s speakers and sponsors are drawn by the server too (TPL-034): the console is never sent to the editor for them',
-    !/function editorDrawnKinds/.test(api) && /siteRecords\.renderRecords\(page, got\[1\], \{ templateId: templateId, event: data \}\)/.test(api) &&
+    !/function editorDrawnKinds/.test(api) && /siteRecords\.renderRecords\(page, withTestimonials\(got\[1\], data\), \{ templateId: templateId, event: data \}\)/.test(api) &&
     /needsEditor: \[\]/.test(api));
 
   /* ===================== 5. the console and the other readers ===================== */

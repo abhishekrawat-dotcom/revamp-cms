@@ -531,8 +531,10 @@ function fileOf(name, size, t) { return { name: name, size: size || 1000, type: 
   var ut = turns(m);
   check('C.4 the kit draws the person\'s own bubble', ut.length === 1 && ut[0].classList.contains('rvc-user') && byClass(ut[0], 'rvc-msg')[0].textContent === 'Show drafts from last week');
   check('C.4 the box is emptied', IN.value === '');
-  check('C.4 while thinking: Send disabled, the box read-only and aria-disabled (focus kept)', SEND.disabled === true && IN.readOnly === true &&
-    IN.getAttribute('aria-disabled') === 'true' && env.doc.activeElement === IN);
+  /* the box stays open for typing the next message while ETB2B AI answers (user test, 5 Dec 2026: what was typed then
+     was silently lost); Send waits, and submit refuses while busy, keeping the words */
+  check('C.4 while thinking: Send disabled, the box still typeable (not read-only), focus kept', SEND.disabled === true && IN.readOnly === false &&
+    IN.getAttribute('aria-disabled') !== 'true' && env.doc.activeElement === IN);
   check('C.4 while thinking: the status pill and the busy strip say so', m.$('status').textContent === 'Thinking…' && m.$('busy').hidden === false &&
     byClass(m.$('busy'), 'rvc-busy-text')[0].textContent === 'ETB2B AI is thinking…' && P.getAttribute('aria-busy') === 'true');
   check('C.4 … with no Stop unless the adapter offers one', m.$('stop').hidden === true);

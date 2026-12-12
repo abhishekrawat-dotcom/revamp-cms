@@ -53,6 +53,8 @@
      canvas.setHidden(sec, hide)             a hidden section stays in the editor as a slim bar (editor-canvas.css)
                                              and is left out of the published page
      canvas.ensureBlockStyle()               the CSS of the Add panel's blocks (.rv-block-*), added once
+     canvas.ensureLookStyle()                the rules of a section's own background and spacing (templates/_shared/
+                                             rv-look.js), added once; left out of a page no section uses them on
      canvas.anchorFor(sec)                   the id a link to this section uses ("#<id>"); gives the section one if it has none
      canvas.retag(el)                        after changing markup in place: marks what has become editable
      canvas.openItem(el)                     opens the accordion item around el (template.json → sections[].toggle)
@@ -79,6 +81,11 @@
      button with what visitors see today, from a stylesheet marked data-rv-editor; the script itself is marked
      too, so serialize() leaves both out of the saved page */
   var AWARD_CTA_JS = new URL('templates/_shared/rv-award-cta.js', document.currentScript.src).href;
+  /* the blocks of "Add element" that do something on the page (templates/_shared/rv-blocks.js): their looks, and
+     in the canvas the countdown's numbers of the moment from a stylesheet of the script's own. All three marked
+     data-rv-editor: the published page gets its own copies (functions/lib/api.js publishTransform). */
+  var BLOCKS_CSS = new URL('templates/_shared/rv-blocks.css', document.currentScript.src).href;
+  var BLOCKS_JS = new URL('templates/_shared/rv-blocks.js', document.currentScript.src).href;
 
   /* ---------- which elements are editable ----------
      Template markup is ET's, so nothing carries editor markers. They are worked out per section:
@@ -116,6 +123,8 @@
     if (forced === 'none') return;
     /* an embedded form is one block: selected, moved and deleted whole; what it holds is not text to type in */
     if (el.hasAttribute('data-rv-form-embed')) { mark(el, 'block'); return; }
+    /* so is a countdown, a video, a venue map or a row of share buttons (templates/_shared/rv-blocks.js) */
+    if (el.hasAttribute('data-rv-block')) { mark(el, 'block'); return; }
     if (forced) { mark(el, forced); if (forced !== 'image') descend(el, true); return; }
     // already marked — a copy of a tagged section, or one of the editor's generic sections, which carry markers
     var marked = el.getAttribute('data-editable');
@@ -377,6 +386,9 @@
         if (rules.bodySize) css.push(PROSE + '{ font-size: ' + rules.bodySize + 'px !important; }');
         if (rules.bodyWeight) css.push(PROSE + '{ font-weight: ' + rules.bodyWeight + ' !important; }');
         if (rules.sectionSpacing != null) css.push(MIDDLE + '{ padding-top: ' + rules.sectionSpacing + 'px !important; padding-bottom: ' + rules.sectionSpacing + 'px !important; }');
+        /* the same measure for a section with a spacing of its own (Compact, Normal, Roomy: templates/_shared/rv-look.js),
+           which is half, once or one and a half times it; nothing else reads it */
+        if (rules.sectionSpacing != null) css.push('body{ --rv-section-space: ' + rules.sectionSpacing + 'px; }');
       }
       /* the banner's white overlay (the veil over its picture), as strong as the owner set it: 100 is as designed */
       if (rules.heroVeil != null) css.push(HERO_VEIL + '{ opacity: ' + Math.max(0, Math.min(100, rules.heroVeil)) / 100 + ' !important; }');
@@ -693,7 +705,8 @@
 
     return RevampTemplates.load(templateId, {
       editing: true,
-      headExtra: ['<link rel="stylesheet" href="' + EDITOR_CSS + '" data-rv-editor>', '<script src="' + AWARD_CTA_JS + '" data-rv-editor></script>'],
+      headExtra: ['<link rel="stylesheet" href="' + EDITOR_CSS + '" data-rv-editor>', '<script src="' + AWARD_CTA_JS + '" data-rv-editor></script>',
+        '<link rel="stylesheet" href="' + BLOCKS_CSS + '" data-rv-editor>', '<script src="' + BLOCKS_JS + '" data-rv-editor></script>'],
       sectionOrder: opts && opts.sectionOrder
     }).then(function (res) {
       return new Promise(function (resolve, reject) {
@@ -880,6 +893,7 @@
     function adopt(el) {
       ensureKey(el);
       renameDuplicateIds(el, el);
+      syncLookStyle();
       if (win.RevampSections) win.RevampSections.init(el);
       return el;
     }
@@ -1159,6 +1173,7 @@
       if (st && css != null) st.textContent = String(css);       // null: the CSS is not this call's to change
       descend(fresh, false);
       if (win.RevampSections) win.RevampSections.init(fresh);
+      syncLookStyle();
       return fresh;
     }
 
@@ -1344,6 +1359,11 @@
         sec.remove();
       });
       root.querySelectorAll('[data-rv-editor]').forEach(function (n) { n.remove(); });
+      /* the rules of a section's own background and spacing stay only while a section on the page uses them (one
+         hidden, and so left out above, does not count) */
+      if (!root.querySelector('[data-rv-section][data-rv-bg], [data-rv-section][data-rv-space]')) {
+        root.querySelectorAll('style[data-rv-look]').forEach(function (n) { n.remove(); });
+      }
       /* The AI-review pills and marks (editor-template-ui.js, renderAiProvenanceBadges) are the editor's working
          notes. Only the editor's stylesheet keeps the pills out of sight, so on a page without it they would print
          as text at the top of each section. */
@@ -1361,10 +1381,23 @@
         n.classList.remove('ed-selected', 'sec-active');
         if (!n.className) n.removeAttribute('class');
       });
+      dropTypingMarks(root);
       unopen(root);
       root.querySelectorAll('[data-rv-section]').forEach(closeStray);
       dropLegacyHref(root);
       return '<!DOCTYPE html>\n' + root.outerHTML;
+    }
+
+    /* What a text carried only while it was typed in: spellcheck="false" and the Grammarly extension's own marks,
+       written by the browser's writing helpers onto the text being edited. They stayed on paragraphs of the saved
+       page (user test, 5 Dec 2026), where spellcheck says nothing to a visitor. A form field keeps its own. */
+    var TYPING_MARKS = ['spellcheck', 'data-gramm', 'data-gramm_editor', 'data-enable-grammarly', 'data-gr-ext-installed', 'data-new-gr-c-s-check-loaded'];
+    function dropTypingMarks(root) {
+      var sel = TYPING_MARKS.map(function (a) { return '[' + a + ']'; }).join(', ');
+      [root].concat(Array.prototype.slice.call(root.querySelectorAll(sel))).forEach(function (n) {
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName)) return;
+        TYPING_MARKS.forEach(function (a) { n.removeAttribute(a); });
+      });
     }
 
     /* the CSS made for a section's renamed ids: kept under its key, and under its id on pages saved earlier */
@@ -1390,6 +1423,28 @@
       st.setAttribute('data-rv-generic', '');
       st.textContent = scopeGenericCss(siteCss || '');
       doc.head.appendChild(st);
+    }
+
+    /* The rules of a section's own background and spacing (templates/_shared/rv-look.js: data-rv-bg, data-rv-space),
+       on the page from the moment one section has such a choice, and saved with it: the preview, the published site
+       and "Copy for another website" read them from the page. A page where no section has one carries no such rules
+       (serialize() leaves them out). */
+    function ensureLookStyle() {
+      var L = typeof window !== 'undefined' ? window.RevampLook : null;
+      if (!L) return false;
+      var st = doc.querySelector('style[data-rv-look]'), text = L.css();
+      if (!st) {
+        st = doc.createElement('style');
+        st.setAttribute('data-rv-look', '');
+        doc.head.appendChild(st);
+      }
+      if (st.textContent !== text) st.textContent = text;
+      return true;
+    }
+    /* after sections came onto the page from somewhere else (a saved page, a copy, the gallery, the developer zone) */
+    function syncLookStyle() {
+      var L = typeof window !== 'undefined' ? window.RevampLook : null;
+      if (L && L.used(doc.body)) ensureLookStyle();
     }
 
     /* ---------- saving ----------
@@ -1444,12 +1499,40 @@
       return c.outerHTML;
     }
 
+    /* The theme the page is in (templates/_shared/rv-theme.js apply: <body data-rv-theme data-rv-mode>) is part of a
+       step, as the colours beside it in the body's style are: Undo after a theme was picked brought the colours back
+       and left the theme's name and its light-or-dark mark on the page, so the Theme panel went on showing the theme
+       taken back, and a dark theme's mark stayed over light colours (user test, 5 Dec 2026). A step made before the
+       page was given a theme carries no name: it is the page as the template mounted it (mountedLook). Kept out of
+       such a step, so a page nobody themed has the same steps, and the same saved state, as before. */
+    var mounted = null;
+    function mountedLook() {
+      if (!mounted) mounted = { theme: doc.body.getAttribute('data-rv-theme'), mode: doc.body.getAttribute('data-rv-mode') };
+      return mounted;
+    }
+    function setBodyAttr(name, value) {
+      if (value == null || value === '') doc.body.removeAttribute(name); else doc.body.setAttribute(name, value);
+    }
+    function restoreLook(snap) {
+      var was = mountedLook();
+      setBodyAttr('data-rv-theme', snap.theme || was.theme);
+      setBodyAttr('data-rv-mode', snap.theme ? (snap.mode || was.mode) : was.mode);
+    }
+
+    /* The site's page list (templates/_shared/rv-pages.js: <meta name="rv-pages">, in <head>) once pages were added,
+       renamed or removed by hand (editor-pages.js): a snapshot holds it as `pages` — the list as one string, "" for
+       none — only while it differs from the list the design itself came with (pagesBase), so the snapshot of a
+       site nobody changed the pages of is what it always was, and a step back from the first change puts the
+       design's own list back. */
+    var EP = window.RevampEditorPages || null;
+    var pagesBase = EP ? EP.state(doc) : '';
     function snapshot(prev) {
+      var was = mountedLook();
       var nodes = Array.prototype.map.call(api.contentRoot().children, function (n, i) {
         var h = nodeHtml(n);
         return prev && prev.nodes[i] === h ? prev.nodes[i] : h;     // same string: keep the one already held
       });
-      return {
+      var snap = {
         v: 1,
         html: doc.documentElement.getAttribute('style') || '',
         body: doc.body.getAttribute('style') || '',
@@ -1458,10 +1541,21 @@
         blocks: !!doc.querySelector('style[data-rv-blocks]'),
         nodes: nodes
       };
+      var theme = doc.body.getAttribute('data-rv-theme') || '';
+      if (theme && theme !== (was.theme || '')) {
+        snap.theme = theme;
+        snap.mode = doc.body.getAttribute('data-rv-mode') || '';
+      }
+      var pagesNow = EP ? EP.state(doc) : pagesBase;
+      if (pagesNow !== pagesBase) snap.pages = pagesNow;
+      return snap;
     }
+    function pagesOf(snap) { return snap && typeof snap.pages === 'string' ? snap.pages : pagesBase; }
 
     function sameSnapshot(a, b) {
+      if (a && b && pagesOf(a) !== pagesOf(b)) return false;
       if (!a || !b || a.html !== b.html || a.body !== b.body || a.design !== b.design || a.generic !== b.generic || !a.blocks !== !b.blocks || a.nodes.length !== b.nodes.length) return false;
+      if ((a.theme || '') !== (b.theme || '') || (a.theme ? (a.mode || '') !== (b.mode || '') : false)) return false;
       for (var i = 0; i < a.nodes.length; i++) if (a.nodes[i] !== b.nodes[i]) return false;
       return true;
     }
@@ -1474,8 +1568,10 @@
        section scripts or jump the page; only the rest is rebuilt from the snapshot. */
     function restore(snap, opts) {
       opts = opts || {};
+      if (EP) EP.setState(doc, pagesOf(snap));
       setStyleAttr(doc.documentElement, snap.html);
       setStyleAttr(doc.body, snap.body);
+      restoreLook(snap);
       api.design.load(snap.design);
       if (snap.generic) ensureGenericStyle(opts.siteCss);
       if (snap.blocks) ensureBlockStyle();
@@ -1510,6 +1606,7 @@
         if (root.children[i] !== n) root.insertBefore(n, root.children[i] || null);
       });
       api.design.syncFonts();           // again now that the content is back: a single text may have a font of its own
+      syncLookStyle();                  // a section with a background or spacing of its own: the rules for it
 
       return built.filter(function (n) { return n.hasAttribute('data-rv-section'); }).map(function (sec) {
         /* Pages saved earlier named a copy "<type>-2" in data-rv-section itself, which cut it off from its type's
@@ -1544,6 +1641,8 @@
       snapshot: snapshot,
       restore: restore,
       sameSnapshot: sameSnapshot,
+      /* the page list the design itself came with, as one string ("" for a one-page design): see snapshot() */
+      pagesBase: function () { return pagesBase; },
 
       library: function () { return library.slice(); },
       createLibrarySection: function (id) {
@@ -1582,6 +1681,7 @@
       moveSection: moveSection,
       setHidden: setHidden,
       ensureBlockStyle: ensureBlockStyle,
+      ensureLookStyle: ensureLookStyle,                   // the rules of a section's own background and spacing (rv-look.js)
       anchorFor: function (sec) {
         if (!sec.id) {
           var own = ensureKey(sec);

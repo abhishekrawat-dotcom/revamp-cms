@@ -55,6 +55,11 @@
   var PURPOSE_WORDS = { register: 'Registration', interest: 'Expression of interest', partner: 'Partnership enquiry', vip: 'VIP invitation request', speaker: 'Speaker application', nomination: 'Award nomination', custom: 'Other' };
   /* a Long text field's word limit (the server's forms.WORDS) */
   var WORDS = { min: 10, max: 1000 };
+  /* a File upload field's one choice: what visitors can attach (the server's forms.FILE_ACCEPTS, FILE_ACCEPT_LABELS
+     and FILE_HINTS; forms-builder.test.js checks they are the same). One file, 10 MB: fixed, not settings. */
+  var FILE_ACCEPTS = [['documents', 'Documents: PDF, Word, PowerPoint, Excel'], ['pictures', 'Pictures: JPG, PNG'], ['both', 'Documents and pictures']];
+  var FILE_HINTS = { documents: 'PDF, Word, PowerPoint or Excel, up to 10 MB', pictures: 'JPG or PNG, up to 10 MB', both: 'PDF, Word, PowerPoint, Excel, JPG or PNG, up to 10 MB' };
+  function acceptOf(f) { return f && (f.accept === 'pictures' || f.accept === 'both') ? f.accept : 'documents'; }
   /* the types a field may depend on (Field.requiredWhen: required only when that answer is a certain option) */
   var CONDITION_TYPES = { select: 1, radio: 1 };
 
@@ -150,6 +155,7 @@
         if (OPTION_TYPES[f.type]) o.options = (f.options || []).map(function (x) { return str(x).trim(); });
         var mw = maxWordsOf(f);
         if (mw !== null) o.maxWords = mw;
+        if (f.type === 'file') o.accept = acceptOf(f);
         var cond = conditionOf(f, own);
         if (cond) o.requiredWhen = cond;
         return o;
@@ -232,6 +238,7 @@
       if (f.type === 'country') o.options = (countries || []).slice();
       var mw = maxWordsOf(f);
       if (mw && mw >= WORDS.min && mw <= WORDS.max) o.maxWords = Math.floor(mw);
+      if (f.type === 'file') o.accept = acceptOf(f);
       var cond = conditionOf(f, ownFields(d.fields));
       if (cond) o.requiredWhen = cond;
       return o;
@@ -754,6 +761,12 @@
         h += '<div class="fb-ctl"><label class="fb-req"><input type="checkbox" data-fb-k="requiredWhen" data-fk="fc-' + i + '" checked> Required only when “' + esc(on ? str(on.label).trim() || cond.field : cond.field) + '” is “' + esc(cond.equals) + '”</label>' +
           '<span class="fb-hint">Untick to make it optional for everyone. Ticking “Required” makes it required for everyone.</span></div>';
       }
+      if (f.type === 'file') {
+        var acc = acceptOf(f);
+        h += '<div class="fb-ctl"><label for="' + fid + '-accept">Visitors can attach</label><select id="' + fid + '-accept" data-fb-k="accept" data-fk="fa-' + i + '" aria-describedby="' + fid + '-accept-hint">' +
+          FILE_ACCEPTS.map(function (a) { return '<option value="' + a[0] + '"' + (a[0] === acc ? ' selected' : '') + '>' + esc(a[1]) + '</option>'; }).join('') +
+          '</select><span class="fb-hint" id="' + fid + '-accept-hint">One file, up to 10 MB. Under the field, visitors read: “' + esc(FILE_HINTS[acc]) + '”. You find the file with the response in Reporting, and a link to it in the export.</span></div>';
+      }
       if (OPTION_TYPES[f.type]) h += optionsHtml(f, i, fid, optsErr);
       if (f.type === 'country') h += '<p class="fb-hint">Visitors choose from a list of ' + ((data.countries || []).length || 'all') + ' countries, India first.</p>';
       if (f.type === 'phone') h += '<p class="fb-hint">Visitors choose their country code (it starts on the country they are in) and type their number. It is checked for that country (in India: 10 digits, starting 6–9) and kept in international form, like +91 98765 43210.</p>';
@@ -1090,6 +1103,7 @@
           });
         } else if (k === 'placeholder' || k === 'help') f[k] = t.value;
         else if (k === 'maxWords') f.maxWords = t.value.trim() === '' ? null : Number(t.value);
+        else if (k === 'accept') { f.accept = acceptOf({ accept: t.value }); return afterEdit(true); }
         else if (k === 'requiredWhen' && e.type === 'change') { if (!t.checked) delete f.requiredWhen; return afterEdit(true); }
         else if (k === 'required') { f.required = !!t.checked; if (f.required) delete f.requiredWhen; }
         else if (k === 'type' && e.type === 'change') {
@@ -1098,6 +1112,7 @@
           if (OPTION_TYPES[f.type]) { if (!f.options || !f.options.length) f.options = ['']; }
           else delete f.options;
           if (f.type !== 'textarea') delete f.maxWords;
+          if (f.type === 'file') f.accept = acceptOf(f); else delete f.accept;
           return afterEdit(true);
         }
         return afterEdit(false);
@@ -1115,6 +1130,7 @@
       var f = { type: field.type, label: str(field.label), required: !!field.required, placeholder: str(field.placeholder), help: str(field.help) };
       if (field.id) f.id = field.id;
       if (OPTION_TYPES[f.type]) f.options = (field.options && field.options.length ? field.options.slice() : ['']);
+      if (f.type === 'file') f.accept = acceptOf(field);
       draft.fields.push(f);
       expanded = draft.fields.length - 1;
       menuOpen = null;
@@ -1308,7 +1324,7 @@
     root.addEventListener('input', onInput);
     root.addEventListener('change', function (e) {
       var k = e.target.getAttribute && e.target.getAttribute('data-fb-k');
-      if (k === 'type' || k === 'required' || k === 'purpose' || e.target.type === 'checkbox') onInput(e);
+      if (k === 'type' || k === 'required' || k === 'purpose' || k === 'accept' || e.target.type === 'checkbox') onInput(e);
     });
     root.addEventListener('keydown', onKey);
     root.addEventListener('pointerdown', onPointerDown);

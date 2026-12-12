@@ -676,7 +676,8 @@ pending.push((function () {
   return tick().then(function () {
     var u = c.updates;
     check('S1 the first try sends the date the page was opened with, and is refused', u.length === 2 && u[0].opts.ifUpdatedAt === loadedAt &&
-      JSON.stringify(u[0].patch) === JSON.stringify({ settings: { registration: { open: true, capacity: 150, target: null } } }), u);
+      /* afterEvent: the panel's second switch ("After the event, switch the site by itself"), on unless turned off */
+      JSON.stringify(u[0].patch) === JSON.stringify({ settings: { registration: { open: true, afterEvent: true, capacity: 150, target: null } } }), u);
     check('S1 … the event is read again once', c.fetches.length === 1 && c.fetches[0] === 'ev-s1', c.fetches);
     check('S1 … and the save is sent again with the date the portal write left', u[1] && u[1].opts.ifUpdatedAt === portalAt &&
       JSON.stringify(u[1].patch) === JSON.stringify(u[0].patch), u[1]);

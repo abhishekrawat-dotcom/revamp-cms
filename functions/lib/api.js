@@ -33,6 +33,9 @@
 //                                           promo-audiences. See subcollectionRoutes() / RESOURCES.
 //   GET / PUT /api/event/site               the site as the editor saved it (snapshot + page), versioned;
 //                                           a stale save answers 409.
+//   GET   /api/event/site/versions          the site's saved versions, newest first, 30 at a time, and
+//   GET   /api/event/site/version           one version's editor state: the editor's "Earlier versions"
+//                                           (lib/site-versions.js). Reads only.
 //   GET   /api/event/site-outline           what the site shows of the Content tabs (lib/site-outline.js): the
 //                                           sections that list speakers, sessions, sponsors…, the previous
 //                                           edition's own sections, the banner's logo — for the console's notes.
@@ -56,6 +59,8 @@
 //                          (books, photos, manuscripts, IDML, fonts, versions, templates; its AI steps in lib/books-ai.js)
 //     lib/api-events.js    POST /api/event/upload, GET /api/event/slug-available, DELETE /api/event,
 //                          POST /api/event/restore, POST /api/event/clone
+//     lib/event-pictures.js GET /api/event/pictures (read-only): the pictures an event already has, for the
+//                          site editor's picture dialog
 //     lib/api-audience.js  GET /api/public/site-data, POST /api/register, POST /api/track (all PUBLIC),
 //                          POST /api/event/seed, GET/PATCH/DELETE /api/event/registrations,
 //                          POST /api/event/registrations/status (one status for several), GET /api/event/registrations/export (CSV),
@@ -63,6 +68,8 @@
 //     lib/api-forms.js     an event's registration forms: GET/POST/PUT/DELETE /api/event/forms,
 //                          POST /api/event/forms/default, POST /api/event/forms/order,
 //                          GET /api/public/forms (PUBLIC — what a visitor's page is told about them)
+//     lib/form-files.js    a form's File upload fields: POST /api/public/form-file (PUBLIC — a visitor's file, checked
+//                          by its bytes, kept privately), GET /api/event/registrations/file (the team's download)
 //     lib/event-portal.js  GET /api/events/portal-evidence (what says which ET portal each existing event is on,
 //                          read only), POST /api/events/portal-backfill (an approver fills in the portals they
 //                          ticked, only where that evidence is still certain)
@@ -247,12 +254,15 @@ const importCheck = require('./import-check');
 const { diffPages, summarise, listed, changeCount, places } = require('./page-diff');
 /* the event's records drawn into a saved site on the server (Content reaches the staged copy at once) */
 const siteRecords = require('./site-records');
+const announcement = require('./announcement');
 /* the request waiting on each event of the list, and the AI-written sections nobody has checked (UX-102, UX-105) */
 const approvalList = require('./approval-list');
 const { safeFetch, checkPublicUrl } = require('./safe-fetch');
 /* accessibility and search on every published page (site-a11y.js pagePass; site-seo.js robots.txt, sitemap.xml) */
 const siteA11y = require('./site-a11y');
 const siteSeo = require('./site-seo');
+/* after the event, the site switches by itself: what a publish writes on the page, what POST /api/register refuses */
+const siteAfter = require('./site-after');
 /* the one address of the published sites (UX-001) */
 const publicBase = require('./public-base');
 const sitePages = require('./site-pages');
@@ -268,6 +278,7 @@ const siteChecks = require('./site-checks');
 const inventedFacts = require('./invented-facts');
 /* the check before Publish: what is good to put right, advisory (owner decision #11, part 3.2) */
 const siteAdvisory = require('./site-advisory');
+const siteCookies = require('./site-cookies');
 /* what the site shows of the console's Content tabs, read off its page (site-outline.js) */
 const siteOutline = require('./site-outline');
 
@@ -3518,7 +3529,7 @@ function cleanSettings(v) {
     var bad = Object.keys(obj).filter(function (k) { return allowed.indexOf(k) === -1; })[0];
     return bad ? '"' + where + '.' + bad + '" is not a setting.' : '';
   }
-  if ((e = unknown(v, ['registration', 'seo', 'social'], 'settings'))) return { error: e };
+  if ((e = unknown(v, ['registration', 'seo', 'social', 'announcement'], 'settings'))) return { error: e };
 
   if (has(v, 'registration')) {
     var r = v.registration;
@@ -3528,9 +3539,11 @@ function cleanSettings(v) {
     var perForm = ['fields', 'successMessage', 'duplicates'].filter(function (k) { return has(r, k); })[0];
     if (perForm) return { error: '"' + perForm + '" is now set per form: edit the form under Settings › Registration forms.', field: 'settings.registration.' + perForm };
     if (has(r, 'defaultFormId')) return { error: 'The default form is changed with POST /api/event/forms/default.', field: 'settings.registration.defaultFormId' };
-    if ((e = unknown(r, ['open', 'capacity', 'target'], 'settings.registration'))) return { error: e };
+    if ((e = unknown(r, ['open', 'capacity', 'target', 'afterEvent'], 'settings.registration'))) return { error: e };
     var reg = {};
     if (has(r, 'open')) { if (typeof r.open !== 'boolean') return { error: '"Registration open" must be on or off.' }; reg.open = r.open; }
+    /* after the event the site switches by itself and registration closes (lib/site-after.js); off keeps both as they are */
+    if (has(r, 'afterEvent')) { if (typeof r.afterEvent !== 'boolean') return { error: '"After the event, switch the site by itself" must be on or off.' }; reg.afterEvent = r.afterEvent; }
     var counts = ['capacity', 'target'];
     for (var i = 0; i < counts.length; i++) {
       var k = counts[i];
@@ -3549,6 +3562,14 @@ function cleanSettings(v) {
     var seo = seoFields.cleanSeo(v.seo);
     if (seo.error) return { error: seo.error, field: seo.field };
     out.seo = seo.value;
+  }
+
+  /* the announcement bar above the site's top bar (Basics; announcement.js: one line of at most 120 characters, an
+     optional link, the last day it shows). It reaches the site as Content does: stageContent, then approval. */
+  if (has(v, 'announcement')) {
+    var said = announcement.clean(v.announcement);
+    if (said.error) return { error: said.error, field: said.field };
+    out.announcement = said.value;
   }
 
   if (has(v, 'social')) {
@@ -3575,6 +3596,7 @@ function mergeSettings(stored, patch) {
   if (patch.registration) out.registration = Object.assign({}, isPlainObject(cur.registration) ? cur.registration : {}, patch.registration);
   if (patch.seo) out.seo = Object.assign({}, isPlainObject(cur.seo) ? cur.seo : {}, patch.seo);
   if (patch.social) out.social = patch.social;
+  if (patch.announcement) out.announcement = patch.announcement;      // its three fields, as a whole
   return out;
 }
 
@@ -3643,7 +3665,7 @@ function suggestFreeEventId(fb, wanted) {
    theme, structurePlan, …), which the wizard runs BEFORE it creates the event. */
 var SHELL_STATE_FIELDS = ['published', 'publishedAt', 'publishedBy', 'publishedVersion', 'publishedPath', 'publishedUrl',
   'unpublishedAt', 'unpublishedBy', 'stagingUrl', 'site', 'siteLock', 'deletedAt', 'deletedBy', 'counters', 'settings',
-  'sections', 'nav', 'checklist', 'paletteTheme', 'cloningFrom', 'clonedFrom', 'publishedSeo'];
+  'sections', 'nav', 'checklist', 'paletteTheme', 'cloningFrom', 'clonedFrom', 'publishedSeo', 'publishedAfter'];
 
 /* POST /api/event. 200 { ok, eventId, createdAt, updatedAt }; 409 { error, code: 'slug-taken', suggestion }
    when the address belongs to an event (live or deleted); 400 { code: 'slug-reserved', suggestion } for an
@@ -3800,6 +3822,12 @@ function handleEventUpdate(req, res) {
           var seoWhy = clean.settings.seo ? seoFields.checkWithEvent(write.settings.seo, Object.assign({}, stored, data)) : '';
           if (seoWhy) throw httpError(400, seoWhy, { field: 'settings.seo.postalCode' });
           settingsDiff = fieldChanges(stored.settings || {}, pick(write.settings, Object.keys(clean.settings).filter(function (k) { return k !== 'seo'; })));
+          /* the announcement in words (its line, its link, its last day), not as a block of JSON */
+          settingsDiff = settingsDiff.map(function (f) {
+            if (f.field !== 'announcement') return f;
+            var said = function (v) { return announcement.lines(announcement.of({ settings: { announcement: v } })) || '(none)'; };
+            return { field: 'Announcement', before: said((stored.settings || {}).announcement), after: said(write.settings.announcement) };
+          }).filter(function (f) { return f.field !== 'Announcement' || f.before !== f.after; });
           /* the SEO section's changes field by field, by the names the section gives them, not as one block of JSON */
           if (clean.settings.seo) settingsDiff = settingsDiff.concat(seoFields.changes(write.settings.seo, (stored.settings || {}).seo).map(function (c) {
             return { field: 'SEO › ' + c.label, before: c.before, after: c.after };
@@ -4172,6 +4200,7 @@ function handleSitePut(req, res) {
       var previous = data.site || {}, current = siteVersionOf(data), version = current + 1;
       var templateId = body.templateId || previous.templateId || data.templateId || null;
       var beforeHtml = null, beforeSnapshot = null;
+      var stateKept = false;     // this version's editor state was kept beside its page (keepVersionState)
       /* the page as it was, read before it is replaced: what this save is compared with */
       return Promise.all([
         readObject(fb, sitePath(eventId, 'page.html')),
@@ -4185,7 +4214,7 @@ function handleSitePut(req, res) {
         beforeSnapshot = got[1];
         /* today's records, and the event's name, date and place as Basics hold them (records that could not be read
            are left as the editor drew them) */
-        pageHtml = siteRecords.renderRecords(pageHtml, got[2] || {}, { templateId: templateId, event: data }).html;
+        pageHtml = siteRecords.renderRecords(pageHtml, withTestimonials(got[2], data) || {}, { templateId: templateId, event: data }).html;
         var same = beforeHtml != null && pageHtml === beforeHtml && (automatic || snapshotText === beforeSnapshot);
         if (!same && automatic && beforeHtml != null) {
           var seen = [];
@@ -4215,13 +4244,15 @@ function handleSitePut(req, res) {
         }
         return Promise.all([
           saveObject(fb, sitePath(eventId, 'snapshot.json'), snapshotText, 'application/json; charset=utf-8'),
-          saveObject(fb, sitePath(eventId, 'page.html'), pageHtml, 'text/html; charset=utf-8')
-        ]).then(function () {
-          return commitSiteLock(fb, eventId, token, {
-            /* aiUnchecked: the AI-written sections nobody has checked yet in this state, for the console's Publish */
-            site: { version: version, snapshotVersion: version, templateId: templateId, updatedAt: now, updatedBy: actor, aiUnchecked: approvalList.aiUncheckedOf(body.snapshot) },
-            updatedAt: now
-          });
+          saveObject(fb, sitePath(eventId, 'page.html'), pageHtml, 'text/html; charset=utf-8'),
+          keepVersionState(fb, eventId, version, snapshotText)
+        ]).then(function (kept) {
+          stateKept = kept[2] === true;
+          /* aiUnchecked: the AI-written sections nobody has checked yet in this state, for the console's Publish */
+          var site = { version: version, snapshotVersion: version, templateId: templateId, updatedAt: now, updatedBy: actor, aiUnchecked: approvalList.aiUncheckedOf(body.snapshot) };
+          /* stateVersion: the version whose editor state is kept, for the editor's "Earlier versions" (lib/site-versions.js) */
+          if (stateKept) site.stateVersion = version;
+          return commitSiteLock(fb, eventId, token, { site: site, updatedAt: now });
         }).then(function () { return true; });
       }).then(function (stored) {
         if (!stored) return;
@@ -4230,7 +4261,7 @@ function handleSitePut(req, res) {
         require('./chat-docs-keep').keepInPage(fb, eventId, pageHtml);
         /* a save is somebody pressing Save: every one is a kept version, on staging, with its own line in
            the history saying what changed */
-        return recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, body.note, { kind: automatic ? 'automatic' : '', event: { templateId: templateId, designPlan: data.designPlan } }).then(function (rec) {
+        return recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, body.note, { kind: automatic ? 'automatic' : '', event: { templateId: templateId, designPlan: data.designPlan }, stateVersion: stateKept ? version : 0 }).then(function (rec) {
           sendJson(res, 200, { version: version, updatedAt: now, changeId: rec.changeId, summary: rec.summary, changes: changeCount(rec.items),
             stagingPath: '/preview/' + eventId + '?staged=1', published: data.published === true, publishedVersion: data.published === true ? (+data.publishedVersion || 0) : 0 });
         });
@@ -4468,9 +4499,10 @@ var EDITOR_ONLY_ATTRS = ['data-rv-logo-note', 'data-editable', 'contenteditable'
   /* the sample words an added section or block came with, kept so the editor can mark them until they are replaced
      (editor-template-ui.js markPlaceholders) */
   'data-rv-placeholder'];
+var TYPING_ONLY_ATTRS = ['spellcheck', 'data-gramm', 'data-gramm_editor', 'data-enable-grammarly'];
 var EDITOR_ONLY_CLASSES = ['ed-selected', 'sec-active', 'show-ai-markers'];
 var AI_BADGE_CLASSES = ['ai-prov-badge', 'ai-skip-badge', 'ai-media-skip-badge'];
-var RUNTIME_SCRIPT = /\/(?:templates\/_shared\/(?:rv-data|rv-live|rv-forms|rv-blend|rv-award-cta|rv-pages)\.js|editor-fill\.js)$/;
+var RUNTIME_SCRIPT = /\/(?:templates\/_shared\/(?:rv-data|rv-live|rv-forms|rv-blend|rv-award-cta|rv-pages|rv-after)\.js|editor-fill\.js)$/;
 /* The forms runtime (templates/_shared/rv-forms.js: a button's form in a pop-up, a form placed in the page,
    validation and sending). Its address carries lib/forms.js FORMS_RUNTIME_V, bumped whenever the file
    changes: static files are cached for five minutes under an unhashed name. */
@@ -4483,8 +4515,31 @@ var FORMS_RUNTIME_TAG = '<script src="' + FORMS_RUNTIME_SRC + '" data-rv-runtime
 var AWARD_CTA_RUNTIME_V = 1;
 var AWARD_CTA_TAG = '<script src="/templates/_shared/rv-award-cta.js?v=' + AWARD_CTA_RUNTIME_V + '" data-rv-runtime></script>';
 var AWARD_CTA_MARK = /<[a-z][^>]*\sdata-rv-award-cta(?=[\s=>\/])/i;
+/* The blocks of the editor's "Add element" menu that do something on the page (a countdown, a video, a venue map,
+   share buttons: templates/_shared/rv-blocks.js and its stylesheet), only on a page that has one. */
+var BLOCKS_MARK = /<[a-z][^>]*\sdata-rv-block(?=[\s=>\/])/i;
+var BLOCKS_CSS_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-blocks.css" data-rv-runtime>';
+var BLOCKS_RUNTIME_TAG = '<script src="/templates/_shared/rv-blocks.js" data-rv-runtime></script>';
 /* section edges' runtime (templates/_shared/rv-blend.js): bumped whenever that file changes */
 var BLEND_RUNTIME_V = 2;
+/* The agenda for visitors (templates/_shared/rv-agenda.js and .css): "Happening now" and "Up next" during the event,
+   "Jump to now", the day of today chosen in the day tabs, room chips. Only on a page whose sessions carry their start
+   (data-rv-start, written where an agenda is drawn: rv-records.js markSession): a page saved before they did, and a
+   real template's own agenda, get neither file. */
+var AGENDA_MARK = /<[a-z][^>]*\sdata-rv-start(?=[\s=>\/])/i;
+var AGENDA_CSS_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-agenda.css" data-rv-runtime>';
+var AGENDA_RUNTIME_TAG = '<script src="/templates/_shared/rv-agenda.js" data-rv-runtime></script>';
+/* What that runtime needs of the event: its first and last day (a session whose day has no date falls on them) and,
+   should an event ever name one, its own time zone as minutes ahead of UTC (tzOffsetMin; none does today, so every
+   agenda runs on India time, as every other date of an event does: lib/site-seo.js EVENT_TZ). */
+function agendaConfigOf(event) {
+  function day(v) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(typeof v === 'string' ? v.trim() : ''); return m ? m[1] : ''; }
+  var out = {}, start = day(event && event.start), end = day(event && event.end);
+  if (start) out.start = start;
+  if (start && end && end >= start) out.end = end;
+  if (event && typeof event.tzOffsetMin === 'number' && isFinite(event.tzOffsetMin) && Math.abs(event.tzOffsetMin) <= 14 * 60) out.tzOffsetMin = event.tzOffsetMin;
+  return out;
+}
 /* An imported page's own motion (lovable-scraper-service motionRecorder: data-rv-motion). Each element that moves
    in is written as its motion ends; et-runtime.js, loaded deferred, puts it back at its start and plays it. Till
    then it is held out of sight, so the first paint does not show it finished and then snatch it away — for 3 s
@@ -4683,7 +4738,14 @@ function withPictures(fb) {
     return pictures.prepare(fb, got[0]).then(function (pics) { return got.concat([pics]); });
   };
 }
-var RUNTIME_STYLE = /\/templates\/_shared\/rv-live\.css$/;
+var RUNTIME_STYLE = /\/templates\/_shared\/(?:rv-live|rv-after)\.css$/;
+/* A long list of speakers (templates/_shared/rv-records.js MANY, rv-speakers.js): the mark its list carries, and the
+   runtime and its styles, on a page that has one. The addresses carry SPEAKERS_RUNTIME_V, bumped whenever a file
+   changes (static files are cached for five minutes under an unhashed name). */
+var SPEAKERS_RUNTIME_V = 1;
+var MANY_SPEAKERS_MARK = 'data-rv-many="speakers"';
+var SPEAKERS_STYLE_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-speakers.css?v=' + SPEAKERS_RUNTIME_V + '" data-rv-runtime>';
+var SPEAKERS_RUNTIME_TAG = '<script src="/templates/_shared/rv-speakers.js?v=' + SPEAKERS_RUNTIME_V + '" data-rv-runtime></script>';
 /* the red ET square, exactly as it is in the ET B2B logo (assets/favicon.svg): the same icon as every CMS tab (UX-003) */
 var SITE_FAVICON = '/assets/favicon.svg';
 
@@ -4723,8 +4785,16 @@ function contentMapFor(templateId) {
            ribbonText: the team preview's ribbon in words that fit the page shown ("Preview — same as the live site"),
            noRibbon: true for none (a review page's pane), noTools: true for no theme switcher and no "Edit with AI",
            report: an object the page pass fills in: { shareCard } — what the page's share card needs
-           (share-card.js planOf), so a publish or a serve can have it made } */
+           (share-card.js planOf), so a publish or a serve can have it made,
+           after: true when the site is being published, or previewed as a publish would show it: <html> says when
+           the event is over and the page switches by itself from then on (lib/site-after.js, templates/_shared/
+           rv-after.js). Left out (a page published before this existed, on its way out; the editor's live view),
+           the page carries none of it and behaves as it always has } */
 function publishTransform(html, opts) {
+  /* a list of more than 12 speakers carries its mark (site-records.js markMany), also on a page saved before the
+     mark existed; a page with no such list is not touched */
+  html = siteRecords.markMany(html);
+  var manySpeakers = html.indexOf(MANY_SPEAKERS_MARK) !== -1;
   var tokens = tokenizeHtml(html);
   var out = tokens.map(function (t) { return html.slice(t.s, t.e); });
   var event = opts.event || {}, mode = opts.mode === 'preview' ? 'preview' : 'live';
@@ -4797,6 +4867,9 @@ function publishTransform(html, opts) {
 
     var changed = false;
     EDITOR_ONLY_ATTRS.forEach(function (a) { if (dropAttr(t, a)) changed = true; });
+    /* left on a text by the browser's writing helpers while it was typed in (the editor's serialize() leaves them
+       out now; pages saved before carry them). A form field keeps its own spellcheck. */
+    if (!/^(input|textarea|select)$/.test(t.name)) TYPING_ONLY_ATTRS.forEach(function (a) { if (dropAttr(t, a)) changed = true; });
     /* every AI-review mark, including ones a later editor version adds */
     if (t.attrs.some(function (a) { return a.name.indexOf('data-ai-') === 0; })) {
       t.attrs = t.attrs.filter(function (a) { return a.name.indexOf('data-ai-') !== 0; });
@@ -4905,6 +4978,12 @@ function publishTransform(html, opts) {
   if (/^(https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*)$/i.test(logo)) head.push('<link rel="icon" href="' + escHtmlAttr(logo) + '" data-rv-head>');
   else head.push('<link rel="icon" type="image/svg+xml" href="' + SITE_FAVICON + '" data-rv-head>');
   head.push('<link rel="stylesheet" href="/templates/_shared/rv-live.css" data-rv-runtime>');
+  /* the agenda for visitors, on a page whose sessions carry their start (AGENDA_MARK) */
+  var agendaOn = AGENDA_MARK.test(html);
+  if (agendaOn) head.push(AGENDA_CSS_TAG);
+  var hasBlocks = BLOCKS_MARK.test(html);
+  if (hasBlocks) head.push(BLOCKS_CSS_TAG);
+  if (manySpeakers) head.push(SPEAKERS_STYLE_TAG);
   /* internal pages: the rule that shows the page <html data-rv-current-page> names, in <head> so that the right page
      shows at once and with no script (the address of each page sets it: sitePages.selectPage) */
   if (sitePageList.length) head.push('<style id="rv-pages-css" data-rv-runtime>' + sitePages.pagesCss(sitePageList).replace(/\n$/, '') + '</style>');
@@ -4915,6 +4994,7 @@ function publishTransform(html, opts) {
   var contentMap = contentMapFor(opts.templateId);
   var config = { eventId: opts.eventId, mode: mode, templateId: opts.templateId || null, contentMap: contentMap || [] };
   if (opts.shareView === true) config.shared = true;      // a guest's shared link: rv-forms.js sends nothing
+  if (agendaOn) config.agenda = agendaConfigOf(event);
   /* ...and when the event is live, its forms point the guest to the live site, where they do work */
   if (opts.shareView === true && opts.shareLive) { config.live = true; config.livePath = publicPathOf(opts.eventId); }
   /* "<" must not appear inside the block: "</script" in a field's text would end it early */
@@ -4928,9 +5008,28 @@ function publishTransform(html, opts) {
   if (sitePageList.length) tail.push('<script src="/templates/_shared/rv-pages.js" data-rv-runtime></script>');
   /* a speaker's profile and a gallery's photos, in a pop-up — on the visitor's page only, never in the editor */
   tail.push('<script src="/templates/_shared/rv-popups.js" data-rv-runtime></script>');
+  /* a long list of speakers: the first 12, "View all" and a search (templates/_shared/rv-speakers.js) — only on a
+     page that has such a list, so every other page is as it was */
+  if (manySpeakers) tail.push(SPEAKERS_RUNTIME_TAG);
+  /* ---- after the event, the site switches by itself (lib/site-after.js, templates/_shared/rv-after.js) ----
+     Written on <html> with a publish (opts.after): whether the site switches, the moment the event is over with its
+     time zone, and the day it took place in words. The runtime is before the forms runtime, which asks it before a
+     form opens. Without opts.after nothing of it is on the page, an earlier copy included. */
+  if (htmlOpen !== -1) {
+    var afterAttrs = opts.after === true && opts.liveView !== true ? siteAfter.htmlAttrs(event) : null;
+    siteAfter.ATTRS.forEach(function (a) {
+      if (afterAttrs && afterAttrs[a] != null) setAttr(tokens[htmlOpen], a, afterAttrs[a]); else dropAttr(tokens[htmlOpen], a);
+    });
+    out[htmlOpen] = writeTag(tokens[htmlOpen]);
+    if (afterAttrs) { head.push(siteAfter.STYLE_TAG); tail.push(siteAfter.SCRIPT_TAG); }
+  }
   /* an award site's lifecycle buttons: their words and what they open, by the award's dates (before the forms
      runtime, which then opens the form a button names) */
   if (AWARD_CTA_MARK.test(html)) tail.push(AWARD_CTA_TAG);
+  /* the agenda for visitors: now and next, jump to now, today's day, room chips */
+  if (agendaOn) tail.push(AGENDA_RUNTIME_TAG);
+  /* a countdown's numbers, the share buttons' addresses (the blocks of "Add element") */
+  if (hasBlocks) tail.push(BLOCKS_RUNTIME_TAG);
   /* the forms: a button's form in a pop-up, a form placed in the page */
   tail.push(FORMS_RUNTIME_TAG);
   /* visit counting (rv-live.js) — the slot is kept; left out while that file is not part of this release, so
@@ -4948,6 +5047,18 @@ function publishTransform(html, opts) {
   if (htmlOpen !== -1) { setAttr(tokens[htmlOpen], 'data-rv-edges', edges); out[htmlOpen] = writeTag(tokens[htmlOpen]); }
   if (!edgesImported && (mode === 'preview' || edges === 'smooth')) tail.push('<script src="/templates/_shared/rv-blend.js?v=' + BLEND_RUNTIME_V + '" data-rv-runtime></script>');
   /* ---- end section edges ---- */
+
+  /* ---- the announcement bar (announcement.js) ----
+     A page that carries the event's announcement (the saved site holds it: stageContent), not past its last day,
+     gets the bar as the first thing in <body> — above the top bar, which is not touched — with its few rules and its
+     runtime. In the brand colour, with words that read on it. A page with none gets nothing. opts.now: for a test. */
+  var said = announcement.read(html), saidBar = null;
+  if (said) {
+    var saidStyle = bodyTag ? String(attrValue(bodyTag, 'style') || '') : '';
+    var saidTheme = /(?:^|;)\s*--theme-color\s*:\s*([^;]+)/i.exec(saidStyle);
+    saidBar = announcement.bar(said, { themeColor: saidTheme ? saidTheme[1].trim() : '', now: opts.now });
+  }
+  if (saidBar) { head.push(saidBar.css); tail.push(saidBar.script); }
 
   /* ---- 5. preview ribbon ---- */
   var liveView = mode === 'preview' && opts.liveView === true;
@@ -4967,6 +5078,7 @@ function publishTransform(html, opts) {
   else if (htmlOpen !== -1) out[htmlOpen] = out[htmlOpen] + headText;
   else prefix = headText;
   if (ribbon) { if (bodyOpen !== -1) out[bodyOpen] = out[bodyOpen] + ribbon + '\n'; else tailText = ribbon + '\n' + tailText; }
+  if (saidBar) { if (bodyOpen !== -1) out[bodyOpen] = out[bodyOpen] + saidBar.html + '\n'; else prefix += saidBar.html + '\n'; }
   /* ---- 6. preview of an AI-designed site: its themes, to try on the page itself; and the way back into the
      editor, at the section in view. Neither is on a published page, nor in the editor's own live view. ---- */
   /* a shareable preview link (opts.shareView) is a guest's page: none of the team's tools on it; nor a saved version
@@ -4994,6 +5106,10 @@ function publishTransform(html, opts) {
   page = liveRepair(page, event, opts.eventId, mode, opts.forms);
   /* ---- 9. internal pages: each page link's address, so the pages work with no script ---- */
   if (sitePageList.length && opts.eventId) page = sitePages.setPageLinks(page, mode === 'live' ? publicPathOf(opts.eventId) : opts.pageBase || '/preview/' + opts.eventId, TOKEN_KIT);
+  /* ---- 10. cookies: a tag that measures visitors with cookies is held back until the visitor says yes, and the
+     notice that asks is added; a page with no such tag comes out as it was (site-cookies.js) ---- */
+  try { page = siteCookies.gate(page, TOKEN_KIT, { portal: event.portal, mode: mode }).html; }
+  catch (err) { console.error('api: the cookie notice of ' + opts.eventId + ' failed, page left as it was — ' + (err && err.stack || err)); }
   return page;
 }
 /* The preview ribbon's words. A shareable link (opts.shareView) is seen by guests, and it often shows the
@@ -5012,6 +5128,8 @@ function shareRibbonText(opts) {
    -> Promise<page> */
 function liveWithShareCard(fb, eventId, data, pageHtml, transformOpts) {
   var report = {};
+  /* a publish: from now on the site switches by itself once the event is over (lib/site-after.js) */
+  transformOpts = Object.assign({}, transformOpts, { after: true });
   var live = publishTransform(pageHtml, Object.assign({}, transformOpts, { report: report }));
   return shareCard.atPublish(fb, eventId, data, report.shareCard, function () { forgetCachedPage(eventId); }).then(function (rec) {
     if (!rec) return live;
@@ -5176,7 +5294,9 @@ function handleEventPublish(req, res) {
         return commitSiteLock(fb, eventId, token, Object.assign(changes, {
           published: true, publishedAt: now, publishedBy: actor, publishedVersion: version,
           publishedPath: publicPathOf(eventId), publishedUrl: fieldDelete(), updatedAt: now, publishedPages: livePages,
-          publishedSeo: data.publishedSeo
+          publishedSeo: data.publishedSeo,
+          /* the live page switches by itself after the event (lib/site-after.js): POST /api/register reads it */
+          publishedAfter: true
         }));
       }).then(function () {
         forgetCachedPage(eventId);
@@ -5221,6 +5341,19 @@ function draftObjectPath(eventId, decoded) {
   return sitePath(eventId, 'drafts/' + String((decoded && decoded.uid) || 'anon').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) + '.html');
 }
 function versionPath(eventId, version) { return sitePath(eventId, 'versions/' + version + '/page.html'); }
+/* The editor's state of a version, kept beside its page from 5 Dec 2026 on: what the site editor's "Earlier versions"
+   brings back as a working copy (lib/site-versions.js). The page alone is not enough for that: it has no hidden
+   sections, no section names and none of the design settings the editor reopens. A version made by Content alone
+   (stageContent) has no state of its own: it shares the one of the version before it (its change's stateVersion). */
+function versionStatePath(eventId, version) { return sitePath(eventId, 'versions/' + version + '/snapshot.json'); }
+/* -> Promise<true when kept>. Never the reason a save fails: a version whose state could not be kept can still be
+   looked at, only not brought back, and the list says so. */
+function keepVersionState(fb, eventId, version, snapshotText) {
+  return saveObject(fb, versionStatePath(eventId, version), snapshotText, 'application/json; charset=utf-8').then(function () { return true; }, function (err) {
+    console.error('api: the editor state of ' + eventId + ' v' + version + ' could not be kept — ' + (err && err.message));
+    return false;
+  });
+}
 
 /* The approvers are the people with the Approver or Admin role (Settings › Access, lib/access-control.js; the
    owner's choice of 10 Nov 2026, replacing config/approvals' own list); config/approvals keeps allowSelf and
@@ -5253,6 +5386,8 @@ function reviewPathOf(eventId, id) { return '/review.html?event=' + encodeURICom
    lists those apart from the person's changes. An automatic version is nobody's change: it is recorded, and told
    in the History, as AUTOMATIC_BY's, with who pressed Save kept as savedBy (UX-076: an untouched Save recorded
    "4 sections edited" under the person's name).
+   opts.stateVersion: the version whose editor state is kept and which this version opens with (itself for a save from
+   the editor; the last such version for one made by Content), 0 when none is kept.
    opts.event: the event (its templateId, site.templateId and designPlan are what is read), so the changes and the
    Activity log name each section as the site editor lists it and the site check names it (sectionNamesFor): "Key
    Discussion Points", "Agenda" — never its id in words ("Key topic", "Auto sessions", NEW-5). */
@@ -5276,6 +5411,12 @@ function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, o
     };
     if (kind) change.kind = kind;
     if (by !== actor) change.savedBy = actor;
+    /* for "Earlier versions" (lib/site-versions.js): the version whose kept editor state this one opens with, and the
+       design it was made on (a state is never opened on another design) */
+    var stateVersion = opts && +opts.stateVersion > 0 ? +opts.stateVersion : 0;
+    if (stateVersion) change.stateVersion = stateVersion;
+    var madeOn = opts && opts.event ? String((opts.event.site && opts.event.site.templateId) || opts.event.templateId || '') : '';
+    if (madeOn) change.templateId = madeOn;
     return eventDocRef(fb, eventId).collection('changes').add(change);
   }).then(function (ref) {
     /* which sections, by name: "Overview, Key Discussion Points", a record's by the section that shows it ("Agenda", not
@@ -5311,6 +5452,34 @@ function readRecordRows(fb, eventId) {
     return rows;
   });
 }
+/* The event's testimonials: the one list, kept with its search settings (settings.seo.testimonials, seo-fields.js —
+   typed in Content › Testimonials or Settings › Search and sharing, the same list). Drawn into the site's "What
+   people say" section like any record (rv-records.js testimonials), read off the event itself. */
+function testimonialRows(data) {
+  var list = data && data.settings && data.settings.seo && data.settings.seo.testimonials;
+  return Array.isArray(list) ? list.filter(isPlainObject) : [];
+}
+function withTestimonials(rows, data) { return rows ? Object.assign({}, rows, { testimonials: testimonialRows(data) }) : rows; }
+/* GET /api/event/testimonials?eventId= -> { items }: that list, as every Content resource is listed (the site editor
+   asks for it to draw the section). It is written with the event's settings (PATCH /api/event, settings.seo), the
+   one way it has always been written: nothing else is accepted here. */
+function handleTestimonialsList(req, res) {
+  withAdmin(req, res, function (fb) {
+    var eventId = eventIdOr400(res, queryOf(req).get('eventId'));
+    if (!eventId) return;
+    eventDocRef(fb, eventId).get().then(function (snap) {
+      if (eventStateOf(snap) === 'deleted') throw notLiveError('deleted', eventId);
+      sendJson(res, 200, { items: testimonialRows(snap.exists ? snap.data() : null) });
+    }).catch(function (err) { sendFailure(res, 'testimonials list', err, 'Could not load the testimonials. Please try again.'); });
+  });
+}
+/* who may not come in is told so first (signed out, Books only…), as on every other route; then the one answer */
+function testimonialsWriteRefused(req, res) {
+  withAdmin(req, res, function () {
+    sendJson(res, 405, { error: 'Testimonials are saved with the event’s settings (PATCH /api/event, settings.seo.testimonials).' });
+  });
+}
+RESOURCES['testimonials'] = { list: handleTestimonialsList, create: testimonialsWriteRefused, update: testimonialsWriteRefused, remove: testimonialsWriteRefused };
 /* Draws the event's records — and its name, date and place from Basics — into its saved site and keeps the result as
    a new version, when that changes what a visitor would see. A real template's own lists are drawn here too
    (site-records.js drawOwn: TPL-007, TPL-034), so nothing waits for the site editor: needsEditor is always [] (kept
@@ -5330,7 +5499,7 @@ function stageContent(fb, eventId, decoded, opts) {
         var page = got[0];
         if (page == null) throw httpError(409, 'The saved site could not be found. Open the site editor and save it again.', { code: 'site-not-saved' });
         var drawn = opts && typeof opts.transform === 'function' ? opts.transform(page, data)
-          : siteRecords.renderRecords(page, got[1], { templateId: templateId, event: data });
+          : siteRecords.renderRecords(page, withTestimonials(got[1], data), { templateId: templateId, event: data });
         answer.unplaced = drawn.unplaced || [];
         var items = [];
         if (drawn.changed) { try { items = diffPages(page, drawn.html); } catch (e) { items = [{ type: 'unknown' }]; } }
@@ -5346,7 +5515,8 @@ function stageContent(fb, eventId, decoded, opts) {
             updatedAt: now
           });
         }).then(function () {
-          return recordSave(fb, eventId, decoded, version, page, drawn.html, (opts && opts.note) || '', { kind: (opts && opts.kind) || 'content', event: data });
+          /* Content changes no editor state: this version opens with the state of the last version that kept one */
+          return recordSave(fb, eventId, decoded, version, page, drawn.html, (opts && opts.note) || '', { kind: (opts && opts.kind) || 'content', event: data, stateVersion: +site.stateVersion || 0 });
         }).then(function (rec) {
           return Object.assign(answer, { version: version, staged: true, summary: rec.summary, items: rec.items.slice(0, 20), changeId: rec.changeId });
         });
@@ -5724,7 +5894,7 @@ function publishVersion(fb, req, eventId, version, actor, origin, extra, opts) {
       return commitSiteLock(fb, eventId, token, Object.assign({
         published: true, publishedAt: now, publishedBy: actor, publishedVersion: version,
         publishedPath: publicPathOf(eventId), publishedUrl: fieldDelete(), updatedAt: now, publishedPages: livePages,
-        publishedSeo: data.publishedSeo
+        publishedSeo: data.publishedSeo, publishedAfter: true
       }, overtaken ? { approval: fieldDelete() } : {}, extra || {}));
     }).then(function () {
       forgetCachedPage(eventId);
@@ -6301,8 +6471,10 @@ function siteCheckOf(fb, eventId, data, html, opts) {
     /* BE-043: never a block — the owner may have written them in since, from what they know */
     var unsupported = got[4] || [];
     if (unsupported.length) {
-      items.push({ code: 'facts', level: 'warn', title: unsupported.length === 1 ? 'A fact to check: nothing this event supplied says it' : unsupported.length + ' facts to check: nothing this event supplied says them',
-        lines: capLines(unsupported.map(function (f) { return quoteText(f.text, 60) + ' (' + f.label + ')' + (f.count > 1 ? ' ×' + f.count : '') + ' — ' + f.sections.join(', '); })),
+      /* each line a whole sentence: the title and a line read together said `nothing this event supplied says it
+         "India's largest"` (user test, 5 Dec 2026) */
+      items.push({ code: 'facts', level: 'warn', title: unsupported.length === 1 ? 'Check one fact: it is not in this event’s details' : 'Check ' + unsupported.length + ' facts: they are not in this event’s details',
+        lines: capLines(unsupported.map(function (f) { return 'The site says ' + quoteText(f.text, 60) + ' (' + f.label + ') in ' + f.sections.join(', ') + (f.count > 1 ? ', ' + f.count + ' times' : '') + '.'; })),
         hint: 'The event’s details, brief, previous edition and Content do not mention them, so ETB2B AI may have made them up. Make sure each is true for this event, or take it out in the site editor, then save.',
         fix: inEditor(placesOf(unsupported)) });
     }
@@ -6338,6 +6510,11 @@ function siteCheckOf(fb, eventId, data, html, opts) {
     }
     /* the check before Publish: after what the site check says, never a block (site-advisory.js) */
     if (advice) advice.items.forEach(function (x) { if (x.level !== 'block') items.push(x); });
+    /* ...and one line when visitors will be shown a cookie notice, and why (site-cookies.js): nothing to put right */
+    if (opts.advisory) {
+      try { var cookieLine = siteCookies.advisory(page, TOKEN_KIT); if (cookieLine) items.push(cookieLine); }
+      catch (err) { console.error('api: the cookie line of the check before Publish of ' + eventId + ' failed — ' + (err && err.message)); }
+    }
     var order = { block: 0, warn: 1, info: 2 };
     items.sort(function (a, b) { return order[a.level] - order[b.level]; });
     return { items: items, blocking: items.some(function (x) { return x.level === 'block'; }), pending: advice ? advice.pending : 0 };
@@ -6616,10 +6793,13 @@ function handleSiteRepair(req, res) {
           var next = version + 1, previous = data.site || {};
           undo.push(function () { return restoreObject(fb, sitePath(eventId, 'page.html'), before, HTML); });
           if (snap) undo.push(function () { return restoreObject(fb, sitePath(eventId, 'snapshot.json'), snapText, JSON_TYPE); });
+          var stateKept = false;
           return Promise.all([
             snap ? saveObject(fb, sitePath(eventId, 'snapshot.json'), JSON.stringify(snap), JSON_TYPE) : null,
-            saveObject(fb, sitePath(eventId, 'page.html'), page, HTML)
-          ]).then(function () {
+            saveObject(fb, sitePath(eventId, 'page.html'), page, HTML),
+            snap ? keepVersionState(fb, eventId, next, JSON.stringify(snap)) : false
+          ]).then(function (kept) {
+            stateKept = kept[2] === true;
             /* a site generated since 13 Nov 2026 keeps its sections in documents of their own: written here, and put
                back if the save does not go through */
             if (!sectionsPatch || keptIn !== 'run') return null;
@@ -6631,11 +6811,12 @@ function handleSiteRepair(req, res) {
               site: { version: next, snapshotVersion: snap ? next : (previous.snapshotVersion != null ? previous.snapshotVersion : 0), templateId: previous.templateId || data.templateId || null, updatedAt: now, updatedBy: actor },
               updatedAt: now
             };
+            if (stateKept) changes.site.stateVersion = next;
             if (sectionsPatch && keptIn === 'event') changes.generatedSections = sectionsPatch;
             if (planPatch) changes['designPlan.sections'] = planPatch;
             return commitSiteLock(fb, eventId, token, changes);
           }).then(function () {
-            return recordSave(fb, eventId, decoded, next, before, page, 'Put right from the site check: ' + done.join(', '), { event: data }).then(function (rec) {
+            return recordSave(fb, eventId, decoded, next, before, page, 'Put right from the site check: ' + done.join(', '), { event: data, stateVersion: stateKept ? next : 0 }).then(function (rec) {
               sendJson(res, 200, { version: next, repaired: done, summary: rec.summary, published: data.published === true });
             });
           });
@@ -6673,6 +6854,16 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
       navOpts.cta = false;
       navOpts.tabs = pages.map(function (pg) { return { label: AWARD_TAB_LABELS[pg.slug] || pg.title, page: pg.slug }; });
     }
+    /* pages added, renamed or removed by hand in the site editor (editor-pages.js): the saved site's own page list
+       is then not the one generation made, and the bar links to the pages the site has, in its order, by their
+       names (a generated page nobody renamed keeps its short label). The same list as generation's: as above. */
+    var made = sitePages.cleanPages(pages), own = sitePages.readPages(page, TOKEN_KIT);
+    if (own.length && JSON.stringify(own.map(pageNameOf)) !== JSON.stringify(made.map(pageNameOf))) {
+      navOpts.tabs = own.map(function (pg) {
+        var same = made.filter(function (m) { return m.slug === pg.slug && m.title === pg.title; })[0];
+        return { label: (same && AWARD_TAB_LABELS[pg.slug]) || pg.title, page: pg.slug };
+      });
+    }
     var nav = etNav.sectionFor(Object.assign({}, meta, { designPlan: plan }), navOpts);
     function firstOf(kind) { return planned.filter(function (x) { return x.kind === kind; })[0]; }
     var contact = firstOf('contact'), partners = firstOf('partners');
@@ -6685,6 +6876,7 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
     });
   });
 }
+function pageNameOf(p) { return [p.slug, p.title]; }
 /* the ids of a page's sections, in page order */
 function pageSectionOrder(html) {
   var ids = [];
@@ -7145,7 +7337,9 @@ function handlePublicPage(req, res, eventId, slug) {
     var qr = qrQueryOf(req.url);
     if (qr) return qrRedirect(req, res, eventId, slug, qr);
     /* the banner video is put on the page as it is served (applyHeroVideo): a change to it is a new page */
-    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data);
+    /* ...and so are the moment the event is over and its switch, which a page that switches by itself carries
+       as the event has them now (siteAfter.served) */
+    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data) + '|' + siteAfter.cacheKey(data);
     var slugKey = slug ? key + '|page:' + slug : '';
     /* the page as served: the document itself, or one of its internal pages selected on it */
     function send(entry) {
@@ -7210,6 +7404,9 @@ function handlePublicPage(req, res, eventId, slug) {
         /* and the buttons put right, an import's dead parts taken out, a test kept out of search (liveRepair) —
            so a page published before these needs no new publish */
         page = liveRepair(page, data, eventId, 'live', null);
+        /* a page that switches by itself after the event: the event's end and its switch as they are now (a page
+           published before that existed has no marker and is left as it is) */
+        page = siteAfter.served(page, data);
         return withHeroVideo(fb, page, data);
       }).then(function (page) {
         /* and the visit counter, on the live page only (withVisitCounter, TPL-039) */
@@ -7349,6 +7546,8 @@ function handlePreviewPage(req, res, eventId, slug) {
           var formsPayload = got[0];
           return withHeroVideo(fb, publishTransform(html, {
             eventId: eventId, event: data, mode: 'preview', publicBase: '',
+            /* shown as a publish would show it today: an event that is over has switched (lib/site-after.js) */
+            after: true,
             /* "Edit with AI" only for someone given ETB2B AI and the Site editor (Settings › Access sections) */
             editButton: !wantVersion && !(user.access && (!accessControl.sectionOk(user.access, 'ai') || !accessControl.sectionOk(user.access, 'design'))),
             forms: formsPayload, pictures: got[1],
@@ -7617,6 +7816,7 @@ function inModule(moduleName, handlerName) {
 var events = function (handler) { return inModule('api-events', handler); };
 var audience = function (handler) { return inModule('api-audience', handler); };
 var formsRoute = function (handler) { return inModule('api-forms', handler); };
+var formFilesRoute = function (handler) { return inModule('form-files', handler); };
 var heroVideo = function (handler) { return inModule('api-hero-video', handler); };
 
 /* lib/event-portal.js (the evidence report on which ET portal each existing event is on, and the approver's
@@ -7641,6 +7841,20 @@ var workingPortal = function (handler) { return portalModuleRoute('working-porta
 var createDrafts = function (handler) { return portalModuleRoute('create-drafts', handler); };
 /* lib/section-gallery.js (the template gallery: sections saved from any site, for every site) takes the same few helpers */
 var sectionGallery = function (handler) { return portalModuleRoute('section-gallery', handler); };
+
+/* lib/site-versions.js (the site editor's "Earlier versions": the list of a site's saved versions, and one version's
+   editor state to bring back as a working copy) takes its helpers the same way */
+function siteVersionHelpers() {
+  return { withAdmin, eventIdOr400, queryOf, loadLiveEvent, readObject, sitePath, versionStatePath, siteVersionOf, eventDocRef,
+    isoOf, sendJson, sendFailure, httpError, places };
+}
+var siteVersions = function (handler) {
+  var run = inModule('site-versions', handler);
+  return function (req, res) {
+    try { require('./site-versions').wire(siteVersionHelpers()); } catch (e) { /* inModule() logs it and answers 503 */ }
+    return run(req, res);
+  };
+};
 
 /* lib/promo.js needs a few of this file's helpers. They are handed to it (wire()) on each call instead of
    it requiring this file, which would be a require cycle; a module that fails to load still costs only its
@@ -7959,6 +8173,7 @@ var ROUTES = {
   'POST /api/event/restore': events('handleEventRestore'),
   'POST /api/event/clone': events('handleEventClone'),
   'POST /api/event/upload': events('handleUpload'),
+  'GET /api/event/pictures': inModule('event-pictures', 'handleList'),   // the pictures an event already has, for the editor's picture dialog (lib/event-pictures.js)
   'POST /api/event/embed-code': events('handleEmbedCode'),   // the copy's common code, too big for ETB2B's global section
   'GET /api/event/hero-video': heroVideo('handleHeroVideoGet'),
   'PUT /api/event/hero-video': heroVideo('handleHeroVideoSave'),
@@ -7969,9 +8184,13 @@ var ROUTES = {
   'POST /api/event/hero-video/check': heroVideo('handleHeroVideoCheck'),
 
   'GET /api/event/site': handleSiteGet,
+  /* the editor's "Earlier versions" (lib/site-versions.js): every saved version, newest first; one version's state */
+  'GET /api/event/site/versions': siteVersions('handleList'),
+  'GET /api/event/site/version': siteVersions('handleOne'),
   'GET /api/event/site-check': handleSiteCheck,
   'GET /api/event/site-outline': handleSiteOutline,
   'POST /api/event/site/repair': handleSiteRepair,
+  'POST /api/event/site/file': inModule('api-site-file', 'handleSiteFile'),   // a document a link of the site opens (lib/api-site-file.js)
   'PUT /api/event/site': handleSitePut,
   'POST /api/event/site/records': handleSiteRecords,
   'POST /api/event/publish': handleEventPublish,
@@ -8032,6 +8251,9 @@ var ROUTES = {
   'POST /api/event/registrations/status': audience('handleRegistrationsStatus'),   // Reporting's bulk Set status (REG-019)
   'DELETE /api/event/registrations': audience('handleRegistrationDelete'),
   'GET /api/event/registrations/export': audience('handleRegistrationsExport'),
+  /* a file a visitor attached to a response (a form's File upload field): signed in, with the list's own checks */
+  'GET /api/event/registrations/file': formFilesRoute('handleDownload'),
+  'HEAD /api/event/registrations/file': formFilesRoute('handleDownload'),
 
   'GET /api/event/forms': formsRoute('handleFormsList'),
   'POST /api/event/forms': formsRoute('handleFormsCreate'),
@@ -8040,6 +8262,7 @@ var ROUTES = {
   'POST /api/event/forms/default': formsRoute('handleFormsDefault'),
   'POST /api/event/forms/order': formsRoute('handleFormsOrder'),
   'GET /api/public/forms': formsRoute('handlePublicForms'),
+  'POST /api/public/form-file': formFilesRoute('handleUpload'),   // PUBLIC: a visitor's file for a form's File upload field
   'GET /api/public/places': formsRoute('handlePublicPlaces'),
   'GET /api/event/dashboard-stats': audience('handleDashboardStats'),
   'GET /api/event/activity': audience('handleActivity'),
@@ -8228,7 +8451,7 @@ module.exports._testHooks = {
   TOKEN_KIT: TOKEN_KIT, selectSitePage: selectSitePage,
   siteCheckOf: siteCheckOf, siteCheckError: siteCheckError, sectionNamesFor: sectionNamesFor, templateSamples: templateSamples, servedSampleHits: servedSampleHits, siteCheckGate: siteCheckGate, livePageOf: livePageOf, repeatedPageHeadings: repeatedPageHeadings, withHeadingText: withHeadingText, writeSectionHeadings: writeSectionHeadings, pictureProblems: pictureProblems, setPictureProbe: function (fn) { pictureProbe = fn || probeUrl; }, logoProblems: logoProblems, liveRepair: liveRepair,
   replaceSiteSection: replaceSiteSection, etChromeFor: etChromeFor, searchVerdicts: searchVerdicts, handleSitemapXml: handleSitemapXml, handleSiteRepair: handleSiteRepair, handleSiteCheck: handleSiteCheck,
-  publishTransform, ensureFormsRuntime, deliverPage, cachePage, cachedPage, HTML_TOOLS, acceptedEncoding, FORMS_RUNTIME_V, sitePagePass: function (html, o) { return siteA11y.pagePass(html, o, TOKEN_KIT); }, applyHeroVideo, heroVideoStamp, heroVideoPictures, rewriteOrigins, tokenizeHtml, cleanSettings, mergeSettings, eventStateOf,
+  publishTransform, ensureFormsRuntime, deliverPage, cachePage, cachedPage, HTML_TOOLS, acceptedEncoding, FORMS_RUNTIME_V, sitePagePass: function (html, o) { return siteA11y.pagePass(html, o, TOKEN_KIT); }, applyHeroVideo, heroVideoStamp, heroVideoPictures, rewriteOrigins, tokenizeHtml, cleanSettings, mergeSettings, testimonialRows, withTestimonials, RESOURCES, eventStateOf,
   ownerLogoUnit, examineUnit, ownerLogoState, swapHeroUnit, saveOwnerUnit, ownerUnitInputs, briefYearTexts, readLogoPicture, moveYearInPng, yearOnly, inkOfText, cropToOwnUnit, ownUnitBox, cropSvgToOwnUnit, sameDrawing, LOGO_READ_SCHEMA, rasterTone, rasterise, yearCutColour, yearFont,
   /* tools/award-logo-from-previous.js: an examined lock-up stored as the product stores a hero's unit */
   storeLogoUnit: storeLogoUnit,
@@ -8249,6 +8472,8 @@ module.exports._testHooks.CALLER_CHECKED = CALLER_CHECKED;
 /* the record of the versions that have been live (events/<id>/publishes), for tools/draw-logo-unit.js: a version it puts
    live is noted as the console notes one, so an approver can put the version before it back (UX-107) */
 module.exports._testHooks.recordPublish = recordPublish;
+/* the pages a publish records for the sitemap (editor-pages-browser.test.js: a page added by hand is one of them) */
+module.exports._testHooks.publishedPagesOf = publishedPagesOf;
 module.exports._testHooks.liveVersionsOf = liveVersionsOf;
 module.exports._testHooks.previousLiveOf = previousLiveOf;
 module.exports._testHooks.isoOf = isoOf;

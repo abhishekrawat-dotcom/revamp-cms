@@ -307,7 +307,7 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
   check('6 Save shows a dot while there is work to keep', /save\.classList\.toggle\('is-due', due && dirty\);/.test(rs) && /#btn-save\.is-due::after\{ content:''; width:7px; height:7px; border-radius:50%; background: var\(--warn\);/.test(PAGE));
   check('6 under a short name (a phone) only the words show; Save\'s dot says the rest', /\.topbar \.site-state \.ss-hint\{ display:none; \}/.test(PAGE));
   check('6 the first change of a person\'s own says once, in a sentence, that the editor keeps it until Save', /if \(due && dirty && editedThisVisit\) firstUnsavedNote\(\);/.test(rs) &&
-    /The site editor keeps your changes in this browser until you press Save \(' \+ saveKeys\(\) \+ '\)\. Nothing goes live until it is published\./.test(body('firstUnsavedNote')) && /'revamp\.editorSaveNote\.' \+ personKey\(\)/.test(body('firstUnsavedNote')));
+    /showToast\('Press Save \(' \+ saveKeys\(\) \+ '\) to keep your changes\. Nothing goes live until it is published\.'\);/.test(body('firstUnsavedNote')) && /'revamp\.editorSaveNote\.' \+ personKey\(\)/.test(body('firstUnsavedNote')));
   check('6 … never for what the editor did as it opened (a hand-off, its own touch-ups, ETB2B AI\'s hero picture)', /if \(\(!automatic \|\| editingEl\) && bootDone\) editedThisVisit = true;/.test(body('record')) &&
     /applyAiHero\(heroDraft\); \}\s*\n\s*bootDone = true;/.test(SRC));
   /* NEW-1: a section the editor added as it opened (the console's "Open the site editor to add the “Agenda” section") is
@@ -357,7 +357,7 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
     window: { innerWidth: 1440, RevampAssistant: { isOpen: function () { return true; }, close: function () { closed++; } }, dispatchEvent: function () {} },
     document: { documentElement: { classList: { contains: function (c) { return c === 'rvc-docked' && docked; } } } },
     panels: { design: { hidden: true }, forms: { hidden: true } },
-    railBtns: [], refitToolsRow: function () {}, rebuildLayersPanel: function () {}, syncDesignPanel: function () {}, Event: function () {}
+    railBtns: [], syncRail: function () {}, refitToolsRow: function () {}, rebuildLayersPanel: function () {}, syncDesignPanel: function () {}, Event: function () {}
   });
   ctx.railBtns.forEach = function () {};
   vm.runInContext('var SIDE_BY_SIDE_MIN = 1600;' + body('bothFit', INLINE) + body('aiDockedOpen', INLINE) + body('openPanel', INLINE), ctx);

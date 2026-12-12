@@ -1268,9 +1268,9 @@
           panel.classList.add('is-busy');
           panel.setAttribute('aria-busy', 'true');
           busyEl.hidden = false;
-          /* the box is locked but keeps focus: readonly, not disabled, so a keyboard user is not thrown out */
-          input.readOnly = true;
-          input.setAttribute('aria-disabled', 'true');
+          /* the box stays open for typing the next message while this one is answered (it is sent with Enter or Send
+             once the answer is in: submit refuses while busy and keeps the words). Before (user test, 5 Dec 2026) it
+             was read-only but looked ready, and what was typed then was silently lost. */
           sendBtn.disabled = true;
           lockChips();
           busyTimer = root.setTimeout(function () {

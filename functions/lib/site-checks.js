@@ -192,6 +192,9 @@ function scan(html, kit) {
     var node = {
       hidden: cur.hidden || isHiddenTag(t, kit), skip: cur.skip || !!SKIP[t.name],
       section: sec || cur.section, chrome: chrome, end: ends[i], page: cur.page || A(t, 'data-rv-page') != null,
+      /* ETB2B's own header and footer (lib/et-nav.js, lib/et-footer.js): written by the product, the same on every
+         site of the portal, and not the person's to change (the portal's Privacy Policy, Terms, About Us…) */
+      own: !!cur.own || !!kit.attrOf(t, 'data-rv-et-footer') || !!kit.attrOf(t, 'data-rv-etnav'),
       /* the name the site editor finds the section by (its data-rv-key, else its id): a link to fix something there */
       key: sec ? String(A(t, 'data-rv-key') || sec) : cur.key,
       form: cur.form || t.name === 'form'
@@ -234,7 +237,7 @@ function placeOf(c) {
 
 /* the sections the site editor adds for the event's records when it opens (editor-template-ui.js AUTO_SECTIONS:
    data-rv-section="auto-<kind>"), by the names it lists them under */
-var AUTO_NAMES = { speakers: 'Speakers', sessions: 'Agenda', partners: 'Partners', glimpses: 'Gallery', faq: 'FAQs', contact: 'Contact' };
+var AUTO_NAMES = { speakers: 'Speakers', sessions: 'Agenda', partners: 'Partners', glimpses: 'Gallery', faq: 'FAQs', contact: 'Contact', testimonials: 'What people say' };
 function own(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
 /* a section's id as a name: what the editor shows for a section its design gives no name of its own */
 function idWords(id) {
@@ -332,7 +335,7 @@ function linksOf(s, kit) {
     var label = labelOf(s, i, kit);
     var st = stateOf(s, i, kit);
     out.push({ i: i, tag: t.name, label: label, kind: kindOf(label), state: st.state, href: st.href || '', target: st.target || '', targetI: st.targetI,
-      section: c.section, name: c.name, key: c.key, chrome: c.chrome, buttonish: buttonish(t, kit) });
+      section: c.section, name: c.name, key: c.key, chrome: c.chrome, own: !!c.own, buttonish: buttonish(t, kit) });
   }
   return out;
 }
@@ -573,7 +576,7 @@ function inspect(html, kit) {
    BEFORE PUBLISH — what is good to put right, read off the page (owner decision #11, part 3.2: the check
    before Publish, ~/.revamp-cms-qa/ai-learning/SPEC.md). Advisory: none of this holds a version back.
    lib/site-advisory.js words it for the person publishing and the approver, with a link to the place.
-     outsideLinks(html, kit)            -> [{ url, label, section, key, chrome, count }]  links to other sites, the
+     outsideLinks(html, kit)            -> [{ url, label, section, key, chrome, own, count }]  links to other sites, the
                                           ones a visitor sees most first (buttons, then words, header, footer)
      pageLinks(html, kit, slugs)        -> [{ label, page, section, key }]   links to an internal page the site does
                                           not have (rv-pages.js; slugs: its page list)
@@ -596,12 +599,13 @@ function outsideLinks(html, kit) {
   linksOf(s, kit).forEach(function (l, n) {
     if (l.tag !== 'a' || l.state !== 'ok' || !/^https?:\/\/[^\s]+$/i.test(l.href)) return;
     var url = l.href.replace(/#.*$/, '');
-    if (seen[url]) { seen[url].count++; return; }
-    seen[url] = { url: url, label: l.label, section: placeOf(l), key: l.key, chrome: l.chrome, count: 1, rank: l.chrome === 'footer' ? 3 : l.chrome ? 2 : l.buttonish ? 0 : 1, n: n };
+    if (seen[url]) { seen[url].count++; if (!l.own) seen[url].own = false; return; }
+    seen[url] = { url: url, label: l.label, section: placeOf(l), key: l.key, chrome: l.chrome, own: !!l.own, count: 1, rank: l.chrome === 'footer' ? 3 : l.chrome ? 2 : l.buttonish ? 0 : 1, n: n };
     out.push(seen[url]);
   });
   out.sort(function (a, b) { return a.rank - b.rank || a.n - b.n; });
-  return out.map(function (x) { return { url: x.url, label: x.label, section: x.section, key: x.key, chrome: x.chrome, count: x.count }; });
+  /* own: every place the address is linked from is ETB2B's own header or footer (nothing the person can change) */
+  return out.map(function (x) { return { url: x.url, label: x.label, section: x.section, key: x.key, chrome: x.chrome, own: x.own, count: x.count }; });
 }
 
 /* ---------- links to an internal page (rv-pages.js: data-rv-page-link="<slug>") the site does not have ---------- */

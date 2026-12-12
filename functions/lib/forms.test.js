@@ -25,7 +25,7 @@ function refused(input, label, wantField, opts) {
 }
 
 /* ---------- vocabulary ---------- */
-ok(eq(F.FIELD_TYPES, ['text', 'textarea', 'email', 'phone', 'number', 'url', 'date', 'select', 'radio', 'multiselect', 'checkbox', 'country', 'location']), 'the thirteen field types, in order');
+ok(eq(F.FIELD_TYPES, ['text', 'textarea', 'email', 'phone', 'number', 'url', 'date', 'select', 'radio', 'multiselect', 'checkbox', 'country', 'location', 'file']), 'the fourteen field types, in order (File upload last: form-files.test.js)');
 ok(F.FIELD_TYPE_LABELS.phone === 'Mobile (with country code)' && F.FIELD_TYPE_LABELS.location === 'Location (city, state, country)', 'the builder names the Mobile and Location types');
 ok(F.FIELD_TYPES.every(function (t) { return typeof F.FIELD_TYPE_LABELS[t] === 'string' && F.FIELD_TYPE_LABELS[t]; }), 'every type has a builder label');
 ok(fs.readFileSync(path.join(__dirname, '..', '..', 'templates', '_shared', 'rv-forms.js'), 'utf8').indexOf(String(F.EMAIL_RE)) !== -1, 'the page runtime has the server\'s email rule, verbatim');

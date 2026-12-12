@@ -679,6 +679,32 @@
   .tpl-rz:hover{ background:#ED1C24; }
   .tpl-rz-size{ position:absolute; z-index:41; padding:3px 7px; border-radius:5px; background:#241B1A; color:#fff; font-size:11.5px; pointer-events:none; white-space:nowrap; }
   .tpl-rz-shield{ position:fixed; inset:0; z-index:2147483000; }
+  /* a video block's link box, in its toolbar (editor-template-ui.js setVideoLink) */
+  .tpl-sel-toolbar .tpl-tb-input{ width:250px; max-width:46vw; height:26px; padding:0 8px; border:1px solid rgba(255,255,255,.35); border-radius:5px; background:#fff; color:#241B1A; font:inherit; font-size:12.5px; }
+  .tpl-sel-toolbar .tpl-tb-input:focus-visible{ outline:2px solid #fff; outline-offset:1px; }
+  .tpl-sel-toolbar .tpl-tb-input[aria-invalid="true"]{ border-color:#ED1C24; box-shadow:0 0 0 2px rgba(237,28,36,.55); }
+  /* a picture moved in its frame (editor-picture-tools.js): the page waits under a shield, the picture's frame is
+     outlined, and a light grid of thirds shows while it is dragged */
+  .tpl-pf-shield{ position:fixed; inset:0; z-index:2147483000; cursor:default; }
+  .tpl-pf-box{ position:fixed; box-sizing:border-box; outline:2px solid #ED1C24; outline-offset:1px; cursor:grab; }
+  .tpl-pf-shield.is-dragging, .tpl-pf-shield.is-dragging .tpl-pf-box{ cursor:grabbing; }
+  .tpl-pf-grid{ position:absolute; inset:0; opacity:0; transition:opacity .12s; pointer-events:none;
+    background:
+      linear-gradient(to right, transparent calc(33.333% - .5px), rgba(255,255,255,.75) calc(33.333% - .5px), rgba(255,255,255,.75) calc(33.333% + .5px), transparent calc(33.333% + .5px), transparent calc(66.666% - .5px), rgba(255,255,255,.75) calc(66.666% - .5px), rgba(255,255,255,.75) calc(66.666% + .5px), transparent calc(66.666% + .5px)),
+      linear-gradient(to bottom, transparent calc(33.333% - .5px), rgba(255,255,255,.75) calc(33.333% - .5px), rgba(255,255,255,.75) calc(33.333% + .5px), transparent calc(33.333% + .5px), transparent calc(66.666% - .5px), rgba(255,255,255,.75) calc(66.666% - .5px), rgba(255,255,255,.75) calc(66.666% + .5px), transparent calc(66.666% + .5px));
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+  .tpl-pf-shield.is-dragging .tpl-pf-grid{ opacity:1; }
+  .tpl-pf-hint{ position:fixed; padding:5px 9px; border-radius:6px; background:#241B1A; color:#fff; font-size:12px; pointer-events:none; white-space:nowrap; max-width:calc(100vw - 16px); overflow:hidden; text-overflow:ellipsis; }
+  /* this event's pictures in the picture dialog (editor-picture-tools.js) */
+  .modal.rv-pic-dialog{ max-width:520px; }
+  .rv-pic-mine{ display:flex; flex-direction:column; gap:8px; }
+  .rv-pic-mine[hidden]{ display:none; }
+  .rv-pic-mine-title{ margin:0; font-size:12px; font-weight:700; color:var(--text); }
+  .rv-pic-mine-or{ margin:6px 0 0; font-size:12px; font-weight:700; color:var(--text); }
+  .rv-pic-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(88px, 1fr)); gap:8px; max-height:236px; overflow-y:auto; padding:2px; }
+  .rv-pic-tile{ display:block; padding:0; border:1px solid var(--border); border-radius:8px; background:rgba(128,128,128,.12); overflow:hidden; cursor:pointer; aspect-ratio:4/3; }
+  .rv-pic-tile img{ display:block; width:100%; height:100%; object-fit:cover; }
+  .rv-pic-tile:hover, .rv-pic-tile:focus-visible{ outline:2px solid #ED1C24; outline-offset:1px; }
   .tpl-sel-toolbar .tpl-tb-sep, .tpl-sec-toolbar .tpl-tb-sep{ width:1px; height:16px; background:rgba(255,255,255,.25); margin:0 2px; }
   /* a record from Content: where it is edited, instead of tools (editor-template-ui.js recordPill) */
   .tpl-sel-toolbar .tpl-tb-text{ padding:4px 6px; color:rgba(255,255,255,.86); font-size:12.5px; }
@@ -708,6 +734,22 @@
   .tpl-pop select{ text-overflow:ellipsis; }
   .tpl-pop button.tpl-pop-link{ height:auto; padding:0; border:0; background:none; color:#fff; text-decoration:underline; font-weight:600; }
   .tpl-pop button.tpl-pop-link:hover{ background:none; color:#FFD2D0; }
+  /* a section's own background and spacing (editor-template-ui.js sectionLook, templates/_shared/rv-look.js): one
+     small pop-up under the section's pill, one click a choice. The pill itself takes a second row before it runs
+     past the edge of a narrow editor. */
+  .tpl-sec-toolbar{ flex-wrap:wrap; max-width:calc(100% - 12px); }
+  .tpl-pop.tpl-look{ width:auto; }
+  .tpl-look .tpl-look-list{ display:flex; flex-wrap:wrap; gap:4px; }
+  .tpl-look button.tpl-look-opt{ height:auto; min-width:60px; padding:6px 6px 5px; display:flex; flex-direction:column; align-items:center; gap:5px; border-color:transparent; }
+  .tpl-look button.tpl-look-opt.is-on{ border-color:#fff; background:rgba(255,255,255,.16); }
+  .tpl-look .tpl-look-chip{ width:46px; height:32px; border-radius:6px; border:1px solid rgba(255,255,255,.55); display:flex; align-items:center; justify-content:center;
+    font-size:13px; font-weight:700; line-height:1; background-size:cover; background-position:center; }
+  .tpl-look .tpl-look-gap{ width:46px; height:32px; border-radius:6px; border:1px solid rgba(255,255,255,.3); display:flex; align-items:center; justify-content:center; }
+  .tpl-look .tpl-look-gap i{ display:block; width:28px; border-radius:2px; background:#fff; }
+  .tpl-look .tpl-look-gap.is-compact i{ height:22px; }
+  .tpl-look .tpl-look-gap.is-normal i{ height:14px; }
+  .tpl-look .tpl-look-gap.is-roomy i{ height:6px; }
+  .tpl-look .tpl-pop-acts button.tpl-look-opt{ flex-direction:row; min-width:0; padding:5px 10px; }
   /* the Forms panel holds the forms builder (forms-builder.js), a little wider than the other panels */
   #panel-forms{ width: 340px; max-width: 100%; }
   #panel-forms .side-panel-body{ gap: 0; padding-top: 8px; }
@@ -828,6 +870,10 @@
   a.site-state[href]:hover{ text-decoration: underline; }
   /* the last request was rejected (UX-103) */
   .site-state.bad{ color: var(--accent-strong); font-weight:700; }
+  /* While a dialog is open the passing messages (RevampCore.toast, bottom centre, above everything) sit at the top of
+     the window instead: at the bottom they lay over the dialog's buttons (user test, 5 Dec 2026). The class is set by
+     the script below (watchDialogs), whichever script opened the dialog. */
+  body.has-open-dialog .rv-toasts{ top:16px; bottom:auto; }
   .scrim{ position: fixed; inset: 0; background: rgba(30,26,10,.5); z-index: 90; display:flex; align-items:center; justify-content:center; padding: 22px; }
   .modal{ background: var(--surface); border: 1px solid var(--border); border-radius: 14px; width: 100%; max-width: 420px; box-shadow: var(--shadow-lg); overflow:hidden; text-align:center; }
   .modal-body{ padding: 30px 26px 22px; display:flex; flex-direction:column; align-items:center; gap:12px; }
@@ -940,6 +986,31 @@
   .ed-dialog .ed-dialog-body{ font-size:13.5px; color: var(--text-muted); display:flex; flex-direction:column; gap:10px; }
   .ed-dialog .modal-foot{ justify-content:flex-end; flex-wrap:wrap; padding: 14px 24px 22px; }
   .ed-dialog .modal-foot .ed-dialog-aside{ margin-right:auto; }
+  /* More › Earlier versions (editor-versions.js): one row a version, newest first */
+  .modal.ver-dialog{ max-width:640px; display:flex; flex-direction:column; max-height:min(86vh, 760px); }
+  .ver-dialog .modal-body{ min-height:0; overflow-y:auto; }
+  .ver-dialog p{ margin:0; }
+  .ver-list{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+  .ver-row{ display:flex; gap:12px; align-items:center; justify-content:space-between; padding:11px 0; border-top:1px solid var(--border); }
+  .ver-row.is-here{ background: var(--surface-2); margin:0 -10px; padding-left:10px; padding-right:10px; border-radius:8px; border-top-color:transparent; }
+  .ver-main{ min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .ver-top{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; color: var(--text); font-size:13.5px; }
+  .ver-mark{ font-size:11px; font-weight:700; border-radius:999px; padding:1px 8px; background: var(--surface-2); color: var(--text); border:1px solid var(--border); white-space:nowrap; }
+  .ver-mark-live{ background: var(--ok-soft); color: var(--ok); border-color:transparent; }
+  .ver-meta{ font-size:12.5px; color: var(--text-muted); }
+  .ver-what{ font-size:13px; color: var(--text); overflow-wrap:anywhere; }
+  .ver-note{ font-size:12px; color: var(--text-muted); }
+  .ver-acts{ display:flex; flex-direction:column; align-items:stretch; gap:6px; flex-shrink:0; text-align:center; }
+  .ver-acts .btn{ white-space:nowrap; text-decoration:none; }
+  .ver-status .btn{ margin-left:4px; }
+  .ver-more{ text-align:center; }
+  @media (max-width: 560px){ .ver-row{ flex-direction:column; align-items:stretch; } .ver-acts{ flex-direction:row; } }
+  /* the one box of "Add a page" and "Rename this page" (editor-template-ui.js askPageName) */
+  .ed-page-name{ display:flex; flex-direction:column; gap:6px; font-size:12.5px; font-weight:700; color: var(--text); }
+  .ed-page-name input{ height:38px; padding:0 11px; border:1px solid var(--border); border-radius:9px; background: var(--surface); color: var(--text); font: inherit; font-size:14px; font-weight:500; }
+  .ed-page-name input:focus-visible{ outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ed-page-error{ color: var(--danger, #b3261e); font-weight:600; }
+  .ed-page-error[hidden]{ display:none; }
   /* the first steps (editor-start.js, NU-008): five numbered steps, each with where it stands when the editor knows */
   .modal.ed-steps-dialog{ max-width:540px; }
   .ed-steps-lead{ margin:0; padding:10px 12px; border-radius:10px; background: var(--review-soft, var(--surface-2)); color: var(--text); font-weight:600; }
@@ -954,6 +1025,16 @@
   .ed-step-state.ok{ background: var(--ok-soft); color: var(--ok); }
   .ed-step-text{ line-height:1.5; }
   .ed-steps-foot{ margin:2px 0 0; font-size:12.5px; }
+  /* the keyboard shortcuts, under the steps in Help (editor-keys.js): this computer's keys in bold */
+  .ed-keys{ margin-top:4px; padding-top:12px; border-top:1px solid var(--border); }
+  .ed-keys-title{ margin:0 0 6px; font-size:13.5px; font-weight:700; color: var(--text); }
+  .ed-keys-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  .ed-keys-table th, .ed-keys-table td{ text-align:left; padding:4px 10px 4px 0; vertical-align:top; font-weight:400; border-bottom:1px solid var(--border); }
+  .ed-keys-table thead th{ font-size:11.5px; font-weight:700; color: var(--text-muted); }
+  .ed-keys-table tbody th{ color: var(--text); }
+  .ed-keys-table td{ white-space:nowrap; }
+  .ed-keys-table .is-mine{ color: var(--text); font-weight:700; }
+  .ed-keys-note{ margin:8px 0 0; font-size:12.5px; }
   /* Help, at the start of the tools row's right end (editor-start.js) */
   .rail-help{ display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; margin-right:8px; align-self:center; border-radius:7px; border:1px solid var(--border);
     background: var(--surface); color: var(--text-muted); font: inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
@@ -1402,6 +1483,10 @@
             <button class="blk-card" data-add-block="divider"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16"/></svg></span><span class="lbl">Divider</span></button>
             <button class="blk-card" data-add-block="spacer"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"/></svg></span><span class="lbl">Spacer</span></button>
             <button class="blk-card" data-add-block="form" title="One of this event’s registration forms, filled in right on the page"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></svg></span><span class="lbl">Form</span></button>
+            <button class="blk-card" data-add-block="countdown" title="Days, hours and minutes to the event’s start, from the date in Basics"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></span><span class="lbl">Countdown</span></button>
+            <button class="blk-card" data-add-block="video" title="A YouTube or Vimeo video: paste its link"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg></span><span class="lbl">Video</span></button>
+            <button class="blk-card" data-add-block="map" title="A map of the venue in Basics, with Get directions"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/></svg></span><span class="lbl">Venue map</span></button>
+            <button class="blk-card" data-add-block="share" title="LinkedIn, X, WhatsApp and Copy link, so visitors can pass the page on"><span class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="6" r="2.5"/><circle cx="17.5" cy="18" r="2.5"/><path d="M8.3 10.9l6.9-3.7M8.3 13.1l6.9 3.7"/></svg></span><span class="lbl">Share buttons</span></button>
           </div>
           <p class="blk-none" id="blk-none" hidden>No element matches that.</p>
         </div>
@@ -1486,7 +1571,7 @@
         <div class="th-row" data-design-key="radius">
           <label class="th-label" for="theme-radius">Corner roundness</label>
           <select class="th-ctl" id="theme-radius" data-dp-control>
-            <option value="">Template default</option>
+            <option value="">As designed</option>
             <option value="2px">Sharp corners</option>
             <option value="10px">Soft corners</option>
             <option value="100px">Pill corners</option>
@@ -1592,6 +1677,7 @@
 
       <!-- the tools row's More (rail-btn-more) -->
       <div class="lyr-menu rail-more-menu" id="rail-more-menu" role="menu" aria-label="More tools" data-keep-selection hidden>
+        <button type="button" role="menuitem" id="rail-more-versions">Earlier versions<small>See what was saved before, and go back to it</small></button>
         <button type="button" role="menuitem" id="rail-more-dev">Developer zone<small>A section’s HTML, CSS and JS</small></button>
       </div>
 
@@ -1631,6 +1717,7 @@
 <script src="ag-psd.bundle.js"></script>
 <script src="templates/_shared/rv-theme.js"></script>
 <script src="templates/_shared/rv-type.js"></script>
+<script src="templates/_shared/rv-look.js"></script>
 <script src="editor-store.js"></script>
 <!-- registration forms: the runtime only draws previews here (RV_FORMS_NO_AUTO), the builder edits them -->
 <script>window.RV_FORMS_NO_AUTO = true;</script>
@@ -1640,11 +1727,15 @@
 <script src="templates/_shared/rv-hero-video-core.js"></script>
 <script src="hero-video-ui.js"></script>
 <script src="templates/_shared/rv-pages.js"></script>
+<!-- pages added, renamed and removed by hand (the page switcher's menu; before the canvas, which keeps the page list with each undo step) -->
+<script src="editor-pages.js"></script>
 <script src="templates/_shared/template-loader.js"></script>
 <script src="editor-canvas.js"></script>
 <script src="editor-fill.js"></script>
 <script src="templates/_shared/rv-records.js"></script>
 <!-- the event's records in a real template's own lists, and its name, date and place from Basics (the server draws the same) -->
+<!-- the blocks of "Add element" that do something on the page; here only for its functions (data-rv-lib) -->
+<script src="templates/_shared/rv-blocks.js" data-rv-lib></script>
 <script src="templates/_shared/rv-draw.js"></script>
 <!-- the design's samples still on the page: the check before publishing's own rule (functions/lib/site-checks.js) -->
 <script src="templates/_shared/rv-samples.js"></script>
@@ -1653,8 +1744,14 @@
 <script src="picture-facts.js"></script>
 <!-- the banner's own picture for phones (its section's "Phone banner"; the copy for another website carries it) -->
 <script src="editor-phone-banner.js"></script>
+<!-- this event's pictures in the picture dialog, and a picture moved in its frame by dragging -->
+<script src="editor-picture-tools.js"></script>
 <!-- the Developer zone's "Copy for another website" -->
 <script src="editor-dev-export.js"></script>
+<!-- More › Earlier versions: the site's saved versions, to look at and to go back to -->
+<script src="editor-versions.js"></script>
+<!-- the keyboard shortcuts of what is selected, and one place up or down (the list is in Help) -->
+<script src="editor-keys.js"></script>
 <script src="editor-template-ui.js"></script>
 <script src="editor-ai-mode.js"></script>
 <script src="topbar-menu.js"></script>
@@ -1768,6 +1865,23 @@
     var close = window.RevampCore.toast(msg, { kind: kind, action: opts.action, sticky: opts.sticky, duration: opts.duration });
     return { dismiss: close };
   }
+
+  /* A dialog is open (this page's own, Publish, the developer zone, a form's): <body class="has-open-dialog">, which
+     moves the messages clear of its buttons (the rule is beside .scrim). Read from the page itself, so a dialog any
+     script opens or closes counts. */
+  (function watchDialogs(){
+    var due = false;
+    function mark(){
+      due = false;
+      var open = false, all = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      for (var i = 0; i < all.length && !open; i++) open = all[i].getClientRects().length > 0;
+      document.body.classList.toggle('has-open-dialog', open);
+    }
+    function soon(){ if (due) return; due = true; (window.requestAnimationFrame || setTimeout)(mark); }
+    if (!window.MutationObserver) return;
+    new MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'aria-modal'] });
+    soon();
+  })();
 
   /* ---------- notices: stay above the canvas until dealt with ----------
      showNotice(id, { text, details, kind:'info'|'warn'|'error'|'ok', actions:[{ label, onClick }], dismissible })
@@ -2076,6 +2190,11 @@
       close(false);
       window.RevampTemplateUI.openDevZone();
     });
+    /* every saved version of this site, newest first: look at one, or go back to it (editor-versions.js) */
+    document.getElementById('rail-more-versions').addEventListener('click', function(){
+      close(false);
+      window.RevampTemplateUI.openVersions();
+    });
   })();
   /* true while the site is still opening (editor-template-ui.js setOpening): the tools wait, also from the keyboard */
   function siteOpening(){ return !!document.querySelector('.ed[data-opening]'); }
@@ -2085,9 +2204,27 @@
      again); from 1600px both fit. */
   var SIDE_BY_SIDE_MIN = 1600;
   function bothFit(){ return window.innerWidth >= SIDE_BY_SIDE_MIN; }
+  /* Which tool of the row is marked as open (underlined) is read from the panels themselves: the one whose panel is
+     shown, and no other. Each path that opened or closed a panel marked the buttons by itself, and "Add element" was
+     seen still underlined while Theme was open (user test, 5 Dec 2026): now whatever shows or hides a panel, here or
+     from another script, the row follows (the panels are watched). */
+  function syncRail(){
+    railBtns.forEach(function(b){
+      var panel = panels[b.getAttribute('data-panel')];
+      if (!panel) return;                                   // "Add section" opens a dialog, not a panel
+      var on = !panel.hidden;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  if (window.MutationObserver){
+    var railWatch = new MutationObserver(syncRail);
+    Object.keys(panels).forEach(function(k){ railWatch.observe(panels[k], { attributes: true, attributeFilter: ['hidden'] }); });
+  }
+  syncRail();
   function closeToolPanels(){
     Object.keys(panels).forEach(function(k){ panels[k].hidden = true; });
-    railBtns.forEach(function(b){ b.classList.remove('active'); });
+    syncRail();
     window.dispatchEvent(new Event('resize'));
   }
   function aiDockedOpen(){
@@ -2108,7 +2245,7 @@
   function openPanel(name){
     if (!bothFit() && aiDockedOpen()) window.RevampAssistant.close();
     Object.keys(panels).forEach(function(k){ panels[k].hidden = (k !== name); });
-    railBtns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-panel') === name); });
+    syncRail();
     // a panel of the same width as the one before changes no size: the row still brings its tool into view
     refitToolsRow();
     if (name === 'layers') rebuildLayersPanel();
@@ -2121,7 +2258,7 @@
       if (siteOpening()) return;
       if (name === 'predefined'){ openSectionPicker(null); return; }
       var isOpen = !panels[name].hidden;
-      if (isOpen){ panels[name].hidden = true; b.classList.remove('active'); }
+      if (isOpen){ panels[name].hidden = true; syncRail(); }
       else openPanel(name);
     });
   });
@@ -2129,7 +2266,7 @@
     btn.addEventListener('click', function(){
       var panel = btn.closest('.side-panel');
       panel.hidden = true;
-      railBtns.forEach(function(b){ b.classList.remove('active'); });
+      syncRail();
     });
   });
   /* ---------- section picker ----------
@@ -2240,13 +2377,14 @@
     return card;
   }
 
-  // afterEl: the section the new one goes below; null: below the selected section, else at the end of the page
+  // afterEl: the section the new one goes below; null: below the selected section, else below the one in view, else at the end of the page
   function openSectionPicker(afterEl){
     var api = window.RevampTemplateUI;
     if (!afterEl){
       // settled now: choosing in the dialog takes the selection off the canvas
       var current = api.listSections().filter(function(info){ return info.current; })[0];
-      afterEl = current ? current.el : null;
+      /* nothing selected: below the section in view, not at the page's end (user test, 5 Dec 2026) */
+      afterEl = current ? current.el : (api.sectionInView ? api.sectionInView() : null);
     }
     var own = api.librarySections();
     var categories = Object.keys(sectionTemplates).filter(function(k){ return predefinedDescriptions[k]; });
@@ -2288,8 +2426,12 @@
        relevant sections create a section for that"): a kind with no tab here gets one, after the others. */
     var KIND = ':kind:', hasGallery = typeof api.galleryList === 'function' && typeof api.galleryTabOf === 'function';
     var gal = { state: hasGallery ? 'loading' : 'none', byTab: {}, labels: {}, error: '' };
+    /* sections that show a list the event keeps and are added by hand, once ("What people say": the testimonials of
+       Content › Testimonials): a tab each, by its name */
+    var REC = ':records:', recordSecs = typeof api.recordSections === 'function' ? api.recordSections() : [];
     if (own.length) addTab(OWN, 'From this site');
     if (formsApi) addTab(FORMS, 'Form');
+    recordSecs.forEach(function(r){ addTab(REC + r.kind, r.name); });
     categories.forEach(function(key){ addTab(key, sectionTemplates[key].name); });
     /* where the tabs scroll (a phone; elsewhere they wrap onto a second row), the edge with more tabs behind it
        fades, so none is taken for the last (UX-081) */
@@ -2464,6 +2606,14 @@
     function drawTab(key){
       gridEl.innerHTML = '';
       if (key === FORMS){ drawFormCards(); return; }
+      if (key.indexOf(REC) === 0){
+        recordSecs.filter(function(r){ return REC + r.kind === key; }).forEach(function(r){
+          var card = buildLibraryCard({ name: r.name, snippet: r.about, onPage: r.onPage }, function(){ use({ name: r.name, records: r.kind }); });
+          if (r.onPage) card.querySelector('.variant-card-body span').textContent = 'It is on your site already, and shows everything in the list: a second one would only repeat it.';
+          gridEl.appendChild(card);
+        });
+        return;
+      }
       if (key === OWN){
         own.forEach(function(item){
           gridEl.appendChild(buildLibraryCard(item, function(){ use({ libraryId: item.id }); }));
@@ -2472,7 +2622,17 @@
       }
       /* a kind of section only the gallery has: its designs alone */
       if (key.indexOf(KIND) === 0){ drawSaved(key, true); return; }
-      if (drawSaved(key, false)) gridLine('Ready-made designs', 'variant-group');
+      var saved = drawSaved(key, false);
+      /* a kind the event keeps records of, already on the page: said so, with where its content is changed; its
+         ready-made designs are not offered a second time */
+      var has = api.recordsOnPage ? api.recordsOnPage((sectionTemplates[key] || {}).name || key) : '';
+      if (has){
+        var WHERE = { faq: ['FAQs', 'FAQ'], speakers: ['speakers', 'Speakers'], sessions: ['agenda', 'Agenda'], partners: ['sponsors', 'Sponsors'], glimpses: ['gallery', 'Gallery'], contact: ['contacts', 'Contact'] }[has] || [has, 'Content'];
+        gridLine('Your site already has its ' + WHERE[0] + ' section, filled from Content › ' + WHERE[1] + ' in the event console. Add or change them there and the section follows.' +
+          (api.listSections().some(function(i){ return i.hidden; }) ? ' If you cannot see it on the page, it may be hidden: open Sections to show it.' : ''));
+        return;
+      }
+      if (saved) gridLine('Ready-made designs', 'variant-group');
       sectionVariants[key].forEach(function(variant){
         gridEl.appendChild(buildVariantCard(variant, function(){ use({ name: variant.name, html: variant.html }); }));
       });
@@ -3158,7 +3318,7 @@
   var gtStylePop = document.getElementById('gt-style-pop');
   var gtStylePopTitle = document.getElementById('gt-style-pop-title');
   var gtStylePopBody = document.getElementById('gt-style-pop-body');
-  var TEMPLATE_DEFAULT = ['', 'Template default'];
+  var TEMPLATE_DEFAULT = ['', 'As designed'];
   var WEIGHT_NAMES = { 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
   function weights(from, to){
     var out = [];

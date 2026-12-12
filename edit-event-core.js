@@ -57,6 +57,10 @@
      The site
      .fetchSite(eventId)          GET    /api/event/site -> {version, templateId, updatedAt, updatedBy,
                                    snapshot}, or null when the site has never been saved
+     .fetchSiteVersions(eventId, before)  GET /api/event/site/versions -> {current, live, versions, older, next}: the
+                                   saved versions, newest first, 30 at a time (the editor's "Earlier versions")
+     .fetchSiteVersion(eventId, n)        GET /api/event/site/version -> {version, snapshot, …}: version n's editor
+                                   state, which the editor opens as unsaved work
      .fetchSiteOutline(eventId)   GET    /api/event/site-outline -> {of: 'live'|'saved'|'none', version, places,
                                    previous, logo}: what the site shows of the Content tabs (the console's notes)
      .saveSite(eventId, {templateId, baseVersion, snapshot, html, force, note, automatic})
@@ -87,6 +91,8 @@
      .DESC                        {min, ideal, max}: the short description's lengths (Basics' counter and rule)
      .fetchSiteData(eventId)      GET    /api/public/site-data -> what the site shows (section 5 shape)
      Content
+     .uploadFile(eventId, file)   POST   /api/event/site/file -> {url, name}: a PDF, Word, PowerPoint or Excel file
+                                   (at most 20 MB) a link of the site opens
      .uploadImage(eventId, kind, file)
                                   POST   /api/event/upload -> {url, path}. file is a File or Blob; kind is
                                    speakers | partners | gallery | logo | banner | media | brief. Refuses a
@@ -801,6 +807,16 @@ window.RevampCore = (function(){
         throw err;
       });
   }
+  /* The site editor's "Earlier versions" (functions/lib/site-versions.js): the saved versions, newest first, 30 at a
+     time (`before`: the version the next 30 come before), and one version's editor state to bring back as unsaved work. */
+  function fetchSiteVersions(eventId, before){
+    return need(eventId, 'fetchSiteVersions: eventId') ||
+      api('GET', '/api/event/site/versions?eventId=' + q(eventId) + (before ? '&before=' + q(before) : ''));
+  }
+  function fetchSiteVersion(eventId, version){
+    return need(eventId, 'fetchSiteVersion: eventId') ||
+      api('GET', '/api/event/site/version?eventId=' + q(eventId) + '&version=' + q(version));
+  }
   /* What the site shows of the Content tabs (functions/lib/site-outline.js): the sections that list each kind of
      record, the previous edition's own sections, the banner's logo — read off the live page, else the saved one. */
   function fetchSiteOutline(eventId){
@@ -912,6 +928,23 @@ window.RevampCore = (function(){
     }).then(function(data){
       if (!data || typeof data.url !== 'string' || !data.url) throw apiError('The image could not be stored. Please try again.', 500);
       return data;     // {url, path, contentType, size}
+    });
+  }
+
+  /* A document a link of the site opens (the site editor's Link pop-up): POST /api/event/site/file -> {url, name, …}.
+     The server reads what the file really is from its bytes; here only what can be said before sending it. */
+  var MAX_FILE_BYTES = 20 * 1024 * 1024;
+  function uploadFile(eventId, file){
+    var missing = need(eventId, 'uploadFile: eventId');
+    if (missing) return missing;
+    if (typeof Blob === 'undefined' || !(file instanceof Blob)) return Promise.reject(apiError('Choose a file to add.', 400));
+    if (!file.size) return Promise.reject(apiError('This file is empty. Choose another one.', 400));
+    if (file.size > MAX_FILE_BYTES) return Promise.reject(apiError('This file is larger than 20 MB. Choose a smaller one.', 413));
+    return readBase64(file).then(function(dataBase64){
+      return api('POST', '/api/event/site/file', { eventId: String(eventId).trim(), fileName: String(file.name || '').trim() || 'file', dataBase64: dataBase64 });
+    }).then(function(data){
+      if (!data || typeof data.url !== 'string' || !data.url) throw apiError('The file could not be stored. Please try again.', 500);
+      return data;     // {url, path, name, contentType, size}
     });
   }
 
@@ -1596,7 +1629,7 @@ window.RevampCore = (function(){
     authedFetch: authedFetch, slugify: slugify, isReservedSlug: isReservedSlug,
     fetchEvents: fetchEvents, fetchEvent: fetchEvent, createEvent: createEvent, updateEvent: updateEvent,
     slugAvailable: slugAvailable, deleteEvent: deleteEvent, discardEvent: discardEvent, restoreEvent: restoreEvent, cloneEvent: cloneEvent,
-    fetchSite: fetchSite, fetchSiteOutline: fetchSiteOutline, saveSite: saveSite, stageSiteContent: stageSiteContent, publishEvent: publishEvent, unpublishEvent: unpublishEvent, restoreVersion: restoreVersion,
+    fetchSite: fetchSite, fetchSiteVersions: fetchSiteVersions, fetchSiteVersion: fetchSiteVersion, fetchSiteOutline: fetchSiteOutline, saveSite: saveSite, stageSiteContent: stageSiteContent, publishEvent: publishEvent, unpublishEvent: unpublishEvent, restoreVersion: restoreVersion,
     previewDraft: previewDraft, requestApproval: requestApproval, fetchApproval: fetchApproval, decideApproval: decideApproval,
     fetchSeo: fetchSeo, writeSeo: writeSeo, draftFaqs: draftFaqs, fetchSeoPrevious: fetchSeoPrevious, fetchEtEvents: fetchEtEvents,
     fetchHistory: fetchHistory, fetchHistoryAndUsage: fetchHistoryAndUsage, fetchActivityLog: fetchActivityLog, fetchApprovalSettings: fetchApprovalSettings, saveApprovalSettings: saveApprovalSettings,
@@ -1605,7 +1638,7 @@ window.RevampCore = (function(){
     fetchAccess: fetchAccess, saveAccessMember: saveAccessMember, removeAccessMember: removeAccessMember, saveAccessDefault: saveAccessDefault,
     previewUrl: previewUrl, publicUrl: publicUrl, publicBase: publicBase, notePublicBase: notePublicBase, fetchSiteData: fetchSiteData, fetchBriefDetails: fetchBriefDetails,
     siteState: siteState, mayTakeOffline: mayTakeOffline, basicsGaps: basicsGaps, DESC: DESC, readSiteHead: readSiteHead,
-    uploadImage: uploadImage, storePicture: storePicture, refreshLogoUnit: refreshLogoUnit, logoUnitDark: logoUnitDark, seedContent: seedContent,
+    uploadImage: uploadImage, uploadFile: uploadFile, storePicture: storePicture, refreshLogoUnit: refreshLogoUnit, logoUnitDark: logoUnitDark, seedContent: seedContent,
     fetchHeroVideo: fetchHeroVideo, uploadHeroVideo: uploadHeroVideo, saveHeroVideo: saveHeroVideo, removeHeroVideo: removeHeroVideo,
     fetchSub: fetchSub, createSub: createSub, updateSub: updateSub, deleteSub: deleteSub,
     fetchRegistrations: fetchRegistrations, updateRegistration: updateRegistration, setRegistrationsStatus: setRegistrationsStatus,

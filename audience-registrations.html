@@ -53,6 +53,9 @@
     .rep-tbl tbody tr:focus-visible td:first-child{ box-shadow: inset 3px 0 0 var(--accent); }
     .rep-tbl .nm b{ display:block; font-size:13.5px; white-space:nowrap; }
     .rep-wrap{ overflow-x:auto; }
+    a.rep-file{ color:inherit; font-weight:650; text-decoration:underline; text-underline-offset:2px; }
+    a.rep-file:focus-visible{ outline:2px solid currentColor; outline-offset:2px; border-radius:2px; }
+    .rep-file-size{ color:var(--text-muted, #6b7280); font-weight:500; white-space:nowrap; }
     .rep-more{ display:flex; justify-content:center; padding:12px; border-top:1px solid var(--border); }
     .rep-empty{ padding:48px 20px; text-align:center; color:var(--text-muted); }
     .rep-empty b{ display:block; color:var(--text); font-size:15px; margin-bottom:6px; }
@@ -345,7 +348,24 @@
   /* the form, and what was asked through it when it was a request rather than a registration (a partner enquiry,
      a nomination, a ceremony invitation: the button that opened the form said so) */
   function formLabelOf(r){ return formNameOf(formIdOf(r), r) + (r.enquiryTitle ? ' · ' + r.enquiryTitle : ''); }
+  /* a file a visitor attached (a form's File upload field): { file, name, size, kind }. It is shown as its name,
+     and downloads through the signed-in route — the same access as this list; there is no public link to it */
+  function isFile(v){ return !!v && typeof v === 'object' && !Array.isArray(v) && typeof v.file === 'string' && !!v.file; }
+  function fileSize(n){
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace(/\.0$/, '') + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n ? n + ' bytes' : '';
+  }
+  function fileHref(r, key){
+    return '/api/event/registrations/file?eventId=' + encodeURIComponent(eventId) + '&id=' + encodeURIComponent(r.id) + '&field=' + encodeURIComponent(key);
+  }
+  function fileLink(r, key, withSize){
+    var v = r.answers[key], name = String(v.name || 'file'), size = withSize ? fileSize(v.size) : '';
+    return '<a class="rep-file" href="' + esc(fileHref(r, key)) + '" download title="Download ' + esc(name) + '">' + esc(name) + '</a>' + (size ? ' <span class="rep-file-size">' + esc(size) + '</span>' : '');
+  }
   function answerValue(v){
+    if (isFile(v)) return String(v.name || 'file');
     if (v === true) return 'Yes';
     if (v === false) return 'No';
     if (Array.isArray(v)) return v.join('; ');
@@ -591,7 +611,10 @@
           '<td data-label="Submitted (IST)" style="white-space:nowrap">' + esc(ist(r.createdAt)) + '</td>' +
           '<td data-label="Checked in">' + (counts(r) ? (r.checkedInAt ? 'Yes' : 'No') : '—') + '</td>' +
           '<td data-label="Consent" style="white-space:nowrap"' + (r.consent && r.consent.version ? ' title="Wording ' + esc(r.consent.version) + '"' : '') + '>' + esc(consentOf(r) || '—') + '</td>' +
-          extra.map(function(x){ return '<td data-label="' + esc(x.label) + '"><span class="clip">' + esc(answerValue(r.answers && r.answers[x.id]) || '—') + '</span></td>'; }).join('') +
+          extra.map(function(x){
+            var v = r.answers && r.answers[x.id];
+            return '<td data-label="' + esc(x.label) + '"><span class="clip">' + (isFile(v) ? fileLink(r, x.id, false) : esc(answerValue(v) || '—')) + '</span></td>';
+          }).join('') +
         '</tr>';
       }).join('') + '</tbody></table></div>' +
       (rows.length > shown.length ? '<div class="rep-more"><button class="btn btn-secondary btn-sm" type="button" id="rep-more">Show ' + comma(Math.min(SHOW_STEP, rows.length - shown.length)) + ' more of ' + comma(rows.length - shown.length) + '</button></div>' : '');
@@ -601,6 +624,7 @@
       /* the box (and the cell around it) chooses the response; anywhere else on the row opens it */
       tr.onclick = function(e){
         if (e.target.closest('td.sel')){ if (e.target.tagName !== 'INPUT') toggleSel(tr.getAttribute('data-id')); return; }
+        if (e.target.closest('a.rep-file')) return;     // a file's link downloads the file; it does not open the response
         openDrawer(tr.getAttribute('data-id'));
       };
       tr.onkeydown = function(e){ if (e.target !== tr) return; if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openDrawer(tr.getAttribute('data-id')); } };
@@ -860,7 +884,10 @@
     SENT_TEXT = null;          // the boxes are drawn from the stored response
     var fid = formIdOf(r), f = formById(fid);
     function row(k, v){ return v === '' || v == null ? '' : '<div class="drow"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>'; }
-    var answers = answerKeys(r).map(function(k){ return row(answerLabel(fid, k, r), answerValue(r.answers[k])); }).join('');
+    var answers = answerKeys(r).map(function(k){
+      if (isFile(r.answers[k])) return '<div class="drow"><span class="k">' + esc(answerLabel(fid, k, r)) + '</span><span class="v">' + fileLink(r, k, true) + '</span></div>';
+      return row(answerLabel(fid, k, r), answerValue(r.answers[k]));
+    }).join('');
     var utm = r.utm || {};
     var cap = capacity(), full = counts(r) && cap && confirmedCount() >= cap;
     var statusOpts = [['confirmed', counts(r) ? 'Confirmed' : 'Received / approved'], ['waitlist', 'Waitlist'], ['pending', 'Awaiting approval'], ['rejected', 'Declined'], ['cancelled', 'Cancelled']];

@@ -1,4 +1,4 @@
-/* The event's records (Content › Speakers, Agenda, Sponsors, Gallery, FAQ and Contact) in the words a site's lists
+/* The event's records (Content › Speakers, Agenda, Sponsors, Gallery, FAQ, Contact and Testimonials) in the words a site's lists
    use. Shared by the site editor (editor-template-ui.js, which draws them into an AI-designed site's lists when it
    opens a site) and the server (functions/lib/site-records.js, which draws them into the saved site as soon as
    Content changes, so the staged copy shows the change at once and it goes live through approval like any edit).
@@ -19,6 +19,10 @@
      EMPTY_PLACE_CHARS          an empty list takes its section off the page when the rest of the section has at most
                                 this many characters of text (a heading and a line or two)
      LABEL_LINE_CHARS           a line left holding only a label ("Speakers" over nothing) goes when it has at most this
+     MANY                       a long list of speakers: { over: 12, attr: 'data-rv-many', kind: 'speakers' }. A list
+                                showing more than `over` people is marked data-rv-many="speakers" where it is drawn
+                                (rv-draw.js markMany); a visitor then sees the first 12 with "View all" and a search
+                                (rv-speakers.js). 12 or fewer: no mark, and nothing changes
 
    Items (the data-rv-field names of an AI-designed list item, plus the record's id):
      speakers  { id, n, r, c, photo, bio, li, profile: { name, bio, li, sessions: [{ when, title }] } }
@@ -26,7 +30,12 @@
      partners  { id, name, url, logo }
      contact   { id, label, name, email, phone }
      glimpses  { id, imageUrl, caption }
-     sessions  { id, title, time, desc, room, speakers, dayKey, dayName, dayDate }
+     sessions  { id, title, time, desc, room, speakers, dayKey, dayName, dayDate, startAt, endAt, dayIso }
+     testimonials { id, text, name, role, company, photo }
+
+   Testimonials (the owner, 5 Dec 2026: typed once) are the one list the event keeps for search engines too
+   (settings.seo.testimonials, functions/lib/seo-fields.js): GET /api/event/testimonials lists it. Their section
+   ("What people say") is OPTIONAL: someone adds it from the editor's Add section; records never bring it by themselves.
 
    A plain script, ES5, no dependencies: window.RevampRecords in a browser, module.exports in Node. */
 (function (root, factory) {
@@ -35,14 +44,19 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var KINDS = ['speakers', 'sessions', 'partners', 'glimpses', 'faq', 'contact'];
+  var KINDS = ['speakers', 'sessions', 'partners', 'glimpses', 'faq', 'contact', 'testimonials'];
+  /* a kind whose section is added by hand only: never reported as waiting for a section (unplaced) */
+  var OPTIONAL = { testimonials: 1 };
   var TABS = {
     speakers: { tab: 'speakers', route: 'content/speakers', label: 'Content › Speakers', one: 'speaker', many: 'speakers' },
     sessions: { tab: 'agenda', route: 'content/agenda', label: 'Content › Agenda', one: 'session', many: 'sessions' },
     partners: { tab: 'sponsors', route: 'content/sponsors', label: 'Content › Sponsors', one: 'sponsor', many: 'sponsors' },
     glimpses: { tab: 'gallery', route: 'content/gallery', label: 'Content › Gallery', one: 'gallery picture', many: 'gallery pictures' },
     faq: { tab: 'faq', route: 'content/faq', label: 'Content › FAQ', one: 'FAQ', many: 'FAQs' },
-    contact: { tab: 'contact', route: 'content/contact', label: 'Content › Contact', one: 'contact', many: 'contacts' }
+    contact: { tab: 'contact', route: 'content/contact', label: 'Content › Contact', one: 'contact', many: 'contacts' },
+    /* hint: what the editor's empty section says in place of "Add testimonials in …" */
+    testimonials: { tab: 'testimonials', route: 'content/testimonials', label: 'Content › Testimonials', one: 'testimonial', many: 'testimonials',
+      hint: 'Add what people said in Content › Testimonials' }
   };
   var SOURCES = {
     sessions: ['sessions', 'agenda-groups', 'speakers'],
@@ -50,10 +64,12 @@
     faq: ['faqs'],
     partners: ['partners'],
     contact: ['contacts'],
-    glimpses: ['gallery']
+    glimpses: ['gallery'],
+    testimonials: ['testimonials']
   };
   var EMPTY_PLACE_CHARS = 600;
   var LABEL_LINE_CHARS = 30;
+  var MANY = { over: 12, attr: 'data-rv-many', kind: 'speakers' };
 
   /* A speaker or a sponsor is on the site only when it is Confirmed. One with no status at all (made before the
      field existed; an award's jury as it is first filled in) counts as Confirmed. Invited and Tentative ones are
@@ -94,6 +110,30 @@
   function dayLabelOf(d) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String((d && d.date) || ''));
     return m && +m[2] >= 1 && +m[2] <= 12 ? +m[3] + ' ' + MONTH_NAMES[+m[2] - 1] + ' ' + m[1] : String((d && d.name) || '').trim();
+  }
+  /* "9:30" or "09:30" -> "09:30" ('' for anything that is not a time of day): a session's start and end as the
+     page's agenda runtime reads them (templates/_shared/rv-agenda.js) */
+  function clockValue(v) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
+    if (!m || +m[1] > 23 || +m[2] > 59) return '';
+    return (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2];
+  }
+  /* "2027-06-22…" -> "2027-06-22" ('' for anything that is not a calendar date) */
+  function dayIso(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '').trim());
+    return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? m[1] + '-' + m[2] + '-' + m[3] : '';
+  }
+  /* What the page's agenda runtime needs of a session (rv-agenda.js: "Happening now", "Up next", the room chips),
+     written on its card where it is drawn, by the server and by the editor alike (functions/lib/site-records.js
+     fillClone, editor-template-ui.js fillGenericRepeatClone): data-rv-start is always written (it is how the
+     runtime knows the card; '' when the session has no start), the others only when the session has them.
+     set(name, value) writes an attribute, drop(name) takes one away. */
+  var SESSION_MARKS = ['data-rv-start', 'data-rv-end', 'data-rv-date', 'data-rv-room'];
+  function markSession(item, set, drop) {
+    set('data-rv-start', item.startAt || '');
+    [['data-rv-end', item.endAt], ['data-rv-date', item.dayIso], ['data-rv-room', String(item.room || '').replace(/\s+/g, ' ').trim()]].forEach(function (p) {
+      if (p[1]) set(p[0], p[1]); else drop(p[0]);
+    });
   }
   function sessionOrder(dayAt) {
     return function (a, b) {
@@ -144,6 +184,16 @@
     if (!items || !items.length) return null;
     return items.map(function (c) { return { id: idOf(c), label: c.label || '', name: c.name || '', email: c.email || '', phone: c.phone || '' }; });
   }
+  /* what people said, in the list's order: each needs the words and who said them (the rating and the tick for
+     search engines are the SEO section's own; the site shows every one) */
+  function testimonials(items) {
+    items = (items || []).filter(function (t) { return t && String(t.text || '').trim() && String(t.name || '').trim(); });
+    if (!items.length) return null;
+    return items.map(function (t) {
+      return { id: idOf(t), text: String(t.text).trim(), name: String(t.name).trim(), role: String(t.role || '').trim(),
+        company: String(t.company || '').trim(), photo: t.photoUrl || '' };
+    });
+  }
   /* no tier grouping in a flat list: one item per partner, in the flat display order; only the sponsors on the
      site (isOnSite) */
   function partners(items) {
@@ -164,13 +214,16 @@
       return { id: idOf(s), title: s.title || '', time: time, desc: s.desc || '', room: s.room || '',
         speakers: (s.speakerIds || []).map(function (id) { return nameOf[id]; }).filter(Boolean).join(', '),
         /* the session's day, for the page's day tabs (et-runtime.js sessionDays) */
-        dayKey: String(s.groupId || ''), dayName: day ? String(day.name || '') : '', dayDate: day ? dayDateLabel(day.date) : '' };
+        dayKey: String(s.groupId || ''), dayName: day ? String(day.name || '') : '', dayDate: day ? dayDateLabel(day.date) : '',
+        /* its start, end and date as the agenda runtime reads them (markSession) */
+        startAt: clockValue(s.start), endAt: clockValue(s.end), dayIso: day ? dayIso(day.date) : '' };
     });
   }
 
   return {
-    KINDS: KINDS, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS,
+    KINDS: KINDS, OPTIONAL: OPTIONAL, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
     isOnSite: isOnSite, onSite: onSite, isImageField: isImageField, isLinkField: isLinkField, clockLabel: clockLabel,
-    translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact }
+    SESSION_MARKS: SESSION_MARKS, markSession: markSession,
+    translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact, testimonials: testimonials }
   };
 });

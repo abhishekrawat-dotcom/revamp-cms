@@ -100,7 +100,7 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
 
   var step = body('step');
   check('1 Undo names the step it takes back, Redo the step it puts back, read before the pointer moves',
-    /var what = by < 0 \? editorPolish\.stepWhat\(undoStack\[ptr\], undoStack\[undoPtr\]\) : editorPolish\.stepWhat\(undoStack\[undoPtr\], undoStack\[ptr\]\);\s*\n\s*undoPtr = ptr;/.test(step), step.slice(0, 400));
+    /var what = by < 0 \? editorPolish\.stepWhat\(undoStack\[ptr\], undoStack\[undoPtr\], pagesBase\) : editorPolish\.stepWhat\(undoStack\[undoPtr\], undoStack\[ptr\], pagesBase\);\s*\n\s*undoPtr = ptr;/.test(step), step.slice(0, 400));
   check('1 … and says it once the page is back', /sayStep\(\(by < 0 \? 'Undone: ' : 'Redone: '\) \+ what \+ '\.'\);\s*\}$/.test(step));
   // one line at a time: six Undos in a row leave one toast, not six
   var said = [], live = 0;
@@ -323,7 +323,8 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   check('5 … and so from an element\'s tools', deselected === 2 && stop.focused === before + 2);
   selBar.on.keydown[0]({ key: 'b' });
   check('5 … other keys in the tools are theirs', deselected === 2 && stop.focused === before + 2);
-  check('5 Escape elsewhere still lets go of the selection, as before', /if \(e\.key === 'Escape'\) \{ deselect\(\); return; \}/.test(body('onGlobalKey')));
+  // while a text is being typed in, Escape first stops the typing and keeps it selected (editor-keys.test.js)
+  check('5 Escape elsewhere still lets go of the selection, as before', /if \(e\.key === 'Escape'\) \{ if \(editingEl && canvas && !remounting\) leaveText\(\); else deselect\(\); return; \}/.test(body('onGlobalKey')));
   check('5 wired with every mount of the canvas', /canvas\.win\.addEventListener\('keydown', onGlobalKey\);\s*\n\s*wireCanvasKeys\(\);/.test(body('wireCanvasEvents')));
 })();
 

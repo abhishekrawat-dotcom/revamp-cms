@@ -67,6 +67,11 @@
          must be ticked; it is sent as the body's consent: true. Submit takes the site's button colour.
          'editor-preview' draws the same form with every control disabled and out of the tab order, no
          listeners and no honeypot, under the line "Form preview — visitors fill this in on the published page".
+         A File upload field (type 'file', accept 'documents' | 'pictures' | 'both') is a button and a place to
+         drag a file to: one file, at most 10 MB, checked here by its size and its name and sent at once to
+         POST /api/public/form-file (functions/lib/form-files.js, which decides what it really is), with its
+         progress shown; its answer is then { file: <token>, name, size }. In 'ai-view' and 'shared' (and with no
+         eventId) nothing is sent: the chosen file is only named.
      validate(form, values) -> { fieldId: message }     the server's rules and its exact messages (spec §1.2)
      cleanValue(field, value) -> { value } | { error }  one answer as the server would store it (used by tests)
      ensureStyles(doc, opts)    <style data-rv-forms-style> once in doc.head; opts.editor also marks it
@@ -111,6 +116,20 @@
     'hotmail.com', 'hotmail.co.uk', 'outlook.com', 'outlook.in', 'live.com', 'live.in', 'msn.com', 'icloud.com', 'me.com',
     'mac.com', 'aol.com', 'protonmail.com', 'proton.me', 'zoho.com', 'zohomail.in', 'mail.com', 'gmx.com', 'yandex.com'];
   var MODES = { live: 1, preview: 1, shared: 1, 'ai-view': 1, 'editor-preview': 1 };
+  /* a File upload field (functions/lib/forms.js FILE_*: the same limit and the same sentences, word for word) */
+  var FILE_URL = '/api/public/form-file';
+  var FILE_MAX_BYTES = 10 * 1024 * 1024;
+  var FILE_TOKEN_RE = /^[a-f0-9]{32}$/;
+  var FILE_EXTS = { documents: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'], pictures: ['jpg', 'jpeg', 'png'] };
+  var FILE_HINTS = {
+    documents: 'PDF, Word, PowerPoint or Excel, up to 10 MB', pictures: 'JPG or PNG, up to 10 MB',
+    both: 'PDF, Word, PowerPoint, Excel, JPG or PNG, up to 10 MB'
+  };
+  var FILE_WRONG_KIND = {
+    documents: 'That file is not a PDF, Word, PowerPoint or Excel file. Please choose one of those.',
+    pictures: 'That file is not a JPG or PNG picture. Please choose one of those.',
+    both: 'That file is not a PDF, Word, PowerPoint, Excel, JPG or PNG file. Please choose one of those.'
+  };
   var FORM_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
   /* the only address a shared link's forms may point a guest to: this host's own live page of an event */
   var LIVE_PATH_RE = /^\/e\/[a-z0-9][a-z0-9-]{0,79}$/;
@@ -147,6 +166,18 @@
     didYouMean: 'Did you mean ',
     useIt: 'Use this',
     consentRequired: 'Please tick the box to agree before you submit.',
+    fileChoose: 'Choose a file',
+    fileDrop: 'or drag it here',
+    fileRemove: 'Remove',
+    fileRetry: 'Try again',
+    fileUploading: 'Uploading…',
+    fileTooLarge: 'That file is larger than 10 MB. Please choose a smaller one.',
+    fileEmpty: 'That file is empty. Please choose another.',
+    fileFailed: 'The upload did not finish. Please try again.',
+    fileOne: 'Only one file can be attached here. Please choose one.',
+    fileWait: 'Please wait until your file has finished uploading.',
+    fileAttached: ' is attached.',
+    fileRemoved: 'The file was removed.',
     newTab: ' (opens in a new tab)',
     required: ' (required)'
   };
@@ -557,6 +588,30 @@
     return out;
   }
   function keyOf(field, i) { return field && field.id ? String(field.id) : 'field_' + (i + 1); }
+  /* a File upload field: what it takes ('documents' unless it says pictures or both), the endings such files
+     have, and a size in words ("1.2 MB") */
+  function fileAccept(field) { var a = str(field && field.accept); return a === 'pictures' || a === 'both' ? a : 'documents'; }
+  function fileExts(field) {
+    var a = fileAccept(field);
+    return a === 'both' ? FILE_EXTS.documents.concat(FILE_EXTS.pictures) : FILE_EXTS[a];
+  }
+  function fileHint(field) { return FILE_HINTS[fileAccept(field)]; }
+  function fileSize(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1).replace(/\.0$/, '') + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' bytes';
+  }
+  /* what is wrong with a chosen file that can be told before it is sent: its size, and an ending that is not
+     one of the field's (a name with no ending is left to the server, which reads the file itself) -> '' | message */
+  function fileProblem(field, file) {
+    var size = Number(file && file.size);
+    if (size > FILE_MAX_BYTES) return MSG.fileTooLarge;
+    if (size === 0) return MSG.fileEmpty;
+    var m = /\.([A-Za-z0-9]{1,8})$/.exec(str(file && file.name));
+    if (m && fileExts(field).indexOf(m[1].toLowerCase()) === -1) return FILE_WRONG_KIND[fileAccept(field)];
+    return '';
+  }
 
   function requiredMessage(field) {
     var L = labelOf(field);
@@ -568,6 +623,7 @@
       case 'checkbox': return 'Please tick ' + L + ' to continue.';
       case 'select': case 'radio': case 'country': return 'Please choose ' + L + '.';
       case 'multiselect': return 'Please choose at least one option for ' + L + '.';
+      case 'file': return 'Please attach a file for ' + L + '.';
       default: return 'Please fill in ' + L + '.';
     }
   }
@@ -593,6 +649,17 @@
         /* always required, whatever the field says */
         if (raw !== true && raw !== 'true' && raw !== 'on' && raw !== 'yes' && raw !== 1) return { error: MSG.consentRequired };
         return { value: true };
+      case 'file':
+        /* { file: token, name, size } once uploaded; { uploading } while it is on its way; { local, name } where
+           nothing is sent (the editor's live view, a shared preview) */
+        if (raw && typeof raw === 'object') {
+          if (raw.uploading) return { error: MSG.fileWait };
+          if (typeof raw.file === 'string' && FILE_TOKEN_RE.test(raw.file)) return { value: { file: raw.file } };
+          if (raw.local === true) return { value: { local: true } };
+          return empty();
+        }
+        if (typeof raw === 'string' && FILE_TOKEN_RE.test(raw)) return { value: { file: raw } };
+        return empty();
       case 'checkbox': {
         var on = raw === true || raw === 'true' || raw === 'on' || raw === 'yes' || raw === 1;
         if (!on && req) return { error: requiredMessage(field) };
@@ -717,6 +784,23 @@
     '.rv-form .rv-form-count.is-over{color:var(--rvf-err);font-weight:600}',
     '.rv-form .rv-form-err{margin:6px 0 0;font-size:13px;font-weight:500;line-height:1.4;color:var(--rvf-err);overflow-wrap:anywhere}',
     '.rv-form .rv-form-err:empty{display:none}',
+    /* a File upload field: a button and a place to drag a file to; then the file's name and size, with Remove */
+    '.rv-form .rv-form-file-drop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-height:76px;margin:0;padding:14px 16px;background:var(--rvf-fill);border:1.5px dashed var(--rvf-line-strong);border-radius:10px;transition:border-color .15s ease,background-color .15s ease}',
+    '.rv-form .rv-form-file-drop.is-over{border-color:var(--rvf-focus);border-style:solid;background:#ffffff}',
+    '.rv-form .rv-form-file.rv-form-file--bad .rv-form-file-drop{border-color:var(--rvf-err);background:#fff8f8}',
+    '.rv-form .rv-form-file-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;margin:0;padding:10px 20px;border:1.5px solid var(--rvf-line-strong);border-radius:10px;background:#ffffff;color:var(--rvf-ink);font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;letter-spacing:normal;text-transform:none;cursor:pointer;-webkit-text-fill-color:currentColor;opacity:1}',
+    '.rv-form .rv-form-file-btn:hover{border-color:var(--rvf-ink)}',
+    '.rv-form .rv-form-file-btn:focus-visible,.rv-form .rv-form-file-act:focus-visible{outline:2px solid var(--rvf-focus);outline-offset:3px}',
+    '.rv-form .rv-form-file-or{font-size:14px;line-height:1.4;color:var(--rvf-muted)}',
+    '.rv-form .rv-form-file-chosen{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-height:60px;margin:0;padding:8px 8px 8px 16px;background:var(--rvf-fill);border:1px solid var(--rvf-line);border-radius:10px}',
+    '.rv-form .rv-form-file-name{flex:1 1 140px;min-width:0;font-size:15px;font-weight:600;line-height:1.4;color:var(--rvf-ink);overflow-wrap:anywhere}',
+    '.rv-form .rv-form-file-size{flex:0 0 auto;font-size:13px;line-height:1.4;color:var(--rvf-muted);white-space:nowrap;font-variant-numeric:tabular-nums}',
+    '.rv-form .rv-form-file-act{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;margin:0;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--rvf-link);font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+    '.rv-form .rv-form-file-bar{flex:1 0 100%;height:6px;margin:2px 8px 6px 0;border-radius:3px;background:var(--rvf-line);overflow:hidden}',
+    '.rv-form .rv-form-file-bar span{display:block;width:0;height:100%;border-radius:3px;background:var(--rvf-btn-solid,var(--rvf-btn));transition:width .2s ease}',
+    '.rv-form .rv-form-file-hint{margin:6px 0 0}',
+    '.rv-form.rv-form--preview .rv-form-file-btn{cursor:default}',
+    '@media (hover:none) and (pointer:coarse){.rv-form .rv-form-file-or{display:none}}',
     /* the consent: a light bordered panel with its tick box; required on every form, never optional */
     '.rv-form .rv-form-consent{display:flex;align-items:flex-start;gap:12px;margin:0;padding:14px 16px;background:#fafbfc;border:1px solid var(--rvf-line);border-radius:10px;font-size:13px;font-weight:400;line-height:1.55;letter-spacing:normal;text-transform:none;color:var(--rvf-text);cursor:pointer}',
     '.rv-form .rv-form-consent.rv-form-consent--bad{border-color:var(--rvf-err);background:#fff8f8}',
@@ -809,7 +893,7 @@
     '.rv-form-modal-body .rv-form-done{padding-bottom:28px}',
     '.rv-form-modal-body .rv-form-submit{width:100%}',
     '}',
-    '@media (prefers-reduced-motion:reduce){.rv-form-modal,.rv-form-modal-panel,.rv-form .rv-form-input,.rv-form .rv-form-phone,.rv-form .rv-form-submit{transition:none}.rv-form .rv-form-spin{animation:none;border-right-color:currentColor;opacity:.5}}'
+    '@media (prefers-reduced-motion:reduce){.rv-form-modal,.rv-form-modal-panel,.rv-form .rv-form-input,.rv-form .rv-form-phone,.rv-form .rv-form-submit,.rv-form .rv-form-file-drop,.rv-form .rv-form-file-bar span{transition:none}.rv-form .rv-form-spin{animation:none;border-right-color:currentColor;opacity:.5}}'
   ].join('\n');
 
   function ensureStyles(doc, opts) {
@@ -1531,6 +1615,189 @@
       return hint;
     }
 
+    /* A File upload field. Empty: "Choose a file" (a button: Enter and Space open the file picker) in a box a
+       file can be dragged to, with what is accepted said under it. Once a file is chosen it is checked (size,
+       ending) and sent straight away, before the form is submitted: its name, its size, how far the upload is,
+       and Remove. A failed upload keeps the file with "Try again". Every change is also said to a screen reader
+       (a polite status line); an error is the field's own (role alert). */
+    function fileBox(field, key, id, part, described) {
+      var box = mk(doc, 'div', 'rv-form-file');
+      var picker = mk(doc, 'input');
+      picker.type = 'file';
+      picker.hidden = true;
+      picker.setAttribute('tabindex', '-1');
+      picker.setAttribute('aria-hidden', 'true');
+      picker.setAttribute('accept', fileExts(field).map(function (x) { return '.' + x; }).join(','));
+      box.appendChild(picker);
+
+      var drop = mk(doc, 'div', 'rv-form-file-drop');
+      var btn = control(mk(doc, 'button', 'rv-form-file-btn', MSG.fileChoose));
+      btn.type = 'button';
+      btn.id = id;
+      drop.appendChild(btn);
+      drop.appendChild(mk(doc, 'span', 'rv-form-file-or', MSG.fileDrop));
+      box.appendChild(drop);
+
+      var chosen = mk(doc, 'div', 'rv-form-file-chosen');
+      chosen.hidden = true;
+      var nameEl = mk(doc, 'span', 'rv-form-file-name');
+      var sizeEl = mk(doc, 'span', 'rv-form-file-size');
+      var retry = control(mk(doc, 'button', 'rv-form-file-act rv-form-file-retry', MSG.fileRetry));
+      retry.type = 'button';
+      retry.hidden = true;
+      var remove = control(mk(doc, 'button', 'rv-form-file-act rv-form-file-remove', MSG.fileRemove));
+      remove.type = 'button';
+      var bar = mk(doc, 'div', 'rv-form-file-bar');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.hidden = true;
+      var fill = mk(doc, 'span');
+      bar.appendChild(fill);
+      [nameEl, sizeEl, retry, remove, bar].forEach(function (n) { chosen.appendChild(n); });
+      box.appendChild(chosen);
+
+      var hint = mk(doc, 'p', 'rv-form-help rv-form-file-hint', fileHint(field));
+      hint.id = id + '-hint';
+      box.appendChild(hint);
+      var live = mk(doc, 'p', 'rv-form-vh');
+      live.setAttribute('role', 'status');
+      live.setAttribute('aria-live', 'polite');
+      box.appendChild(live);
+      btn.setAttribute('aria-describedby', hint.id + ' ' + described);
+
+      /* s.state: '' (no file) | 'uploading' | 'done' | 'failed' */
+      var s = { state: '', file: null, value: null, xhr: null };
+      function say(text) { live.textContent = text || ''; }
+      function fail(msg) {
+        part.err.textContent = msg || '';
+        if (msg) btn.setAttribute('aria-invalid', 'true'); else btn.removeAttribute('aria-invalid');
+        box.classList.toggle('rv-form-file--bad', !!msg);
+      }
+      function progress(pct) {
+        pct = Math.max(0, Math.min(100, Math.round(pct)));
+        bar.setAttribute('aria-valuenow', String(pct));
+        fill.style.width = pct + '%';
+        sizeEl.textContent = MSG.fileUploading + ' ' + pct + '%';
+      }
+      function show() {
+        var has = s.state !== '';
+        drop.hidden = has;
+        chosen.hidden = !has;
+        bar.hidden = s.state !== 'uploading';
+        retry.hidden = s.state !== 'failed';
+        if (!has) return;
+        var name = s.value ? str(s.value.name) : str(s.file && s.file.name);
+        nameEl.textContent = name || 'file';
+        if (s.state !== 'uploading') sizeEl.textContent = fileSize(s.value ? s.value.size : s.file && s.file.size);
+        bar.setAttribute('aria-label', MSG.fileUploading + ' ' + name);
+        remove.setAttribute('aria-label', MSG.fileRemove + ' ' + name);
+        retry.setAttribute('aria-label', MSG.fileRetry + ': ' + name);
+      }
+      function reset(focus) {
+        if (s.xhr) { var x = s.xhr; s.xhr = null; try { x.abort(); } catch (e) { /* already over */ } }
+        s.state = ''; s.file = null; s.value = null;
+        try { picker.value = ''; } catch (e) { /* a browser that will not clear it: the next choice still counts */ }
+        show();
+        if (focus) focusNode(btn);
+      }
+      function done(value) {
+        s.state = 'done'; s.value = value; s.xhr = null;
+        fail('');
+        show();
+        say(str(value.name) + MSG.fileAttached);
+        changed(btn);
+      }
+      function failed(msg) {
+        s.state = 'failed'; s.xhr = null;
+        show();
+        fail(msg || MSG.fileFailed);
+      }
+      function upload() {
+        var file = s.file, eventId = str(opts.eventId);
+        s.state = 'uploading'; s.value = null;
+        fail('');
+        show();
+        progress(0);
+        say(MSG.fileUploading + ' ' + str(file.name));
+        var XHR = win.XMLHttpRequest || window.XMLHttpRequest, xhr;
+        var hp = formEl && formEl.querySelector('input[name="website"]');
+        var url = FILE_URL + '?eventId=' + encodeURIComponent(eventId) + '&formId=' + encodeURIComponent(str(form.id)) +
+          '&fieldId=' + encodeURIComponent(key) + '&name=' + encodeURIComponent(str(file.name).slice(0, 200)) +
+          '&website=' + encodeURIComponent(hp ? str(hp.value).slice(0, 200) : '') + (mode === 'preview' ? '&preview=1' : '');
+        try {
+          xhr = new XHR();
+          xhr.open('POST', url, true);
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+        } catch (e) { return failed(MSG.fileFailed); }
+        s.xhr = xhr;
+        if (xhr.upload) xhr.upload.onprogress = function (e) { if (s.xhr === xhr && e && e.lengthComputable && e.total) progress(e.loaded / e.total * 100); };
+        xhr.onload = function () {
+          if (s.xhr !== xhr || st.destroyed) return;
+          var b = null;
+          try { b = JSON.parse(xhr.responseText); } catch (e) { b = null; }
+          var f = b && b.file;
+          if (xhr.status === 200 && b && b.ok && f && FILE_TOKEN_RE.test(str(f.token))) {
+            return done({ file: f.token, name: line(str(f.name), 200) || str(file.name), size: Number(f.size) || file.size });
+          }
+          /* the server's own sentence (too large, not one of the kinds, too many tries); else "try again" */
+          failed(xhr.status >= 400 && xhr.status < 500 && b && b.error ? line(str(b.error), 300) : MSG.fileFailed);
+          /* a file the server will never take is not offered "Try again" */
+          if (xhr.status === 413 || xhr.status === 415) retry.hidden = true;
+        };
+        xhr.onerror = xhr.ontimeout = function () { if (s.xhr === xhr && !st.destroyed) failed(MSG.fileFailed); };
+        try { xhr.send(file); } catch (e) { failed(MSG.fileFailed); }
+      }
+      function take(list) {
+        if (!list || !list.length) return;
+        if (list.length > 1) { fail(MSG.fileOne); return; }
+        var file = list[0], problem = fileProblem(field, file);
+        if (problem) { reset(false); fail(problem); return; }
+        reset(false);
+        s.file = file;
+        /* nothing is sent from the editor's live view or a shared preview (or a form with no event): the file is named */
+        if (mode === 'ai-view' || mode === 'shared' || !str(opts.eventId)) {
+          return done({ local: true, name: str(file.name), size: Number(file.size) || 0 });
+        }
+        upload();
+      }
+
+      part.controls.push(btn);
+      part.focus = btn;
+      part.box = box;
+      part.get = function () {
+        if (s.state === 'done' && s.value) return s.value;
+        if (s.state === 'uploading') return { uploading: true, name: str(s.file && s.file.name) };
+        return '';
+      };
+      /* a file already uploaded is shown again (the form drawn again, the pop-up opened again); anything else is none */
+      part.set = function (v) {
+        if (v && typeof v === 'object' && typeof v.file === 'string' && FILE_TOKEN_RE.test(v.file)) {
+          s.state = 'done'; s.file = null; s.value = { file: v.file, name: str(v.name), size: Number(v.size) || 0 };
+          show();
+        } else reset(false);
+      };
+      /* the server no longer has the file (the response was refused for it): the field is empty again */
+      part.clear = function () { reset(false); };
+      show();
+      if (pv) return box;
+
+      btn.addEventListener('click', function () { try { picker.click(); } catch (e) { /* no picker here */ } });
+      picker.addEventListener('change', function () { take(picker.files); });
+      remove.addEventListener('click', function () { reset(true); fail(''); say(MSG.fileRemoved); changed(btn); });
+      retry.addEventListener('click', function () { if (s.file && s.state === 'failed') upload(); });
+      function over(e) { if (e && e.preventDefault) e.preventDefault(); if (e && e.dataTransfer) { try { e.dataTransfer.dropEffect = 'copy'; } catch (x) { /* read-only there */ } } drop.classList.add('is-over'); }
+      drop.addEventListener('dragenter', over);
+      drop.addEventListener('dragover', over);
+      drop.addEventListener('dragleave', function () { drop.classList.remove('is-over'); });
+      drop.addEventListener('drop', function (e) {
+        if (e && e.preventDefault) e.preventDefault();
+        drop.classList.remove('is-over');
+        take(e && e.dataTransfer ? e.dataTransfer.files : null);
+      });
+      return box;
+    }
+
     function buildField(field, i) {
       var key = keyOf(field, i), type = field.type, id = pre + key.replace(/[^A-Za-z0-9_-]/g, '_');
       /* one field to a row, as the design has it; a first name and the last name after it share a row */
@@ -1629,6 +1896,12 @@
         part.focus = cb;
         part.get = function () { return cb.checked; };
         part.set = function (v) { cb.checked = v === true || v === 'true' || v === 'yes' || v === 'on'; };
+      } else if (type === 'file') {
+        var labelF = mk(doc, 'label', 'rv-form-label');
+        labelF.htmlFor = id;
+        labelContent(labelF, field, part);
+        wrap.appendChild(labelF);
+        wrap.appendChild(fileBox(field, key, id, part, described));
       } else {
         var label = mk(doc, 'label', 'rv-form-label');
         label.htmlFor = id;
@@ -1725,7 +1998,7 @@
         p.controls.forEach(function (c) {
           if (msg) c.setAttribute('aria-invalid', 'true'); else c.removeAttribute('aria-invalid');
         });
-        if (p.box) p.box.classList.toggle(p.field.type === 'consent' ? 'rv-form-consent--bad' : 'rv-form-phone--bad', !!msg);
+        if (p.box) p.box.classList.toggle(p.field.type === 'consent' ? 'rv-form-consent--bad' : p.field.type === 'file' ? 'rv-form-file--bad' : 'rv-form-phone--bad', !!msg);
       });
       Object.keys(map).forEach(function (k) { if (map[k] && !partFor(k)) loose.push(str(map[k])); });
       if (alertEl) alertEl.textContent = loose.join(' ');
@@ -1822,6 +2095,8 @@
         if (r.status === 400 && b.fields && typeof b.fields === 'object') {
           var unknown = Object.keys(b.fields).filter(function (k) { return !partFor(k); });
           if (unknown.length && typeof opts.onStale === 'function') { opts.onStale(values(), b.fields); return; }
+          /* a file the server no longer has is attached again: its field is emptied, under the server's sentence */
+          parts.forEach(function (p) { if (p.clear && b.fields[p.key]) p.clear(); });
           setErrors(b.fields);
           var bad = firstInvalid(b.fields);
           if (bad) focusPart(bad);
@@ -2315,7 +2590,15 @@
     return copy;
   }
 
+  /* After the event a site that switches by itself takes no registrations (templates/_shared/rv-after.js, on the
+     page only when the publish put it there): asked before any form opens. It says why itself. */
+  function afterRefuses(formId, opener) {
+    try { return !!(window.RevampAfter && window.RevampAfter.refuse && window.RevampAfter.refuse(str(formId), opener || null)); }
+    catch (e) { return false; }
+  }
+
   function openModal(formId, opener, fallbackDefault, fromHash) {
+    if (afterRefuses(formId, opener)) return false;
     if (page.modal) closeModal(true);
     /* one pop-up at a time: a speaker's profile or a photo (rv-popups.js) is closed first */
     if (html.hasAttribute('data-rv-modal')) {
@@ -2390,7 +2673,9 @@
     var t = target && (target.nodeType === 1 ? target : target.parentElement);
     if (!t || !t.closest) return null;
     if (t.closest('[data-rv-form-root]')) return null;
-    return t.closest(CTA);
+    var cta = t.closest(CTA);
+    /* after the event such a button leads to the highlights (rv-after.js): it is a plain link again */
+    return cta && cta.hasAttribute('data-rv-after-cta') ? null : cta;
   }
   function formIdOf(el) {
     var id = str(el.getAttribute('data-rv-form')).trim();
@@ -2430,7 +2715,7 @@
   function onKey(e) {
     if (!page.started || editing() || (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar')) return;
     var t = e.target;
-    if (!t || !t.matches || t.tagName === 'A' || t.tagName === 'BUTTON' || !t.matches(CTA)) return;
+    if (!t || !t.matches || t.tagName === 'A' || t.tagName === 'BUTTON' || !t.matches(CTA) || t.hasAttribute('data-rv-after-cta')) return;
     e.preventDefault();
     open(formIdOf(t), t);
   }

@@ -17,6 +17,7 @@
        event.venue  the venue and the city ("Grand Hyatt, Mumbai"; the city once when the venue names it; only the
                     venue when the page shows the city on its own line, event.city)
      drawFacts(doc, event, opts) -> { written, sections: [element whose markup changed] }
+       (also: a countdown block's start and a venue map block's place, rv-blocks.js drawBasics)
        opts.fill       RevampFill (editor-fill.js): its showSlot
        opts.binds      a real template's template.json -> content.bind ([{ section, sel, bind, style }]): the
                        elements of a page saved before its section files carried the attribute
@@ -42,11 +43,20 @@
        to it: data-rv-nav-empty), as an AI-designed site's empty list is (site-records.js); records arriving take the
        marks away. placed: the kinds this page has a list for.
 
+   A long list of speakers — more than RevampRecords.MANY.over (12) people in one list:
+     markMany(doc) -> [element whose mark changed]
+       Marks the element holding the cards data-rv-many="speakers" (the cards: an AI-designed list's
+       data-rv-repeat-template="speakers", a real template's data-rv-item="speakers"; cards kept in blocks marked
+       data-rv-speaker-group count as one list, the blocks' parent). The published and previewed page then shows the
+       first 12 with "View all" and a search (rv-speakers.js); the editor always shows them all. A list of 12 or
+       fewer, and one that slides (a carousel), carries no mark, and a mark it had is taken away. Only an attribute:
+       nothing a visitor sees changes by it, so it never makes a version of its own.
+
    A plain script, ES5: window.RevampDraw in a browser (after rv-records.js), module.exports in Node. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rv-records.js'));
-  else root.RevampDraw = factory(root.RevampRecords);
-})(typeof self !== 'undefined' ? self : this, function (RR) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rv-records.js'), function () { return require('./rv-blocks.js'); });
+  else root.RevampDraw = factory(root.RevampRecords, function () { return root.RevampBlocks; });
+})(typeof self !== 'undefined' ? self : this, function (RR, blocksApi) {
   'use strict';
 
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -260,6 +270,11 @@
       if (fill) fill.showSlot(el);
       if (opts.hint === true || (opts.hint === 'keep' && hints.length)) addHint(el, key);
     });
+    /* the blocks of the editor's "Add element" menu that follow Basics (rv-blocks.js): a countdown takes the start
+       Basics hold now, a venue map the venue. Asked for when the drawing runs, so a page without that script (it
+       comes after this one) draws everything else as before. */
+    var blocks = typeof blocksApi === 'function' ? blocksApi() : null;
+    if (blocks && blocks.drawBasics) report.written += blocks.drawBasics(doc, ev, function (el) { if (el.closest('[data-rv-section]')) w.watch(el); });
     report.sections = w.changed();
     if (typeof opts.retag === 'function') report.sections.forEach(function (sec) { try { opts.retag(sec); } catch (e) { /* the editor's own tagging */ } });
     return report;
@@ -380,7 +395,31 @@
     return report;
   }
 
+  /* ---------- a long list of speakers (see the top of this file) ---------- */
+  function markMany(doc) {
+    var changed = [];
+    if (!doc || !doc.querySelectorAll || !RR.MANY) return changed;
+    var attr = RR.MANY.attr, kind = RR.MANY.kind, lists = [], counts = [];
+    qsa(doc, '[data-rv-repeat-template="' + kind + '"], [data-rv-item="' + kind + '"]').forEach(function (card) {
+      if (card.closest && card.closest('[data-rv-carousel], [data-rv-carousel-track]')) return;
+      var group = card.closest ? card.closest('[data-rv-speaker-group]') : null;
+      var list = group ? group.parentNode : card.parentNode;
+      if (!list || list.nodeType !== 1) return;
+      var at = lists.indexOf(list);
+      if (at === -1) { lists.push(list); counts.push(1); } else counts[at]++;
+    });
+    var many = lists.filter(function (l, i) { return counts[i] > RR.MANY.over; });
+    many.forEach(function (list) {
+      if (list.getAttribute(attr) !== kind) { list.setAttribute(attr, kind); changed.push(list); }
+    });
+    qsa(doc, '[' + attr + ']').forEach(function (el) {
+      if (many.indexOf(el) === -1) { el.removeAttribute(attr); changed.push(el); }
+    });
+    return changed;
+  }
+
   return {
+    markMany: markMany,
     HINTS: HINTS, MAP_SOURCES: MAP_SOURCES,
     dateText: dateText, placeText: placeText, factOf: factOf, setWords: setWords,
     drawFacts: drawFacts, mapContent: mapContent, mapEntries: mapEntries, mapTranslate: mapTranslate, drawMapLists: drawMapLists

@@ -131,7 +131,7 @@ function readiness(x) {
     add('rich', 'faqs', 'FAQs', rep.faqs ? 'ok' : 'info', rep.faqs ? rep.faqs + ' shown on the site' + (rep.notShown && rep.notShown.faqs.length ? ', ' + rep.notShown.faqs.length + ' not on it' : '') : fq.length ? 'None of the ones picked is on the site yet' : 'None in Content › FAQ');
     var tm = (seo.testimonials || []).filter(function (t) { return !t.off; });
     /* a testimonial is on the site when the site shows its very words (seo-schema.js showsTestimonial) */
-    add('rich', 'reviews', 'Testimonials', rep.reviews ? 'ok' : 'info', rep.reviews ? rep.reviews + ' shown on the site' : tm.length ? 'Not on the site: put the same words in a testimonials section in the site editor' : 'None yet');
+    add('rich', 'reviews', 'Testimonials', rep.reviews ? 'ok' : 'info', rep.reviews ? rep.reviews + ' shown on the site' : tm.length ? 'Not on the site: add the “What people say” section in the site editor (Add section)' : 'None yet');
     add('rich', 'rating', 'Rating', rep.rating ? 'ok' : 'info', rep.rating ? rep.rating + ' from ' + rep.ratings + (rep.ratings === 1 ? ' rating' : ' ratings') : 'None: it is worked out from the ratings of the testimonials the site shows');
   }
   add('rich', 'offers', 'Passes and prices', 'info', 'Not included: search engines need prices shown on the page, and this site shows no passes yet.');

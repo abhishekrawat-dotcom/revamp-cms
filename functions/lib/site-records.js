@@ -3,11 +3,12 @@
    record added in Content showed on the site only after someone opened the site editor and saved, and the live
    site never showed it until then.
 
-     renderRecords(html, rows, opts) -> { html, changed, filled: [kind], emptied: [kind], unplaced: [kind], facts }
+     renderRecords(html, rows, opts) -> { html, changed, filled: [kind], emptied: [kind], unplaced: [kind], facts,
+                                          announcement: true when the event's announcement bar was written or taken away }
        html   a saved page (site/page.html), as the editor serialised it
        rows   the event's records by console resource, as GET /api/event/<resource> lists them (each with its id,
               in the console's order): { speakers, sessions, 'agenda-groups', faqs, partners, 'partner-tiers',
-              contacts, gallery }. A resource left out means "not read": the kinds that need it are left as they are.
+              contacts, gallery, testimonials }. A resource left out means "not read": the kinds that need it are left as they are.
        opts   { templateId, event } — with them, also what templates/_shared/rv-draw.js draws (drawOwn below): a
               real template's own record lists (template.json content.map, through editor-fill.js's own rules, run
               here on functions/lib/mini-dom.js) — a kind with no record to show leaves the page, its model card
@@ -20,6 +21,8 @@
                  links to it)
        unplaced  kinds that have records but no list on the page: the site editor adds a section for them when it
                  opens (editor-template-ui.js ensureAutoSections), the server does not design sections
+     markMany(html) -> html   a list of more than 12 speakers marked data-rv-many="speakers" (renderRecords does it
+                 too; the publish transform calls it for a page saved before the mark existed)
 
    Only the editor's own list convention is drawn here — an element with data-rv-repeat-template="<kind>" is the
    model of one item, its data-rv-field descendants the item's values — which is what every AI-designed site and
@@ -45,6 +48,7 @@ const vm = require('vm');
 const RR = require('../../templates/_shared/rv-records.js');
 const RD = require('../../templates/_shared/rv-draw.js');
 const miniDom = require('./mini-dom');
+const announcement = require('./announcement');
 
 function isEl(n) { return !!n && domutils.isTag(n); }
 function has(el, name) { return isEl(el) && Object.prototype.hasOwnProperty.call(el.attribs, name); }
@@ -187,11 +191,18 @@ function fillClone(clone, item, kind) {
   }
   clone.attribs['data-rv-filled'] = '';
   if (item.id) clone.attribs['data-rv-id'] = item.id; else delete clone.attribs['data-rv-id'];
+  /* its start, end, date and room for the page's agenda runtime (templates/_shared/rv-agenda.js), after the marks a
+     card always had */
+  if (kind === 'sessions') RR.markSession(item, function (name, value) { clone.attribs[name] = value; }, function (name) { delete clone.attribs[name]; });
 }
 
 /* what an item shows, to tell whether a list already shows these records (then it is not touched) */
-function signature(card) {
+/* timed: the agenda runtime's marks too (RR.SESSION_MARKS). They are compared only against a card that carries them:
+   a card drawn before they existed shows a visitor the same without them, so an agenda nobody changed is left as it
+   is (no version made for marks alone) and gets them with its next change. */
+function signature(card, timed) {
   var parts = [attr(card, 'data-rv-id') || '', attr(card, 'data-rv-day') || '', attr(card, 'data-rv-day-name') || '', attr(card, 'data-rv-day-date') || ''];
+  if (timed) RR.SESSION_MARKS.forEach(function (name) { parts.push(has(card, name) ? '=' + attr(card, name) : ''); });
   fieldsOf(card).forEach(function (f) {
     parts.push(attr(f, 'data-rv-field') + (has(f, 'hidden') ? '!' : '') + '=' + [attr(f, 'src') || '', attr(f, 'href') || '', backgroundUrl(f),
       domutils.textContent(f).replace(/\s+/g, ' ').trim()].join('|'));
@@ -329,7 +340,8 @@ function drawLists(html, rows) {
     if (!(kind in items)) return;
     var mine = lists[kind] || [];
     if (!mine.length) {
-      if (items[kind].length && !placedElsewhere(doc, kind)) report.unplaced.push(kind);
+      /* a kind added by hand only (testimonials: "What people say" in Add section) never waits for a section */
+      if (items[kind].length && !placedElsewhere(doc, kind) && !RR.OPTIONAL[kind]) report.unplaced.push(kind);
       return;
     }
     if (!items[kind].length) { markEmpty(doc, kind, mine, mark); report.emptied.push(kind); return; }
@@ -342,7 +354,10 @@ function drawLists(html, rows) {
         fillClone(clone, item, kind);
         return clone;
       });
-      var same = clones.length === list.standing.length && clones.every(function (c, i) { return signature(c) === signature(list.standing[i]); });
+      var same = clones.length === list.standing.length && clones.every(function (c, i) {
+        var timed = kind === 'sessions' && has(list.standing[i], 'data-rv-start');
+        return signature(c, timed) === signature(list.standing[i], timed);
+      });
       if (same) return;
       /* the items go where the last of them stood; anything else between them stays, before them (as the
          editor's insertBefore(clone, last.nextSibling) leaves it) */
@@ -417,13 +432,14 @@ function drawOwn(html, rows, opts) {
   if (!lists && !facts) return null;
   var raw = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false });
   /* the sections the drawing can touch: a listed kind's, the top bar and footer (the links to an emptied section),
-     the banner, the ones content.bind names, and any holding an element that follows Basics */
+     the banner, the ones content.bind names, and any holding an element that follows Basics (data-rv-bind, or a
+     countdown or venue map block: data-rv-block, templates/_shared/rv-blocks.js) */
   var touched = Object.create(null);
   touched.nav = touched.footer = touched.hero = 1;
   if (lists) RD.mapEntries(map).forEach(function (m) { touched[m.section] = 1; });
   (content && Array.isArray(content.bind) ? content.bind : []).forEach(function (b) { if (b && b.section) touched[b.section] = 1; });
   var tops = findAll(raw, function (e) { return has(e, 'data-rv-section') && !closest(e.parent, function (p) { return has(p, 'data-rv-section'); }) && !inTemplate(e); })
-    .filter(function (e) { return touched[attr(e, 'data-rv-section')] || (facts && !!findOne(e, function (x) { return has(x, 'data-rv-bind'); })); });
+    .filter(function (e) { return touched[attr(e, 'data-rv-section')] || (facts && !!findOne(e, function (x) { return has(x, 'data-rv-bind') || has(x, 'data-rv-block'); })); });
   var before = tops.map(function (n) { return miniDom.render(n); });
   var doc = miniDom.wrapDocument(raw), out = { filled: [], emptied: [], placed: [], facts: 0 };
   try {
@@ -449,19 +465,62 @@ function drawOwn(html, rows, opts) {
   return out;
 }
 
+/* ---------- a long list of speakers (templates/_shared/rv-draw.js markMany) ----------
+   The mark a list of more than 12 speakers carries (data-rv-many="speakers"), written into the page's text: only the
+   start tags whose mark changed are written again, every other byte stays. The same rule the editor runs on its
+   canvas, on the same page parsed into a small DOM, so the two always agree. A page with no such list comes back as
+   it came, without being parsed. -> the page */
+var MANY_CARD = /data-rv-(?:repeat-template|item)="speakers"/g;
+function markMany(html) {
+  html = String(html || '');
+  var cards = html.match(MANY_CARD);
+  if ((!cards || cards.length <= RR.MANY.over) && html.indexOf(RR.MANY.attr) === -1) return html;
+  try {
+    var raw = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false });
+    var edits = [];
+    RD.markMany(miniDom.wrapDocument(raw)).forEach(function (w) {
+      var el = miniDom.unwrap(w), end = el && el.startIndex != null ? startTagEnd(html, el.startIndex) : -1;
+      if (end !== -1) edits.push({ start: el.startIndex, end: end + 1, text: startTag(el) });
+    });
+    edits.sort(function (a, b) { return b.start - a.start; });
+    edits.forEach(function (e) { html = html.slice(0, e.start) + e.text + html.slice(e.end); });
+  } catch (err) {
+    console.error('site-records: a long list of speakers could not be marked, so the page is kept as it was: ' + ((err && err.stack) || err));
+  }
+  return html;
+}
+
 function renderRecords(html, rows, opts) {
+  var report = drawRecords(html, rows, opts);
+  var marked = markMany(report.html);
+  if (marked !== report.html) { report.html = marked; report.changed = marked !== String(html || ''); }
+  return report;
+}
+function drawRecords(html, rows, opts) {
   var report = drawLists(html, rows);
   report.facts = 0;
   if (!opts) return report;
   var own = drawOwn(report.html, rows, opts);
-  if (!own) return report;
+  if (!own) return withAnnouncement(report, html, opts);
   /* a kind a real template lists in a section of its own is placed: the editor adds no section for it */
   report.unplaced = report.unplaced.filter(function (kind) { return own.placed.indexOf(kind) === -1; });
   own.filled.forEach(function (k) { if (report.filled.indexOf(k) === -1) report.filled.push(k); });
   own.emptied.forEach(function (k) { if (report.emptied.indexOf(k) === -1) report.emptied.push(k); });
   report.facts = own.facts;
   if (own.changed) { report.html = own.html; report.changed = report.html !== String(html || ''); }
+  return withAnnouncement(report, html, opts);
+}
+/* the event's announcement (Basics; announcement.js), kept on the saved page as its records and facts are — on any
+   kind of site, an imported one too: it is the event's, not the design's. A page of an event with none, carrying
+   none, is not touched. */
+function withAnnouncement(report, html, opts) {
+  if (!opts.event || typeof opts.event !== 'object') return report;
+  var drawn = announcement.draw(report.html, opts.event);
+  if (!drawn.changed) return report;
+  report.html = drawn.html;
+  report.changed = report.html !== String(html || '');
+  report.announcement = true;
   return report;
 }
 
-module.exports = { renderRecords: renderRecords, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent };
+module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent };

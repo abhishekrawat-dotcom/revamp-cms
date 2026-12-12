@@ -249,18 +249,20 @@ check('1 thinking: "still working on your request"', W.busyLine('thinking') === 
   check('7 UX-090 (B04 verify): the section pill\'s tools wait while ETB2B AI applies a change (Hide, Duplicate, Delete, + Item, </>, Redesign, Background)',
     /if \(!btn \|\| !activeSectionEl\) return;\s*(\/\*[\s\S]*?\*\/\s*)?if \(aiWorking\) \{ busyToast\(\); return; \}/.test(body('onSecToolbarClick')) &&
     body('onSecToolbarClick').indexOf('aiWorking') < body('onSecToolbarClick').indexOf("action === 'duplicate-section'"));
-  check('7 UX-090 (B04 verify): … and the element pill\'s tools', /if \(!btn \|\| !selectedEl\) return;\s*(\/\/[^\n]*\s*)?if \(aiWorking\) \{ busyToast\(\); return; \}/.test(body('onToolbarClick')));
+  check('7 UX-090 (B04 verify): … and the element pill\'s tools', /if \(!btn \|\| !selectedEl\) return;\s*runToolbarAction\(/.test(body('onToolbarClick')) &&
+    // the tools run from their button or their key (editor-keys.test.js): the wait is in the one function both use
+    /if \(!selectedEl\) return;\s*(\/\/[^\n]*\s*)?if \(aiWorking\) \{ busyToast\(\); return; \}/.test(body('runToolbarAction')));
   check('7 UX-090 (B04 verify): selecting from the side panels waits too (Layers → a name, Forms → Show on page, the live view)',
     /selectSection: whenPageFree\(selectSection\)/.test(SRC) && /revealElement: whenPageFree\(revealElement\)/.test(SRC) && !/selectSection: selectSection[,\s]/.test(SRC));
   var pos = body('positionToolbars');
-  check('7 UX-090 (B04 verify): neither pill shows while ETB2B AI applies a change, and they come back after', /if \(aiWorking\) \{ selToolbar\.hidden = true; secToolbar\.hidden = true; (placeResizeHandles\(null\); )?return; \}/.test(pos) &&
+  check('7 UX-090 (B04 verify): neither pill shows while ETB2B AI applies a change, and they come back after', /if \(aiWorking\) \{ selToolbar\.hidden = true; secToolbar\.hidden = true; (placeResizeHandles\(null\); )?(closeLookPop\(\); )?return; \}/.test(pos) &&
     pos.indexOf('if (aiWorking)') < pos.indexOf('selToolbar.hidden = false') && pos.indexOf('if (aiWorking)') < pos.indexOf('secToolbar.hidden = false') && /if \(!on\) repositionToolbars\(\);/.test(body('setAiWorking')));
   var del = body('confirmDeleteSection');
   check('7 UX-090 (B04 verify): Delete and Hide instead, asked while ETB2B AI was still thinking, wait in their dialog once it applies the change',
     (del.match(/if \(aiWorking\) \{ busyToast\(\); return false; \}\s*if \(!sec\.isConnected\) return;/g) || []).length === 2);
   var pic = body('openPictureDialog');
   check('7 UX-090 (B04 verify): a picture chosen while ETB2B AI applies a change waits in its dialog, an upload kept as its address',
-    /if \(aiWorking\) \{\s*urlBox\.value = url;/.test(pic) && pic.indexOf('if (aiWorking)') < pic.indexOf('apply(url)') && /uploadBtn\.disabled = false;/.test(pic.slice(pic.indexOf('if (aiWorking)'))));
+    /if \(aiWorking\) \{\s*urlBox\.value = url;/.test(pic) && pic.indexOf('if (aiWorking)') < pic.indexOf('apply(url') && /uploadBtn\.disabled = false;/.test(pic.slice(pic.indexOf('if (aiWorking)'))));
   var dev = body('openDevZone');
   check('7 UX-090 (B04 verify): the developer zone\'s Apply waits too, keeping the code', /if \(aiWorking\) return fail\(workSafety\.busyLine\('working'\) \+ '\. Apply again when it is done\.'\);/.test(dev) &&
     dev.indexOf("busyLine('working') + '. Apply again") < dev.indexOf('canvas.replaceSection('));

@@ -386,6 +386,7 @@ var WRITE_SECTIONS = {
   '/api/event/hero-video': ['design', 'content'], '/api/event/hero-video/upload': ['design', 'content'],
   '/api/event/hero-video/check': ['design', 'content'],
   '/api/event/site/repair': ['design', 'dashboard'],
+  '/api/event/site/file': ['design'],
   '/api/event/forms': ['settings', 'design'], '/api/event/forms/default': ['settings', 'design'], '/api/event/forms/order': ['settings', 'design'],
   '/api/event/seo': ['settings'], '/api/event/seo/write': ['settings'], '/api/event/unpublish': ['settings'],
   '/api/event/promo-templates': ['marketing'], '/api/event/promo-audiences': ['marketing'], '/api/event/leads/bulk': ['marketing'],
@@ -400,6 +401,7 @@ var WRITE_SECTIONS = {
 };
 var READ_SECTIONS = {
   '/api/event/registrations': ['audience'], '/api/event/registrations/export': ['audience'],
+  '/api/event/registrations/file': ['audience'],   // a file attached to a response (lib/form-files.js)
   '/api/insights': ['audience', 'dashboard'], '/api/event/dashboard-stats': ['dashboard'],
   '/api/event/promo-templates': ['marketing'], '/api/event/promo-audiences': ['marketing'],
   '/api/event/history': ['activity'], '/api/event/seo': ['settings'], '/api/event/seo/previous': ['settings'],

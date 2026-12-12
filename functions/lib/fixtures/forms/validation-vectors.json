@@ -21,7 +21,9 @@
     "last": { "id": "last_name", "type": "text", "label": "Last name", "required": true, "placeholder": "", "help": "" },
     "location": { "id": "location", "type": "location", "label": "Location", "required": true, "placeholder": "", "help": "" },
     "locationOptional": { "id": "location", "type": "location", "label": "Location", "required": false, "placeholder": "", "help": "" },
-    "otherPhone": { "id": "assistant_phone", "type": "phone", "label": "Assistant's phone", "required": false, "placeholder": "", "help": "" }
+    "otherPhone": { "id": "assistant_phone", "type": "phone", "label": "Assistant's phone", "required": false, "placeholder": "", "help": "" },
+    "cv": { "id": "cv", "type": "file", "label": "CV", "required": true, "placeholder": "", "help": "", "accept": "documents" },
+    "cvOptional": { "id": "cvOptional", "type": "file", "label": "Photo", "required": false, "placeholder": "", "help": "", "accept": "pictures" }
   },
   "vectors": [
     { "field": "name", "value": "", "expect": { "error": "Please enter your name." } },
@@ -128,6 +130,11 @@
     { "field": "newsletter", "value": false, "expect": { "value": false } },
     { "field": "country", "value": "India", "expect": { "value": "India" } },
     { "field": "country", "value": "Atlantis", "expect": { "error": "Please choose one of the options for Country." } },
-    { "field": "country", "value": "", "expect": { "error": "Please choose Country." } }
+    { "field": "country", "value": "", "expect": { "error": "Please choose Country." } },
+    { "field": "cv", "value": "", "expect": { "error": "Please attach a file for CV." } },
+    { "field": "cv", "value": "0123456789abcdef0123456789abcdef", "expect": { "value": { "file": "0123456789abcdef0123456789abcdef" } } },
+    { "field": "cv", "value": { "file": "0123456789abcdef0123456789abcdef", "name": "cv.pdf", "size": 1200 }, "expect": { "value": { "file": "0123456789abcdef0123456789abcdef" } } },
+    { "field": "cvOptional", "value": "", "expect": { "omitted": true } },
+    { "field": "cvOptional", "value": {}, "expect": { "omitted": true } }
   ]
 }

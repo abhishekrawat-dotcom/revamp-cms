@@ -13,6 +13,8 @@ service firebase.storage {
     //   events/<id>/generated/            pictures ETB2B AI made: hero backgrounds, section pictures, the chat's and
     //                                     the phone banner's (lib/api.js, ai-hero.js, chat-picture.js, phone-banner.js)
     //   events/<id>/media/                banner videos (lib/api-hero-video.js)
+    //   events/<id>/files/                documents a link of the site opens: PDF, Word, PowerPoint, Excel
+    //                                     (lib/api-site-file.js)
     //   events/<id>/promo-art/, promo-layouts/, promo-mail/, promo-banner/   Promotions' pictures
     //   events/<id>/share-card/           the share picture of a published page (lib/share-card.js)
     //   events/import-<id>/assets/        a Lovable import's pictures; today also its index.html and section.html
@@ -21,7 +23,9 @@ service firebase.storage {
     //   people/<kind>/<slug>/             the speaker and sponsor pages' pictures (lib/people.js)
     // Everything else is private and reaches a browser only through the server: the saved site and its versions
     // (events/<id>/site/), the published page (events/<id>/published/, served at /e/<id>), the staged copy and the
-    // editor's previews, uploaded briefs, Create Event's unfinished drafts.
+    // editor's previews, uploaded briefs, Create Event's unfinished drafts, and the files visitors attach to a form
+    // (events/<id>/form-uploads-tmp/ as uploaded, events/<id>/form-files/ once their response is stored: the team
+    // downloads one through GET /api/event/registrations/file, signed in — functions/lib/form-files.js).
     //
     // Deployed only by hand, with firestore.rules (see there).
     match /{allPaths=**} {

@@ -97,7 +97,9 @@ function check(html, ctx) {
   ctx = ctx || {};
   var kit = ctx.kit, eventId = ctx.eventId, event = ctx.event || {};
   var text = String(html == null ? '' : html), page = siteChecks.read(text, kit);     // one reading for every check below
-  var links = siteChecks.outsideLinks(page, kit);
+  /* never the links of ETB2B's own header and footer (the portal's Privacy Policy, Terms, About Us…): the person
+     cannot change them, so they are not theirs to fix, and not checked (user test, 5 Dec 2026) */
+  var links = siteChecks.outsideLinks(page, kit).filter(function (l) { return !l.own; });
   var pics = siteChecks.pictureRefs(page, kit);
   var outsidePics = pics.filter(function (p) { return p.kind === 'outside'; });
   var key = String(eventId || '') + '@' + String(ctx.version || 0);
