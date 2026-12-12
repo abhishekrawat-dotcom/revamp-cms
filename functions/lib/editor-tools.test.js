@@ -212,7 +212,7 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
     /function siteSaid\(tool, ok\)\{ return saidWithUndo\(ok, tool\.said \+ ' changed across the whole site\.'\); \}/.test(INLINE));
   check('4 … with Undo, recorded first so Undo takes back that change', /offerUndo: function \(msg\) \{ flush\(\); if \(!aiWorking\) offerUndo\(msg\); \}/.test(SRC) &&
     /window\.RevampTemplateUI\.offerUndo\(msg\)/.test(INLINE));
-  check('4 the panel is "Theme" and says it is the whole site', />Theme<\/button>/.test(MARKUP) && /<h3 id="panel-design-title">Theme<\/h3>/.test(MARKUP) && /Everything here changes the whole site/.test(MARKUP));
+  check('4 the panel is "Design" (its tool is the tool bar\'s) and says it is the whole site', />Theme<\/button>/.test(MARKUP) && /<h3 id="panel-design-title">Design<\/h3>/.test(MARKUP) && /Everything here changes the whole site/.test(MARKUP));
   check('4 the site-wide color pop-over is titled "Whole site: …"', /'Whole site: ' \+ tool\.said/.test(INLINE));
   check('4 the panel\'s own controls say "across the whole site" too', (INLINE.match(/changed across the whole site\./g) || []).length >= 4);
 

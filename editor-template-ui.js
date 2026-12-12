@@ -7272,13 +7272,23 @@
   function themesInfo() {
     var list = canvas && canvas.template && canvas.template.themes;
     if (!list || !list.length || !window.RevampTheme) return null;
-    return { themes: list, current: canvas.doc.body.getAttribute('data-rv-theme') || canvas.template.themeId || 'original' };
+    var current = canvas.doc.body.getAttribute('data-rv-theme') || canvas.template.themeId || 'original';
+    /* exact: the page still shows that theme's own colours. A palette picked since (the Design panel's "Colours")
+       leaves the theme's name on the page with other colours: its card is then not marked, and a click on it puts
+       the theme back. */
+    var t = list.filter(function (x) { return x.id === current; })[0], exact = false;
+    if (t && canvas.design) {
+      try {
+        exact = ['themeColor', 'bgColor', 'textColor'].every(function (key, i) {
+          return String(canvas.design.get(key)).toLowerCase() === String([t.colours.theme, t.colours.bg, t.colours.text][i]).toLowerCase();
+        });
+      } catch (e) { exact = false; }
+    }
+    return { themes: list, current: current, exact: exact };
   }
-  function applyTheme(id, quiet) {
-    var info = themesInfo();
-    if (!info || remounting) return false;
-    var t = info.themes.filter(function (x) { return x.id === id; })[0];
-    if (!t) return false;
+  /* the colours a section wrote as fixed values become the page's variables (the hero keeps its own tone), so a
+     theme's or a palette's colours reach them */
+  function themableSections(info) {
     var o = info.themes[0].colours;
     var base = { mode: info.themes[0].mode, themeColor: o.theme, accentColor: o.accent, backgroundColor: o.bg, surfaceColor: o.surface, textColor: o.text, mutedColor: o.muted };
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('style[data-rv-style]'), function (st) {
@@ -7286,6 +7296,16 @@
       var css = window.RevampTheme.themableCss(st.textContent, base);
       if (css !== st.textContent) st.textContent = css;
     });
+  }
+  function applyTheme(id, quiet) {
+    var info = themesInfo();
+    if (!info || remounting) return false;
+    var t = info.themes.filter(function (x) { return x.id === id; })[0];
+    if (!t) return false;
+    themableSections(info);
+    /* a theme is the whole look: a heading font or a button shape picked before it (the Design panel's "Fonts" and
+       "Buttons and corners", which are rules over the theme's variables) makes way for the theme's own */
+    ['headingFont', 'radius'].forEach(function (key) { if (canvas.design.isSet && canvas.design.isSet(key)) canvas.design.set(key, ''); });
     window.RevampTheme.apply(canvas.doc, t);
     syncEtLogos();
     commit();
@@ -7380,6 +7400,105 @@
     commit();
     designChanged();
     return true;
+  }
+
+  /* ---------- the Design panel's choices by picture (editor-design-presets.js) ----------
+     A colour palette, a font pair and a button shape, each picked with one click (the owner, 12 Dec 2026: "Design
+     instead of Theme: pick a colour palette, a font pair and a button shape by clicking pictures; the page changes
+     live"). Each is the existing settings set together, as one step: saved with the site, undone and published the
+     way a single setting is. Only what this page supports is offered (canvas.design.supports).
+
+     designPresets() -> { palettes: [PALETTE + on], fontPairs: [{ id, label, heading, body, bodyApplies, on }],
+                          shapes: [{ id, label, radius, on }], brand, brandOnly, why: { palettes, fontPairs, shapes } }
+       A list is empty where the page has nothing for it; why.<list> then says so. brandOnly: a palette changes only
+       the brand colour here. An AI-designed site takes a whole palette, light or dark, the way it takes a theme
+       (every section is written against the page's variables). A gallery design's sections paint their own
+       grounds, so there a palette sets the brand colour and nothing else: a dark ground behind sections that stay
+       white would leave words unreadable. */
+  function designPresets() {
+    var P = window.RevampDesignPresets;
+    if (!canvas || !canvas.doc || !P) return null;
+    var info = themesInfo(), why = { palettes: '', fontPairs: '', shapes: '' };
+    var brand = String(canvas.design.get('themeColor')).toLowerCase();
+    var bg = String(canvas.design.get('bgColor')).toLowerCase(), text = String(canvas.design.get('textColor')).toLowerCase();
+    var palettes = [];
+    if (info) {
+      var o = info.themes[0];
+      palettes = P.palettes({ own: { mode: o.mode, theme: o.colours.theme, accent: o.colours.accent, bg: o.colours.bg, surface: o.colours.surface, text: o.colours.text, muted: o.colours.muted } });
+      palettes.forEach(function (p) { p.on = p.theme === brand && p.bg === bg && p.text === text; });
+    } else if (canvas.design.supports('themeColor')) {
+      /* the brand colour alone, shown on the page's own ground with its own words */
+      var seen = {};
+      palettes = P.palettes({}).map(function (p) {
+        return { id: p.id, label: p.label, mode: p.mode, theme: p.mode === 'dark' ? window.RevampTheme.readableOn(p.theme, [bg], 3) : p.theme, bg: bg, surface: bg, text: text, brandOnly: true };
+      }).filter(function (p) { if (seen[p.theme]) return false; seen[p.theme] = 1; return true; });
+      palettes.forEach(function (p) { p.on = p.theme === brand; });
+    } else {
+      why.palettes = unsupportedReason('themeColor');
+    }
+    var fontPairs = [], headingOk = canvas.design.supports('headingFont'), bodyOk = canvas.design.supports('bodyFont');
+    if (headingOk) {
+      var nowHeading = String(canvas.design.get('headingFont')).toLowerCase(), nowBody = String(canvas.design.get('bodyFont')).toLowerCase(), had = {};
+      fontPairs = P.fontPairs(info ? { heading: info.themes[0].headingFont, body: info.themes[0].bodyFont } : null).map(function (p) {
+        return { id: p.id, label: p.label, heading: p.heading, body: p.body, bodyApplies: bodyOk,
+          on: p.heading.toLowerCase() === nowHeading && (!bodyOk || p.body.toLowerCase() === nowBody) };
+      }).filter(function (p) {
+        /* where only the headings can change, two pairs with one heading font are one choice */
+        var key = p.heading + (bodyOk ? '|' + p.body : '');
+        if (had[key]) return false;
+        had[key] = 1;
+        return true;
+      });
+    } else {
+      why.fontPairs = unsupportedReason('headingFont');
+    }
+    var shapes = [];
+    if (canvas.design.supports('radius')) {
+      var radius = String(canvas.design.get('radius'));
+      shapes = P.SHAPES.map(function (s) { return { id: s.id, label: s.label, radius: s.radius, on: s.radius === radius }; });
+    } else {
+      why.shapes = unsupportedReason('radius');
+    }
+    return { palettes: palettes, fontPairs: fontPairs, shapes: shapes, brand: brand, brandOnly: !info, why: why };
+  }
+  function presetOf(list, id) { return (list || []).filter(function (x) { return x.id === id; })[0] || null; }
+  /* the end of every choice: the ETB2B and portal logos take the ink for the ground they now stand on (their red
+     square is part of the picture and never changes), and the change is one step */
+  function presetApplied() {
+    syncEtLogos();
+    commit();
+    designChanged();
+    return true;
+  }
+  function applyPalette(id) {
+    var all = !remounting && designPresets(), p = all && presetOf(all.palettes, id);
+    if (!p) return false;
+    var info = themesInfo();
+    if (info) {
+      themableSections(info);
+      canvas.design.setColours({ theme: p.theme, accent: p.accent, bg: p.bg, surface: p.surface, text: p.text, muted: p.muted });
+      /* light or dark: a dark palette turns a light banner dark too, as a dark theme does (gen-base.css) */
+      canvas.doc.body.setAttribute('data-rv-mode', p.mode === 'dark' ? 'dark' : 'light');
+    } else if (!canvas.design.set('themeColor', p.theme)) {
+      // tried, and nothing on the page looked different: the palettes are put away with the reason
+      designChanged();
+      showToast(unsupportedReason('themeColor'), { kind: 'error' });
+      return false;
+    }
+    return presetApplied();
+  }
+  function applyFontPair(id) {
+    var all = !remounting && designPresets(), p = all && presetOf(all.fontPairs, id);
+    if (!p) return false;
+    var took = canvas.design.set('headingFont', stackFor(p.heading));
+    if (p.bodyApplies && canvas.design.set('bodyFont', stackFor(p.body))) took = true;
+    if (!took) { designChanged(); return false; }
+    return presetApplied();
+  }
+  function applyShape(id) {
+    var all = !remounting && designPresets(), s = all && presetOf(all.shapes, id);
+    if (!s || !canvas.design.set('radius', s.radius)) return false;
+    return presetApplied();
   }
 
   /* A picture given by its address is only used once it has been seen to load. Embedded pictures (data:) are
@@ -12061,6 +12180,8 @@
     pickPicture: function (title, current, apply, said) { openPictureDialog(title, current, apply, said); },
     addRepeatItem: whenPageFree(addRepeatItem), removeRepeatItem: whenPageFree(removeRepeatItem),
     getDesign: getDesign, setDesign: whenPageFree(setDesign), designOptions: designOptions, checkImageUrl: checkImageUrl, themesInfo: themesInfo, applyTheme: whenPageFree(applyTheme),
+    /* the Design panel's choices by picture (editor-design-presets.js): what this page can take, and one applied */
+    designPresets: designPresets, applyPalette: whenPageFree(applyPalette), applyFontPair: whenPageFree(applyFontPair), applyShape: whenPageFree(applyShape),
     sectionEdgesInfo: sectionEdgesInfo, applySectionEdges: whenPageFree(applySectionEdges),
     selectedStyle: selectedStyle, styleSelected: whenPageFree(styleSelected),
     listSections: listSections, sectionInView: sectionInView, recordsOnPage: recordsOnPage, librarySections: librarySections, recordSections: recordSections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
