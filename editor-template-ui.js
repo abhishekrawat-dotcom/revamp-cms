@@ -248,7 +248,10 @@
     setOpening('Loading the event…');
     if (!eventId) { currentEvent = null; return boot(urlTemplateId); }
     prefetchApproval();
-    return RevampCore.fetchEvent(eventId).then(function (ev) {
+    // the event first: on a connection that sends six requests at a time, it is not kept waiting behind the lists
+    var eventAsk = RevampCore.fetchEvent(eventId);
+    warmOpening();
+    return eventAsk.then(function (ev) {
       currentEvent = ev;
       heroVideo = ev.heroVideo || null;
       renderTopbar();
@@ -277,8 +280,27 @@
     });
   }
 
+  /* ---------- everything the opening reads, asked for at once (12 Dec 2026) ----------
+     The opening used to ask in six turns, each waiting for the one before: the event, the site's template, its
+     sections, the saved version, the generation, Content's lists (18 to 36 s on a real site). They only need the
+     event's id, so they are all asked for as the event is, and each step takes its answer when it gets there:
+     the same answers, read by the same code, a few seconds earlier. Only while the site opens: anything read later
+     (a remount, "Try again", a records change) is asked for afresh (edit-event-core.js openingAsk). */
+  var WARM_SUBS = ['speakers', 'partners', 'sessions', 'agenda-groups', 'faqs', 'contacts', 'gallery'];
+  function tplMemoKey() { return 'rv.site.tpl:' + eventId; }
+  function warmOpening() {
+    if (!eventId || !window.RevampCore) return;
+    var known = '';
+    try { known = localStorage.getItem(tplMemoKey()) || ''; } catch (e) { /* asked for in its turn */ }
+    // the site this event opened as last time in this browser: its template and sections are on their way
+    if (/^gen-/.test(known) && window.RevampTemplates && RevampTemplates.prefetch && !fromCreate()) RevampTemplates.prefetch(known);
+    // the saved site and Content's lists: RevampCore.fetchSite and fetchSub answer from these while the site opens
+    if (RevampCore.openingAsk) RevampCore.openingAsk(eventId, WARM_SUBS);
+  }
+
   function boot(tplId) {
     templateId = tplId;
+    if (eventId && tplId) { try { localStorage.setItem(tplMemoKey(), tplId); } catch (e) { /* not kept: the next opening asks in turn */ } }
     storeKey = eventId ? 'site:' + eventId + ':' + tplId : null;      // a template preview keeps nothing
 
     /* a section order chosen in Create Event has to be known before mount(): the order is part of the page
@@ -298,6 +320,8 @@
       setOpening('Adding your Content-tab records…');
       var seen = recordsSeen(), was = undoStack[undoPtr];
       return applySubcollectionOverlay().then(function () {
+        // the opening is over: every later read of the saved site or of Content asks afresh
+        if (window.RevampCore && RevampCore.openingDone) RevampCore.openingDone();
         // named only when a visitor would see it: a page the records left as its saved version has nothing to name (drawRecords)
         if (canvas && was && !canvas.sameSnapshot(undoStack[undoPtr], was) && !(savedMark && savedMark.hash === snapHash(undoStack[undoPtr]))) {
           // a section added for the records first, in the words the line above the page uses (NEW-1)

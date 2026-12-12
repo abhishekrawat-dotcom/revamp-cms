@@ -174,7 +174,7 @@ run = run.then(function () { return stage(fbL, 'qa-l', L1.replace('<p>a</p>', '<
 /* ---------- the approval request compares the live version with the proposed one by the same names ---------- */
 var API = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
 ok(/items = diffPages\(before, after, \{ names: sectionNamesFor\(data\) \}\)/.test(API), 'NEW-5 the approver\'s list (live against proposed) is named the same way');
-ok((API.match(/return recordSave\([^\n]*event: /g) || []).length === 3, 'NEW-5 every save hands its event to recordSave (a save, Content, the site check\'s repair)');
+ok((API.match(/return recordSave\([^\n]*event: /g) || []).length === 2 && /recordOpts = \{[^\n]*event: /.test(API) && /return recordSave\([^\n]*, recordOpts\)/.test(API), 'NEW-5 every save hands its event to recordSave (a save, Content, the site check\'s repair)');
 
 run.then(function () {
   if (failures.length) {

@@ -801,7 +801,7 @@ window.RevampCore = (function(){
     /* "Never saved" is an ordinary state of a new event, not a failure: it resolves null, so a caller
        can tell it from "could not load" (which rejects) without inspecting a status. */
     return need(eventId, 'fetchSite: eventId') ||
-      api('GET', '/api/event/site?eventId=' + q(eventId)).then(null, function(err){
+      openingGet('/api/event/site?eventId=' + q(eventId)).then(null, function(err){
         // only "this event has no saved site": an event that is missing or deleted is still a failure
         if (err && err.status === 404 && err.code !== 'event-not-found' && err.code !== 'event-deleted') return null;
         throw err;
@@ -1242,8 +1242,32 @@ window.RevampCore = (function(){
   function fetchSub(resource, eventId){
     eventId = String(eventId || '').trim();
     if (!eventId) return Promise.reject(apiError('fetchSub(' + resource + '): eventId is required.', 400));
-    return api('GET', '/api/event/' + resource + '?eventId=' + encodeURIComponent(eventId))
+    return openingGet('/api/event/' + resource + '?eventId=' + encodeURIComponent(eventId))
       .then(function(data){ return (data && data.items) || []; });
+  }
+  /* ---- the site editor's opening: its reads asked for at once (12 Dec 2026) ----
+     The editor reads the saved site and Content's lists one step after another, each step waiting for the one before.
+     openingAsk(eventId, resources) asks for them all as the event itself is asked for; fetchSite and fetchSub then
+     answer from what is already on its way, until openingDone() (or 60 s, should the opening never finish). Each
+     caller gets its own copy; a read that failed is asked for again. Nothing is kept past the opening, so a list
+     changed in Content since is never shown from here. */
+  var opening = { until: 0, gets: {} };
+  function openingAsk(eventId, resources){
+    eventId = String(eventId || '').trim();
+    if (!eventId) return;
+    opening = { until: Date.now() + 60000, gets: {} };
+    var urls = ['/api/event/site?eventId=' + q(eventId)].concat((resources || []).map(function(r){ return '/api/event/' + r + '?eventId=' + encodeURIComponent(eventId); }));
+    urls.forEach(function(url){
+      var job = api('GET', url).then(function(data){ return JSON.stringify(data === undefined ? null : data); });
+      job.then(null, function(){});
+      opening.gets[url] = job;
+    });
+  }
+  function openingDone(){ opening = { until: 0, gets: {} }; }
+  function openingGet(url){
+    var held = Date.now() < opening.until ? opening.gets[url] : null;
+    if (!held) return api('GET', url);
+    return held.then(function(text){ return JSON.parse(text); }, function(){ return api('GET', url); });
   }
   function createSub(resource, eventId, data){
     eventId = String(eventId || '').trim();
@@ -1627,6 +1651,7 @@ window.RevampCore = (function(){
     comma: comma, compact: compact, money: money, fmtDate: fmtDate, fmtDT: fmtDT, fmtRange: fmtRange, fmtTime: fmtTime, rnd: rnd,
     TYPES: TYPES, CATEGORY_KEYS: CATEGORY_KEYS, typeLabel: typeLabel,
     authedFetch: authedFetch, slugify: slugify, isReservedSlug: isReservedSlug,
+    openingAsk: openingAsk, openingDone: openingDone,
     fetchEvents: fetchEvents, fetchEvent: fetchEvent, createEvent: createEvent, updateEvent: updateEvent,
     slugAvailable: slugAvailable, deleteEvent: deleteEvent, discardEvent: discardEvent, restoreEvent: restoreEvent, cloneEvent: cloneEvent,
     fetchSite: fetchSite, fetchSiteVersions: fetchSiteVersions, fetchSiteVersion: fetchSiteVersion, fetchSiteOutline: fetchSiteOutline, saveSite: saveSite, stageSiteContent: stageSiteContent, publishEvent: publishEvent, unpublishEvent: unpublishEvent, restoreVersion: restoreVersion,

@@ -4783,8 +4783,46 @@ function handleGeneratedTemplate(req, res) {
     Object.assign(template.body.style, rvTheme.derivedVars({ theme: design.themeColor, accent: design.accentColor,
       bg: colours.backgroundColor, surface: colours.surfaceColor, muted: colours.mutedColor }));
     if (chosen.id !== 'original') Object.assign(template.body.style, rvTheme.varsOf(chosen));
-    sendJson(res, 200, template);
+    /* ?sections=1 (the site editor's opening, 12 Dec 2026): every section's {html, css} comes with the template,
+       each exactly as GET /api/generated-section answers it, so the editor asks once and not once per section
+       (18 requests of 2 to 7 s each, six at a time, were most of the wait). A section that cannot be read is left
+       out; the page asks for that one by itself, as before. */
+    if (qs.get('sections') !== '1') return sendJson(res, 200, template);
+    return generatedSite.readAll(fb, eventId, data).then(function (all) {
+      var content = {};
+      all.forEach(function (found) {
+        try { if (found && found.id) content[found.id] = servedSection(data, found.id, found); } catch (e) { /* asked for by itself */ }
+      });
+      template.sectionContent = content;
+      sendJson(res, 200, template);
+    }, function () { sendJson(res, 200, template); });
   }).catch(function (err) { sendFailure(res, 'generated-template', err, 'The site could not be loaded. Please try again.'); });
+}
+
+/* One stored section as the editor is given it: -> { html, css }. The same for GET /api/generated-section and
+   for the template's ?sections=1. */
+function servedSection(data, sectionId, found) {
+  /* scoped on the way out as well as when stored (it is idempotent), so sections stored before the
+     server did the scoping are served correctly too */
+  var html = String(found.html || '');
+  /* the links of the top bar and the footer follow the page's order (a site made before that was enforced
+     is served so too) */
+  if ((sectionId === 'nav' || sectionId === 'footer') && data.designPlan && Array.isArray(data.designPlan.sections)) html = sectionOrder.orderNavLinks(html, generatedPageIds(data.designPlan, generatedSite.index(data)));
+  /* made safe on the way out as well as when stored (BE-025): a section stored before the real sanitiser, or
+     written to the record by any other way, reaches the editor only through it. Its own <style> rules join its CSS. */
+  var css = [String(found.css || '')].concat(sanitize.styleTexts(html)).join('\n');
+  html = sanitize.sanitizeHtml(html, { profile: 'generated' }).html;
+  css = genDesign.clampFontSizes(scopeSectionCss(css, sectionId, sectionRootInfo(html)));
+  /* no heading louder than the site's type scale — a section stored before the scale was calmed is served
+     calm too (idempotent); the hero banner keeps its own type */
+  if (sectionId !== 'hero') css = genDesign.capHeadingSizes(css, html);
+  /* a colour of the design's palette written as a fixed value becomes its variable, so every theme reaches
+     it (templates/_shared/rv-theme.js); the hero banner keeps its own tone */
+  if (sectionId !== 'hero' && data.designPlan && data.designPlan.design) css = rvTheme.themableCss(css, data.designPlan.design);
+  /* held to a phone's width (gen-markup.js; idempotent), as on the published page — not the top bar and the
+     footer, which the server builds for phones itself (et-nav.js, et-footer.js: their one-line texts stay one line) */
+  if (sectionId !== 'nav' && sectionId !== 'footer') css = mobileSafeCss(css);
+  return { html: html, css: sanitize.sanitizeCss(css) };
 }
 
 /* ---------- GET /api/generated-section?eventId=<id>&id=<sectionId> — AI-DESIGNED GENERATED TEMPLATES
@@ -4812,27 +4850,7 @@ function handleGeneratedSection(req, res) {
   }).then(function (found) {
     if (!data) return sendJson(res, 404, { error: 'No event found for "' + eventId + '".' });
     if (!found) return sendJson(res, 404, { error: 'That section is not part of this event\'s site.', code: 'not-generated' });
-    /* scoped on the way out as well as when stored (it is idempotent), so sections stored before the
-       server did the scoping are served correctly too */
-    var html = String(found.html || '');
-    /* the links of the top bar and the footer follow the page's order (a site made before that was enforced
-       is served so too) */
-    if ((sectionId === 'nav' || sectionId === 'footer') && data.designPlan && Array.isArray(data.designPlan.sections)) html = sectionOrder.orderNavLinks(html, generatedPageIds(data.designPlan, generatedSite.index(data)));
-    /* made safe on the way out as well as when stored (BE-025): a section stored before the real sanitiser, or
-       written to the record by any other way, reaches the editor only through it. Its own <style> rules join its CSS. */
-    var css = [String(found.css || '')].concat(sanitize.styleTexts(html)).join('\n');
-    html = sanitize.sanitizeHtml(html, { profile: 'generated' }).html;
-    css = genDesign.clampFontSizes(scopeSectionCss(css, sectionId, sectionRootInfo(html)));
-    /* no heading louder than the site's type scale — a section stored before the scale was calmed is served
-       calm too (idempotent); the hero banner keeps its own type */
-    if (sectionId !== 'hero') css = genDesign.capHeadingSizes(css, html);
-    /* a colour of the design's palette written as a fixed value becomes its variable, so every theme reaches
-       it (templates/_shared/rv-theme.js); the hero banner keeps its own tone */
-    if (sectionId !== 'hero' && data.designPlan && data.designPlan.design) css = rvTheme.themableCss(css, data.designPlan.design);
-    /* held to a phone's width (gen-markup.js; idempotent), as on the published page — not the top bar and the
-       footer, which the server builds for phones itself (et-nav.js, et-footer.js: their one-line texts stay one line) */
-    if (sectionId !== 'nav' && sectionId !== 'footer') css = mobileSafeCss(css);
-    sendJson(res, 200, { html: html, css: sanitize.sanitizeCss(css) });
+    sendJson(res, 200, servedSection(data, sectionId, found));
   }).catch(function (err) { sendFailure(res, 'generated-section', err, 'This section could not be loaded. Please try again.'); });
 }
 

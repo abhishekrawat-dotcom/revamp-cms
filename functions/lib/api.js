@@ -4049,7 +4049,7 @@ function acquireSiteLock(fb, eventId, token, precondition) {
 }
 
 /* Applies `changes` to the event and releases the lease, if and only if the lease is still ours. */
-function commitSiteLock(fb, eventId, token, changes) {
+function commitSiteLock(fb, eventId, token, changes, also) {
   var ref = eventDocRef(fb, eventId);
   return fb.db.runTransaction(function (tx) {
     return tx.get(ref).then(function (snap) {
@@ -4058,6 +4058,8 @@ function commitSiteLock(fb, eventId, token, changes) {
         throw httpError(409, 'This took too long and someone else has saved the site in the meantime. Reload to see the latest version.', { code: 'site-conflict' });
       }
       tx.update(ref, Object.assign({}, changes, { siteLock: fieldDelete() }));
+      /* also(tx): what is written with it or not at all (a save's line in the history) */
+      if (also) also(tx);
     });
   });
 }
@@ -4181,6 +4183,17 @@ function handleSitePut(req, res) {
     var pageHtml = rewriteOrigins(body.html, [cleanOrigin(body.origin)]);
 
     var token = crypto.randomBytes(12).toString('hex'), actor = actorOf(decoded), now = new Date().toISOString();
+    /* A save was seven steps, each waiting for the one before (10 to 12 s for one changed word, 12 Dec 2026). What
+       does not depend on the lock is read while the lock is taken: Content's records, and the page and state as
+       saved. Those two are used only when the save stands on the version the event is at (nothing was saved in
+       between: what was read is that version's); any other save reads them again under the lock, as before. */
+    function ahead(job) { job.then(null, function () {}); return job; }
+    var earlyPage = ahead(readObject(fb, sitePath(eventId, 'page.html')));
+    var earlyState = ahead(readObject(fb, sitePath(eventId, 'snapshot.json')));
+    var earlyRows = readRecordRows(fb, eventId).then(null, function (err) {
+      console.error('api: the records of ' + eventId + ' could not be read for a save — the page is kept as sent: ' + (err && err.message));
+      return null;
+    });
     acquireSiteLock(fb, eventId, token, function (data) {
       var current = siteVersionOf(data);
       if (body.force === true || baseVersion === current) return null;
@@ -4201,14 +4214,16 @@ function handleSitePut(req, res) {
       var templateId = body.templateId || previous.templateId || data.templateId || null;
       var beforeHtml = null, beforeSnapshot = null;
       var stateKept = false;     // this version's editor state was kept beside its page (keepVersionState)
+      var recordOpts = null;     // what recordSave is told: the line already written with the version, the pages already kept
+      var pagesKept = false;     // the version's own page and the staged page were written with it (else recordSave writes them)
+      var asRead = body.force !== true && baseVersion === current;     // what was read ahead is this version's
+      function pageNow() { return readObject(fb, sitePath(eventId, 'page.html')); }
+      function stateNow() { return current ? readObject(fb, sitePath(eventId, 'snapshot.json')) : Promise.resolve(null); }
       /* the page as it was, read before it is replaced: what this save is compared with */
       return Promise.all([
-        readObject(fb, sitePath(eventId, 'page.html')),
-        current ? readObject(fb, sitePath(eventId, 'snapshot.json')) : Promise.resolve(null),
-        readRecordRows(fb, eventId).then(null, function (err) {
-          console.error('api: the records of ' + eventId + ' could not be read for a save — the page is kept as sent: ' + (err && err.message));
-          return null;
-        })
+        asRead ? earlyPage.then(null, pageNow) : pageNow(),
+        asRead && current ? earlyState.then(null, stateNow) : stateNow(),
+        earlyRows
       ]).then(function (got) {
         beforeHtml = current ? got[0] : null;
         beforeSnapshot = got[1];
@@ -4242,17 +4257,36 @@ function handleSitePut(req, res) {
             return null;
           });
         }
+        var HTML = 'text/html; charset=utf-8';
         return Promise.all([
           saveObject(fb, sitePath(eventId, 'snapshot.json'), snapshotText, 'application/json; charset=utf-8'),
-          saveObject(fb, sitePath(eventId, 'page.html'), pageHtml, 'text/html; charset=utf-8'),
-          keepVersionState(fb, eventId, version, snapshotText)
+          saveObject(fb, sitePath(eventId, 'page.html'), pageHtml, HTML),
+          keepVersionState(fb, eventId, version, snapshotText),
+          /* the version's own page and the staged page, written with the others and not after them (a step less);
+             one that fails here is written again by recordSave, and is never the reason a save fails */
+          Promise.all([saveObject(fb, versionPath(eventId, version), pageHtml, HTML), saveObject(fb, stagingObjectPath(eventId), pageHtml, HTML)])
+            .then(function () { return true; }, function () { return false; })
         ]).then(function (kept) {
           stateKept = kept[2] === true;
+          pagesKept = kept[3] === true;
           /* aiUnchecked: the AI-written sections nobody has checked yet in this state, for the console's Publish */
           var site = { version: version, snapshotVersion: version, templateId: templateId, updatedAt: now, updatedBy: actor, aiUnchecked: approvalList.aiUncheckedOf(body.snapshot) };
           /* stateVersion: the version whose editor state is kept, for the editor's "Earlier versions" (lib/site-versions.js) */
           if (stateKept) site.stateVersion = version;
-          return commitSiteLock(fb, eventId, token, { site: site, updatedAt: now });
+          /* the save's line in the history is written with the version itself, in the one step (it used to be a step
+             of its own after it). A line the database will not take (too long) never fails the save: the version is
+             kept without it and recordSave writes it, or says it could not, as before. */
+          recordOpts = { kind: automatic ? 'automatic' : '', event: { templateId: templateId, designPlan: data.designPlan }, stateVersion: stateKept ? version : 0, pagesKept: pagesKept };
+          try { recordOpts.plan = savePlan(eventId, decoded, version, beforeHtml, pageHtml, body.note, recordOpts); } catch (e) { recordOpts.plan = null; }
+          var line = recordOpts.plan ? eventDocRef(fb, eventId).collection('changes').doc() : null;
+          return commitSiteLock(fb, eventId, token, { site: site, updatedAt: now }, line ? function (tx) { tx.set(line, recordOpts.plan.change); } : null).then(function () {
+            if (line) recordOpts.changeId = line.id;
+          }, function (err) {
+            if (!line || (err && err.status)) throw err;          // ours (a conflict): the save did not happen
+            var refused = err && (err.code === 3 || /INVALID_ARGUMENT|exceeds the maximum|too large/i.test(String(err.message)));
+            if (!refused) throw err;
+            return commitSiteLock(fb, eventId, token, { site: site, updatedAt: now });
+          });
         }).then(function () { return true; });
       }).then(function (stored) {
         if (!stored) return;
@@ -4261,7 +4295,7 @@ function handleSitePut(req, res) {
         require('./chat-docs-keep').keepInPage(fb, eventId, pageHtml);
         /* a save is somebody pressing Save: every one is a kept version, on staging, with its own line in
            the history saying what changed */
-        return recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, body.note, { kind: automatic ? 'automatic' : '', event: { templateId: templateId, designPlan: data.designPlan }, stateVersion: stateKept ? version : 0 }).then(function (rec) {
+        return recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, body.note, recordOpts).then(function (rec) {
           sendJson(res, 200, { version: version, updatedAt: now, changeId: rec.changeId, summary: rec.summary, changes: changeCount(rec.items),
             stagingPath: '/preview/' + eventId + '?staged=1', published: data.published === true, publishedVersion: data.published === true ? (+data.publishedVersion || 0) : 0 });
         });
@@ -5392,8 +5426,10 @@ function reviewPathOf(eventId, id) { return '/review.html?event=' + encodeURICom
    Activity log name each section as the site editor lists it and the site check names it (sectionNamesFor): "Key
    Discussion Points", "Agenda" — never its id in words ("Key topic", "Auto sessions", NEW-5). */
 var AUTOMATIC_BY = 'Site editor (automatic)';
-function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, opts) {
-  var HTML = 'text/html; charset=utf-8', now = new Date().toISOString(), actor = actorOf(decoded);
+/* What a save's line in the history says, worked out without writing anything:
+   -> { change (the changes document), summary, items, by, actor, told } */
+function savePlan(eventId, decoded, version, beforeHtml, pageHtml, note, opts) {
+  var now = new Date().toISOString(), actor = actorOf(decoded);
   var kind = (opts && opts.kind) || '';
   var by = kind === 'automatic' ? AUTOMATIC_BY : actor;
   var items = [], names = null;
@@ -5401,23 +5437,32 @@ function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, o
   try { items = diffPages(beforeHtml || '', pageHtml, { names: names }); } catch (e) { console.error('api: could not compare versions of ' + eventId + ' — ' + e.message); }
   var summary = beforeHtml == null ? 'first saved version' : summarise(items);
   var told = kind === 'automatic' ? 'updated automatically when the site editor opened: ' : '';
-  return Promise.all([
+  var change = {
+    at: now, by: by, version: version, baseVersion: version - 1, summary: summary,
+    items: beforeHtml == null ? [] : items, note: String(note || '').trim().slice(0, 500)
+  };
+  if (kind) change.kind = kind;
+  if (by !== actor) change.savedBy = actor;
+  /* for "Earlier versions" (lib/site-versions.js): the version whose kept editor state this one opens with, and the
+     design it was made on (a state is never opened on another design) */
+  var stateVersion = opts && +opts.stateVersion > 0 ? +opts.stateVersion : 0;
+  if (stateVersion) change.stateVersion = stateVersion;
+  var madeOn = opts && opts.event ? String((opts.event.site && opts.event.site.templateId) || opts.event.templateId || '') : '';
+  if (madeOn) change.templateId = madeOn;
+  return { change: change, summary: summary, items: items, by: by, actor: actor, told: told };
+}
+/* opts.plan: the savePlan already worked out; opts.pagesKept: the version's page and the staged page are already
+   written; opts.changeId: the line is already in the history (written with the version, PUT /api/event/site). */
+function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, opts) {
+  var HTML = 'text/html; charset=utf-8';
+  var plan = (opts && opts.plan) || savePlan(eventId, decoded, version, beforeHtml, pageHtml, note, opts);
+  var summary = plan.summary, items = plan.items, by = plan.by, actor = plan.actor, told = plan.told;
+  return (opts && opts.pagesKept ? Promise.resolve() : Promise.all([
     saveObject(fb, versionPath(eventId, version), pageHtml, HTML),
     saveObject(fb, stagingObjectPath(eventId), pageHtml, HTML)
-  ]).then(function () {
-    var change = {
-      at: now, by: by, version: version, baseVersion: version - 1, summary: summary,
-      items: beforeHtml == null ? [] : items, note: String(note || '').trim().slice(0, 500)
-    };
-    if (kind) change.kind = kind;
-    if (by !== actor) change.savedBy = actor;
-    /* for "Earlier versions" (lib/site-versions.js): the version whose kept editor state this one opens with, and the
-       design it was made on (a state is never opened on another design) */
-    var stateVersion = opts && +opts.stateVersion > 0 ? +opts.stateVersion : 0;
-    if (stateVersion) change.stateVersion = stateVersion;
-    var madeOn = opts && opts.event ? String((opts.event.site && opts.event.site.templateId) || opts.event.templateId || '') : '';
-    if (madeOn) change.templateId = madeOn;
-    return eventDocRef(fb, eventId).collection('changes').add(change);
+  ])).then(function () {
+    if (opts && opts.changeId) return { id: opts.changeId };
+    return eventDocRef(fb, eventId).collection('changes').add(plan.change);
   }).then(function (ref) {
     /* which sections, by name: "Overview, Key Discussion Points", a record's by the section that shows it ("Agenda", not
        "Session"); a long one (a section named by its heading) cut at a word within the 40 letters the log keeps of each */

@@ -175,6 +175,21 @@
     }, function () { return {}; });       // the stylesheets could not be read: no id is safer than a wrong one
   }
 
+  /* An AI-designed site asked for before load(): the page starts it as soon as it knows the event, while it still
+     reads the event itself, and load() takes the answer (once). An answer that failed is asked for again there. */
+  var early = {};
+  function generatedUrl(id) { return '/api/generated-template?eventId=' + encodeURIComponent(id.slice(4)) + '&sections=1'; }
+  function prefetch(id) {
+    if (!/^gen-/.test(String(id || '')) || early[id]) return;
+    early[id] = json(generatedUrl(id));
+    early[id].then(null, function () {});
+  }
+  function takeEarly(id) {
+    var asked = early[id];
+    delete early[id];
+    return asked ? asked.then(null, function () { return json(generatedUrl(id)); }) : json(generatedUrl(id));
+  }
+
   /* opts.sectionOrder: a full id sequence (e.g. built by create-event.html from the template's own
      layout.pinStart/pinEnd plus Gemini's reordering of what's left) — reordered sections are still fetched
      from the same per-id files, just assembled in this order. An id that isn't one of the template's own
@@ -216,8 +231,12 @@
         throw err;
       });
     }
+    /* An AI-designed site comes whole in one answer: the template with every section's {html, css} (?sections=1),
+       asked for ahead of time when the page knew which site would open (prefetch, below). A section the answer
+       does not carry is asked for by itself, as every section was before 12 Dec 2026. */
+    var content = {};
     var tplJson = generated
-      ? json('/api/generated-template?eventId=' + encodeURIComponent(id.slice(4)))
+      ? takeEarly(id).then(function (t) { content = (t && t.sectionContent) || {}; if (t) delete t.sectionContent; return t; })
       : imported
         ? json('/api/imported-template?eventId=' + encodeURIComponent(id.slice(9)))
         : json(new URL('template.json', base));
@@ -251,7 +270,8 @@
              exists for a generated section under this pipeline, so that slot is always ''. Still pushes
              exactly 3 job slots (html, css, script) so the parts[2 + i*3 / 3 + i*3 / 4 + i*3] indexing in
              the assembly code below stays correct regardless of which branch filled them. */
-          var sectionJob = sectionPart(json('/api/generated-section?eventId=' + encodeURIComponent(id.slice(4)) + '&id=' + encodeURIComponent(s.id)));
+          var came = content[s.id] && typeof content[s.id].html === 'string' ? content[s.id] : null;
+          var sectionJob = came ? Promise.resolve(came) : sectionPart(json('/api/generated-section?eventId=' + encodeURIComponent(id.slice(4)) + '&id=' + encodeURIComponent(s.id)));
           jobs.push(sectionJob.then(function (r) { return String(r.html || ''); }), sectionJob.then(function (r) { return String(r.css || ''); }), Promise.resolve(''));
           return;
         }
@@ -325,6 +345,7 @@
 
   global.RevampTemplates = {
     load: load,
+    prefetch: prefetch,
     build: function (id) { return load(id).then(function (r) { return r.html; }); }
   };
 })(window);
