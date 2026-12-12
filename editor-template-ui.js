@@ -7031,6 +7031,7 @@
     } catch (err) { words = false; }
     var what = KEYS.keyAction(e, {
       typing: !!editingEl,
+      pageText: !!(editingEl && inCanvas(e.target)),
       inField: !!(at && (/^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName) || at.isContentEditable)),
       aiPanel: !!(at && at.closest && at.closest('.rvc')),
       dialog: !!document.querySelector('.scrim'),

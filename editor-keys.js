@@ -8,7 +8,8 @@
      Ctrl/Cmd + C, V      copies it, and pastes the copy after what is selected then
      Alt/Option + arrows  move the selected element one place among what stands beside it (Up/Left earlier,
                           Down/Right later). Plain arrow keys stay the page's own (scrolling): a person who only
-                          scrolls never moves anything by accident (5 Dec 2026)
+                          scrolls never moves anything by accident (5 Dec 2026). Alt+Up / Alt+Down also move a
+                          text while it is being typed in (12 Dec 2026)
      Escape               while typing: stops typing, the text stays selected; else lets go of the selection
      Ctrl/Cmd + S         saves, also when the caret is in the page
    This file holds the parts that need no page: which key means what and when it is left alone (keyAction), where one
@@ -33,6 +34,7 @@
      or the field keeps it).
        e:  the key event (key, ctrlKey, metaKey, shiftKey, altKey, defaultPrevented)
        st: typing    a text on the page is being typed in
+           pageText  … and the key was pressed in that text (Alt+Up / Alt+Down still move it)
            inField   the key was pressed in an input, a select, a textarea or any editable text
            aiPanel   … in ETB2B AI's panel
            dialog    a dialog is open
@@ -51,8 +53,14 @@
     if (!e || e.defaultPrevented || e.isComposing) return '';
     /* Alt is for the arrows alone (moving); with any other key it stays the browser's */
     if (e.altKey && !/^Arrow(Up|Down|Left|Right)$/.test(str(e.key))) return '';
-    if (st.typing || st.inField || st.aiPanel || st.dialog || st.aiMode || !st.onPage) return '';
     var key = str(e.key), low = key.toLowerCase(), mod = !!(e.ctrlKey || e.metaKey), shift = !!e.shiftKey;
+    /* A click on a text starts typing in it at once, so Alt+Up / Alt+Down did nothing on a text until Esc was pressed
+       (12 Dec 2026). They move it while it is being typed in too (st.pageText: the text is the page's own, not a
+       field of the editor). Alt+Left / Alt+Right stay the text's (they step a word), as does every key while words
+       are highlighted. */
+    var movesTyped = !!st.typing && !!st.pageText && !!e.altKey && !mod && !shift && !st.words && (key === 'ArrowUp' || key === 'ArrowDown');
+    if ((st.typing || st.inField) && !movesTyped) return '';
+    if (st.aiPanel || st.dialog || st.aiMode || !st.onPage) return '';
     var any = !!(st.element || st.group || st.section);
     var what = '';
     if (!mod && !shift && (key === 'Delete' || key === 'Backspace')) what = any && st.canDelete ? 'delete' : '';
@@ -115,7 +123,7 @@
   ];
   var TEXT = {
     title: 'Keyboard shortcuts',
-    note: 'These work on what is selected on the page. While you are typing in a text, the keys type: press Esc first.',
+    note: 'These work on what is selected on the page. While you are typing in a text, the keys type: press Esc first. Alt + ↑ and Alt + ↓ (⌥ on a Mac) move a text even while you type in it.',
     copied: function (mac) { return 'Copied. Press ' + (mac ? '⌘V' : 'Ctrl+V') + ' to paste it after what is selected.'; }
   };
   /* the key named in a button's tooltip: "Delete (Del)", "Duplicate (⌘D)" */

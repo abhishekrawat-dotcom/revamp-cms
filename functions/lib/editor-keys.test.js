@@ -53,6 +53,16 @@ check('1 Up and Left move earlier, Down and Right later', K.keyAction(ev('ArrowU
 var ALL = [ev('Delete'), ev('Backspace'), ev('d', CTRL), ev('d', CMD), ev('c', CTRL), ev('v', CMD), ev('ArrowUp'), ev('ArrowDown'), ev('ArrowLeft'), ev('ArrowRight')];
 function none(state) { return ALL.every(function (e) { return K.keyAction(e, st(state)) === ''; }); }
 check('1 while a text is being typed in, every key is the text\'s', none({ typing: true }));
+var TYPED = { typing: true, pageText: true, inField: true };
+check('1 … but Alt+Up / Alt+Down move the text being typed in (a click on a text starts typing: the key did nothing until Esc)',
+  K.keyAction(ev('ArrowUp'), st(TYPED)) === 'move-earlier' && K.keyAction(ev('ArrowDown'), st(TYPED)) === 'move-later');
+check('1 … Alt+Left / Alt+Right stay the text\'s (a word\'s step), and so does every other key',
+  [ev('ArrowLeft'), ev('ArrowRight'), ev('Delete'), ev('Backspace'), ev('d', CTRL), ev('c', CTRL), ev('v', CMD), ev('ArrowUp', { altKey: false }), ev('ArrowUp', { shiftKey: true }), ev('ArrowDown', CMD)]
+    .every(function (e) { return K.keyAction(e, st(TYPED)) === ''; }));
+check('1 … nothing moves while words are highlighted, in a text that cannot move, in a dialog or with Edit with AI on',
+  K.keyAction(ev('ArrowUp'), st(Object.assign({ words: true }, TYPED))) === '' && K.keyAction(ev('ArrowUp'), st(Object.assign({ movable: false }, TYPED))) === '' &&
+  K.keyAction(ev('ArrowUp'), st(Object.assign({ dialog: true }, TYPED))) === '' && K.keyAction(ev('ArrowUp'), st(Object.assign({ aiMode: true }, TYPED))) === '');
+check('1 … and while ETB2B AI is applying a change it says so', K.keyAction(ev('ArrowUp'), st(Object.assign({ busy: true }, TYPED))) === 'busy');
 check('1 … in an input, a select or a textarea', none({ inField: true }));
 check('1 … in a dialog', none({ dialog: true }));
 check('1 … in ETB2B AI\'s box', none({ aiPanel: true }));
@@ -285,7 +295,11 @@ if (!missing.length) (function () {
   }
   var KEYSETS = [['Delete'], ['Backspace'], ['d', CTRL], ['v', CMD], ['ArrowUp'], ['ArrowDown']];
   function allUntouched(prep, target) { return KEYSETS.every(function (k) { return untouched(function (x) { x.ctx.pageClip = { kind: 'element', nodes: [x.b.cloneNode(true)], from: x.b }; prep(x); }, k[0], k[1], target); }); }
-  check('3 while a text is being typed in, no key is taken (Backspace deletes a letter, the arrows move the caret)', allUntouched(function (x) { x.ctx.editingEl = x.p; }));
+  var TYPING_KEYS = [['Delete'], ['Backspace'], ['d', CTRL], ['v', CMD], ['ArrowUp', { altKey: false }], ['ArrowDown', { altKey: false }], ['ArrowLeft'], ['ArrowRight']];
+  check('3 while a text is being typed in, no key is taken (Backspace deletes a letter, the arrows move the caret, Alt+Left/Right step a word)',
+    TYPING_KEYS.every(function (k) { return untouched(function (x) { x.ctx.pageClip = { kind: 'element', nodes: [x.b.cloneNode(true)], from: x.b }; x.ctx.editingEl = x.p; }, k[0], k[1]); }));
+  w = world(); w.select(w.p); w.ctx.editingEl = w.p; e = w.press('ArrowUp');
+  check('3 … but Alt+Up moves the text being typed in one place earlier, as one step', names(w.about) === 'P H B' && e.defaultPrevented, names(w.about) + ' ' + w.log.join());
   check('3 in an input of the editor (the link pop-over, a side panel)', allUntouched(function () {}, new El('input')));
   check('3 in a textarea, a select, or any editable text', allUntouched(function () {}, new El('textarea')) && allUntouched(function () {}, new El('select')) &&
     allUntouched(function () {}, (function () { var d = new El('div'); d.isContentEditable = true; return d; })()));
