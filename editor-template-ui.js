@@ -2216,6 +2216,13 @@
     selToolbar.addEventListener('click', onToolbarClick);
     wireVideoBox();
     secToolbar.addEventListener('click', onSecToolbarClick);
+    /* "More ▾" of either toolbar, after the two listeners above: an action chosen in the menu runs, then it closes */
+    wireMore(selToolbar);
+    wireMore(secToolbar);
+    document.addEventListener('mousedown', function (e) {
+      if (!selToolbar.contains(e.target)) closeMore(selToolbar);
+      if (!secToolbar.contains(e.target)) closeMore(secToolbar);
+    });
     document.addEventListener('mousedown', function (e) {
       if (frame.contains(e.target)) return;   // clicks inside the canvas/toolbars are handled on their own listeners
       // a side panel that acts on what is selected (Add elements) is marked so that using it keeps the selection
@@ -2251,6 +2258,8 @@
     selToolbar.hidden = true;
     if (selToolbar.classList.contains('is-docked')) dockGroupBar(false);
     placeResizeHandles(null);
+    /* no element selected any more: the section's quiet tab is its full toolbar again (buildSecToolbar) */
+    if (had && isLive(activeSectionEl)) buildSecToolbar(activeSectionEl);
     if (had) selectionChanged();
   }
 
@@ -2293,6 +2302,8 @@
     selectedEl = el; el.classList.add('ed-selected');
     markCurrentItem(repeatItemOf(el));
     buildToolbar(el);
+    /* the element's toolbar is the one in front: its section's tools shrink to a tab (buildSecToolbar) */
+    if (activeSectionEl) buildSecToolbar(activeSectionEl);
     // the element grows and shrinks as its text is typed; the pill follows it
     if (canvas.win.ResizeObserver) {
       if (selWatch) selWatch.disconnect();
@@ -2360,25 +2371,31 @@
       if (selToolbar.parentNode !== document.body) document.body.appendChild(selToolbar);
       selToolbar.classList.add('is-docked');
       rail.classList.add('has-group');
+      /* with a word on every action the bar is wider: in a narrow window the hint ("Shift or ⌘-click to add or
+         remove", also the tooltip of "N selected") gives way, so the bar never runs over the Page box beside it */
+      selToolbar.classList.remove('is-snug');
+      selToolbar.classList.toggle('is-snug', selToolbar.offsetWidth > room.width);
       var r = rail.getBoundingClientRect();
       selToolbar.style.left = Math.round(room.left) + 'px';
       selToolbar.style.top = Math.round(r.top + (r.height - selToolbar.offsetHeight) / 2) + 'px';
       return true;
     }
     if (rail) rail.classList.remove('has-group');
-    selToolbar.classList.remove('is-docked');
+    selToolbar.classList.remove('is-docked', 'is-snug');
     if (selToolbar.parentNode !== frame) frame.appendChild(selToolbar);
     return false;
   }
   function buildGroupToolbar() {
     var n = groupSel.length;
     selToolbar.classList.add('is-group');
+    selToolbar.classList.remove('has-more-open');
+    /* every action with its word, as on the toolbar of one thing; few enough to need no "More" */
     selToolbar.innerHTML =
-      '<span class="tpl-tb-text">' + n + ' selected</span><span class="tpl-tb-hint">' + MULTI_KEYS + '-click to add or remove</span><span class="tpl-tb-sep"></span>' +
-      alignButtons(n + ' selected', true) + '<span class="tpl-tb-sep"></span>' +
-      '<button class="icon-only" data-action="group-duplicate" title="Duplicate all ' + n + keyTip('duplicate') + '" aria-label="Duplicate all ' + n + '">' + TB_ICON.duplicate + '</button>' +
-      '<button class="icon-only danger" data-action="group-delete" title="Delete all ' + n + keyTip('delete') + '" aria-label="Delete all ' + n + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
-      '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+      '<span class="tpl-tb-text" title="' + MULTI_KEYS + '-click to add or remove">' + n + ' selected</span><span class="tpl-tb-hint">' + MULTI_KEYS + '-click to add or remove</span><span class="tpl-tb-sep"></span>' +
+      alignGroup(n + ' selected', true) + '<span class="tpl-tb-sep"></span>' +
+      '<button data-action="group-duplicate" title="Duplicate all ' + n + keyTip('duplicate') + '" aria-label="Duplicate all ' + n + '">' + TB_ICON.duplicate + 'Duplicate</button>' +
+      '<button class="danger" data-action="group-delete" title="Delete all ' + n + keyTip('delete') + '" aria-label="Delete all ' + n + '">' + TB_ICON.trash + 'Delete</button>' +
+      '<button data-action="deselect" title="Close (Esc)">Close</button>';
   }
   function onGroupAction(action) {
     var roots = groupRoots();
@@ -2503,77 +2520,210 @@
     alignRight: TB_SVG + '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></svg>',
     duplicate: TB_SVG + '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>'
   };
+  TB_ICON.trash = TB_SVG + '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+
+  TB_ICON.caret = '<svg class="tpl-tb-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+
+  /* ---------- one simple toolbar per click (the owner, 12 Dec 2026: "not easy for a no-code user") ----------
+     A click on a text used to show two dark toolbars at once with about twenty small controls, most of them a
+     picture with no word (B I U S, "Aa", three align pictures, two arrows, a copy and a bin picture, ×), and the
+     section's ten beside them. The owner approved: "One simple toolbar per click: the 5–6 most used actions with
+     words; the rest under More."
+       the element's toolbar   at most five or six actions, each with its word, chosen for the kind of thing it is
+                               (buildToolbar says which), then "More ▾" with everything else, each with its word.
+                               Nothing that was there is gone: every data-action is still in the toolbar, so its
+                               key (runPageKey) and its code (runToolbarAction) are the same.
+       the section's tools     while an element is selected they do not compete with it: the section's pill is one
+                               quiet tab, "Section: Sponsors ▾", that opens all of the section's actions. With the
+                               section itself selected (a click on its empty area, or Escape from an element) its
+                               toolbar shows its own five or six with words and its own "More ▾" (buildSecToolbar).
+     "More" is one small menu inside its toolbar (wireMore): a click, Enter or Space opens it, the up and down arrows
+     walk it, Escape or a press anywhere else closes it. It opens on the side away from what is being edited when
+     there is room (placeMore). A control that is still a picture alone (the two arrows of Move, the three of Align)
+     sits in a group that starts with its word. */
+  /* two or three picture-only buttons behind the one word that says what they do: "Move ↑ ↓", "Align ⇤ ↔ ⇥" */
+  function toolGroup(word, label, buttons) {
+    return '<span class="tpl-tb-pair" role="group" aria-label="' + label + '"><span class="tpl-tb-word" aria-hidden="true">' + word + '</span>' + buttons + '</span>';
+  }
+  function alignGroup(what, all) { return toolGroup('Align', 'Align', alignButtons(what, all)); }
+  /* "More ▾" and the menu it opens; nothing when there is nothing to put in it */
+  function moreMenu(items, word, title, cls) {
+    if (!items.length) return '';
+    return '<button type="button" class="tpl-tb-more' + (cls ? ' ' + cls : '') + '" data-more aria-haspopup="true" aria-expanded="false" title="' + title + '">' + word +
+      ' ' + TB_ICON.caret + '</button>' +
+      '<div class="tpl-tb-menu" data-more-menu role="group" aria-label="' + title + '" hidden>' + items.join('') + '</div>';
+  }
+  function moreOpen(bar) {
+    var menu = bar && bar.querySelector('[data-more-menu]');
+    return !!(menu && !menu.hidden);
+  }
+  /* -> true when a menu was open */
+  function closeMore(bar, refocus) {
+    if (!moreOpen(bar)) return false;
+    var btn = bar.querySelector('[data-more]');
+    bar.querySelector('[data-more-menu]').hidden = true;
+    bar.classList.remove('has-more-open');
+    if (btn) { btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); }
+    return true;
+  }
+  function closeMoreMenus() {
+    var a = closeMore(selToolbar), b = closeMore(secToolbar);
+    return a || b;
+  }
+  function openMore(bar, focusFirst) {
+    var btn = bar.querySelector('[data-more]'), menu = bar.querySelector('[data-more-menu]');
+    if (!btn || !menu) return;
+    closeMoreMenus();
+    closeLinkPop();
+    closeLookPop();
+    if (host && host.closeFloating) host.closeFloating();
+    menu.hidden = false;
+    bar.classList.add('has-more-open');
+    btn.setAttribute('aria-expanded', 'true');
+    placeMore(bar);
+    if (focusFirst) { var first = menu.querySelector('button:not([disabled])'); if (first) first.focus(); }
+  }
+  /* The menu hangs from its "More", inside the frame. The element's opens upward when its toolbar sits above the
+     element and there is room, so it does not cover what is being edited; else downward. Too tall for the room it
+     has, it scrolls. */
+  function placeMore(bar) {
+    var btn = bar.querySelector('[data-more]'), menu = bar.querySelector('[data-more-menu]');
+    if (!btn || !menu || menu.hidden) return;
+    menu.style.maxHeight = '';
+    var fr = frame.getBoundingClientRect(), b = bar.getBoundingClientRect(), at = btn.getBoundingClientRect();
+    var topEdge = Math.max(fr.top, 0) + 4, bottomEdge = Math.min(fr.bottom, window.innerHeight || fr.bottom) - 4;
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    var left = Math.max(fr.left + 6, Math.min(at.right - mw, fr.right - mw - 6));
+    var roomAbove = b.top - 6 - topEdge, roomBelow = bottomEdge - (b.bottom + 6);
+    var el = bar === selToolbar && selectedEl && selectedEl.isConnected && !groupSel.length ? canvas.screenRect(selectedEl) : null;
+    var up = !!el && b.top < el.top && roomAbove >= mh;
+    if (!up && roomBelow < mh && roomAbove > roomBelow) up = true;
+    var room = Math.max(120, up ? roomAbove : roomBelow);
+    if (mh > room) { menu.style.maxHeight = Math.round(room) + 'px'; mh = room; }
+    menu.style.left = Math.round(left - b.left) + 'px';
+    menu.style.top = Math.round(up ? -mh - 6 : b.height + 6) + 'px';
+  }
+  function wireMore(bar) {
+    bar.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-more]');
+      if (btn) {
+        if (aiWorking) { busyToast(); return; }
+        // a click with no mouse behind it is Enter or Space on the button: the keyboard goes into the menu
+        if (moreOpen(bar)) closeMore(bar); else openMore(bar, e.detail === 0);
+        return;
+      }
+      /* an action chosen in the menu has run by now (onToolbarClick, onSecToolbarClick, wired before this): the
+         menu's work is done */
+      if (e.target.closest('[data-more-menu] [data-action]')) closeMore(bar);
+    });
+    bar.addEventListener('keydown', function (e) {
+      var inMenu = !!(e.target.closest && e.target.closest('[data-more-menu]'));
+      if (e.key === 'Escape' && moreOpen(bar)) {
+        // Escape closes the menu only; the selection stays and the keyboard is back on "More"
+        e.preventDefault(); e.stopImmediatePropagation();
+        closeMore(bar, true);
+        return;
+      }
+      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (!inMenu && !(e.target.closest && e.target.closest('[data-more]'))) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!moreOpen(bar)) { if (e.key === 'ArrowDown') openMore(bar, true); return; }
+      var items = Array.prototype.slice.call(bar.querySelectorAll('[data-more-menu] button:not([disabled])'));
+      if (!items.length) return;
+      var i = items.indexOf(e.target);
+      (items[e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1)]).focus();
+    });
+  }
+
+  /* What each kind of thing shows first (its word beside its picture), and what goes under "More":
+       a text       Style · Bold · Link · Move · Delete        More: Italic, Underline, Strikethrough, Align, …
+       a button     Change link · Style · Move · Duplicate · Delete        More: Align, …
+       a picture    Replace image · Link · Move · Duplicate · Delete       More: Move it in its frame, Describe it, Align, …
+       a form       Change form · Edit form · Move · Duplicate · Delete    More: Hide / Show title, …
+       a video      its link box · Show video · Align · Move · Delete      More: Duplicate, …
+       a box        Align · Move · Duplicate · Delete (a column, a card)
+       a list item  Add item · Move item · Align · Duplicate · Delete      More: Remove item, …
+     and under every "More": Select the box around it, Duplicate (where it had no room), Close. Duplicate is shown
+     when the kind's own actions leave room for it. A date or place from Basics and one of the event's records say
+     where they are changed first, as before. */
   function buildToolbar(el) {
-    selToolbar.classList.remove('is-group');
+    selToolbar.classList.remove('is-group', 'has-more-open');
     var rec = recordOf(el);
     if (rec) {
       selToolbar.innerHTML = recordPill(rec) + '<span class="tpl-tb-sep"></span>' +
-        '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+        '<button data-action="deselect" title="Close (Esc)">Close</button>';
       return;
     }
     var type = el.getAttribute('data-editable');
     /* the event's date or place: said where it is changed; no tools that would start typing in it */
     var fact = basicsFactOf(el);
-    var link = !fact && canLink(el) ? '<button data-action="link" title="Where this leads when clicked">Link</button>' : '';
+    var main = [], more = [];
+    var link = !fact && canLink(el) ? '<button data-action="link" title="Where this leads when clicked">' + (type === 'button' ? 'Change link' : 'Link') + '</button>' : '';
     /* the font, size, weight and color of this one text or button, right where it is selected: the Theme panel's
        settings are the whole site's (UX-075) */
-    var look = host && host.styleSelection ? '<button class="tpl-tb-style" data-action="text-style" title="Font, size, weight and color of this ' + (type === 'button' ? 'button' : 'text') + ' only" aria-label="Style this ' + (type === 'button' ? 'button' : 'text') + '" aria-haspopup="dialog"><span aria-hidden="true">Aa</span></button>' : '';
-    var html = fact ? basicsPill(fact) : '';
+    var look = host && host.styleSelection ? '<button class="tpl-tb-style" data-action="text-style" title="Font, size, weight and color of this ' + (type === 'button' ? 'button' : 'text') + ' only" aria-haspopup="dialog"><span class="tpl-tb-glyph" aria-hidden="true">Aa</span>Style</button>' : '';
     if (type === 'text') {
-      html += (fact ? '' :
-        '<button class="icon-only" data-action="bold" title="Bold" aria-label="Bold"><b aria-hidden="true">B</b></button>' +
-        '<button class="icon-only" data-action="italic" title="Italic" aria-label="Italic"><i aria-hidden="true">I</i></button>' +
-        '<button class="icon-only" data-action="underline" title="Underline" aria-label="Underline"><u aria-hidden="true">U</u></button>' +
-        '<button class="icon-only" data-action="strikethrough" title="Strikethrough" aria-label="Strikethrough"><s aria-hidden="true">S</s></button>') +
-        (look ? '<span class="tpl-tb-sep"></span>' + look : '') +
-        '<span class="tpl-tb-sep"></span>' +
-        '<button class="icon-only" data-action="align-left" title="Align left" aria-label="Align left">' + TB_ICON.alignLeft + '</button>' +
-        '<button class="icon-only" data-action="align-center" title="Align center" aria-label="Align center">' + TB_ICON.alignCenter + '</button>' +
-        '<button class="icon-only" data-action="align-right" title="Align right" aria-label="Align right">' + TB_ICON.alignRight + '</button>' +
-        (link ? '<span class="tpl-tb-sep"></span>' + link : '');
+      if (look) main.push(look);
+      if (!fact) {
+        main.push('<button data-action="bold" title="Bold: the words you selected, or the whole text"><b class="tpl-tb-glyph" aria-hidden="true">B</b>Bold</button>');
+        more.push('<button data-action="italic" title="Italic: the words you selected, or the whole text"><i class="tpl-tb-glyph" aria-hidden="true">I</i>Italic</button>' +
+          '<button data-action="underline" title="Underline: the words you selected, or the whole text"><u class="tpl-tb-glyph" aria-hidden="true">U</u>Underline</button>' +
+          '<button data-action="strikethrough" title="Strikethrough: the words you selected, or the whole text"><s class="tpl-tb-glyph" aria-hidden="true">S</s>Strikethrough</button>');
+      }
+      if (link) main.push(link);
+      more.push(alignGroup('text'));
     } else if (type === 'button') {
-      html += look + (look && link ? '<span class="tpl-tb-sep"></span>' : '') + link + '<span class="tpl-tb-sep"></span>' + alignButtons('button');
+      if (link) main.push(link);
+      if (look) main.push(look);
+      more.push(alignGroup('button'));
     } else if (type === 'image') {
-      html += '<button data-action="replace-image" title="Replace image">Replace image</button>' +
-        /* a picture its frame crops: dragged inside the frame to choose the part that shows (movePictureInFrame) */
-        (canMoveInFrame(el) ? '<button data-action="move-in-frame" title="Move picture in its frame: drag it to choose the part that shows. A double-click on the picture does the same">Move in frame</button>' : '') +
-        '<button data-action="alt-text" title="Alt text">Alt text</button>' + link + '<span class="tpl-tb-sep"></span>' + alignButtons('picture');
+      /* "Replace image", as the notes about a logo and the guide call it ("select it and use Replace image") */
+      main.push('<button data-action="replace-image" title="Put another picture here: upload one, or pick one of this event’s">Replace image</button>');
+      if (link) main.push(link);
+      /* a picture its frame crops: dragged inside the frame to choose the part that shows (movePictureInFrame) */
+      if (canMoveInFrame(el)) more.push('<button data-action="move-in-frame" title="Move picture in its frame: drag it to choose the part that shows. A double-click on the picture does the same">Move the picture in its frame</button>');
+      more.push('<button data-action="alt-text" title="Alt text: the words read out to people who cannot see the picture, and shown when it does not load">Describe the picture (alt text)</button>');
+      more.push(alignGroup('picture'));
       eventPicturesSoon();
     } else if (el.hasAttribute('data-rv-form-embed')) {
       var hidesTitle = el.getAttribute('data-rv-form-title') === 'hide';
       var around = formBlockSiblings(el), pos = around.indexOf(el);
-      html += '<button data-action="form-change" title="Show another of this event’s forms here">Change form</button>' +
-        '<button data-action="form-edit" title="Edit this form’s fields in the Forms panel">Edit form</button>' +
-        '<button data-action="form-title" title="' + (hidesTitle ? 'Show the form’s heading above its fields' : 'Leave out the form’s heading (the section has one)') + '">' + (hidesTitle ? 'Show title' : 'Hide title') + '</button>' +
-        '<span class="tpl-tb-sep"></span>' +
+      main.push('<button data-action="form-change" title="Show another of this event’s forms here">Change form</button>');
+      main.push('<button data-action="form-edit" title="Edit this form’s fields in the Forms panel">Edit form</button>');
+      main.push(toolGroup('Move', 'Move the form',
         '<button class="icon-only" data-action="form-earlier" title="Move the form up"' + (pos <= 0 ? ' disabled' : '') + ' aria-label="Move the form up">&#8593;</button>' +
-        '<button class="icon-only" data-action="form-later" title="Move the form down"' + (pos === around.length - 1 ? ' disabled' : '') + ' aria-label="Move the form down">&#8595;</button>';
+        '<button class="icon-only" data-action="form-later" title="Move the form down"' + (pos === around.length - 1 ? ' disabled' : '') + ' aria-label="Move the form down">&#8595;</button>'));
+      more.push('<button data-action="form-title" title="' + (hidesTitle ? 'Show the form’s heading above its fields' : 'Leave out the form’s heading (the section has one)') + '">' + (hidesTitle ? 'Show the form’s title' : 'Hide the form’s title') + '</button>');
     } else if (el.getAttribute('data-rv-block') === 'video') {
       /* a video block asks for one thing, its link, right here (setVideoLink; Enter or pasting shows it) */
       var videoLink = el.getAttribute('data-rv-video') || '';
-      html += '<input type="url" class="tpl-tb-input" data-video-link placeholder="Paste a YouTube or Vimeo link" aria-label="YouTube or Vimeo link" autocomplete="off" spellcheck="false" value="' +
+      main.push('<input type="url" class="tpl-tb-input" data-video-link placeholder="Paste a YouTube or Vimeo link" aria-label="YouTube or Vimeo link" autocomplete="off" spellcheck="false" value="' +
         videoLink.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">' +
-        '<button data-action="video-set" title="Show the video this link leads to">' + (videoLink ? 'Change video' : 'Show video') + '</button>';
+        '<button data-action="video-set" title="Show the video this link leads to">' + (videoLink ? 'Change video' : 'Show video') + '</button>');
     }
     var item = repeatItemOf(el);
     if (item) {
-      var around = groupOf(el.closest('[data-rv-section]'), item), at = around.indexOf(item);
-      html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
-        '<button data-action="item-add" title="Add another item like this one, right after it">+ Add item</button>' +
+      var beside = groupOf(el.closest('[data-rv-section]'), item), at = beside.indexOf(item);
+      var addItem = '<button data-action="item-add" title="Add another item like this one, right after it">Add item</button>';
+      var moveItem = toolGroup('Move item', 'Move this item',
         '<button class="icon-only" data-action="item-earlier" title="Move this item earlier" aria-label="Move this item earlier"' + (at <= 0 ? ' disabled' : '') + '>&#8592;</button>' +
-        '<button class="icon-only" data-action="item-later" title="Move this item later" aria-label="Move this item later"' + (at === around.length - 1 ? ' disabled' : '') + '>&#8594;</button>' +
-        '<button data-action="item-remove" title="Remove this item">Remove item</button>';
+        '<button class="icon-only" data-action="item-later" title="Move this item later" aria-label="Move this item later"' + (at === beside.length - 1 ? ' disabled' : '') + '>&#8594;</button>');
+      var removeItem = '<button data-action="item-remove" title="Remove this item">Remove item</button>';
+      /* the item itself selected: its own tools first; a text or picture inside it keeps its own first */
+      if (item === el) { main.push(addItem, moveItem); more.push(removeItem); }
+      else more.push('<span class="tpl-tb-menu-label">The item this is in</span>' + addItem + moveItem + removeItem);
     }
     /* a plain box (a column, a card, the banner's content): it and what it holds line up together */
-    if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) html += (html ? '<span class="tpl-tb-sep"></span>' : '') + alignButtons('box');
-    if (parentBoxOf(el)) html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
-      '<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Box around it</button>';
-    html += moveButtons(el, !!html);
-    html += (html ? '<span class="tpl-tb-sep"></span>' : '') +
-      '<button class="icon-only" data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '" aria-label="Duplicate">' + TB_ICON.duplicate + '</button>' +
-      '<button class="icon-only danger" data-action="delete" title="Delete' + keyTip('delete') + '. ' + MULTI_KEYS + '-click other things to select several and delete or align them together" aria-label="Delete"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>' +
-      '<button class="icon-only" data-action="deselect" title="Close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
-    selToolbar.innerHTML = html;
+    if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) main.push(alignGroup('box'));
+    var move = moveButtons(el);
+    if (move) main.push(move);
+    if (parentBoxOf(el)) more.push('<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Select the box around it</button>');
+    var copy = '<button data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '">' + TB_ICON.duplicate + 'Duplicate</button>';
+    if (main.length <= 3) main.push(copy); else more.push(copy);
+    main.push('<button class="danger" data-action="delete" title="Delete' + keyTip('delete') + '. ' + MULTI_KEYS + '-click other things to select several and delete or align them together">' + TB_ICON.trash + 'Delete</button>');
+    more.push('<button data-action="deselect" title="Close these tools (Esc)">Close</button>');
+    selToolbar.innerHTML = (fact ? basicsPill(fact) + '<span class="tpl-tb-sep"></span>' : '') + main.join('') +
+      '<span class="tpl-tb-sep"></span>' + moreMenu(more, 'More', 'More actions');
   }
 
   /* ---------- resize by dragging (the owner, 19 Nov 2026: "Can we add resize option to the elements, by where click and
@@ -2740,6 +2890,9 @@
       placeResizeHandles(r, fr);
       elBox = { left: r.left - fr.left, top: r.top - fr.top, width: r.width, height: r.height };
       selToolbar.hidden = false;
+      /* measured from the frame's left edge: where it stood for the last selection, near the right edge, it would
+         have wrapped onto several rows and been measured that narrow */
+      selToolbar.style.left = '0px';
       var w = selToolbar.offsetWidth, h = selToolbar.offsetHeight;
       var top = r.top - fr.top - h - 8;
       if (top < 4) top = r.bottom - fr.top + 8;
@@ -2747,6 +2900,7 @@
       if (top + h > fr.height - 4) top = fr.height - h - 4;
       selBox = { left: Math.max(6, Math.min(r.left - fr.left, fr.width - w - 6)), top: top, width: w, height: h };
       place(selToolbar, selBox);
+      placeMore(selToolbar);             // an open "More" stays by its button
       if (!linkPop.hidden) positionLinkPop(selBox, fr);
     } else {
       selToolbar.hidden = true;
@@ -2759,6 +2913,7 @@
     var s = canvas.screenRect(activeSectionEl);
     if (s.bottom <= fr.top || s.top >= fr.bottom) { secToolbar.hidden = true; closeLookPop(); return; }
     secToolbar.hidden = false;
+    secToolbar.style.left = '0px';       // measured at its full width (as the element's, above)
     var sw = secToolbar.offsetWidth, sh = secToolbar.offsetHeight;
     var secTop = Math.max(s.top - fr.top, 0) + 8;
     secTop = Math.max(4, Math.min(secTop, s.bottom - fr.top - sh - 8));
@@ -2781,6 +2936,7 @@
     var best = spots.filter(function (b) { return !overlaps(b, selBox) && !overlaps(b, elBox); })[0] ||
       spots.filter(function (b) { return !overlaps(b, selBox); })[0] || spots[0];
     place(secToolbar, best);
+    placeMore(secToolbar);
     positionLookPop();             // the section's Background / Spacing pop-up stays under its pill
   }
 
@@ -4489,7 +4645,7 @@
     }
     return null;
   }
-  /* "Box around it": the box a selection sits in, as a click there would pick it, or null */
+  /* "Select the box around it" (once "Box around it"): the box a selection sits in, as a click there would pick it, or null */
   function parentBoxOf(el) {
     var sec = el.closest('[data-rv-section]');
     if (!sec || pinnedSection(sec)) return null;
@@ -4586,15 +4742,16 @@
     var a = unit.getBoundingClientRect(), b = other.getBoundingClientRect();
     return Math.abs(a.top - b.top) < Math.min(a.height, b.height) / 2 && Math.abs(a.left - b.left) > 4;
   }
-  function moveButtons(el, sep) {
+  /* "Move ↑ ↓" (or "Move ← →" where things stand in a row): the word, then its two arrows; '' for what cannot move */
+  function moveButtons(el) {
     // a form block has its own two arrows already (form-earlier, form-later)
     var unit = el.hasAttribute('data-rv-form-embed') ? null : moveUnitOf(el);
     if (!unit) return '';
-    var side = movesSideways(unit);
+    var side = movesSideways(unit), MOVE_KEY = ON_MAC ? '⌥' : 'Alt+';      // the key is Alt/Option + the arrow (editor-keys.js)
     var up = side ? 'Move left' : 'Move up', down = side ? 'Move right' : 'Move down';
-    return (sep ? '<span class="tpl-tb-sep"></span>' : '') +
-      '<button class="icon-only" data-action="move-earlier" title="' + up + (side ? ' (←)' : ' (↑)') + '" aria-label="' + up + '"' + (KEYS.moveOther(unit, -1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8592;' : '&#8593;') + '</button>' +
-      '<button class="icon-only" data-action="move-later" title="' + down + (side ? ' (→)' : ' (↓)') + '" aria-label="' + down + '"' + (KEYS.moveOther(unit, 1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8594;' : '&#8595;') + '</button>';
+    return toolGroup('Move', 'Move',
+      '<button class="icon-only" data-action="move-earlier" title="' + up + ' (' + MOVE_KEY + (side ? '←' : '↑') + ')" aria-label="' + up + '"' + (KEYS.moveOther(unit, -1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8592;' : '&#8593;') + '</button>' +
+      '<button class="icon-only" data-action="move-later" title="' + down + ' (' + MOVE_KEY + (side ? '→' : '↓') + ')" aria-label="' + down + '"' + (KEYS.moveOther(unit, 1, moveKids) ? '' : ' disabled') + '>' + (side ? '&#8594;' : '&#8595;') + '</button>');
   }
   function moveElement(el, dir) {
     var unit = moveUnitOf(el);
@@ -5639,38 +5796,62 @@
     });
   }
 
-  /* ---------- section toolbar (move / add / duplicate / hide / delete) ---------- */
+  /* ---------- section toolbar (move / add / duplicate / hide / delete) ----------
+     Two shapes (one simple toolbar per click, 12 Dec 2026; see buildToolbar):
+       the section itself is selected   its five or six most used actions with words — Add section below, (Add item),
+                                        Background, Spacing (the banner: Background picture), Move, Hide — then
+                                        "More ▾": Background picture, Phone banner, Move picture, Redesign with AI,
+                                        Add to gallery, Duplicate, Delete
+       an element in it is selected     one quiet tab, "Section: Sponsors ▾", that opens all of the above as a list,
+                                        so the element's toolbar is the one in front
+     A hidden section has three: Show, Move, Delete. Every data-action is the one it was. */
+  function secTabMode() { return !!selectedEl && !groupSel.length; }
   function buildSecToolbar(sec) {
     var hidden = sec.classList.contains('is-hidden-sec');
-    var html =
+    var tab = !hidden && secTabMode();
+    var main = [], more = [];
+    var move = toolGroup('Move', 'Move this section',
       '<button class="icon-only" data-action="move-up" title="Move this section up" aria-label="Move this section up"' + (moveTarget(sec, -1) === undefined ? ' disabled' : '') + '>&#8593;</button>' +
-      '<button class="icon-only" data-action="move-down" title="Move this section down" aria-label="Move this section down"' + (moveTarget(sec, 1) === undefined ? ' disabled' : '') + '>&#8595;</button>' +
-      '<span class="tpl-tb-sep"></span>';
-    if (hidden) {
-      html += '<button data-action="toggle-hide" title="Show this section on the site again">Show</button>';
-    } else {
-      html += '<button data-action="add-section" title="Add a section below this one">+ Section</button>' +
-        (repeatItems(sec).some(function (it) { return !recordOf(it); }) ? '<button data-action="add-item" title="Add another item to this section">+ Item</button>'
-          /* a list the wizard left empty: its first item, from the design's own model (NU-018) */
-          : listModelOf(sec) && !listModelOf(sec).list.children.length ? '<button data-action="add-first-item" title="Add an item to this section">+ Item</button>' : '') +
-        (canvas.canRedesign(sec) ? '<button data-action="redesign-section" title="Have the AI design this section again, keeping its content">&#10024; Redesign with AI</button>' : '') +
-        /* its own background and spacing, each one click in a small pop-up (sectionLook below); never on ETB2B's top
-           bar, footer or the banner */
-        (lookOffered(sec) ? '<button data-action="section-look-bg" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'bg') + '" title="Give this section another background from the site’s own colours">Background</button>' +
-          '<button data-action="section-look-space" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'space') + '" title="More or less space above and below this section">Spacing</button>' : '') +
-        (canvas.backgroundHost(sec) || bannerImg(sec) || emptyBannerSpot(sec) ? '<button data-action="section-background" title="' +
-          (emptyBannerSpot(sec) ? 'Put a picture behind the banner' : 'Change the picture behind this section') + '">Background picture</button>' : '') +
-        (phoneBannerFor(sec) ? '<button data-action="phone-banner" title="A banner of its own for phones: made by ETB2B AI from this one, or uploaded">Phone banner</button>' : '') +
-        /* a real template's banner picture is an <img> under its words: moved in its frame from here */
-        (!canvas.backgroundHost(sec) && canMoveInFrame(bannerImg(sec)) ? '<button data-action="banner-move" title="Move the banner picture in its frame: drag it to choose the part that shows">Move picture</button>' : '') +
-        (canAddToGallery(sec) ? '<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>' : '') +
-        '<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate</button>' +
-        '<button data-action="toggle-hide" title="Keep this section but leave it off the site">Hide</button>';
-    }
+      '<button class="icon-only" data-action="move-down" title="Move this section down" aria-label="Move this section down"' + (moveTarget(sec, 1) === undefined ? ' disabled' : '') + '>&#8595;</button>');
     /* the developer zone is not on every section's pill: it is for developers, under the tools row's ⋯ More, where it
        opens on the section selected (UX-080) */
-    html += '<button class="danger" data-action="delete-section" title="Delete section' + keyTip('delete') + '">Delete</button>';
-    secToolbar.innerHTML = html;
+    var del = '<button class="danger" data-action="delete-section" title="Delete section' + keyTip('delete') + '">' + (hidden ? 'Delete' : 'Delete section') + '</button>';
+    if (hidden) {
+      main.push('<button data-action="toggle-hide" title="Show this section on the site again">Show</button>', move, del);
+    } else {
+      main.push('<button data-action="add-section" title="Add a section below this one">Add section below</button>');
+      if (repeatItems(sec).some(function (it) { return !recordOf(it); })) main.push('<button data-action="add-item" title="Add another item to this section">Add item</button>');
+      /* a list the wizard left empty: its first item, from the design's own model (NU-018) */
+      else if (listModelOf(sec) && !listModelOf(sec).list.children.length) main.push('<button data-action="add-first-item" title="Add an item to this section">Add item</button>');
+      /* its own background and spacing, each one click in a small pop-up (sectionLook below); never on ETB2B's top
+         bar, footer or the banner */
+      var looks = lookOffered(sec);
+      if (looks) main.push(
+        '<button data-action="section-look-bg" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'bg') + '" title="Give this section another background from the site’s own colours">Background</button>' +
+          '<button data-action="section-look-space" aria-haspopup="true" aria-expanded="' + lookOpen(sec, 'space') + '" title="More or less space above and below this section">Spacing</button>');
+      /* the picture behind it: among the first where the section has no Background of its own (the banner) */
+      if (canvas.backgroundHost(sec) || bannerImg(sec) || emptyBannerSpot(sec)) (looks ? more : main).push('<button data-action="section-background" title="' +
+        (emptyBannerSpot(sec) ? 'Put a picture behind the banner' : 'Change the picture behind this section') + '">Background picture</button>');
+      if (phoneBannerFor(sec)) more.push('<button data-action="phone-banner" title="A banner of its own for phones: made by ETB2B AI from this one, or uploaded">Phone banner</button>');
+      /* a real template's banner picture is an <img> under its words: moved in its frame from here */
+      if (!canvas.backgroundHost(sec) && canMoveInFrame(bannerImg(sec))) more.push('<button data-action="banner-move" title="Move the banner picture in its frame: drag it to choose the part that shows">Move the banner picture in its frame</button>');
+      main.push(move);
+      main.push('<button data-action="toggle-hide" title="Keep this section but leave it off the site">Hide</button>');
+      if (canvas.canRedesign(sec)) more.push('<button data-action="redesign-section" title="Have the AI design this section again, keeping its content">&#10024; Redesign with AI</button>');
+      if (canAddToGallery(sec)) more.push('<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>');
+      more.push('<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate section</button>');
+      more.push(del);
+    }
+    secToolbar.classList.remove('has-more-open');
+    secToolbar.classList.toggle('is-tab', tab);
+    if (tab) {
+      var name = String(sec.getAttribute('data-sec-name') || '').replace(/\s+/g, ' ').trim();
+      if (name.length > 30) name = name.slice(0, 29) + '…';
+      secToolbar.innerHTML = moreMenu(main.concat(more), 'Section' + (name ? ': ' + escHtml(name) : ''),
+        'This section’s actions: add a section below, background, spacing, move, hide, duplicate, delete', 'tpl-sec-tab');
+    } else {
+      secToolbar.innerHTML = main.join('') + (more.length ? '<span class="tpl-tb-sep"></span>' : '') + moreMenu(more, 'More', 'More actions for this section');
+    }
   }
 
   function isLive(sec) { return !!(canvas && !remounting && sec && sec.isConnected && sec.ownerDocument === canvas.doc); }
@@ -5680,6 +5861,9 @@
     if (hide && selectedEl && sec.contains(selectedEl)) clearElementSelection();
     canvas.setHidden(sec, hide);
     commitNow();
+    /* a tall section hidden becomes a slim bar, which could end up above what is shown, and "Show" with it (seen in
+       a 1280×720 window, 12 Dec 2026): the bar is kept in view, so the way back is where the click was */
+    if (hide && activeSectionEl === sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'nearest' });
     if (activeSectionEl === sec) { buildSecToolbar(sec); positionToolbars(); }
   }
 
@@ -5863,7 +6047,8 @@
     if (!lookFor || !lookFor.isConnected || lookFor !== activeSectionEl || secToolbar.hidden || aiWorking) { closeLookPop(); return; }
     var fr = frame.getBoundingClientRect(), bar = secToolbar.getBoundingClientRect();
     var btn = secToolbar.querySelector('[data-action="section-look-' + lookKind + '"]');
-    var at = (btn || secToolbar).getBoundingClientRect();
+    // an element is selected: Background and Spacing were chosen in the tab's menu, now closed; the pop-up hangs from the tab
+    var at = (btn && btn.offsetParent ? btn : secToolbar).getBoundingClientRect();
     var w = lookPop.offsetWidth, h = lookPop.offsetHeight;
     var top = bar.bottom - fr.top + 6;
     if (top + h > fr.height - 4) top = Math.max(4, bar.top - fr.top - h - 6);       // no room below the pill: above it
@@ -5875,7 +6060,7 @@
     lookPop.hidden = true; lookFor = null; lookKind = '';
     if (sec && sec === activeSectionEl && secToolbar && !secToolbar.hidden) {
       var btn = secToolbar.querySelector('[data-action="section-look-' + kind + '"]');
-      if (btn) { btn.setAttribute('aria-expanded', 'false'); if (refocus) btn.focus(); }
+      if (btn) { btn.setAttribute('aria-expanded', 'false'); if (refocus) (btn.offsetParent ? btn : secToolbar.querySelector('[data-more]') || btn).focus(); }
     }
   }
   function toggleLookPop(sec, kind) {
@@ -7015,6 +7200,7 @@
        never reaches the editor's own document, where each of them listens for a press outside it */
     canvas.doc.addEventListener('mousedown', function (e) {
       if (host && host.closeFloating) host.closeFloating();
+      closeMoreMenus();
       /* Shift / Cmd / Ctrl held picks things (the click below): the press must not also highlight words on the way */
       var t = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
       if ((e.shiftKey || e.metaKey || e.ctrlKey) && t && !(editingEl && editingEl.contains(t))) e.preventDefault();
@@ -7198,7 +7384,13 @@
       bar.__rvEsc = true;
       bar.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
-        deselect();
+        /* with an element selected Escape steps out to its section, whose tools take the focus (stepOut); with the
+           section alone it lets go. One step a press: the key stops here, or onGlobalKey would take the next step too. */
+        e.stopPropagation();
+        if (stepOut()) {
+          var first = !secToolbar.hidden && secToolbar.querySelector('button:not([disabled])');
+          if (first) { first.focus(); return; }
+        } else deselect();
         var back = canvasStop();
         if (back) back.focus();
       });
@@ -7216,7 +7408,11 @@
     if (at && at.closest && at.closest('.rvc')) return;
     /* Escape while typing stops the typing and keeps the text selected, so the keys below work on it (a click on a
        text starts typing at once); Escape again, or with nothing being typed, lets go of the selection */
-    if (e.key === 'Escape') { if (editingEl && canvas && !remounting) leaveText(); else deselect(); return; }
+    if (e.key === 'Escape') {
+      if (closeMoreMenus()) return;                    // an open "More" first
+      if (editingEl && canvas && !remounting) leaveText(); else if (!stepOut()) deselect();
+      return;
+    }
     if (runPageKey(e, at)) return;
     var mod = e.ctrlKey || e.metaKey;
     if (!mod || editingEl) return;
@@ -7233,6 +7429,14 @@
     if (!b.disabled) b.click();
     // while ETB2B AI is busy Save waits; saving says why rather than the shortcut doing nothing
     else if (workSafety.busyLine(aiState)) saveToStaging().then(null, function () {});
+  }
+  /* Escape from one selected element steps out to its section: the section's own toolbar takes the place of the
+     element's (one simple toolbar per click, 12 Dec 2026). -> false when there is no such step (nothing selected, a
+     section alone, several things, an element outside any section): Escape then lets go of the selection. */
+  function stepOut() {
+    if (!canvas || remounting || !selectedEl || groupSel.length || !isLive(activeSectionEl)) return false;
+    selectSectionOnly(activeSectionEl);
+    return true;
   }
   function leaveText() {
     var el = editingEl;
@@ -7311,9 +7515,9 @@
      has nothing for (a theme colour on a design whose colours are fixed, corners where there are no buttons or
      cards) is refused with the reason, so nothing reports a change that did not happen. */
   var NOTHING_TO_CHANGE = {
-    themeColor: 'This design uses fixed colors, so there is no site-wide theme color to change. Click a text on the page and use Aa on its toolbar to change its color.',
-    textColor: 'This design sets the color of each text itself. Click a text on the page and use Aa on its toolbar to change its color.',
-    bodyFont: 'This design sets the font of each text itself. Click a text on the page and use Aa on its toolbar to change its font.',
+    themeColor: 'This design uses fixed colors, so there is no site-wide theme color to change. Click a text on the page and use Style on its toolbar to change its color.',
+    textColor: 'This design sets the color of each text itself. Click a text on the page and use Style on its toolbar to change its color.',
+    bodyFont: 'This design sets the font of each text itself. Click a text on the page and use Style on its toolbar to change its font.',
     sectionSpacing: 'This design sets the space between its sections itself, so this setting has nothing to change.',
     radius: 'This design has no buttons or cards for the corner setting to round.',
     bgColor: 'This design gives each section its own fixed background, so there is no page background to change. Ask ETB2B AI to recolor a section.',

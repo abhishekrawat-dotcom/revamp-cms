@@ -43,7 +43,7 @@ check('2 a banner refused twice is followed by the plain banner when 45 s are le
 /* 3. the editor */
 var ED = read('editor-template-ui.js');
 check('3 a banner with no picture has Background picture (RevampAiPicture\'s veil spot), and adding one goes behind the veil',
-  /emptyBannerSpot\(sec\) \? '<button data-action="section-background"/.test(ED.replace(/\|\| emptyBannerSpot\(sec\) \?/, 'emptyBannerSpot(sec) ?')) &&
+  /\|\| emptyBannerSpot\(sec\)\) \(looks \? more : main\)\.push\('<button data-action="section-background"/.test(ED) &&
   /action === 'section-background' && emptyBannerSpot\(sec\)/.test(ED) && /tg && tg\.how === 'veil' \? tg : null/.test(ED) && /P\.place\(spot, url, '', aiPictureHelpers\(\)\)/.test(ED));
 check('3 the editor says the banner has no picture, why, and how to add one — on opening',
   /'The banner has no picture\. ' \+ \(why \? why \+ ' ' : ''\) \+ 'Add one: select the banner, then Background picture\.'/.test(ED) &&

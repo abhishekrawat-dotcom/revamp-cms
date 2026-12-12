@@ -166,8 +166,8 @@ var at = function (f) { return PAGEHTML.indexOf('<script src="' + f + '"></scrip
 check('E.5 custom_editor.html loads it once, after the canvas and before the copy and the editor', PAGEHTML.split('src="editor-phone-banner.js"').length === 2 && at('editor-canvas.js') < at('editor-phone-banner.js') &&
   at('editor-phone-banner.js') < at('editor-dev-export.js') && at('editor-phone-banner.js') < at('editor-template-ui.js'));
 check('E.5 the server sends it', require('./access').isServableFile('editor-phone-banner.js') === true);
-check('E.5 "Phone banner" sits beside "Background picture" on the banner\'s toolbar, only where a phone banner can be',
-  /Background picture<\/button>' : ''\) \+\s*\n\s*\(phoneBannerFor\(sec\) \? '<button data-action="phone-banner"[^>]*>Phone banner<\/button>' : ''\)/.test(UI) &&
+check('E.5 "Phone banner" comes right after "Background picture" among the banner\'s tools (under its More), only where a phone banner can be',
+  /Background picture<\/button>'\);\s*\n\s*if \(phoneBannerFor\(sec\)\) more\.push\('<button data-action="phone-banner"[^>]*>Phone banner<\/button>'\);/.test(UI) &&
   /function phoneBannerFor\(sec\) \{[\s\S]{0,200}eventId && sec && PB\.isBanner\(sec\) && PB\.hostFor\(sec, canvas\)/.test(UI));
 check('E.5 its button opens the dialog with the editor\'s own undo steps, upload, sign-in and the banner video', /action === 'phone-banner'\) \{\s*if \(phoneBannerFor\(sec\)\) openPhoneBanner\(sec\);/.test(UI) &&
   /before: flush, commit: commitNow,/.test(UI) && /uploadImage: window\.RevampCore && RevampCore\.uploadImage, authedFetch: window\.RevampAuth && RevampAuth\.authedFetch,/.test(UI) && /videoOn: heroVideoOn\(\)/.test(UI));

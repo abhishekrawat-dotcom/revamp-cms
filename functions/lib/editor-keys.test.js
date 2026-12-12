@@ -2,7 +2,7 @@
 
    For what is selected on the page, when the person is not typing: Delete / Backspace deletes, Ctrl/Cmd+D duplicates,
    Ctrl/Cmd+C then V copies and pastes after what is selected, the arrow keys move an element one place among what
-   stands beside it, Escape stops typing and then lets go of the selection, and Ctrl/Cmd+S saves also with the caret in
+   stands beside it, Escape stops typing, then steps out to the section, then lets go of the selection, and Ctrl/Cmd+S saves also with the caret in
    the page. The selection's tools have "Move up" and "Move down"; Help lists the keys.
 
    1. editor-keys.js keyAction: each key, and each case in which it is left alone (typing, a field, a dialog, ETB2B
@@ -187,7 +187,7 @@ var kidsOf = function (box) { return box.children.slice(); };
 })();
 
 /* ------------------------------------------------------------------ 3. the editor's own functions */
-var FNS = ['onGlobalKey', 'inCanvas', 'saveFromKey', 'leaveText', 'runPageKey', 'moveKids', 'moveUnitOf', 'movesSideways', 'moveButtons', 'moveElement',
+var FNS = ['onGlobalKey', 'inCanvas', 'saveFromKey', 'stepOut', 'leaveText', 'runPageKey', 'moveKids', 'moveUnitOf', 'movesSideways', 'toolGroup', 'moveButtons', 'moveElement',
   'cleanClone', 'sectionByKey', 'copySelection', 'pasteClip', 'keyTip'];
 var missing = FNS.filter(function (f) { return !body(f); });
 check('3 the functions can be read from editor-template-ui.js', missing.length === 0, missing);
@@ -246,6 +246,8 @@ function world() {
     deselect: function () { log.push('deselect'); ctx.editingEl = null; ctx.selectedEl = null; ctx.activeSectionEl = null; ctx.groupSel = []; },
     exitEdit: function (el) { log.push('exit-edit'); ctx.editingEl = null; },
     undo: function () { log.push('undo'); }, redo: function () { log.push('redo'); },
+    /* an open "More" of a toolbar: Escape closes it first (ctx.__more) */
+    closeMoreMenus: function () { if (!ctx.__more) return false; ctx.__more = false; log.push('close-more'); return true; },
     /* the selection's tools: the real one is checked by pattern below; here its three roads */
     runToolbarAction: function (action) {
       log.push('tool:' + action);
@@ -419,7 +421,8 @@ if (!missing.length) (function () {
   check('3 a section alone does not move by the arrows', order(w) === 'nav about speakers footer' && !e.defaultPrevented);
   w = world();
   var tools = w.ctx.moveButtons(w.h, true), mid = w.ctx.moveButtons(w.p, false);
-  check('3 the tools of a thing have Move up and Move down, with their keys', /data-action="move-earlier" title="Move up \(↑\)" aria-label="Move up"/.test(tools) && /data-action="move-later" title="Move down \(↓\)" aria-label="Move down"/.test(tools));
+  check('3 the tools of a thing have Move up and Move down, with their keys', /data-action="move-earlier" title="Move up \(Alt\+↑\)" aria-label="Move up"/.test(tools) && /data-action="move-later" title="Move down \(Alt\+↓\)" aria-label="Move down"/.test(tools));
+  check('3 … behind the one word "Move" (the arrows alone said nothing)', /^<span class="tpl-tb-pair" role="group" aria-label="Move"><span class="tpl-tb-word" aria-hidden="true">Move<\/span><button /.test(tools));
   check('3 … Move up is off on the first, Move down on the last, both on in between', /move-earlier"[^>]* disabled>/.test(tools) && !/move-later"[^>]* disabled>/.test(tools) &&
     !/disabled/.test(mid) && /move-later"[^>]* disabled>/.test(w.ctx.moveButtons(w.b, true)));
   check('3 … none on what cannot move (a record, the top bar)', w.ctx.moveButtons(w.rec, true) === '' && w.ctx.moveButtons(w.navLink, true) === '');
@@ -429,7 +432,7 @@ if (!missing.length) (function () {
     var x = world();
     [x.h, x.p, x.b].forEach(function (n, i) { n.getBoundingClientRect = function () { return { top: 10, left: i * 120, width: 100, height: 30 }; }; });
     var side = x.ctx.moveButtons(x.p, true);
-    check('3 things standing in a row say Move left and Move right', /title="Move left \(←\)"/.test(side) && /title="Move right \(→\)"/.test(side));
+    check('3 things standing in a row say Move left and Move right', /title="Move left \(Alt\+←\)"/.test(side) && /title="Move right \(Alt\+→\)"/.test(side));
   })();
   w = world(); w.select(w.p); w.ctx.moveElement(w.p, 1);
   check('3 the button and the key are one function (moveElement)', names(w.about) === 'H B P' && w.steps.length === 2);
@@ -437,8 +440,17 @@ if (!missing.length) (function () {
   /* Escape */
   w = world(); w.select(w.p); w.ctx.editingEl = w.p; w.press('Escape');
   check('3 Escape while typing stops the typing; the text stays selected', w.log[0] === 'exit-edit' && w.log.indexOf('deselect') === -1 && w.ctx.selectedEl === w.p);
+  /* one simple toolbar per click (12 Dec 2026): Escape steps out — the text, then its section, then nothing */
   w.press('Escape');
-  check('3 Escape again lets go of the selection', w.log.indexOf('deselect') !== -1 && w.ctx.selectedEl === null);
+  check('3 Escape again steps out to the text\'s section: the section alone is selected', w.log.indexOf('deselect') === -1 && w.ctx.selectedEl === null && w.ctx.activeSectionEl === w.about);
+  w.press('Escape');
+  check('3 Escape a third time lets go of the selection', w.log.indexOf('deselect') !== -1 && w.ctx.selectedEl === null && w.ctx.activeSectionEl === null);
+  w = world(); w.select(w.p); w.ctx.__more = true; w.press('Escape');
+  check('3 Escape with a toolbar\'s More open closes that only', w.log.join() === 'close-more' && w.ctx.selectedEl === w.p);
+  w = world(); w.ctx.setGroup([w.h, w.p]); w.press('Escape');
+  check('3 Escape with several things selected lets go at once (they have no one section)', w.log.indexOf('deselect') !== -1);
+  w = world(); w.select(w.p); w.ctx.remounting = true;
+  check('3 no step out while the canvas is being put back', w.ctx.stepOut() === false && w.ctx.selectedEl === w.p);
   w = world(); w.select(w.p); w.ctx.editingEl = w.p; w.press('Escape', null, new El('div', { 'class': 'rvc' }));
   check('3 Escape in ETB2B AI\'s box is the box\'s, as before', w.log.length === 0 && w.ctx.selectedEl === w.p);
   w = world(); w.select(w.p); w.ctx.editingEl = w.p; w.press('Escape'); w.press('Delete');
@@ -474,7 +486,7 @@ check('4 the selection\'s tools run from a button or a key (runToolbarAction)', 
 check('4 … Delete is deleteElement (its "… deleted. Undo" toast), for both', /action === 'delete'\) \{\s*deleteElement\(selectedEl\);/.test(tool) && /offerUndo\(what \+ ' deleted\.'\);/.test(body('deleteElement')));
 check('4 … the two move buttons are moveElement', /action === 'move-earlier' \|\| action === 'move-later'\) \{\s*moveElement\(selectedEl, action === 'move-earlier' \? -1 : 1\);/.test(tool));
 check('4 … and they wait while ETB2B AI is applying a change', /if \(aiWorking\) \{ busyToast\(\); return; \}/.test(tool));
-check('4 the buttons sit in the element\'s tools, before Duplicate and Delete', /html \+= moveButtons\(el, !!html\);\n    html \+= \(html \? '<span class="tpl-tb-sep"><\/span>' : ''\) \+\n      '<button class="icon-only" data-action="duplicate"/.test(body('buildToolbar')));
+check('4 the buttons sit in the element\'s tools, before Duplicate and Delete', /var move = moveButtons\(el\);\n    if \(move\) main\.push\(move\);\n[^\n]*\n    var copy = '<button data-action="duplicate"[^\n]*\n    if \(main\.length <= 3\) main\.push\(copy\); else more\.push\(copy\);\n    main\.push\('<button class="danger" data-action="delete"/.test(body('buildToolbar')));
 check('4 the tooltips name the key: Delete (Del), Duplicate (Ctrl+D or ⌘D)', /title="Duplicate' \+ keyTip\('duplicate'\) \+ '"/.test(SRC) && /title="Delete' \+ keyTip\('delete'\) \+ '\. '/.test(SRC) &&
   /title="Delete section' \+ keyTip\('delete'\) \+ '"/.test(SRC) && /title="Duplicate all ' \+ n \+ keyTip\('duplicate'\)/.test(SRC) && /title="Delete all ' \+ n \+ keyTip\('delete'\)/.test(SRC) &&
   K.keyName('delete', true) === 'Del' && K.keyName('duplicate', true) === '⌘D' && K.keyName('duplicate', false) === 'Ctrl+D');
@@ -494,7 +506,7 @@ check('4 the editor\'s own Ctrl/Cmd+S (outside the page) is as it was', /if \(\(
 var table = K.shortcutsHtml(true), tableWin = K.shortcutsHtml(false);
 check('4 Help lists the shortcuts, Mac and Windows, in plain words', /<h3 class="ed-keys-title">Keyboard shortcuts<\/h3>/.test(table) && />Mac<\/th>/.test(table) && />Windows<\/th>/.test(table) &&
   K.SHORTCUTS.every(function (s) { return s.what && s.mac && s.win && table.indexOf('>' + s.what + '<') !== -1; }));
-check('4 … every key this editor takes is in the list', ['Save', 'Undo', 'Redo', 'Delete what is selected', 'Duplicate it', 'Copy it, then paste it after what is selected', 'Move it up or down', 'Stop typing, or let go of the selection']
+check('4 … every key this editor takes is in the list', ['Save', 'Undo', 'Redo', 'Delete what is selected', 'Duplicate it', 'Copy it, then paste it after what is selected', 'Move it up or down', 'Stop typing, then step out to the section, then let go of the selection']
   .every(function (wd) { return K.SHORTCUTS.some(function (s) { return s.what === wd; }); }) && /⌘ S/.test(table) && /Ctrl \+ S/.test(table) && /⌘ D/.test(table) && /Ctrl \+ D/.test(table));
 check('4 … this computer\'s keys are the bold ones', /<th scope="col" class="is-mine">Mac<\/th>/.test(table) && /<th scope="col" class="is-mine">Windows<\/th>/.test(tableWin));
 check('4 … it says why a key may type instead', /While you are typing in a text, the keys type: press Esc first\./.test(table));

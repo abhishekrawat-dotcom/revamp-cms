@@ -45,14 +45,15 @@ if (m) {
 check('a click on a plain part of the page selects it (plainBoxOf) before the section', /var plain = sec \? plainBoxOf\(target, sec\) : null;\n      if \(plain\)/.test(ED));
 check('…never in ETB2B\'s top bar or footer, the logo, the banner\'s frame or the event\'s records', /function pinnedSection\(sec\)/.test(ED) && /key === 'nav' \|\| key === 'footer'/.test(ED) &&
   /PLAIN_KEEP = '\[data-rv-etnav\], \[data-rv-logo-unit\], \[data-rv-logo\], \[data-rv-repeat-template\], \[data-rv-bound\]/.test(ED) && /hero-root'\)\) return null;/.test(ED));
-check('"Box around it" steps from any selection to the card or column it sits in', /data-action="select-parent"/.test(ED) && /action === 'select-parent'/.test(ED) && /function parentBoxOf\(el\)/.test(ED));
+check('"Select the box around it" (under More) steps from any selection to the card or column it sits in', /data-action="select-parent"/.test(ED) && /action === 'select-parent'/.test(ED) && /function parentBoxOf\(el\)/.test(ED));
 check('a delete closes up: empty boxes go, and the last column takes the whole row, words included', /closeUpAfter\(box, sec, wasColumn\);/.test(ED) &&
   /box\.style\.gridTemplateColumns = 'minmax\(0, 1fr\)'/.test(ED) && /only\.style\.flex = '1 1 100%'/.test(ED) && /d\.style\.maxWidth = 'none'/.test(ED));
 var CSS = fs.readFileSync(path.join(__dirname, '..', '..', 'editor-canvas.css'), 'utf8');
 check('a plain selection is outlined (dashed)', /\.ed-selected:not\(\[data-editable\]\):not\(\[data-rv-item\]\):not\(\[data-rv-repeat-template\]\)\{ outline:2px dashed #ED1C24/.test(CSS));
 /* alignment of anything (the owner, 18 Nov 2026: "if i want to align this logo unit or the entire center elements to left
    right, currently I can't") */
-check('pictures (the logo unit), buttons and plain boxes have left, centre and right too', /alignButtons\('picture'\)/.test(ED) && /alignButtons\('button'\)/.test(ED) && /alignButtons\('box'\)/.test(ED));
+check('pictures (the logo unit), buttons and plain boxes have left, centre and right too', /alignGroup\('picture'\)/.test(ED) && /alignGroup\('button'\)/.test(ED) && /alignGroup\('box'\)/.test(ED) &&
+  /function alignGroup\(what, all\) \{ return toolGroup\('Align', 'Align', alignButtons\(what, all\)\); \}/.test(ED));
 check('a picture moves with the frame of its own size around it (alignTarget), by the layout that holds it (placeIn)', /placeIn\(alignTarget\(el\), side\)/.test(ED) &&
   /if \(column\) \{ el\.style\.alignSelf = ALIGN_FLEX\[side\]; return; \}/.test(ED) && /if \(grid\) \{ el\.style\.justifySelf = ALIGN_GRID\[side\]; return; \}/.test(ED));
 check('a picture fitted whole in a wider frame is drawn at the same side (object-position), and both logo-unit pictures (light and dark) move together',
