@@ -37,7 +37,7 @@ var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'A
 var ENDED_MESSAGE = 'Registration is closed: this event has ended.';
 var ATTRS = ['data-rv-after', 'data-rv-after-end', 'data-rv-after-date'];
 /* bumped whenever templates/_shared/rv-after.js or rv-after.css changes (static files are cached under one name) */
-var RUNTIME_V = 1;
+var RUNTIME_V = 2;   // 2: its sentences in Hindi on a Hindi page (a site in more than one language)
 var SCRIPT_TAG = '<script src="/templates/_shared/rv-after.js?v=' + RUNTIME_V + '" data-rv-runtime></script>';
 var STYLE_TAG = '<link rel="stylesheet" href="/templates/_shared/rv-after.css?v=' + RUNTIME_V + '" data-rv-runtime>';
 

@@ -872,11 +872,16 @@
      only while it holds changes of the person's own made on that same version, and when it holds changes made on
      an older one the person is asked (workSafety.openPlan). A new Create Event result, a site that has never been
      saved, or a saved site that cannot be read, goes by this browser's copy as before (resolveFromBrowser). */
+  var languagesOn = false;
   function fetchSavedSite() {
     if (!eventId) return Promise.resolve(null);
     // the event says when its site has never been saved: nothing to ask for (a save made since is asked about on Save)
     if (currentEvent && !(currentEvent.site && +currentEvent.site.version)) return Promise.resolve(null);
-    return RevampCore.fetchSite(eventId).then(function (site) { return site || null; }, function (err) {
+    return RevampCore.fetchSite(eventId).then(function (site) {
+      /* the server's switch for a site in more than one language (editor-languages.js): on only when it says so */
+      languagesOn = !!site && site.languagesOn === true;
+      return site || null;
+    }, function (err) {
       if (window.console) console.warn('[RevampTemplateUI] The saved site could not be read; this browser\'s copy is shown:', err);
       return undefined;
     });
@@ -12031,6 +12036,7 @@
   window.RevampTemplateUI = {
     openDevZone: whenPageFree(openDevZone),
     openVersions: whenPageFree(openVersions),     // More › Earlier versions (editor-versions.js)
+    languagesOn: function () { return languagesOn; },   // More › Languages… (editor-languages.js): the server's switch
     open: open, leave: leave, handoffFor: handoffFor,
     setDevice: setDevice, openPreview: openPreview, publish: publish, save: saveToStaging, siteState: function () { return { info: siteInfo, dirty: isDirty(), saving: saving, firstSave: firstSaveDue || firstSavePending }; }, undo: undo, redo: redo, flush: flush,
     /* why Save, Publish changes, Undo and Redo wait while ETB2B AI is busy ('' when they need not): the Ctrl/Cmd+S

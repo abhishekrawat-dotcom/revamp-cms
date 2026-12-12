@@ -986,6 +986,47 @@
   .ed-dialog .ed-dialog-body{ font-size:13.5px; color: var(--text-muted); display:flex; flex-direction:column; gap:10px; }
   .ed-dialog .modal-foot{ justify-content:flex-end; flex-wrap:wrap; padding: 14px 24px 22px; }
   .ed-dialog .modal-foot .ed-dialog-aside{ margin-right:auto; }
+  /* More › Languages… (editor-languages.js): the site's languages, and one language's texts with their translations */
+  .modal.lang-dialog{ max-width:620px; display:flex; flex-direction:column; max-height:min(90vh, 860px); }
+  .modal.lang-dialog.lang-dialog-wide{ max-width:1080px; }
+  .lang-dialog .modal-body{ min-height:0; overflow-y:auto; }
+  .lang-dialog p, .lang-dialog h4{ margin:0; }
+  .lang-dialog h4{ font-size:13px; color: var(--text); }
+  .lang-lead, .lang-hint, .lang-empty, .lang-meta{ font-size:13px; color: var(--text-muted); }
+  .lang-hint{ font-size:12.5px; }
+  .lang-note, .lang-status{ font-size:13px; color: var(--text); background: var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+  .lang-status .btn, .lang-ask .btn{ margin-left:4px; }
+  .lang-dialog-wide .lang-status{ position:sticky; top:-24px; z-index:2; }
+  .lang-list, .lang-units{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+  .lang-row{ display:flex; gap:12px; align-items:center; justify-content:space-between; padding:11px 0; border-top:1px solid var(--border); }
+  .lang-main{ min-width:0; display:flex; flex-direction:column; gap:2px; }
+  .lang-top{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; color: var(--text); font-size:13.5px; }
+  .lang-native{ color: var(--text-muted); }
+  .lang-mark{ font-size:11px; font-weight:700; border-radius:999px; padding:1px 8px; background: var(--surface-2); color: var(--text); border:1px solid var(--border); white-space:nowrap; }
+  .lang-mark-live{ background: var(--ok-soft); color: var(--ok); border-color:transparent; }
+  .lang-add{ display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border); padding-top:12px; }
+  .lang-choices{ display:flex; flex-wrap:wrap; gap:6px; }
+  .lang-choices .btn span{ color: var(--text-muted); font-weight:400; }
+  .lang-other{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; color: var(--text); }
+  .lang-other input{ flex:1; min-width:180px; font:inherit; font-size:13px; padding:6px 9px; border:1px solid var(--border); border-radius:6px; background: var(--surface); color: var(--text); }
+  .lang-bar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; color: var(--text); }
+  .lang-bar .lang-sp{ flex:1; }
+  .lang-bar .btn{ text-decoration:none; white-space:nowrap; }
+  .lang-filter{ display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .lang-cols{ display:grid; grid-template-columns:1fr 1fr; gap:14px; font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color: var(--text-muted); }
+  .lang-group{ display:flex; flex-direction:column; gap:4px; margin-top:6px; }
+  .lang-group h4{ padding:6px 0 2px; border-bottom:1px solid var(--border); }
+  .lang-unit{ display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:9px 0; border-bottom:1px solid var(--border); align-items:start; }
+  .lang-unit.is-need{ background: var(--surface-2); margin:0 -8px; padding-left:8px; padding-right:8px; border-radius:8px; }
+  .lang-src-text{ font-size:13.5px; color: var(--text); overflow-wrap:anywhere; white-space:pre-wrap; }
+  .lang-tags{ display:flex; flex-wrap:wrap; gap:5px; margin-top:4px; }
+  .lang-tag{ font-size:11px; border-radius:999px; padding:1px 8px; border:1px solid var(--border); color: var(--text-muted); white-space:nowrap; }
+  .lang-tag-need{ font-weight:700; color: var(--warn); background: var(--warn-soft); border-color:transparent; }
+  .lang-tag-own{ color: var(--ok); background: var(--ok-soft); border-color:transparent; }
+  .lang-box textarea{ width:100%; box-sizing:border-box; font:inherit; font-size:13.5px; line-height:1.45; padding:7px 9px; border:1px solid var(--border); border-radius:6px; background: var(--surface); color: var(--text); resize:vertical; min-height:44px; }
+  .lang-row-msg{ font-size:12px; color:#b3261e; margin-top:3px; }
+  .lang-ask{ display:inline; }
+  @media (max-width: 720px){ .lang-unit, .lang-cols{ grid-template-columns:1fr; gap:6px; } .lang-cols span + span{ display:none; } }
   /* More › Earlier versions (editor-versions.js): one row a version, newest first */
   .modal.ver-dialog{ max-width:640px; display:flex; flex-direction:column; max-height:min(86vh, 760px); }
   .ver-dialog .modal-body{ min-height:0; overflow-y:auto; }
@@ -1677,6 +1718,8 @@
 
       <!-- the tools row's More (rail-btn-more) -->
       <div class="lyr-menu rail-more-menu" id="rail-more-menu" role="menu" aria-label="More tools" data-keep-selection hidden>
+        <!-- shown only while the server's languages switch is on (editor-languages.js syncEntry) -->
+        <button type="button" role="menuitem" id="rail-more-languages" hidden>Languages…<small>Offer the site in Hindi and other languages</small></button>
         <button type="button" role="menuitem" id="rail-more-versions">Earlier versions<small>See what was saved before, and go back to it</small></button>
         <button type="button" role="menuitem" id="rail-more-dev">Developer zone<small>A section’s HTML, CSS and JS</small></button>
       </div>
@@ -1750,6 +1793,8 @@
 <script src="editor-dev-export.js"></script>
 <!-- More › Earlier versions: the site's saved versions, to look at and to go back to -->
 <script src="editor-versions.js"></script>
+<!-- More › Languages…: a site in more than one language (only while the server's switch is on) -->
+<script src="editor-languages.js"></script>
 <!-- the keyboard shortcuts of what is selected, and one place up or down (the list is in Help) -->
 <script src="editor-keys.js"></script>
 <script src="editor-template-ui.js"></script>
@@ -2177,9 +2222,11 @@
       e.stopPropagation();
       if (!menu.hidden){ close(false); return; }
       if (siteOpening()) return;
+      /* Languages… is there only while the server's switch is on (editor-languages.js) */
+      if (window.RevampLanguages) window.RevampLanguages.syncEntry();
       positionFloating(menu, btn);
       btn.setAttribute('aria-expanded', 'true');
-      var first = menu.querySelector('[role="menuitem"]');
+      var first = menu.querySelector('[role="menuitem"]:not([hidden])');
       if (first) first.focus();
     });
     document.addEventListener('mousedown', function(e){
@@ -2194,6 +2241,11 @@
     document.getElementById('rail-more-versions').addEventListener('click', function(){
       close(false);
       window.RevampTemplateUI.openVersions();
+    });
+    /* the site in more than one language (editor-languages.js) */
+    document.getElementById('rail-more-languages').addEventListener('click', function(){
+      close(false);
+      if (window.RevampLanguages) window.RevampLanguages.openFromMenu();
     });
   })();
   /* true while the site is still opening (editor-template-ui.js setOpening): the tools wait, also from the keyboard */
@@ -3659,6 +3711,9 @@
       if (window.RevampEditorMode) window.RevampEditorMode.ready();
       // what to do next, once per person; Help; the line about the design's samples (NU-008, NU-009)
       if (window.RevampEditorStart) window.RevampEditorStart.ready({ openDialog: openDialog, showNotice: showNotice, clearNotice: clearNotice, generated: arrivedFromBrief });
+      /* More › Languages…, and ?lang=<code> straight to a language: nothing unless the server's switch is on */
+      if (window.RevampLanguages) window.RevampLanguages.ready({ eventId: editorEventId, core: window.RevampCore, host: { openDialog: openDialog, showToast: showToast },
+        state: function(){ var s = window.RevampTemplateUI.siteState ? window.RevampTemplateUI.siteState() : null; return { dirty: !!(s && s.dirty && s.info && s.info.savedVersion) }; } });
     });
 })();
 </script>

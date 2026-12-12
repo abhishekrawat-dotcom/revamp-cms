@@ -26,6 +26,10 @@
                      gets aria-current="page". A click on one changes page in place (the address changes too,
                      back/forward work) and the window goes back to the top. A "#section" link to a section of
                      another page goes to that page first.
+     A language      <html data-rv-lang="<code>"> (functions/lib/site-lang.js writes it on a language's page; the
+                     main language's page has none, and nothing below changes for it). Its pages are at
+                     /e/<id>/<code>/<slug>, its home page at /e/<id>/<code>; on a preview the language is in the
+                     query (/preview/<id>/<slug>?lang=<code>), which is then kept as ?draft=1 is.
 
    On a published or previewed page this runs by itself (publishTransform puts it in the page's runtime block
    when the page has a page list). In the editor (<html data-rv-editing>) it does nothing by itself: the
@@ -33,8 +37,8 @@
 
    window.RevampPages (and module.exports under node) =
      { SLUG_RE, cleanPages(list), parsePages(text), readPages(doc), css(pages), titleFor(page, siteTitle),
-       pageOfElement(el), shownOn(el, slug), currentOf(doc), pageFromPath(pathname, pages),
-       baseOf(pathname, pages), hrefFor(slug, location, pages), show(doc, slug, opts), init(win) }
+       pageOfElement(el), shownOn(el, slug), currentOf(doc), pageFromPath(pathname, pages[, lang]),
+       baseOf(pathname, pages[, lang]), hrefFor(slug, location, pages[, lang]), langOf(doc), show(doc, slug, opts), init(win) }
    Browser code: ES5 only. */
 (function (root, factory) {
   var api = factory();
@@ -160,34 +164,50 @@
 
   /* /e/<id>/<slug>, /preview/<id>/<slug>/ -> slug; anything else (the home page, another kind of address) -> "home" */
   var ADDRESS = /^(.*?\/(?:e|preview)\/[^\/]+)(?:\/([^\/]*))?\/?$/;
-  function pageFromPath(pathname, pages) {
-    var m = ADDRESS.exec(String(pathname || ''));
+  /* a language's pages (site-lang.js): /e/<id>/<code>, /e/<id>/<code>/<slug>. `lang` is the page's own
+     (<html data-rv-lang>); with none, or at an address that is not that language's, everything is as before. */
+  var LANG_RE = /^[a-z]{2,3}$/;
+  function langOf(doc) {
+    var v = doc && doc.documentElement && doc.documentElement.getAttribute ? doc.documentElement.getAttribute('data-rv-lang') : null;
+    return v && LANG_RE.test(v) ? v : '';
+  }
+  function addressOf(pathname, lang) {
+    pathname = String(pathname || '');
+    if (lang && LANG_RE.test(lang)) {
+      var m = new RegExp('^(.*?\\/e\\/[^\\/]+\\/' + lang + ')(?:\\/([^\\/]*))?\\/?$').exec(pathname);
+      if (m) return m;
+    }
+    return ADDRESS.exec(pathname);
+  }
+  function pageFromPath(pathname, pages, lang) {
+    var m = addressOf(pathname, lang);
     var last = m ? (m[2] || '') : String(pathname || '').replace(/\/+$/, '').split('/').pop();
     try { last = decodeURIComponent(last); } catch (e) { /* taken as written */ }
     return last && has(cleanPages(pages), last) ? last : HOME;
   }
   /* the home page's address, from wherever the site is being viewed: "/e/<id>", "/preview/<id>" */
-  function baseOf(pathname, pages) {
+  function baseOf(pathname, pages, lang) {
     pathname = String(pathname || '');
-    var m = ADDRESS.exec(pathname);
+    var m = addressOf(pathname, lang);
     if (m) return m[1];
     var parts = pathname.replace(/\/+$/, '').split('/');
     if (parts.length > 1 && has(cleanPages(pages), parts[parts.length - 1])) parts.pop();
     return parts.join('/');
   }
   /* what a preview's address carries on to its other pages */
-  function keptQuery(search) {
+  function keptQuery(search, lang) {
     var keep = [];
     String(search || '').replace(/^\?/, '').split('&').forEach(function (kv) {
-      if (/^(draft|staged|version)=/.test(kv)) keep.push(kv);
+      /* a language's preview keeps which language it is, and which version of its words (?lv=N, a reviewer's) */
+      if (/^(draft|staged|version)=/.test(kv) || (lang && /^(lang|lv)=/.test(kv))) keep.push(kv);
     });
     return keep.length ? '?' + keep.join('&') : '';
   }
   /* loc: { pathname, search } (window.location) */
-  function hrefFor(slug, loc, pages) {
+  function hrefFor(slug, loc, pages, lang) {
     loc = loc || {};
-    var base = baseOf(loc.pathname, pages), preview = /\/preview\/[^\/]+$/.test(base);
-    var query = preview ? keptQuery(loc.search) : '';
+    var base = baseOf(loc.pathname, pages, lang), preview = /\/preview\/[^\/]+$/.test(base);
+    var query = preview ? keptQuery(loc.search, lang) : '';
     if (!slug || slug === HOME) return (base || '/') + query;
     return base + '/' + encodeURIComponent(slug) + query;
   }
@@ -217,16 +237,16 @@
     var html = doc.documentElement;
     if (target === HOME) html.removeAttribute('data-rv-current-page');
     else html.setAttribute('data-rv-current-page', target);
-    if (opts.links !== false) markLinks(doc, target, pages, opts.location || (doc.defaultView && doc.defaultView.location));
+    if (opts.links !== false) markLinks(doc, target, pages, opts.location || (doc.defaultView && doc.defaultView.location), langOf(doc));
     return target;
   }
 
-  function markLinks(doc, current, pages, loc) {
+  function markLinks(doc, current, pages, loc, lang) {
     var links = doc.querySelectorAll('[data-rv-page-link]');
     for (var i = 0; i < links.length; i++) {
       var a = links[i], to = String(a.getAttribute('data-rv-page-link') || '').trim() || HOME;
       if (to !== HOME && !has(pages, to)) continue;            // a link to a page the site does not have: left alone
-      if (a.tagName === 'A' && loc) a.setAttribute('href', hrefFor(to, loc, pages));
+      if (a.tagName === 'A' && loc) a.setAttribute('href', hrefFor(to, loc, pages, lang));
       if (to === current) a.setAttribute('aria-current', 'page');
       else if (a.getAttribute('aria-current') === 'page') a.removeAttribute('aria-current');
     }
@@ -241,8 +261,9 @@
     if (!pages.length) return;                                    // a one-page site: nothing to do
     win.__rvPages = true;
     var live = html.getAttribute('data-rv-editor-mode') !== 'ai'; // the editor's live view never changes address
+    var lang = langOf(doc);                                       // '' on the main language's page
     /* the server says which page this is; a copy of the page it did not serve goes by its address */
-    var start = html.hasAttribute('data-rv-current-page') || !live ? currentOf(doc) : pageFromPath(win.location && win.location.pathname, pages);
+    var start = html.hasAttribute('data-rv-current-page') || !live ? currentOf(doc) : pageFromPath(win.location && win.location.pathname, pages, lang);
     var current = show(doc, start, { pages: pages });
     /* the site's own title, without the page it opened on ("Preview · " kept in front: titleFor) */
     var mark = doc.title.indexOf(PREVIEW_MARK) === 0 ? PREVIEW_MARK : '';
@@ -258,7 +279,7 @@
       /* for whoever shows this page (the editor's live view follows it on its canvas) */
       try { doc.dispatchEvent(new win.CustomEvent('rv:pagechange', { detail: { page: shown } })); } catch (e) { /* an old browser: nobody listens */ }
       if (push && live && win.history && win.history.pushState) {
-        try { win.history.pushState({ rvPage: shown }, '', hrefFor(shown, win.location, pages) + (hash || '')); } catch (e) { /* an address of its own it cannot have */ }
+        try { win.history.pushState({ rvPage: shown }, '', hrefFor(shown, win.location, pages, lang) + (hash || '')); } catch (e) { /* an address of its own it cannot have */ }
       }
       if (!hash) {
         try { win.scrollTo(0, 0); } catch (e) { /* nothing to scroll */ }
@@ -308,7 +329,7 @@
     }, true);
 
     win.addEventListener('popstate', function () {
-      var slug = pageFromPath(win.location.pathname, pages);
+      var slug = pageFromPath(win.location.pathname, pages, lang);
       if (slug !== currentOf(doc)) go(slug, win.location.hash, false);
     });
   }
@@ -317,6 +338,6 @@
     SLUG_RE: SLUG_RE, HOME: HOME, STYLE_ID: STYLE_ID, ALWAYS: ALWAYS.slice(),
     cleanPages: cleanPages, parsePages: parsePages, readPages: readPages, css: css, titleFor: titleFor,
     pageOfElement: pageOfElement, shownOn: shownOn, currentOf: currentOf, pageFromPath: pageFromPath,
-    baseOf: baseOf, hrefFor: hrefFor, show: show, init: init
+    baseOf: baseOf, hrefFor: hrefFor, langOf: langOf, show: show, init: init
   };
 });

@@ -387,6 +387,10 @@ var WRITE_SECTIONS = {
   '/api/event/hero-video/check': ['design', 'content'],
   '/api/event/site/repair': ['design', 'dashboard'],
   '/api/event/site/file': ['design'],
+  /* a site's languages (lib/api-lang.js; the routes exist only while SITE_LANGUAGES is on): the Site editor's own.
+     Deciding a language's approval belongs to no section, as deciding the site's does not */
+  '/api/event/site/language': ['design'], '/api/event/site/language/translate': ['design'],
+  '/api/event/site/language/remove': ['design'], '/api/event/site/language/request': ['design'],
   '/api/event/forms': ['settings', 'design'], '/api/event/forms/default': ['settings', 'design'], '/api/event/forms/order': ['settings', 'design'],
   '/api/event/seo': ['settings'], '/api/event/seo/write': ['settings'], '/api/event/unpublish': ['settings'],
   '/api/event/promo-templates': ['marketing'], '/api/event/promo-audiences': ['marketing'], '/api/event/leads/bulk': ['marketing'],
@@ -450,7 +454,9 @@ function sectionOfUrl(url) {
 var AI_ROUTES = {
   '/api/dash-bot': 1, '/api/dash-bot/turn': 1, '/api/dash-bot/history': 1, '/api/chat-edit': 1, '/api/chat/turn': 1,
   '/api/chat/history': 1, '/api/chat/doc-pictures': 1, '/api/ai-habits': 1, '/api/ai-habits/shortcuts': 1,
-  '/api/event/live-view': 1, '/api/redesign-section': 1
+  '/api/event/live-view': 1, '/api/redesign-section': 1,
+  /* "Translate what changed" is ETB2B AI's work (adding a language without it is by hand: api-lang.js handleAdd) */
+  '/api/event/site/language/translate': 1
 };
 function aiRoute(path) { return !!AI_ROUTES[String(path || '').split('?')[0]]; }
 function sectionSentence(ids) {

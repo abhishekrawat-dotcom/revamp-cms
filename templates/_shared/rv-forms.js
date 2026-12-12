@@ -101,7 +101,6 @@
   /* ---------- the rules (spec §1.2): the same as the server's, so an error reads the same from both ---------- */
   /* functions/lib/forms.js EMAIL_RE, verbatim */
   var EMAIL_RE = /^[A-Za-z0-9!#$%&'*+\/=?^_\x60{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+\/=?^_\x60{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,24}|xn--[A-Za-z0-9-]{1,59})$/;
-  var EMAIL_MESSAGE = 'Please enter a valid email address, like name@company.com.';
   var URL_RE = /^https?:\/\/[^\s<>"]+\.[^\s<>"]+/i;
   var SCHEME_RE = /^[a-z][a-z0-9+.\-]*:\/\//i;
   var MAPPED_MAX = { name: 120, first_name: 60, last_name: 60, company: 120, designation: 120, city: 80 };
@@ -121,15 +120,6 @@
   var FILE_MAX_BYTES = 10 * 1024 * 1024;
   var FILE_TOKEN_RE = /^[a-f0-9]{32}$/;
   var FILE_EXTS = { documents: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'], pictures: ['jpg', 'jpeg', 'png'] };
-  var FILE_HINTS = {
-    documents: 'PDF, Word, PowerPoint or Excel, up to 10 MB', pictures: 'JPG or PNG, up to 10 MB',
-    both: 'PDF, Word, PowerPoint, Excel, JPG or PNG, up to 10 MB'
-  };
-  var FILE_WRONG_KIND = {
-    documents: 'That file is not a PDF, Word, PowerPoint or Excel file. Please choose one of those.',
-    pictures: 'That file is not a JPG or PNG picture. Please choose one of those.',
-    both: 'That file is not a PDF, Word, PowerPoint, Excel, JPG or PNG file. Please choose one of those.'
-  };
   var FORM_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
   /* the only address a shared link's forms may point a guest to: this host's own live page of an event */
   var LIVE_PATH_RE = /^\/e\/[a-z0-9][a-z0-9-]{0,79}$/;
@@ -179,12 +169,204 @@
     fileAttached: ' is attached.',
     fileRemoved: 'The file was removed.',
     newTab: ' (opens in a new tab)',
-    required: ' (required)'
+    required: ' (required)',
+    /* the sentences with a part of their own: {L} is the field's label, the others say themselves */
+    email: 'Please enter a valid email address, like name@company.com.',
+    phoneAny: 'Please enter a valid phone number, with its country code.',
+    phoneIN: 'Please enter a valid phone number for India: 10 digits after +91, starting with 6, 7, 8 or 9.',
+    phoneFor: 'Please enter a valid phone number for {country}: {digits} after +{dial}.',
+    digitsOne: '{n} digits',
+    digitsRange: '{min} to {max} digits',
+    noCountryCode: 'Please choose your country code.',
+    words: 'Please keep {L} to {max} words or fewer (it has {n}).',
+    reqName: 'Please enter your name.',
+    reqFirst: 'Please enter your first name.',
+    reqLast: 'Please enter your last name.',
+    reqEmail: 'Please enter your email address.',
+    reqTick: 'Please tick {L} to continue.',
+    reqChoose: 'Please choose {L}.',
+    reqChooseSome: 'Please choose at least one option for {L}.',
+    reqFile: 'Please attach a file for {L}.',
+    reqFill: 'Please fill in {L}.',
+    notInList: 'Please choose one of the options for {L}.',
+    number: 'Please enter a number for {L}.',
+    url: 'Please enter a web address for {L}, like https://example.com.',
+    date: 'Please enter a valid date for {L}.',
+    fileHintDocuments: 'PDF, Word, PowerPoint or Excel, up to 10 MB',
+    fileHintPictures: 'JPG or PNG, up to 10 MB',
+    fileHintBoth: 'PDF, Word, PowerPoint, Excel, JPG or PNG, up to 10 MB',
+    fileWrongDocuments: 'That file is not a PDF, Word, PowerPoint or Excel file. Please choose one of those.',
+    fileWrongPictures: 'That file is not a JPG or PNG picture. Please choose one of those.',
+    fileWrongBoth: 'That file is not a PDF, Word, PowerPoint, Excel, JPG or PNG file. Please choose one of those.',
+    defaultTitle: 'Please take a moment to share your details',
+    waitlistFor: 'You\u2019re on the waitlist for {event}',
+    waitlisted: 'You\u2019re on the waitlist',
+    receivedFor: 'Registration received for {event}',
+    received: 'Registration received',
+    registeredFor: 'You\u2019re registered for {event}',
+    registered: 'You\u2019re registered',
+    thanksReceived: 'Thank you. Your response has been received.',
+    emailUsed: 'This email has already been used for this form.',
+    submit: 'Submit',
+    askPartner: 'Send enquiry',
+    askNomination: 'Send request',
+    askCeremony: 'Request invitation'
   };
+
+  /* A SITE IN ANOTHER LANGUAGE (functions/lib/site-lang.js). A language's page says which it is on
+     <html data-rv-lang="hi">; the main language's page has no such mark, and everything here is then as it
+     always was. The words this file writes itself (above) are then taken from the language's table below; a
+     language with no table, or a sentence a table does not have, stays in English. To add a language, add its
+     table: the same keys as MSG, the same {parts}. Numbers stay in Western digits. A form's own words (its
+     title, its fields' labels, the thank-you an organiser wrote) and a sentence the server answers with are
+     not this file's: they are shown as they come. */
+  var MSG_LANG = {
+    hi: {
+      preview: 'फ़ॉर्म की झलक — आगंतुक इसे प्रकाशित पेज पर भरते हैं',
+      closed: 'यह फ़ॉर्म फ़िलहाल जवाब स्वीकार नहीं कर रहा है।',
+      waitlist: 'इस कार्यक्रम की सभी सीटें भर चुकी हैं। अभी पंजीकरण करने पर आपका नाम प्रतीक्षा सूची में जुड़ जाएगा।',
+      sending: 'भेजा जा रहा है…',
+      offline: 'हम आपकी जानकारी नहीं भेज सके। कृपया अपना इंटरनेट कनेक्शन जाँचें और दोबारा कोशिश करें।',
+      aiView: 'एडिटर में फ़ॉर्म भेजना बंद है। इस फ़ॉर्म को आज़माने के लिए Preview खोलें।',
+      shared: 'यह केवल एक झलक है, इसलिए कुछ भेजा नहीं गया। साइट लाइव होने के बाद यह फ़ॉर्म काम करेगा।',
+      sharedLive: 'यह केवल एक झलक है, इसलिए कुछ भेजा नहीं गया। अपनी जानकारी भेजने के लिए लाइव साइट पर जाएँ।',
+      liveLink: 'लाइव साइट खोलें',
+      loading: 'फ़ॉर्म खुल रहा है…',
+      loadFailed: 'यह फ़ॉर्म नहीं खुल सका। कृपया अपना इंटरनेट कनेक्शन जाँचें और दोबारा कोशिश करें।',
+      unavailable: 'यह फ़ॉर्म अभी उपलब्ध नहीं है।',
+      again: 'किसी और का पंजीकरण करें',
+      againOther: 'एक और जवाब भेजें',
+      calendar: 'कैलेंडर में जोड़ें',
+      thanks: 'धन्यवाद',
+      retry: 'दोबारा कोशिश करें',
+      close: 'बंद करें',
+      choose: 'चुनें…',
+      untitled: 'बिना नाम का फ़ील्ड',
+      honeypot: 'वेबसाइट',
+      countryCode: 'देश का कोड',
+      searchCountry: 'देश या कोड से खोजें',
+      noCountry: 'इससे कोई देश नहीं मिला।',
+      placesNone: 'हमारी सूची में इस नाम की कोई जगह नहीं है। आपने जो लिखा है, उसे रहने दे सकते हैं।',
+      placesUnverified: 'यह सुझाई गई जगहों में से नहीं है: जैसा आपने लिखा है, वैसा ही भेजा जाएगा।',
+      placesFailed: 'सुझाव अभी उपलब्ध नहीं हैं। अपना शहर, राज्य और देश लिखें।',
+      didYouMean: 'क्या आपका मतलब यह था: ',
+      useIt: 'यही रखें',
+      consentRequired: 'भेजने से पहले कृपया सहमति के बॉक्स पर निशान लगाएँ।',
+      fileChoose: 'फ़ाइल चुनें',
+      fileDrop: 'या उसे यहाँ खींचकर छोड़ें',
+      fileRemove: 'हटाएँ',
+      fileRetry: 'दोबारा कोशिश करें',
+      fileUploading: 'अपलोड हो रही है…',
+      fileTooLarge: 'यह फ़ाइल 10 MB से बड़ी है। कृपया छोटी फ़ाइल चुनें।',
+      fileEmpty: 'यह फ़ाइल ख़ाली है। कृपया दूसरी फ़ाइल चुनें।',
+      fileFailed: 'अपलोड पूरा नहीं हुआ। कृपया दोबारा कोशिश करें।',
+      fileOne: 'यहाँ केवल एक फ़ाइल जोड़ी जा सकती है। कृपया एक फ़ाइल चुनें।',
+      fileWait: 'कृपया फ़ाइल का अपलोड पूरा होने तक प्रतीक्षा करें।',
+      fileAttached: ' जोड़ दी गई है।',
+      fileRemoved: 'फ़ाइल हटा दी गई।',
+      newTab: ' (नए टैब में खुलेगा)',
+      required: ' (ज़रूरी)',
+      email: 'कृपया सही ईमेल पता लिखें, जैसे name@company.com',
+      phoneAny: 'कृपया देश के कोड के साथ सही फ़ोन नंबर लिखें।',
+      phoneIN: 'कृपया भारत का सही फ़ोन नंबर लिखें: +91 के बाद 10 अंक, जो 6, 7, 8 या 9 से शुरू हों।',
+      phoneFor: 'कृपया {country} का सही फ़ोन नंबर लिखें: +{dial} के बाद {digits}।',
+      digitsOne: '{n} अंक',
+      digitsRange: '{min} से {max} अंक',
+      noCountryCode: 'कृपया अपने देश का कोड चुनें।',
+      words: 'कृपया {L} को {max} शब्दों या उससे कम में लिखें (अभी {n} शब्द हैं)।',
+      reqName: 'कृपया अपना नाम लिखें।',
+      reqFirst: 'कृपया अपना पहला नाम लिखें।',
+      reqLast: 'कृपया अपना उपनाम लिखें।',
+      reqEmail: 'कृपया अपना ईमेल पता लिखें।',
+      reqTick: 'आगे बढ़ने के लिए कृपया {L} पर निशान लगाएँ।',
+      reqChoose: 'कृपया {L} चुनें।',
+      reqChooseSome: 'कृपया {L} के लिए कम से कम एक विकल्प चुनें।',
+      reqFile: 'कृपया {L} के लिए एक फ़ाइल जोड़ें।',
+      reqFill: 'कृपया {L} भरें।',
+      notInList: 'कृपया {L} के लिए दिए गए विकल्पों में से एक चुनें।',
+      number: 'कृपया {L} के लिए एक संख्या लिखें।',
+      url: 'कृपया {L} के लिए वेब पता लिखें, जैसे https://example.com',
+      date: 'कृपया {L} के लिए सही तारीख़ लिखें।',
+      fileHintDocuments: 'PDF, Word, PowerPoint या Excel, अधिकतम 10 MB',
+      fileHintPictures: 'JPG या PNG, अधिकतम 10 MB',
+      fileHintBoth: 'PDF, Word, PowerPoint, Excel, JPG या PNG, अधिकतम 10 MB',
+      fileWrongDocuments: 'यह फ़ाइल PDF, Word, PowerPoint या Excel नहीं है। कृपया इनमें से कोई एक चुनें।',
+      fileWrongPictures: 'यह फ़ाइल JPG या PNG तस्वीर नहीं है। कृपया इनमें से कोई एक चुनें।',
+      fileWrongBoth: 'यह फ़ाइल PDF, Word, PowerPoint, Excel, JPG या PNG नहीं है। कृपया इनमें से कोई एक चुनें।',
+      defaultTitle: 'कृपया कुछ क्षण निकालकर अपनी जानकारी साझा करें',
+      waitlistFor: '{event} की प्रतीक्षा सूची में आपका नाम जुड़ गया है',
+      waitlisted: 'आपका नाम प्रतीक्षा सूची में जुड़ गया है',
+      receivedFor: '{event} के लिए आपका पंजीकरण अनुरोध मिल गया है',
+      received: 'आपका पंजीकरण अनुरोध मिल गया है',
+      registeredFor: '{event} के लिए आपका पंजीकरण हो गया है',
+      registered: 'आपका पंजीकरण हो गया है',
+      thanksReceived: 'धन्यवाद। आपका जवाब हमें मिल गया है।',
+      emailUsed: 'इस ईमेल से यह फ़ॉर्म पहले ही भरा जा चुका है।',
+      submit: 'भेजें',
+      askPartner: 'पूछताछ भेजें',
+      askNomination: 'अनुरोध भेजें',
+      askCeremony: 'आमंत्रण का अनुरोध करें'
+    }
+  };
+  var MSG_EN = {};
+  (function () { for (var k in MSG) if (Object.prototype.hasOwnProperty.call(MSG, k)) MSG_EN[k] = MSG[k]; })();
+  /* the page's language: '' on the main language's page (and wherever there is no page at all) */
+  var PAGE_LANG = (function () {
+    try {
+      var h = window.document && window.document.documentElement;
+      var v = h && h.getAttribute ? h.getAttribute('data-rv-lang') : '';
+      return typeof v === 'string' && /^[a-z]{2,3}$/.test(v) ? v : '';
+    } catch (e) { return ''; }
+  })();
+  (function () {
+    var t = PAGE_LANG && Object.prototype.hasOwnProperty.call(MSG_LANG, PAGE_LANG) ? MSG_LANG[PAGE_LANG] : null;
+    if (!t) return;
+    for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k) && Object.prototype.hasOwnProperty.call(MSG, k) && typeof t[k] === 'string' && t[k]) MSG[k] = t[k];
+  })();
+  /* The forms' own words in the page's language (a language's page only): the server hands them over beside the
+     forms, in <script id="rv-forms-lang" type="application/json"> — { "the words": "their translation" } (functions/
+     lib/site-lang.js formWords, the same walk as this one). Laid over a form's title, introduction and button and
+     each field's label, hint and help, whether the forms came with the page or were fetched afresh. A list's choices
+     stay as they are (a choice is the stored answer); words with no translation stay as they are. */
+  var FORM_WORDS = null;
+  function formWordsMap() {
+    if (FORM_WORDS) return FORM_WORDS;
+    FORM_WORDS = {};
+    if (!PAGE_LANG) return FORM_WORDS;
+    try {
+      var el = window.document.getElementById('rv-forms-lang');
+      var m = el ? JSON.parse(el.textContent || '{}') : null;
+      if (m && typeof m === 'object') FORM_WORDS = m;
+    } catch (e) { FORM_WORDS = {}; }
+    return FORM_WORDS;
+  }
+  function localize(p) {
+    if (!PAGE_LANG || !p || !p.forms || !p.forms.length) return p;
+    var map = formWordsMap();
+    function put(o, k) {
+      if (!o || typeof o[k] !== 'string') return;
+      var w = o[k].replace(/[ \t\r\n\f]+/g, ' ').replace(/^ | $/g, '');
+      if (w && Object.prototype.hasOwnProperty.call(map, w) && typeof map[w] === 'string' && map[w]) o[k] = map[w];
+    }
+    for (var i = 0; i < p.forms.length; i++) {
+      var f = p.forms[i];
+      if (!f || typeof f !== 'object') continue;
+      put(f, 'title'); put(f, 'intro'); put(f, 'submitLabel');
+      var fields = f.fields || [];
+      for (var j = 0; j < fields.length; j++) { put(fields[j], 'label'); put(fields[j], 'placeholder'); put(fields[j], 'help'); }
+    }
+    return p;
+  }
+  /* a sentence with its parts written in: say('reqFill', { L: 'Company' }) */
+  function say(key, parts) {
+    return String(MSG[key]).replace(/\{([A-Za-z]+)\}/g, function (m, k) { return parts && Object.prototype.hasOwnProperty.call(parts, k) ? String(parts[k]) : m; });
+  }
+  function fileKey(prefix, kind) { return prefix + (kind === 'documents' ? 'Documents' : kind === 'pictures' ? 'Pictures' : 'Both'); }
 
   /* A form named "Register now" (every event's default form) shows this sentence as its title instead; any
      other name or title an organiser gave a form shows as given. */
   var DEFAULT_TITLE = 'Please take a moment to share your details';
+  if (PAGE_LANG) DEFAULT_TITLE = MSG.defaultTitle;
   function isGenericTitle(s) { return !s || /^register(\s+now)?$/i.test(s); }
   function formTitle(form) {
     var t = line(str(form && form.title), 200), n = line(str(form && form.name), 200);
@@ -203,9 +385,9 @@
     if (!form || form.counts !== true || isEnquiry(result)) return MSG.thanks;
     var ev = result && result.event && typeof result.event === 'object' ? result.event : {};
     var name = line(str(ev.name), 200), status = str(result && result.status);
-    if (status === 'waitlist') return name ? 'You\u2019re on the waitlist for ' + name : 'You\u2019re on the waitlist';
-    if (status === 'pending') return name ? 'Registration received for ' + name : 'Registration received';
-    return name ? 'You\u2019re registered for ' + name : 'You\u2019re registered';
+    if (status === 'waitlist') return name ? say('waitlistFor', { event: name }) : MSG.waitlisted;
+    if (status === 'pending') return name ? say('receivedFor', { event: name }) : MSG.received;
+    return name ? say('registeredFor', { event: name }) : MSG.registered;
   }
   /* the event's date and place under it ("5th – 7th December, 2026 · Taj Wellington Mews, Chennai"), and
      its calendar file — only an address of this server's own calendar route */
@@ -426,7 +608,14 @@
     if (c.cc === 'IN') return 'Please enter a valid phone number for India: 10 digits after +91, starting with 6, 7, 8 or 9.';
     return 'Please enter a valid phone number for ' + c.name + ': ' + digits + ' after +' + c.dial + '.';
   }
-  var NO_COUNTRY_MESSAGE = 'Please choose your country code.';
+  /* on a language's page the same sentences in its words (the rule above stays the server's, letter for letter) */
+  if (PAGE_LANG) phoneMessage = function (c) {
+    if (!c) return MSG.phoneAny;
+    var digits = c.min === c.max ? say('digitsOne', { n: c.min }) : say('digitsRange', { min: c.min, max: c.max });
+    if (c.cc === 'IN') return MSG.phoneIN;
+    return say('phoneFor', { country: c.name, digits: digits, dial: c.dial });
+  };
+  var NO_COUNTRY_MESSAGE = MSG.noCountryCode;
   function cleanPhone(raw) {
     var picked = null, text;
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -572,7 +761,7 @@
     return mw ? Math.min(8000, Math.max(MAXLEN.textarea, mw * 12)) : MAXLEN.textarea;
   }
   function wordCount(s) { var t = str(s).trim(); return t ? t.split(/\s+/).length : 0; }
-  function wordsMessage(field, n) { return 'Please keep ' + labelOf(field) + ' to ' + maxWordsOf(field) + ' words or fewer (it has ' + n + ').'; }
+  function wordsMessage(field, n) { return say('words', { L: labelOf(field), max: maxWordsOf(field), n: n }); }
   /* a field required only when an earlier single-choice answer is a certain option (field.requiredWhen) */
   function conditionMet(field, values) {
     var rw = field && field.requiredWhen;
@@ -595,7 +784,7 @@
     var a = fileAccept(field);
     return a === 'both' ? FILE_EXTS.documents.concat(FILE_EXTS.pictures) : FILE_EXTS[a];
   }
-  function fileHint(field) { return FILE_HINTS[fileAccept(field)]; }
+  function fileHint(field) { return MSG[fileKey('fileHint', fileAccept(field))]; }
   function fileSize(n) {
     n = Number(n) || 0;
     if (n >= 1048576) return (n / 1048576).toFixed(1).replace(/\.0$/, '') + ' MB';
@@ -609,25 +798,25 @@
     if (size > FILE_MAX_BYTES) return MSG.fileTooLarge;
     if (size === 0) return MSG.fileEmpty;
     var m = /\.([A-Za-z0-9]{1,8})$/.exec(str(file && file.name));
-    if (m && fileExts(field).indexOf(m[1].toLowerCase()) === -1) return FILE_WRONG_KIND[fileAccept(field)];
+    if (m && fileExts(field).indexOf(m[1].toLowerCase()) === -1) return MSG[fileKey('fileWrong', fileAccept(field))];
     return '';
   }
 
   function requiredMessage(field) {
     var L = labelOf(field);
-    if (field.id === 'name') return 'Please enter your name.';
-    if (field.id === 'first_name') return 'Please enter your first name.';
-    if (field.id === 'last_name') return 'Please enter your last name.';
-    if (field.id === 'email') return 'Please enter your email address.';
+    if (field.id === 'name') return MSG.reqName;
+    if (field.id === 'first_name') return MSG.reqFirst;
+    if (field.id === 'last_name') return MSG.reqLast;
+    if (field.id === 'email') return MSG.reqEmail;
     switch (field.type) {
-      case 'checkbox': return 'Please tick ' + L + ' to continue.';
-      case 'select': case 'radio': case 'country': return 'Please choose ' + L + '.';
-      case 'multiselect': return 'Please choose at least one option for ' + L + '.';
-      case 'file': return 'Please attach a file for ' + L + '.';
-      default: return 'Please fill in ' + L + '.';
+      case 'checkbox': return say('reqTick', { L: L });
+      case 'select': case 'radio': case 'country': return say('reqChoose', { L: L });
+      case 'multiselect': return say('reqChooseSome', { L: L });
+      case 'file': return say('reqFile', { L: L });
+      default: return say('reqFill', { L: L });
     }
   }
-  function notInList(field) { return 'Please choose one of the options for ' + labelOf(field) + '.'; }
+  function notInList(field) { return say('notInList', { L: labelOf(field) }); }
 
   function realDate(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -688,7 +877,7 @@
       case 'email':
         s = line(raw, 200).toLowerCase();
         if (!s) return empty();
-        if (s.indexOf('@') > 64 || !EMAIL_RE.test(s)) return { error: EMAIL_MESSAGE };
+        if (s.indexOf('@') > 64 || !EMAIL_RE.test(s)) return { error: MSG.email };
         return { value: s };
       case 'phone': {
         var ph = cleanPhone(raw);
@@ -704,19 +893,19 @@
         s = typeof raw === 'number' ? (isFinite(raw) ? String(raw) : 'NaN') : line(raw, 40);
         if (!s) return empty();
         var n = Number(s);
-        if (!isFinite(n) || Math.abs(n) > 1e12) return { error: 'Please enter a number for ' + labelOf(field) + '.' };
+        if (!isFinite(n) || Math.abs(n) > 1e12) return { error: say('number', { L: labelOf(field) }) };
         return { value: n };
       }
       case 'url':
         s = line(raw, 500);
         if (!s) return empty();
         if (!SCHEME_RE.test(s)) s = 'https://' + s;
-        if (!URL_RE.test(s)) return { error: 'Please enter a web address for ' + labelOf(field) + ', like https://example.com.' };
+        if (!URL_RE.test(s)) return { error: say('url', { L: labelOf(field) }) };
         return { value: s };
       case 'date':
         s = line(raw, 40);
         if (!s) return empty();
-        if (!realDate(s)) return { error: 'Please enter a valid date for ' + labelOf(field) + '.' };
+        if (!realDate(s)) return { error: say('date', { L: labelOf(field) }) };
         return { value: s };
       case 'textarea':
         s = multiline(raw, textareaMax(field));
@@ -2017,7 +2206,7 @@
       if (!submitBtn) return;
       submitBtn.disabled = on;
       if (on) { submitBtn.setAttribute('aria-busy', 'true'); submitBtn.textContent = MSG.sending; }
-      else { submitBtn.removeAttribute('aria-busy'); submitBtn.textContent = line(str(form.submitLabel), 80) || 'Submit'; }
+      else { submitBtn.removeAttribute('aria-busy'); submitBtn.textContent = line(str(form.submitLabel), 80) || MSG.submit; }
       if (opts.onBusy) { try { opts.onBusy(on); } catch (e) { /* the host's own */ } }
     }
 
@@ -2036,7 +2225,7 @@
       /* a request (isEnquiry) holds no place: no date line, no calendar, and "Send another response" */
       var counted = form.counts === true && !isEnquiry(result), facts = doneFacts(result);
       if (counted && facts.line) panel.appendChild(mk(doc, 'p', 'rv-form-done-facts', facts.line));
-      paragraphs(doc, panel, (result && result.message) || 'Thank you. Your response has been received.');
+      paragraphs(doc, panel, (result && result.message) || MSG.thanksReceived);
       var acts = mk(doc, 'div', 'rv-form-actions');
       /* "Add to calendar": a confirmed place at a live event with a date (a preview stores nothing to go to) */
       if (counted && mode === 'live' && str(result && result.status) === 'confirmed' && facts.calendar) {
@@ -2071,6 +2260,8 @@
         source: line(str(opts.source), 60) || 'website', utm: utmOf(win, str(opts.eventId)), ref: str(doc.referrer), preview: mode === 'preview'
       };
       if (consent.version) body.consentVersion = consent.version;
+      /* a language's page says which it was filled in on (nothing is added on the main language's page) */
+      if (PAGE_LANG) body.lang = PAGE_LANG;
       setBusy(true);
       formError('');
       var fetcher = win.fetch || window.fetch;
@@ -2104,7 +2295,7 @@
         }
         if (r.status === 409 && (b.code === 'duplicate' || (b.fields && b.fields.email))) {
           var m = {};
-          m[partFor('email') ? 'email' : '_'] = (b.fields && b.fields.email) || b.error || 'This email has already been used for this form.';
+          m[partFor('email') ? 'email' : '_'] = (b.fields && b.fields.email) || b.error || MSG.emailUsed;
           setErrors(m);
           if (partFor('email')) focusPart(partFor('email'));
           return;
@@ -2198,7 +2389,7 @@
       formEl.appendChild(noticeEl);
 
       var acts = mk(doc, 'div', 'rv-form-actions');
-      submitBtn = control(mk(doc, 'button', 'rv-form-submit', line(str(form.submitLabel), 80) || 'Submit'));
+      submitBtn = control(mk(doc, 'button', 'rv-form-submit', line(str(form.submitLabel), 80) || MSG.submit));
       submitBtn.type = 'submit';
       acts.appendChild(submitBtn);
       formEl.appendChild(acts);
@@ -2326,7 +2517,7 @@
       var changed = revsOf(p) !== revsOf(page.payload);
       /* the visitor's country, when the hosting told the server (an untouched Mobile field is drawn again with it) */
       if (typeof p.country === 'string' && BY_CC[p.country]) serverCountry = p.country;
-      page.payload = p;
+      page.payload = localize(p);
       return changed;
     }).then(function (changed) {
       page.loading = false;
@@ -2573,7 +2764,7 @@
   /* a request for the team to answer (a button with its own source: "Partner with us", "Start a nomination", "Request
      an invitation") is not a registration: its button says so and the form is named as the pop-up is. Before (deep
      test, 5 Dec 2026), "Join as partner" opened a form whose button said "Register". */
-  var ASK_SUBMIT = { 'partner-enquiry': 'Send enquiry', 'nomination-enquiry': 'Send request', 'ceremony-invitation': 'Request invitation' };
+  var ASK_SUBMIT = { 'partner-enquiry': MSG.askPartner, 'nomination-enquiry': MSG.askNomination, 'ceremony-invitation': MSG.askCeremony };
   function withAsk(form, ask) {
     if (!ask || !ask.source || !ASK_SUBMIT[ask.source]) return form;
     var copy = {};
@@ -2802,7 +2993,7 @@
     // the tags the visitor arrived with, for a registration made later on another page (never in the editor's live view)
     if (page.mode === 'live' || page.mode === 'preview') keepLanding(window, page.eventId);
     var inline = readJson('rv-forms');
-    page.payload = validPayload(inline) ? inline : null;
+    page.payload = validPayload(inline) ? localize(inline) : null;
     ensureStyles(doc);
     markButtons();
     var needFetch = page.mode === 'live' || !page.payload;
@@ -2837,6 +3028,9 @@
     modeFor: modeFor,
     sharedLivePath: sharedLivePath,
     utmOf: utmOf,
-    keepLanding: keepLanding
+    keepLanding: keepLanding,
+    /* the page's language ('' on the main language's page) and this file's own words: English, and each language's */
+    lang: PAGE_LANG,
+    messages: { en: MSG_EN, langs: MSG_LANG }
   };
 })();
