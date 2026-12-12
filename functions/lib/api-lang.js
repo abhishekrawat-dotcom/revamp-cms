@@ -16,7 +16,8 @@
 //   events/<id>/langApprovals/<auto>                     a language's requests for approval, apart from the site's own
 //
 //   GET  /api/event/site/languages?eventId=             the languages, what each still needs, the choices to add
-//   POST /api/event/site/language { eventId, lang }     add one ("hi", or a name: "French"); ETB2B AI translates the site
+//   POST /api/event/site/language { eventId, lang, byHand? }   add one ("hi", or a name: "French"); ETB2B AI translates the
+//                                                       site (byHand: true adds it with nothing asked of ETB2B AI)
 //   POST /api/event/site/language/translate { eventId, lang }   "Translate what changed": only what has no translation
 //   GET  /api/event/site/language?eventId=&lang=        every text with its translation, for the editor
 //   PUT  /api/event/site/language { eventId, lang, changes: [{ key, text }] }   a person's corrections ('' = back to the original)
@@ -109,10 +110,11 @@ function protectOf(fb, eventId, data) {
    what is translated is what is shown: the head's title and description among them.
    -> Promise<{ keys, protect }>; 409 site-not-saved when the site has never been saved */
 function sourceOf(fb, eventId, data) {
-  return Promise.all([H.readObject(fb, H.sitePath(eventId, 'page.html')), protectOf(fb, eventId, data)]).then(function (r) {
+  /* the forms too (never rejecting): their words are texts of the site (site-lang.js formWords) */
+  return Promise.all([H.readObject(fb, H.sitePath(eventId, 'page.html')), protectOf(fb, eventId, data), H.publicFormsFor(fb, eventId, data)]).then(function (r) {
     if (r[0] == null || !H.siteVersionOf(data)) throw H.httpError(409, 'Save the site first: a language is made from the saved site.', { code: 'site-not-saved' });
     var page = H.publishTransform(r[0], { eventId: eventId, event: data, mode: 'live', publicBase: H.publicBaseFor(null, ''),
-      templateId: (data.site && data.site.templateId) || data.templateId });
+      forms: r[2], templateId: (data.site && data.site.templateId) || data.templateId });
     return { keys: SL.extract(page, H.TOKEN_KIT, { protect: r[1] }).keys, protect: r[1] };
   });
 }
@@ -303,7 +305,6 @@ function handleAdd(req, res) {
       if (langsOf(data)[lang]) throw H.httpError(409, 'This site is already in ' + want.name + '.', { code: 'language-exists', lang: lang });
       return sourceOf(fb, eventId, data).then(function (src) {
         /* a page of the site at that address ("/e/<id>/hi") would be hidden by the language */
-        if (sitePagesOf(fb, eventId).then) { /* read below */ }
         return sitePagesOf(fb, eventId).then(function (slugs) {
           if (slugs.indexOf(lang) !== -1) throw H.httpError(409, 'A page of this site is at “/' + lang + '”, which is the address ' + want.name + ' needs. Rename that page first.', { code: 'language-page-clash' });
           var rec = { name: want.name, native: want.native, dir: want.dir, version: 0, addedAt: now, addedBy: actor, updatedAt: now, updatedBy: actor };
@@ -321,6 +322,17 @@ function handleAdd(req, res) {
             /* a language taken off and added again finds its words as they were: only what is new is translated */
             return readDict(fb, dictPath(eventId, lang));
           }).then(function (d) {
+            /* "type the words myself" (byHand), or someone not given ETB2B AI: the language is added and nothing is asked */
+            var byHand = body.byHand === true || !!(decoded && decoded.access && !H.accessControl.sectionOk(decoded.access, 'ai'));
+            if (byHand) {
+              return saveDict(fb, eventId, lang, actor, function () { return 0; }).then(function (saved) {
+                var after = statusOf(src.keys, saved.units);
+                activity.logActivity(fb, eventId, decoded, 'site-saved', want.name + ' added, to be translated by hand (' + after.translated + ' of ' + after.total + ' texts translated)', { area: 'site', version: saved.version });
+                sendJson(res, 200, { lang: lang, name: want.name, native: want.native, dir: want.dir, version: saved.version, byHand: true,
+                  total: after.total, translated: after.translated, changed: after.missing.length, calls: 0, refused: 0, failed: 0, left: 0,
+                  message: want.name + ' is added. Its texts are still in the main language: write them in ' + want.name + ', or press “Translate what changed”.', previewPath: '/preview/' + eventId + '?lang=' + lang });
+              });
+            }
             var st = statusOf(src.keys, d.units), withRec = Object.assign({}, data, { siteLanguages: Object.assign({}, langsOf(data), (function () { var o = {}; o[lang] = rec; return o; })()) });
             return translate(fb, decoded, eventId, withRec, lang, st.missing, d.units, src).then(function (t) {
               /* ETB2B AI answered nothing at all: the language is not added, and its failure is said as every AI failure is */
@@ -381,7 +393,7 @@ function handleTranslate(req, res) {
 }
 
 /* ---------- GET /api/event/site/language: every text with its translation ---------- */
-var KIND_LABEL = { text: '', title: 'Browser tab', alt: 'Picture description', placeholder: 'Hint in a form box', 'aria-label': 'Spoken name', value: 'Button', content: 'Search and sharing' };
+var KIND_LABEL = { text: '', form: 'Form', title: 'Browser tab', alt: 'Picture description', placeholder: 'Hint in a form box', 'aria-label': 'Spoken name', value: 'Button', content: 'Search and sharing' };
 function handleGet(req, res) {
   H.withAdmin(req, res, function (fb) {
     var qs = H.queryOf(req), eventId = H.eventIdOr400(res, qs.get('eventId')), lang = eventId ? langOr400(res, qs.get('lang')) : '';
@@ -648,7 +660,7 @@ function handlePublicLang(req, res, eventId, lang, slug, fallback) {
       return fallback();
     }
     var view = viewOf(lang, rec), main = mainOf(data), base = H.publicPathOf(eventId);
-    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + H.heroVideoStamp(data) + langStamp(data) + '|lang:' + lang;
+    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + H.heroVideoStamp(data) + '|' + H.siteAfter.cacheKey(data) + langStamp(data) + '|lang:' + lang;
     function finish(source) {
       var page = source;
       if (slug) {
@@ -684,7 +696,7 @@ function handlePublicLang(req, res, eventId, lang, slug, fallback) {
 /* /preview/<id>?lang=<code>[&lv=<n>]: the page the preview made, in that language — the staged dictionary, or its
    version <n> (what a reviewer is shown). A language the event does not have leaves the page as it is.
    -> Promise<page> */
-function previewPass(fb, req, eventId, data, page) {
+function previewPass(fb, req, eventId, data, page, slug) {
   var qs = H.queryOf(req), lang = String(qs.get('lang') || '').toLowerCase(), rec = SL.CODE_RE.test(lang) ? langsOf(data)[lang] : null;
   if (!rec) return Promise.resolve(page);
   var lv = parseInt(qs.get('lv'), 10);
@@ -693,7 +705,7 @@ function previewPass(fb, req, eventId, data, page) {
     var langs = langsOf(data);
     var out = SL.apply(page, d.units, H.TOKEN_KIT).html;
     return SL.langPass(out, { eventId: eventId, current: lang, main: mainOf(data), langs: Object.keys(langs).sort().map(function (c) { return viewOf(c, langs[c]); }),
-      mode: 'preview', base: '/preview/' + eventId, publicBase: '', query: keep }, H.TOKEN_KIT);
+      mode: 'preview', base: '/preview/' + eventId, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT);
   }, function (err) {
     console.error('api-lang: the ' + lang + ' words of ' + eventId + ' could not be read for a preview — ' + (err && err.message));
     return page;

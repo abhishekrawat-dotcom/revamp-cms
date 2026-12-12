@@ -266,6 +266,9 @@ const siteAfter = require('./site-after');
 /* the one address of the published sites (UX-001) */
 const publicBase = require('./public-base');
 const sitePages = require('./site-pages');
+/* a site in more than one language (site-lang.js: the switch SITE_LANGUAGES, off by default; api-lang.js: its routes
+   and pages, loaded only while the switch is on — langModule() below) */
+const siteLang = require('./site-lang');
 /* the picture a link to a site shows: its banner's background with the logo unit on it (share-card.js). It draws
    an SVG unit with this file's own rasterise and the year font the unit carries, as the logo-unit code does */
 const shareCard = require('./share-card');
@@ -4127,13 +4130,16 @@ function handleSiteGet(req, res) {
         var snapshot = null;
         if (text != null) { try { snapshot = JSON.parse(text); } catch (e) { snapshot = null; } }
         var site = data.site;
-        sendJson(res, 200, {
+        var answer = {
           eventId: eventId, version: version,
           snapshotVersion: snapshot == null ? 0 : (site.snapshotVersion != null ? +site.snapshotVersion : version),
           templateId: site.templateId || data.templateId || null,
           updatedAt: site.updatedAt || null, updatedBy: site.updatedBy || null,
           eventCreatedAt: data.createdAt || null, snapshot: snapshot
-        });
+        };
+        /* the editor's "Languages…" is there only while the switch is on (site-lang.js); off, the answer is as it was */
+        if (siteLang.on()) answer.languagesOn = true;
+        sendJson(res, 200, answer);
       });
     }).catch(function (err) { sendFailure(res, 'site get', err, 'Could not load the saved site. Please try again.'); });
   });
@@ -6632,7 +6638,11 @@ function handleSiteCheck(req, res) {
           var advisory = qs.get('advisory') === '1' ? { version: of === 'live' ? base.publishedVersion : base.savedVersion, waitMs: advisoryWait(qs.get('wait')), since: since } : null;
           return siteCheckOf(fb, eventId, data, html, { records: true, live: of === 'live', livePage: livePage, advisory: advisory });
         }).then(function (check) {
-          sendJson(res, 200, Object.assign(base, { items: check.items, blocking: check.blocking, found: true, pending: check.pending || 0 }));
+          /* the saved site's languages: one line each for texts changed since they were translated (api-lang.js) */
+          var lm = of === 'saved' ? langModule() : null;
+          return (lm ? lm.checkItems(fb, eventId, data) : Promise.resolve([])).then(function (langItems) {
+            sendJson(res, 200, Object.assign(base, { items: langItems.length ? check.items.concat(langItems) : check.items, blocking: check.blocking, found: true, pending: check.pending || 0 }));
+          });
         });
       });
     }).catch(function (err) { sendFailure(res, 'site check', err, 'The site could not be checked. Please try again.'); });
@@ -7318,6 +7328,74 @@ function qrRedirect(req, res, eventId, slug, qr) {
   });
 }
 
+/* The published page as a visitor is sent it: the stored page through everything a live page gets on its way out,
+   the visit counter included. One function, so that a language's page (api-lang.js handlePublicLang) is the main
+   page exactly, with its words laid over. o.report: what the page pass found (the share card). -> Promise<page> */
+function livePageAsServed(fb, eventId, data, html, o) {
+  var report = (o && o.report) || {};
+  /* A page with no publishedVersion was published by the previous version of this file: the editor's
+     serialize() output, stored as it came, linking its CSS and scripts by the absolute address of
+     whichever host the editor ran on and carrying no runtime. It goes through the same transform
+     here, on its way out, so that it too is root-relative and can take registrations. */
+  if (!data.publishedVersion) {
+    return Promise.all([html, publicFormsFor(fb, eventId, data)]).then(withPictures(fb)).then(function (got) {
+      var formsPayload = got[1];
+      var made = publishTransform(html, {
+        eventId: eventId, event: data, mode: 'live', templateId: data.templateId, forms: formsPayload, pictures: got[2],
+        publicBase: publicBase.publicSiteBase(), report: report
+      });
+      return withHeroVideo(fb, made, data).then(function (page) { return withVisitCounter(page, eventId); });
+    });
+  }
+  /* a page published before forms existed: its Register buttons open the form from now on; one
+     published before its pictures had WebP copies gets them on the way out (pictures.js — a picture
+     that already has them is left alone); and one published before the accessibility and search pass
+     gets it on its way out (site-a11y.js pagePass: idempotent, so a page that already had it comes out
+     the same, its schema.org Event following the event as it is now). Same order as publishTransform,
+     then the banner video as the event has it now (withHeroVideo). */
+  return pictures.prepare(fb, html).then(function (pics) {
+    var page = pictures.rewriteHtml(ensureFormsRuntime(html), pics);
+    page = siteA11y.pagePass(page, { mode: 'live', event: data, templateId: (data.site && data.site.templateId) || data.templateId, report: report }, TOKEN_KIT);
+    /* and the buttons put right, an import's dead parts taken out, a test kept out of search (liveRepair) —
+       so a page published before these needs no new publish */
+    page = liveRepair(page, data, eventId, 'live', null);
+    /* a page that switches by itself after the event: the event's end and its switch as they are now (a page
+       published before that existed has no marker and is left as it is) */
+    page = siteAfter.served(page, data);
+    return withHeroVideo(fb, page, data);
+  }).then(function (page) {
+    /* and the visit counter, on the live page only (withVisitCounter, TPL-039) */
+    return withVisitCounter(page, eventId);
+  });
+}
+
+/* lib/api-lang.js (a site in more than one language) while its switch is on (site-lang.js on()), handed this file's
+   helpers as the other route modules are; null while the switch is off — nothing of it then runs anywhere — or
+   when the module cannot be loaded (logged; the main language goes on as before). */
+function langHelpers() {
+  return { sitePath, readObject, saveObject, httpError, readRecordRows, siteVersionOf, publishTransform, publicBaseFor, TOKEN_KIT,
+    eventDocRef, fieldDelete, aiUsageRecorder, withAdmin, withAdminBody, eventIdOr400, queryOf, loadLiveEvent, approvalsConfig,
+    sendFailure, sendAiFailure, BODY_LIMITS, publicPathOf, cmsOriginFor, whyNotApprover, forgetCachedPage, getFirebase, liveEventSnap,
+    eventStateOf, heroVideoStamp, selectSitePage, cachePage, cachedPage, sendHtml, LIVE_PAGE_CACHE_CONTROL, publishedObjectPath,
+    livePageAsServed, messagePage, siteAfter, publicFormsFor, accessControl };
+}
+function langModule() {
+  if (!siteLang.on()) return null;
+  try { var mod = require('./api-lang'); mod.wire(langHelpers()); return mod; }
+  catch (err) { console.error('api: could not load lib/api-lang.js — ' + (err && err.stack || err)); return null; }
+}
+/* its routes: while the switch is off each answers what an address that does not exist answers */
+function langRoute(handler) {
+  return function (req, res) {
+    var mod = langModule();
+    if (!mod) {
+      if (siteLang.on()) return sendJson(res, 503, { error: 'This part of the service is not available right now. Please try again shortly.', code: 'module-unavailable' });
+      return sendJson(res, 404, { error: 'No such endpoint: ' + req.method + ' ' + String(req.url || '').split('?')[0] });
+    }
+    return mod[handler](req, res);
+  };
+}
+
 /* GET /e/<eventId> — the published site. Public. Served only while the event is live and published;
    anything else is the same plain 404, which gives nothing away about what exists.
    GET /e/<eventId>/<slug> — one of its internal pages: the same published document with that page selected
@@ -7339,7 +7417,9 @@ function handlePublicPage(req, res, eventId, slug) {
     /* the banner video is put on the page as it is served (applyHeroVideo): a change to it is a new page */
     /* ...and so are the moment the event is over and its switch, which a page that switches by itself carries
        as the event has them now (siteAfter.served) */
-    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data) + '|' + siteAfter.cacheKey(data);
+    /* ...and the languages that are live (api-lang.js langStamp: '' while there is none, or the switch is off) */
+    var lm = langModule();
+    var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data) + '|' + siteAfter.cacheKey(data) + (lm ? lm.langStamp(data) : '');
     var slugKey = slug ? key + '|page:' + slug : '';
     /* the page as served: the document itself, or one of its internal pages selected on it */
     function send(entry) {
@@ -7356,7 +7436,8 @@ function handlePublicPage(req, res, eventId, slug) {
       }
       /* the site is live, only this address is wrong (a mistyped or an old page name): say so, and the way home */
       if (!chosen.found) return sendNoSuchPage(req, res, eventId, data);
-      sendLivePage(cachePage(slugKey, chosen.html));
+      /* the links to the page's languages name this page, not the home page (mainPass; nothing without a live language) */
+      sendLivePage(cachePage(slugKey, lm ? lm.mainPass(chosen.html, data, eventId, slug) : chosen.html));
     }
     /* a page kept out of search says so in its header too (X-Robots-Tag), as its robots meta does */
     function sendLivePage(entry) {
@@ -7379,38 +7460,9 @@ function handlePublicPage(req, res, eventId, slug) {
          crawler) gets it — a site live before cards existed gets one without being published again */
       var report = {};
       function afterSend() { shareCard.afterServe(fb, eventId, data, report.shareCard, function () { forgetCachedPage(eventId); }); }
-      if (!data.publishedVersion) {
-        return Promise.all([html, publicFormsFor(fb, eventId, data)]).then(withPictures(fb)).then(function (got) {
-          var formsPayload = got[1];
-          html = publishTransform(html, {
-            eventId: eventId, event: data, mode: 'live', templateId: data.templateId, forms: formsPayload, pictures: got[2],
-            publicBase: publicBase.publicSiteBase(), report: report
-          });
-          return withHeroVideo(fb, html, data).then(function (page) {
-            send(cachePage(key, withVisitCounter(page, eventId)));
-            afterSend();
-          });
-        });
-      }
-      /* a page published before forms existed: its Register buttons open the form from now on; one
-         published before its pictures had WebP copies gets them on the way out (pictures.js — a picture
-         that already has them is left alone); and one published before the accessibility and search pass
-         gets it on its way out (site-a11y.js pagePass: idempotent, so a page that already had it comes out
-         the same, its schema.org Event following the event as it is now). Same order as publishTransform,
-         then the banner video as the event has it now (withHeroVideo). */
-      return pictures.prepare(fb, html).then(function (pics) {
-        var page = pictures.rewriteHtml(ensureFormsRuntime(html), pics);
-        page = siteA11y.pagePass(page, { mode: 'live', event: data, templateId: (data.site && data.site.templateId) || data.templateId, report: report }, TOKEN_KIT);
-        /* and the buttons put right, an import's dead parts taken out, a test kept out of search (liveRepair) —
-           so a page published before these needs no new publish */
-        page = liveRepair(page, data, eventId, 'live', null);
-        /* a page that switches by itself after the event: the event's end and its switch as they are now (a page
-           published before that existed has no marker and is left as it is) */
-        page = siteAfter.served(page, data);
-        return withHeroVideo(fb, page, data);
-      }).then(function (page) {
-        /* and the visit counter, on the live page only (withVisitCounter, TPL-039) */
-        send(cachePage(key, withVisitCounter(page, eventId)));
+      return livePageAsServed(fb, eventId, data, html, { report: report }).then(function (page) {
+        /* a site with a live language: the links to them and the visitor's switch (api-lang.js mainPass) */
+        send(cachePage(key, lm ? lm.mainPass(page, data, eventId, '') : page));
         afterSend();
       });
     });
@@ -7554,6 +7606,10 @@ function handlePreviewPage(req, res, eventId, slug) {
             templateId: (data.site && data.site.templateId) || data.templateId,
             noTools: !!wantVersion, noRibbon: framed, ribbonText: previewRibbon(data, wantVersion, got0.from)
           }), data);
+        }).then(function (page) {
+          /* ?lang=<code>: the page in one of the site's languages, as saved (api-lang.js previewPass) */
+          var lm = queryOf(req).get('lang') ? langModule() : null;
+          return lm ? lm.previewPass(fb, req, eventId, data, page, slug) : page;
         }).then(function (page) {
           /* /preview/<id>/<slug>: one of the site's internal pages (site-pages.js) */
           if (slug) {
@@ -7736,7 +7792,10 @@ function handleSitemapXml(req, res) {
   }
   var fb = getFirebase();
   if (fb.error) return sendText(req, res, 503, 'text/plain; charset=utf-8', 'The sitemap is temporarily unavailable.\n', 'no-store');
-  fb.db.collection('events').where('published', '==', true).select('createdAt', 'deletedAt', 'publishedAt', 'publishedVersion', 'settings', 'publishedSeo', 'publishedPages', 'name').get().then(function (snap) {
+  var lm = langModule();
+  var fields = ['createdAt', 'deletedAt', 'publishedAt', 'publishedVersion', 'settings', 'publishedSeo', 'publishedPages', 'name'].concat(lm ? ['siteLanguages'] : []);
+  var query = fb.db.collection('events').where('published', '==', true);
+  query.select.apply(query, fields).get().then(function (snap) {
     var listed = snap.docs.filter(function (d) {
       var e = d.data() || {};
       if (eventStateOf(d) !== 'live' || !isEventId(d.id)) return false;
@@ -7760,6 +7819,8 @@ function handleSitemapXml(req, res) {
       (Array.isArray(e.publishedPages) ? e.publishedPages : []).forEach(function (p) {
         if (p && typeof p.slug === 'string' && sitePages.SLUG_RE.test(p.slug) && p.slug !== sitePages.HOME) entries.push({ loc: base + publicPathOf(d.id) + '/' + p.slug, lastmod: lastmod });
       });
+      /* and the site in each language that is live (api-lang.js) */
+      if (lm) entries = entries.concat(lm.sitemapEntries(e, base, d.id, lastmod));
     });
     entries.sort(function (a, b) { return a.loc < b.loc ? -1 : a.loc > b.loc ? 1 : 0; });
     sitemapCache = { at: Date.now(), base: base, xml: siteSeo.sitemapXml(entries) };
@@ -8187,6 +8248,16 @@ var ROUTES = {
   /* the editor's "Earlier versions" (lib/site-versions.js): every saved version, newest first; one version's state */
   'GET /api/event/site/versions': siteVersions('handleList'),
   'GET /api/event/site/version': siteVersions('handleOne'),
+  /* a site in more than one language (lib/api-lang.js); none of these exists while SITE_LANGUAGES is off (langRoute) */
+  'GET /api/event/site/languages': langRoute('handleList'),
+  'POST /api/event/site/language': langRoute('handleAdd'),
+  'POST /api/event/site/language/translate': langRoute('handleTranslate'),
+  'GET /api/event/site/language': langRoute('handleGet'),
+  'PUT /api/event/site/language': langRoute('handlePut'),
+  'POST /api/event/site/language/remove': langRoute('handleRemove'),
+  'POST /api/event/site/language/request': langRoute('handleRequest'),
+  'GET /api/event/site/language/approval': langRoute('handleApprovalGet'),
+  'POST /api/event/site/language/decide': langRoute('handleDecide'),
   'GET /api/event/site-check': handleSiteCheck,
   'GET /api/event/site-outline': handleSiteOutline,
   'POST /api/event/site/repair': handleSiteRepair,
@@ -8360,6 +8431,22 @@ function routeApi(req, res) {
   if (urlPath === '/s' || urlPath.indexOf('/s/') === 0) return shareRoute('handleSharedPage')(req, res);
 
   /* /e/<id> and /preview/<id>, and a site's internal pages: /e/<id>/<slug>, /preview/<id>/<slug> (site-pages.js) */
+  /* /e/<id>/<code>[/<slug>]: the live site in one of its languages (api-lang.js handlePublicLang) — only while the
+     switch is on, and only for a language's code; an address that is not one of the event's languages is answered
+     as it always was (an internal page called that, or no such address) */
+  if (siteLang.on()) {
+    var lp = /^\/e\/([^\/]+)\/([a-z]{2,3})(?:\/([^\/]+))?\/?$/.exec(urlPath);
+    if (lp && has(siteLang.LANGS, lp[2]) && (req.method === 'GET' || req.method === 'HEAD')) {
+      var lid = '', lslug = '';
+      try { lid = decodeURIComponent(lp[1]); lslug = lp[3] ? decodeURIComponent(lp[3]) : ''; } catch (e) { lid = ''; }
+      var lmod = isEventId(lid) && (!lslug || sitePages.SLUG_RE.test(lslug)) ? langModule() : null;
+      if (lmod) {
+        return lmod.handlePublicLang(req, res, lid, lp[2], lslug, function () {
+          return lslug ? sendNotAvailable(req, res) : handlePublicPage(req, res, lid, lp[2]);
+        });
+      }
+    }
+  }
   var page = /^\/(e|preview)\/([^\/]*)(?:\/([^\/]+))?\/?$/.exec(urlPath);
   if (page || /^\/(e|preview)\//.test(urlPath)) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' }); return res.end(); }
@@ -8477,6 +8564,8 @@ module.exports._testHooks.publishedPagesOf = publishedPagesOf;
 module.exports._testHooks.liveVersionsOf = liveVersionsOf;
 module.exports._testHooks.previousLiveOf = previousLiveOf;
 module.exports._testHooks.isoOf = isoOf;
+module.exports._testHooks.livePageAsServed = livePageAsServed;
+module.exports._testHooks.forgetCachedPage = forgetCachedPage;
 /* The internals of lib/api-generate.js, lib/api-chat.js and lib/api-import.js that the tests and tools/ read here, as
    they did before those routes were moved (BE-017): each is read from its own module, loaded and wired as a request
    would be, on its first read — never when this file is loaded. */

@@ -195,6 +195,9 @@
   var eventId = String(qs.get('event') || '').trim(), requestId = String(qs.get('request') || '').trim();
   /* the request this address named: when it is not found, the page says so instead of "nothing is waiting" (UX-116) */
   var askedFor = requestId;
+  /* &lang=<code>: the request is for one of the site's languages (functions/lib/api-lang.js), not for the site
+     itself. Without it this page is exactly as it was. */
+  var langCode = /^[a-z]{2,3}$/.test(String(qs.get('lang') || '')) ? String(qs.get('lang')) : '';
   var main = document.getElementById('main'), data = null;
 
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
@@ -661,7 +664,109 @@
   }
   window.addEventListener('resize', fit);
 
-  load();
+  /* ---------- a language of the site, for approval (&lang=<code>) ----------
+     The same page for a language's words: who asked, what changed (each text as written, its translation before and
+     after), the page with the proposed words beside what is live, and Approve / Send back. The site's own rule
+     decides who may approve. */
+  function langJson(method, url, body){
+    var opts = { method: method };
+    if (body) opts.body = JSON.stringify(body);
+    return C.authedFetch(url, opts).then(function(res){
+      return res.text().then(function(t){
+        var d = null; try { d = t ? JSON.parse(t) : {}; } catch (e) { d = null; }
+        if (res.ok && d) return d;
+        var err = new Error((d && d.error) || ''); err.status = res.status; if (d && d.code) err.code = d.code;
+        throw err;
+      });
+    });
+  }
+  function loadLang(){
+    return langJson('GET', '/api/event/site/language/approval?eventId=' + encodeURIComponent(eventId) + '&lang=' + encodeURIComponent(langCode) + (requestId ? '&id=' + encodeURIComponent(requestId) : ''))
+      .then(function(d){ data = d; renderLang(); }, function(err){ C.renderLoadError(main, err, { onRetry: loadLang }); });
+  }
+  function langChangeHtml(it){
+    var by = it.by === 'person' ? 'Written by a person' : it.by === 'ai' ? 'Translated by ETB2B AI' : '';
+    return '<div class="chg"><div class="top"><span class="kind' + (!it.before ? ' added' : !it.after ? ' removed' : '') + '">' + (!it.before ? 'New' : !it.after ? 'Removed' : 'Changed') + '</span><span>' + esc(it.key) + '</span></div>' +
+      '<div class="ba">' + (it.before ? '<div class="b"><b>Before</b>' + esc(it.before) + '</div>' : '') + (it.after ? '<div class="a"><b>After</b>' + esc(it.after) + '</div>' : '<div class="a"><b>After</b>Shown as written, not translated</div>') + '</div>' +
+      (by ? '<div class="extra">' + by + '</div>' : '') + '</div>';
+  }
+  function langDecideHtml(){
+    var r = data.request;
+    if (!r || r.status !== 'pending') return '';
+    if (!data.canDecide) return '<div class="decide"><div class="msg">' + esc(data.whyNot || 'You cannot decide this request.') + '</div></div>';
+    return '<div class="decide"><textarea id="d-note" rows="2" maxlength="1000" placeholder="Note (needed when sending it back: what should be fixed)"></textarea>' +
+      '<div class="row"><button class="btn danger" id="d-reject">Send back</button><button class="btn primary" id="d-approve">Approve and publish</button></div><div id="d-msg"></div></div>';
+  }
+  function wireLangDecide(){
+    var ok = document.getElementById('d-approve'), no = document.getElementById('d-reject');
+    if (!no) return;
+    function decide(decision){
+      var note0 = document.getElementById('d-note').value.trim(), msg = document.getElementById('d-msg'), name = data.lang.name;
+      if (decision === 'reject' && !note0){ msg.className = 'msg err'; msg.textContent = 'Say why, so the person who made the changes knows what to fix.'; document.getElementById('d-note').focus(); return; }
+      ok.disabled = no.disabled = true; msg.className = 'msg'; msg.textContent = decision === 'approve' ? 'Publishing ' + name + '…' : 'Recording…';
+      langJson('POST', '/api/event/site/language/decide', { eventId: eventId, id: data.request.id, decision: decision, note: note0 }).then(function(out){
+        requestId = data.request.id;
+        return loadLang().then(function(){
+          if (decision === 'approve') note('ok', 'Approved. ' + esc(name) + ' is live at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>.');
+          else note('plain', 'Sent back. What is live is unchanged.');
+        });
+      }, function(err){
+        ok.disabled = no.disabled = false; msg.className = 'msg err'; msg.textContent = err && err.message && err.status && err.status < 500 ? err.message : C.errText(err);
+      });
+    }
+    ok.addEventListener('click', function(){ decide('approve'); });
+    no.addEventListener('click', function(){ decide('reject'); });
+  }
+  function renderLang(){
+    var r = data.request, L = data.lang || { code: langCode, name: langCode }, badge = document.getElementById('status');
+    document.getElementById('title').textContent = 'Review ' + L.name + ' — ' + (data.name || eventId);
+    document.getElementById('back').href = '/edit-event.html?event=' + encodeURIComponent(eventId) + '#settings/history';
+    document.getElementById('back').querySelector('span').textContent = 'Back to the event';
+    if (!r){
+      badge.hidden = true;
+      document.getElementById('sub').textContent = askedFor ? 'This request was not found.' : 'Nothing is waiting for approval.';
+      main.innerHTML = '<div class="side" style="grid-column:1/-1;grid-row:1/-1;border:0"><p class="empty">' +
+        (askedFor ? 'This request was not found — it may have been replaced by a newer one. ' : 'No request is waiting for approval for ' + esc(L.name) + '. ') +
+        (data.published ? esc(L.name) + ' is live.' : esc(L.name) + ' is not live.') + '</p>' + rulesHtml() + '</div>';
+      return;
+    }
+    badge.hidden = false; badge.className = 'badge ' + r.status; badge.textContent = STATUS[r.status] || r.status;
+    document.getElementById('sub').textContent = 'Requested by ' + whoText(r.requestedBy) + ' · ' + when(r.requestedAt) + ' · ' + (r.firstPublish ? L.name + ', first time live' : L.name + ', changed words');
+    var closedBy = { approved: 'Approved by', rejected: 'Sent back by', superseded: 'Closed by' }[r.status];
+    var proposed = data.proposedPath || '', proposedOpen = proposed.replace(/[?&]frame=1(?=&|$)/, '');
+    var before = data.livePath || data.mainLivePath || '', hasBefore = !!before, pending = r.status === 'pending';
+    var beforeCap = data.livePath ? L.name + ' · live now' : 'The site as written · live now', afterCap = L.name + (pending ? ' · proposed' : r.status === 'approved' ? ' · approved' : ' · as it was sent');
+    var side = '<h2>Request</h2><dl class="who">' +
+      '<dt>Language</dt><dd>' + esc(L.name) + (L.native && L.native !== L.name ? ' · <span lang="' + esc(L.code) + '">' + esc(L.native) + '</span>' : '') + '</dd>' +
+      '<dt>Requested by</dt><dd>' + who(r.requestedBy) + '</dd>' +
+      '<dt>When</dt><dd>' + esc(when(r.requestedAt)) + (r.updatedAt && r.updatedAt !== r.requestedAt ? ' (updated ' + esc(when(r.updatedAt)) + ')' : '') + '</dd>' +
+      '<dt>Summary</dt><dd>' + esc(r.summary || '—') + '</dd>' +
+      '<dt>Texts</dt><dd>' + esc(r.translated + ' of ' + r.total + ' translated' + (r.corrected ? ', ' + r.corrected + ' written by a person' : '') + (r.untranslated ? '; ' + r.untranslated + ' shown as written' : '')) + '</dd>' +
+      (closedBy ? '<dt>' + closedBy + '</dt><dd>' + who(r.decidedBy) + ' · ' + esc(when(r.decidedAt)) + '</dd>' : '') + '</dl>' +
+      (r.note ? '<div class="note"><b>Note from ' + esc(whoText(r.requestedBy)) + ':</b> ' + esc(r.note) + '</div>' : '') +
+      (r.decisionNote ? '<div class="note"><b>' + (r.status === 'approved' ? 'Approver’s note' : r.status === 'superseded' ? 'Why it was closed' : 'Reason') + ':</b> ' + esc(r.decisionNote) + '</div>' : '') +
+      '<h2>What changed (' + (+r.count || 0) + ')</h2>' +
+      ((r.items || []).length ? r.items.map(langChangeHtml).join('') + ((+r.count || 0) > r.items.length ? '<p class="more-note">' + ((+r.count) - r.items.length) + ' more texts changed and are not listed here. The page ' + (narrow() ? 'below' : 'on the right') + ' shows them all.</p>' : '')
+        : '<p class="empty">No text differs from what is live.</p>') +
+      rulesHtml();
+    var one = !hasBefore || narrow();
+    main.innerHTML = '<div class="side">' + side + '</div>' +
+      '<div class="view"><div class="tabs">' +
+      (hasBefore ? '<button class="btn small' + (one ? '' : ' on') + '" data-view="both">Side by side</button><button class="btn small" data-view="before">Live now</button>' : '') +
+      '<button class="btn small' + (one ? ' on' : '') + '" data-view="after">' + esc(L.name) + '</button><span class="sp"></span>' +
+      (hasBefore ? '<label class="sync"><input type="checkbox" id="sync" checked> Scroll together</label>' : '') +
+      '<span class="seg" role="group" aria-label="Page width"><button class="btn small" type="button" data-width="actual" title="The page at this pane’s own width, full size">Actual size</button>' +
+      '<button class="btn small" type="button" data-width="desktop" title="The page as a 1280 px desktop screen shows it, shrunk to fit">Desktop</button></span></div>' +
+      '<div class="panes' + (one ? ' one' : '') + '" id="panes">' +
+      (hasBefore ? '<div class="pane" data-pane="before"' + (one ? ' hidden' : '') + '><div class="cap">' + esc(beforeCap) + '<a href="' + esc(before) + '" target="_blank" rel="noopener">Open ↗</a></div>' +
+        '<div class="box"><div class="box-load" role="status">Loading the page…</div><iframe id="f-before" title="' + esc(beforeCap) + '" src="' + esc(before) + '"></iframe></div></div>' : '') +
+      '<div class="pane" data-pane="after"><div class="cap">' + esc(afterCap) + (proposedOpen ? '<a href="' + esc(proposedOpen) + '" target="_blank" rel="noopener">Open ↗</a>' : '') + '</div>' +
+      '<div class="box"><div class="box-load" role="status">Loading the page…</div><iframe id="f-after" title="' + esc(afterCap) + '" src="' + esc(proposed) + '"></iframe></div></div></div></div>' +
+      langDecideHtml();
+    wireView(); wireLangDecide();
+  }
+
+  if (langCode) loadLang(); else load();
 })();
 </script>
 <!-- ETB2B AI, bottom-right as on every page: etb2b-assistant.js mounts it here and tells it this page and its event.

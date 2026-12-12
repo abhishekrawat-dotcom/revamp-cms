@@ -16,6 +16,10 @@
        as "changed since translated", until "Translate what changed" or a person writes it;
      - a person's correction is an entry like any other, marked by: 'person', and nothing here ever writes over
        one: translating fills only what has no entry;
+     - a form's own words (its title, introduction and button, each field's label, hint and help) are texts too:
+       they are read from the page's #rv-forms block and handed to the forms runtime in a block of their own
+       (#rv-forms-lang), which lays them over the form as it draws it, whether it came with the page or was
+       fetched afresh. A list's choices stay as they are: a choice is what is stored as the answer;
      - a Content record's words (a speaker's role, a session's title, a FAQ's answer) are drawn into the page by
        the server (site-records.js) and so are translated, kept and corrected the same way, with no change to how
        a record is stored.
@@ -273,6 +277,11 @@ function extract(html, kit, opts) {
     var root = tree(tokens, bodyAt + 1, tokens.length);
     walk(root.children, '');
   }
+  /* the forms' own words (the page's #rv-forms block, which the forms runtime draws its forms from): each form's
+     title, introduction and button, each field's label, hint and help. A choice of a list is what is stored as the
+     answer, so the choices stay as they are. */
+  var fb = formsBlock(html, tokens, kit);
+  if (fb) formWords(fb.payload).forEach(function (w) { units.push({ key: w, kind: 'form', section: 'Forms', idx: fb.close }); });
 
   var protect = cleanNames(opts.protect), lower = {};
   protect.forEach(function (n) { lower[n.toLowerCase()] = 1; });
@@ -281,12 +290,41 @@ function extract(html, kit, opts) {
     var plain = plainOf(u.key);
     if (wordless(plain) || lower[plain.toLowerCase()]) return false;
     if (seen[u.key]) { seen[u.key].count++; return true; }
-    var k = { key: u.key, count: 1, section: u.section || '', kind: u.kind === 'text' ? 'text' : u.kind === 'title' ? 'title' : u.attr, names: namesIn(plain, protect) };
+    var k = { key: u.key, count: 1, section: u.section || '', kind: u.kind === 'text' ? 'text' : u.kind === 'title' ? 'title' : u.kind === 'form' ? 'form' : u.attr, names: namesIn(plain, protect) };
     seen[u.key] = k; keys.push(k);
     return true;
   });
   return { tokens: tokens, units: units, keys: keys };
 }
+
+/* ---------- the forms' words ----------
+   { payload, close: the index of the block's end tag } for the page's <script id="rv-forms" type="application/json">,
+   or null (no block, or one that cannot be read) */
+var FORMS_LANG_ID = 'rv-forms-lang';
+function formsBlock(html, tokens, kit) {
+  for (var i = 0; i < tokens.length - 2; i++) {
+    var t = tokens[i];
+    if (t.t !== 'open' || t.name !== 'script' || kit.attrValue(t, 'id') !== 'rv-forms' || tokens[i + 1].t !== 'raw') continue;
+    var payload = null;
+    try { payload = JSON.parse(html.slice(tokens[i + 1].s, tokens[i + 1].e)); } catch (e) { payload = null; }
+    if (!payload || !Array.isArray(payload.forms) || tokens[i + 2].t !== 'close') return null;
+    return { payload: payload, close: i + 2 };
+  }
+  return null;
+}
+var FORM_FIELDS = ['title', 'intro', 'submitLabel'], FIELD_FIELDS = ['label', 'placeholder', 'help'];
+/* the same walk as templates/_shared/rv-forms.js localize() makes when it lays the words over a form */
+function formWords(payload) {
+  var out = [];
+  function take(v) { var w = typeof v === 'string' ? squash(v).trim() : ''; if (w && w.length <= 2000) out.push(w); }
+  payload.forms.forEach(function (f) {
+    if (!f || typeof f !== 'object') return;
+    FORM_FIELDS.forEach(function (k) { take(f[k]); });
+    (Array.isArray(f.fields) ? f.fields : []).forEach(function (fl) { if (fl && typeof fl === 'object') FIELD_FIELDS.forEach(function (k) { take(fl[k]); }); });
+  });
+  return out;
+}
+function scriptJson(v) { return JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
 
 /* names: each once, the longest first (so "Tata Consultancy Services" is looked for before "Tata"), 3 letters or more */
 function cleanNames(list) {
@@ -376,7 +414,11 @@ function apply(html, dict, kit, opts) {
   dict = dict || {};
   var ex = extract(html, kit, opts), tokens = ex.tokens;
   var out = tokens.map(function (t) { return html.slice(t.s, t.e); });
-  var applied = 0, missing = [], miss = {};
+  var applied = 0, missing = [], miss = {}, formMap = {}, formAt = -1;
+  /* the forms' words an earlier pass wrote */
+  tokens.forEach(function (t, i) {
+    if (t.t === 'open' && t.name === 'script' && kit.attrValue(t, 'id') === FORMS_LANG_ID) { var end = kit.elementEnd(tokens, i); if (end !== -1) for (var j = i; j <= end; j++) out[j] = ''; }
+  });
   function entry(key) {
     var e = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : null;
     var t = e && typeof e === 'object' ? e.t : e;
@@ -388,6 +430,8 @@ function apply(html, dict, kit, opts) {
     if (u.kind === 'text') return;
     var t = entry(u.key);
     if (t == null) return noted(u.key);
+    /* a form's words: handed to the forms runtime beside the forms themselves (rv-forms.js localize) */
+    if (u.kind === 'form') { formMap[u.key] = plainOf(t); formAt = u.idx; applied++; return; }
     if (u.kind === 'title') out[u.idx] = escText(plainOf(t));
     else { kit.setAttr(tokens[u.idx], u.attr, plainOf(t)); out[u.idx] = kit.writeTag(tokens[u.idx]); }
     applied++;
@@ -402,6 +446,7 @@ function apply(html, dict, kit, opts) {
     for (var j = u.a + 1; j <= u.b; j++) out[j] = '';
     applied++;
   });
+  if (formAt !== -1) out[formAt] += '<script id="' + FORMS_LANG_ID + '" type="application/json" data-rv-runtime>' + scriptJson(formMap) + '</script>';
   return { html: out.join(''), applied: applied, missing: missing, keys: ex.keys };
 }
 
@@ -422,7 +467,7 @@ function chunks(items) {
 var SCHEMA = { type: 'OBJECT', properties: { translations: { type: 'ARRAY', items: { type: 'OBJECT',
   properties: { id: { type: 'INTEGER' }, text: { type: 'STRING' } }, required: ['id', 'text'] } } }, required: ['translations'] };
 var KIND_SAYS = { alt: 'a picture\'s description', title: 'a browser tab\'s title', placeholder: 'the hint inside a form box', 'aria-label': 'a button\'s spoken name',
-  value: 'a button', content: 'a search result\'s description' };
+  value: 'a button', content: 'a search result\'s description', form: 'a registration form\'s label' };
 /* o: { from: { name }, to: { name, native }, event: { name }, items, names: [every protected name] } */
 function buildPrompt(o) {
   var to = o.to.name + (o.to.native && o.to.native !== o.to.name ? ' (' + o.to.native + ')' : '');
@@ -500,9 +545,9 @@ function fontFallbackCss(css, family) {
         base: '/e/<id>' (live) or '/preview/<id>' (preview), publicBase, slug, query (a preview's own: 'staged=1') }
    On the main language's page: the hreflang links and the switch, nothing else. On a language's page also
    <html lang dir data-rv-lang>, its own canonical and og:url, og:locale, and its script's font. Idempotent. */
-var SWITCH_CSS = '[data-rv-lang-switch]{position:fixed;left:12px;bottom:12px;z-index:2147482000;display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.96);' +
+var SWITCH_CSS = 'nav[data-rv-lang-switch]{position:fixed;left:12px;bottom:12px;z-index:2147482000;display:flex;gap:2px;padding:3px;border-radius:999px;background:rgba(255,255,255,.96);' +
   'box-shadow:0 1px 3px rgba(0,0,0,.18),0 6px 18px rgba(0,0,0,.12);font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;letter-spacing:0}' +
-  '[dir=rtl] [data-rv-lang-switch]{left:auto;right:12px}' +
+  '[dir=rtl] nav[data-rv-lang-switch]{left:auto;right:12px}' +
   '[data-rv-lang-switch] a{display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:999px;color:#1d2330;text-decoration:none;white-space:nowrap}' +
   '[data-rv-lang-switch] a:hover{background:#eef0f4}[data-rv-lang-switch] a:focus-visible{outline:2px solid #1d2330;outline-offset:1px}' +
   '[data-rv-lang-switch] a[aria-current]{background:#1d2330;color:#fff}' +

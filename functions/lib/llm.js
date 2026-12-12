@@ -98,6 +98,10 @@ var PROFILES = {
      Gemini is trained for, so it is asked first and Claude after it (prefer) */
   'photo-find': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 70000, maxOutputTokens: 6000, prefer: 'gemini' },
   'people-about': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 45000, maxOutputTokens: 3000 },
+  /* a site's words into another language (lib/api-lang.js, site-lang.js): at most 40 texts and 4,200 letters a call,
+     written as a careful publication writes that language — writing, so Sonnet; an Indian script takes several
+     tokens a letter, hence the room. The schema ({ id, text } rows) is small enough for strict mode. */
+  'site-translate': { model: CLAUDE_SONNET, effort: 'low', timeoutMs: 90000, maxOutputTokens: 16000 },
   /* Books (lib/books-ai.js): reading a reference book's pages into its design system, a page's suggestions, a template
      blueprint and an infographic on Sonnet; font pairings and template picks from a list on Haiku. Auto-Flow (a
      manuscript placed into the book's frames) starts in plain mode (a large schema, no thinking): by reference
