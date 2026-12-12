@@ -221,8 +221,8 @@ function el(tag, attrs, kids) {
   check('4 no link to a tab the person was not given', B.basicsPill(date) === '<span class="tpl-tb-text">From Basics</span>');
   check('4 a click selects it and does not start typing', /if \(basicsFactOf\(target\) \|\| basicsFactOf\(editable\)\) \{ if \(editingEl\) exitEdit\(editingEl\); return; \}\s*\n\s*if \(\(type === 'text' \|\| type === 'button'\) && editingEl !== editable\) enterEdit\(editable\);/.test(SRC));
   var tb = body('buildToolbar');
-  check('4 its toolbar keeps its look and place, and none of the tools that type into it', /var fact = basicsFactOf\(el\);/.test(tb) && /var html = fact \? basicsPill\(fact\) : '';/.test(tb) &&
-    /html \+= \(fact \? '' :\s*\n\s*'<button class="icon-only" data-action="bold"/.test(tb) && /var link = !fact && canLink\(el\)/.test(tb));
+  check('4 its toolbar keeps its look and place, and none of the tools that type into it', /var fact = basicsFactOf\(el\);/.test(tb) && /selToolbar\.innerHTML = \(fact \? basicsPill\(fact\) \+ '<span class="tpl-tb-sep"><\/span>' : ''\) \+ main\.join\(''\)/.test(tb) &&
+    /if \(look\) main\.push\(look\);\s*\n\s*if \(!fact\) \{\s*\n\s*main\.push\('<button data-action="bold"[\s\S]{0,900}data-action="strikethrough"[^\n]*\n\s*\}/.test(tb) && /var link = !fact && canLink\(el\)/.test(tb));
 })();
 
 /* ======================= 5 where "Add element" puts the new element ======================= */

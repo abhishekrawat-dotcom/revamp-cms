@@ -738,6 +738,36 @@
      small pop-up under the section's pill, one click a choice. The pill itself takes a second row before it runs
      past the edge of a narrow editor. */
   .tpl-sec-toolbar{ flex-wrap:wrap; max-width:calc(100% - 12px); }
+  /* ---------- one simple toolbar per click (editor-template-ui.js buildToolbar, buildSecToolbar; 12 Dec 2026) ----------
+     Each action is a word (some with a small picture before it); "More" opens a list of the rest inside the toolbar.
+     The element's toolbar is the one in front; while an element is selected its section's tools are one quiet tab. */
+  .tpl-sel-toolbar{ z-index:41; flex-wrap:wrap; max-width:calc(100% - 12px); }
+  .tpl-sel-toolbar.has-more-open, .tpl-sec-toolbar.has-more-open{ z-index:43; }
+  .tpl-sel-toolbar button, .tpl-sec-toolbar button{ display:inline-flex; align-items:center; gap:5px; padding:5px 8px; font-size:12.5px; line-height:1.25; white-space:nowrap; }
+  .tpl-sel-toolbar button.icon-only, .tpl-sec-toolbar button.icon-only{ padding:5px 6px; min-width:24px; justify-content:center; }
+  .tpl-sel-toolbar button svg, .tpl-sec-toolbar button svg{ flex-shrink:0; }
+  .tpl-sel-toolbar button.danger, .tpl-sec-toolbar button.danger{ color:#FFC9C6; }
+  .tpl-sel-toolbar button.danger:hover, .tpl-sec-toolbar button.danger:hover{ color:#fff; }
+  .tpl-sel-toolbar .tpl-tb-glyph{ font-size:12.5px; font-weight:800; min-width:12px; text-align:center; }
+  .tpl-sel-toolbar i.tpl-tb-glyph{ font-family:Georgia, 'Times New Roman', serif; }
+  /* a word, then the two or three picture buttons it names: "Move ↑ ↓", "Align ⇤ ↔ ⇥" */
+  .tpl-tb-pair{ display:inline-flex; align-items:center; gap:1px; padding-left:8px; }
+  .tpl-tb-pair .tpl-tb-word{ margin-right:3px; font-size:12.5px; line-height:1.25; }
+  .tpl-tb-more .tpl-tb-caret{ opacity:.85; }
+  .tpl-sel-toolbar .tpl-tb-style{ font-weight:inherit; letter-spacing:0; }
+  .tpl-sel-toolbar.is-docked{ flex-wrap:nowrap; max-width:none; }
+  .tpl-sel-toolbar.is-snug .tpl-tb-hint{ display:none; }
+  .tpl-tb-more[aria-expanded="true"]{ background:rgba(255,255,255,.18); }
+  .tpl-tb-menu{ position:absolute; z-index:1; display:flex; flex-direction:column; gap:1px; min-width:200px; max-width:min(320px, 92vw); padding:6px; overflow-y:auto;
+    background:#241B1A; color:#fff; border:1px solid rgba(255,255,255,.14); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.4); white-space:nowrap; }
+  .tpl-tb-menu[hidden]{ display:none; }
+  .tpl-tb-menu > button{ width:100%; justify-content:flex-start; text-align:left; padding:7px 10px; }
+  .tpl-tb-menu > .tpl-tb-pair{ justify-content:space-between; padding:2px 4px 2px 10px; }
+  .tpl-tb-menu > .tpl-tb-pair .tpl-tb-word{ margin-right:auto; color:#fff; }
+  .tpl-tb-menu .tpl-tb-menu-label{ margin-top:4px; padding:7px 10px 3px; border-top:1px solid rgba(255,255,255,.16); font-size:11px; font-weight:600; color:rgba(255,255,255,.62); }
+  .tpl-sec-toolbar.is-tab{ padding:0; background:rgba(36,27,26,.86); box-shadow:none; }
+  .tpl-sec-toolbar.is-tab.has-more-open, .tpl-sec-toolbar.is-tab:hover, .tpl-sec-toolbar.is-tab:focus-within{ background:#241B1A; }
+  .tpl-sec-toolbar .tpl-sec-tab{ padding:4px 9px; font-size:11.5px; color:rgba(255,255,255,.9); max-width:280px; overflow:hidden; text-overflow:ellipsis; }
   .tpl-pop.tpl-look{ width:auto; }
   .tpl-look .tpl-look-list{ display:flex; flex-wrap:wrap; gap:4px; }
   .tpl-look button.tpl-look-opt{ height:auto; min-width:60px; padding:6px 6px 5px; display:flex; flex-direction:column; align-items:center; gap:5px; border-color:transparent; }

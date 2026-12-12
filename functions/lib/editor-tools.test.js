@@ -218,12 +218,13 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
 
   check('4 one text\'s own look: font, size, weight, color', SEL.map(function (t) { return t.sel; }).join() === 'fontFamily,fontSize,fontWeight,color');
   var tb = body('buildToolbar');
-  check('4 UX-075 a selected text and a selected button carry "Aa" on their own toolbar', /data-action="text-style"/.test(tb) && /type === 'text'[\s\S]*look[\s\S]*type === 'button'[\s\S]*html \+= look/.test(tb));
+  check('4 UX-075 a selected text and a selected button carry "Aa Style" on their own toolbar, among the first', /data-action="text-style"[^>]*><span class="tpl-tb-glyph" aria-hidden="true">Aa<\/span>Style<\/button>/.test(tb) &&
+    /type === 'text'\) \{\s*if \(look\) main\.push\(look\);[\s\S]*type === 'button'\) \{\s*if \(link\) main\.push\(link\);\s*if \(look\) main\.push\(look\);/.test(tb));
   check('4 … which opens that element\'s own style, not the site\'s', /action === 'text-style'\) \{\s*if \(host\.styleSelection\) host\.styleSelection\(btn, selectedEl\.getAttribute\('data-editable'\)\);/.test(SRC) &&
     /styleSelection: openSelectionStyle/.test(INLINE) && /'This ' \+ kind \+ ' only'/.test(INLINE) && /ui\.styleSelected\(props\)/.test(body('openSelectionStyle', INLINE)));
   check('4 … and says it changed this text only, with Undo', /' changed for this ' \+ kind \+ ' only\.'/.test(INLINE));
   check('4 the selection\'s pop-over closes when another element is selected', /gtOpenTool === SEL_TOOLS\) closeGtStylePop\(\)/.test(body('onCanvasSelection', INLINE)));
-  check('4 the hints that sent people to "Selected text" now send them to Aa', SRC.indexOf('use “Selected text”') === -1 && /use Aa on its toolbar/.test(SRC));
+  check('4 the hints that sent people to "Selected text" now send them to Style (once "Aa")', SRC.indexOf('use “Selected text”') === -1 && !/use Aa on its toolbar/.test(SRC) && (SRC.match(/use Style on its toolbar/g) || []).length === 3);
 
   check('4 the developer zone is under ⋯ More, not a main tab nor on every section pill', /id="rail-btn-more"[^>]*aria-haspopup="menu"/.test(MARKUP) && /id="rail-more-dev"/.test(MARKUP) &&
     /RevampTemplateUI\.openDevZone\(\)/.test(INLINE) && body('buildSecToolbar').indexOf('dev-section') === -1);

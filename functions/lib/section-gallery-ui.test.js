@@ -12,8 +12,8 @@ var ED = fs.readFileSync(path.join(root, 'editor-template-ui.js'), 'utf8');
 var CV = fs.readFileSync(path.join(root, 'editor-canvas.js'), 'utf8');
 var HTML = fs.readFileSync(path.join(root, 'custom_editor.html'), 'utf8');
 
-check('each section\'s pill has "Add to gallery" where the section can be shared',
-  /canAddToGallery\(sec\) \? '<button data-action="gallery-add"/.test(ED) && /action === 'gallery-add'\) \{\n      openGallerySave\(sec\);/.test(ED));
+check('each section\'s tools have "Add to gallery" (under More) where the section can be shared',
+  /if \(canAddToGallery\(sec\)\) more\.push\('<button data-action="gallery-add"[^>]*>Add to gallery<\/button>'\);/.test(ED) && /action === 'gallery-add'\) \{\n      openGallerySave\(sec\);/.test(ED));
 check('…never the banner (the event\'s own, with its logo), ETB2B\'s top bar or footer, a hidden section, one with this event\'s form, or an imported site',
   /if \(!sec \|\| !galleryFamily\(\) \|\| pinnedSection\(sec\) \|\| sec\.classList\.contains\('is-hidden-sec'\)\) return false;/.test(ED) &&
   /=== 'hero' \|\| sec\.classList\.contains\('hero-root'\) \|\| sec\.querySelector\('\.hero-root, \[data-rv-logo-unit\]'\)\) return false;/.test(ED) &&

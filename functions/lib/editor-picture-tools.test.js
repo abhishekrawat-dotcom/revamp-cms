@@ -460,9 +460,10 @@ function wiringChecks() {
     /altFromPicked\(picEl, picked\)/.test(body('replacePicture', UI)) && /alt: picked && picked\.alt/.test(UI));
 
   var tb = body('buildToolbar', UI);
-  check('P.6 a picture\'s toolbar: "Move in frame" beside Replace image, only for a picture its frame crops', /\(canMoveInFrame\(el\) \? '<button data-action="move-in-frame" title="Move picture in its frame[^"]*">Move in frame<\/button>' : ''\)/.test(tb) &&
+  check('P.6 a picture\'s toolbar: "Move the picture in its frame" under More, only for a picture its frame crops', /if \(canMoveInFrame\(el\)\) more\.push\('<button data-action="move-in-frame" title="Move picture in its frame[^"]*">Move the picture in its frame<\/button>'\);/.test(tb) &&
     tb.indexOf('data-action="replace-image"') < tb.indexOf('data-action="move-in-frame"') && tb.indexOf('data-action="move-in-frame"') < tb.indexOf('data-action="alt-text"'));
-  check('P.6 …Replace image, Alt text, the link and the alignment are still there', /data-action="replace-image" title="Replace image">Replace image</.test(tb) && /data-action="alt-text" title="Alt text">Alt text</.test(tb) && /alignButtons\('picture'\)/.test(tb));
+  check('P.6 …Replace image first, the link beside it; the alt text (said in plain words) and the alignment under More', /main\.push\('<button data-action="replace-image" title="[^"]+">Replace image</.test(tb) && /if \(link\) main\.push\(link\);/.test(tb) &&
+    /more\.push\('<button data-action="alt-text" title="Alt text: [^"]+">Describe the picture \(alt text\)</.test(tb) && /more\.push\(alignGroup\('picture'\)\);/.test(tb));
   /* the toolbar's actions live in runToolbarAction since the keyboard shortcuts (onToolbarClick hands them over) */
   check('P.6 …and it starts the tool', /action === 'move-in-frame'\) \{\s*movePictureInFrame\(selectedEl\);/.test(body('runToolbarAction', UI) || body('onToolbarClick', UI)));
   var can = body('canMoveInFrame', UI);
@@ -475,7 +476,7 @@ function wiringChecks() {
   check('P.6 …and it waits while ETB2B AI is changing the page', /if \(aiWorking\) \{ busyToast\(\); return false; \}/.test(mv) && /busy: function \(\) \{ return aiWorking; \}/.test(mv));
   var wire = body('wireCanvasEvents', UI);
   check('P.6 a double-click on the selected picture starts it too', /addEventListener\('dblclick', function \(e\) \{[\s\S]{0,420}if \(img && img === selectedEl\) movePictureInFrame\(img\);/.test(wire));
-  check('P.6 a real template\'s banner picture is moved from its section\'s menu', /canMoveInFrame\(bannerImg\(sec\)\) \? '<button data-action="banner-move"[^>]*>Move picture<\/button>'/.test(UI) && /action === 'banner-move'\) \{\s*movePictureInFrame\(bannerImg\(sec\)\);/.test(UI));
+  check('P.6 a real template\'s banner picture is moved from its section\'s menu', /canMoveInFrame\(bannerImg\(sec\)\)\) more\.push\('<button data-action="banner-move"[^>]*>Move the banner picture in its frame<\/button>'\);/.test(UI) && /action === 'banner-move'\) \{\s*movePictureInFrame\(bannerImg\(sec\)\);/.test(UI));
   check('P.6 the styles: the shield over the page, the grid only while dragging, the tiles', /\.tpl-pf-shield\{[^}]*position:fixed[^}]*z-index:2147483000/.test(PAGE) && /\.tpl-pf-grid\{[^}]*opacity:0/.test(PAGE) &&
     /\.tpl-pf-shield\.is-dragging \.tpl-pf-grid\{ opacity:1; \}/.test(PAGE) && /\.rv-pic-grid\{[^}]*max-height:\d+px; overflow-y:auto/.test(PAGE) && /\.rv-pic-mine\[hidden\]\{ display:none; \}/.test(PAGE));
 

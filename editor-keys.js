@@ -10,7 +10,8 @@
                           Down/Right later). Plain arrow keys stay the page's own (scrolling): a person who only
                           scrolls never moves anything by accident (5 Dec 2026). Alt+Up / Alt+Down also move a
                           text while it is being typed in (12 Dec 2026)
-     Escape               while typing: stops typing, the text stays selected; else lets go of the selection
+     Escape               while typing: stops typing, the text stays selected; then steps out to its section (the
+                          section's own toolbar shows, 12 Dec 2026); then lets go of the selection
      Ctrl/Cmd + S         saves, also when the caret is in the page
    This file holds the parts that need no page: which key means what and when it is left alone (keyAction), where one
    step takes an element (moveUnit, moveOther, moveBy), and the list Help shows (SHORTCUTS, shortcutsHtml).
@@ -119,7 +120,7 @@
     { what: 'Copy it, then paste it after what is selected', mac: '⌘ C, then ⌘ V', win: 'Ctrl + C, then Ctrl + V' },
     { what: 'Move it up or down', mac: '⌥ ↑ / ⌥ ↓', win: 'Alt + ↑ / Alt + ↓' },
     { what: 'Select several things', mac: 'Shift-click or ⌘-click', win: 'Shift-click or Ctrl-click' },
-    { what: 'Stop typing, or let go of the selection', mac: 'Esc', win: 'Esc' }
+    { what: 'Stop typing, then step out to the section, then let go of the selection', mac: 'Esc', win: 'Esc' }
   ];
   var TEXT = {
     title: 'Keyboard shortcuts',

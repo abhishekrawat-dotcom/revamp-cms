@@ -120,13 +120,18 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
 
   // the text toolbar
   var tb = body('buildToolbar');
-  check('1 align and duplicate are pictures, not ⇤ ↔ ⇥ ⧉', !/&#8676;|&#8596;|&#8677;|&#10697;/.test(tb) && /TB_ICON\.alignLeft/.test(tb) && /TB_ICON\.alignCenter/.test(tb) && /TB_ICON\.alignRight/.test(tb) && /TB_ICON\.duplicate/.test(tb));
-  var iconButtons = tb.match(/<button class="icon-only[^"]*"[^>]*>/g) || [];
-  check('1 every icon button of the toolbar has a name', iconButtons.length >= 10 && iconButtons.every(function (b) { return /aria-label="[^"]+"/.test(b); }), iconButtons.filter(function (b) { return !/aria-label=/.test(b); }));
+  /* one simple toolbar per click (12 Dec 2026): the align pictures come from alignButtons, behind the word "Align";
+     the only buttons left without a word of their own are the arrows of Move, each in a group that starts with it */
+  var al = body('alignButtons') + SRC.slice(SRC.indexOf('  var ALIGN_ICON = '), SRC.indexOf('  function alignButtons('));
+  check('1 align and duplicate are pictures, not ⇤ ↔ ⇥ ⧉', !/&#8676;|&#8596;|&#8677;|&#10697;/.test(tb + al) && /alignLeft/.test(al) && /alignCenter/.test(al) && /alignRight/.test(al) && /TB_ICON\[ALIGN_ICON\[side\]\]/.test(al) && /TB_ICON\.duplicate \+ 'Duplicate</.test(tb));
+  var iconButtons = (tb + al + body('moveButtons')).match(/<button class="icon-only[^"]*"[^>]*>/g) || [];
+  check('1 every icon button of the toolbar has a name', iconButtons.length >= 7 && iconButtons.every(function (b) { return /aria-label="[^"]+"/.test(b); }), iconButtons.filter(function (b) { return !/aria-label=/.test(b); }));
+  check('1 … and stands behind the word that says what it does (toolGroup)', (tb.match(/<button class="icon-only/g) || []).length === 4 && (tb.match(/toolGroup\('Move(?: item)?', /g) || []).length === 2 &&
+    /return toolGroup\('Move', 'Move',/.test(body('moveButtons')) && /<span class="tpl-tb-word" aria-hidden="true">' \+ word \+ '<\/span>' \+ buttons/.test(body('toolGroup')));
   var secButtons = body('buildSecToolbar').match(/<button class="icon-only[^"]*"[^>]*>/g) || [];
-  check('1 the section pill\'s ↑ and ↓ have their names too', secButtons.length === 2 && /aria-label="Move this section up"/.test(secButtons[0]) && /aria-label="Move this section down"/.test(secButtons[1]), secButtons);
+  check('1 the section pill\'s ↑ and ↓ have their names too, behind the word Move', /toolGroup\('Move', 'Move this section',/.test(body('buildSecToolbar')) && secButtons.length === 2 && /aria-label="Move this section up"/.test(secButtons[0]) && /aria-label="Move this section down"/.test(secButtons[1]), secButtons);
   var icons = vm.createContext({});
-  vm.runInContext(SRC.slice(SRC.indexOf('  var TB_SVG = '), SRC.indexOf('  function buildToolbar(')) + '; this.TB_ICON = TB_ICON;', icons);
+  vm.runInContext(SRC.slice(SRC.indexOf('  var TB_SVG = '), SRC.indexOf('  TB_ICON.trash = ')) + '; this.TB_ICON = TB_ICON;', icons);
   check('1 the pictures are drawn and hidden from screen readers', ['alignLeft', 'alignCenter', 'alignRight', 'duplicate'].every(function (k) {
     return /^<svg [^>]*aria-hidden="true">[\s\S]+<\/svg>$/.test(icons.TB_ICON[k]);
   }));
@@ -285,12 +290,14 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
     var on = {};
     return { on: on, addEventListener: function (t, fn) { (on[t] = on[t] || []).push(fn); }, focused: 0, focus: function () { this.focused++; } };
   }
-  var stop = target(), canvasDoc = target(), firstTool = { focused: 0, focus: function () { this.focused++; } }, selBar = target(), deselected = 0;
+  var stop = target(), canvasDoc = target(), firstTool = { focused: 0, focus: function () { this.focused++; } }, selBar = target(), deselected = 0, steppedOut = 0;
   var secsList = [{ n: 'hero' }, { n: 'agenda' }, { n: 'faq' }], timers = [], picked = [];
   var c = vm.createContext({
     canvas: { iframe: { parentNode: stop }, doc: canvasDoc }, remounting: false, aiWorking: false, activeSectionEl: null, selectedEl: null,
     secToolbar: { hidden: false, querySelector: function () { return firstTool; }, on: {}, addEventListener: function (t, fn) { (this.on[t] = this.on[t] || []).push(fn); } },
     selToolbar: selBar, deselect: function () { deselected++; },
+    /* Escape with an element selected steps out to its section (one simple toolbar per click, 12 Dec 2026) */
+    stepOut: function () { if (!c.selectedEl) return false; c.selectedEl = null; steppedOut++; return true; },
     pageSections: function () { return secsList; }, positionToolbars: function () {}, busyToast: function () {},
     setTimeout: function (fn) { timers.push(fn); }
   });
@@ -316,15 +323,22 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   var t = { key: 'Tab', prevented: false, preventDefault: function () { this.prevented = true; } };
   canvasDoc.on.keydown[0](t);
   check('5 Tab inside the page comes back to its stop instead of walking the site\'s links', t.prevented && stop.focused === 1);
-  var before = stop.focused;
-  c.secToolbar.on.keydown[0]({ key: 'Escape' });
+  var before = stop.focused, stopped = 0;
+  function esc(k) { return { key: k || 'Escape', stopPropagation: function () { stopped++; } }; }
+  c.secToolbar.on.keydown[0](esc());
   check('5 Escape from a section\'s tools lets go of it and comes back to the page', deselected === 1 && stop.focused === before + 1);
-  selBar.on.keydown[0]({ key: 'Escape' });
-  check('5 … and so from an element\'s tools', deselected === 2 && stop.focused === before + 2);
-  selBar.on.keydown[0]({ key: 'b' });
-  check('5 … other keys in the tools are theirs', deselected === 2 && stop.focused === before + 2);
+  /* from an element's tools Escape is one step: out to the element's section, whose tools take the focus; the key
+     stops there (it would take the next step too in onGlobalKey) */
+  c.selectedEl = { n: 'a heading' }; firstTool.focused = 0;
+  selBar.on.keydown[0](esc());
+  check('5 … from an element\'s tools it steps out to the section, whose tools take the focus', steppedOut === 1 && deselected === 1 && firstTool.focused === 1 && stop.focused === before + 1 && stopped === 2);
+  selBar.on.keydown[0](esc());
+  check('5 … and again lets go and comes back to the page', deselected === 2 && stop.focused === before + 2);
+  selBar.on.keydown[0](esc('b'));
+  check('5 … other keys in the tools are theirs', deselected === 2 && stop.focused === before + 2 && stopped === 3);
   // while a text is being typed in, Escape first stops the typing and keeps it selected (editor-keys.test.js)
-  check('5 Escape elsewhere still lets go of the selection, as before', /if \(e\.key === 'Escape'\) \{ if \(editingEl && canvas && !remounting\) leaveText\(\); else deselect\(\); return; \}/.test(body('onGlobalKey')));
+  check('5 Escape elsewhere: an open More first, then typing, then out to the section, then lets go',
+    /if \(e\.key === 'Escape'\) \{\s*if \(closeMoreMenus\(\)\) return;[^\n]*\n\s*if \(editingEl && canvas && !remounting\) leaveText\(\); else if \(!stepOut\(\)\) deselect\(\);\s*return;\s*\}/.test(body('onGlobalKey')));
   check('5 wired with every mount of the canvas', /canvas\.win\.addEventListener\('keydown', onGlobalKey\);\s*\n\s*wireCanvasKeys\(\);/.test(body('wireCanvasEvents')));
 })();
 

@@ -277,7 +277,7 @@ function body(name, src) {
   }
   return '';
 }
-check('4 the pill shows Background and Spacing only where they are offered', /\(lookOffered\(sec\) \? '<button data-action="section-look-bg"[^\n]*>Background<\/button>' \+\n\s*'<button data-action="section-look-space"[^\n]*>Spacing<\/button>' : ''\)/.test(body('buildSecToolbar')));
+check('4 the pill shows Background and Spacing only where they are offered', /var looks = lookOffered\(sec\);\n\s*if \(looks\) main\.push\(\n\s*'<button data-action="section-look-bg"[^\n]*>Background<\/button>' \+\n\s*'<button data-action="section-look-space"[^\n]*>Spacing<\/button>'\);/.test(body('buildSecToolbar')));
 check('4 … which the editor asks rv-look.js, and never for a hidden section', /L\.offered\(sec\) && !sec\.classList\.contains\('is-hidden-sec'\)/.test(body('lookOffered')));
 check('4 a choice made some other way is refused there too', /if \(!L \|\| !isLive\(sec\) \|\| !lookOffered\(sec\)\) return false;/.test(body('applyLook')));
 check('4 the buttons are words, in sentence case', />Background<\/button>/.test(ED) && />Spacing<\/button>/.test(ED) &&
