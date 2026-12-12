@@ -5368,8 +5368,9 @@
   function renderPageSwitch(pages) {
     if (!pageSwitch) {
       /* in the tools row, beside the device switch, not in the top bar: there it squeezed the event's name to one
-         letter (UX-078). The row's right-hand part never scrolls away and stays in "Edit with AI" too, where the
-         live view shows the page picked here. */
+         letter (UX-078). The row's right-hand part never scrolls away and stays on a phone too, where the live
+         view shows the page picked here. The tools row's "Pages" button lists the same (custom_editor.html,
+         rail-btn-pages; askPage below). */
       var row = document.querySelector('.ed-rail .rail-fixed');
       if (!row) return;
       pageSwitch = document.createElement('label');
@@ -12067,6 +12068,9 @@
     pages: function () { return sitePages().map(function (p) { return { slug: p.slug, title: p.title }; }); },
     currentPage: function () { return currentPage; }, showPage: function (slug) { return showPage(slug); },
     canEditPages: canEditPages, addPage: addPage, renamePage: renamePage, removePage: removePage,
+    /* the tools row's "Pages" menu (custom_editor.html): the page switch's own three lines, by name — 'add',
+       'rename' (the page shown), 'remove' (the page shown): the same dialog, the same one undo step */
+    askPage: function (what) { var act = PAGE_ACTS['__' + what]; if (act) act(); },
     setHidden: whenPageFree(setHidden), duplicateSection: whenPageFree(duplicateSection), deleteSection: whenPageFree(deleteSection), renameSection: whenPageFree(renameSection),
     insertSection: whenPageFree(insertSection), addBlock: whenPageFree(addBlock),
     galleryFamily: galleryFamily, galleryFits: galleryFits, galleryTabOf: galleryTabOf, galleryList: galleryList, galleryItem: galleryItem,
@@ -12089,7 +12093,7 @@
     /* "Check what the AI wrote" (UX-104): markAiChecked(ids) once they are ticked, showAiSection(id) for "Show", and
        publishPlan() so the question is asked only when there is something to send */
     markAiChecked: whenPageFree(markAiChecked), showAiSection: whenPageFree(showAiSection), publishPlan: publishPlan,
-    /* for editor-ai-mode.js ("Edit with AI" live view): the mounted canvas (null while there is none),
+    /* for editor-ai-mode.js (ETB2B AI beside the page; the phone's live view): the mounted canvas (null while there is none),
        onChange(fn) after every change to the page, and leaveEditing() — stops typing in place and lets go of the
        selected element, keeping the selected section (the chat's reference) */
     canvas: function () { return canvas && !remounting ? canvas : null; },

@@ -212,7 +212,10 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
     /function siteSaid\(tool, ok\)\{ return saidWithUndo\(ok, tool\.said \+ ' changed across the whole site\.'\); \}/.test(INLINE));
   check('4 … with Undo, recorded first so Undo takes back that change', /offerUndo: function \(msg\) \{ flush\(\); if \(!aiWorking\) offerUndo\(msg\); \}/.test(SRC) &&
     /window\.RevampTemplateUI\.offerUndo\(msg\)/.test(INLINE));
-  check('4 the panel is "Theme" and says it is the whole site', />Theme<\/button>/.test(MARKUP) && /<h3 id="panel-design-title">Theme<\/h3>/.test(MARKUP) && /Everything here changes the whole site/.test(MARKUP));
+  /* 12 Dec 2026: the panel is "Design" again, the name of its button in the tools row (the event rail's item for the
+     whole editor is "Site editor" now, so the two no longer share a name) */
+  check('4 the panel is "Design", as its button in the tools row, and says it is the whole site', /<span class="rail-word">Design<\/span><\/button>/.test(MARKUP) && />Theme<\/button>/.test(MARKUP) === false &&
+    /<h3 id="panel-design-title">Design<\/h3>/.test(MARKUP) && /aria-label="Close Design"/.test(MARKUP) && /Everything here changes the whole site/.test(MARKUP));
   check('4 the site-wide color pop-over is titled "Whole site: …"', /'Whole site: ' \+ tool\.said/.test(INLINE));
   check('4 the panel\'s own controls say "across the whole site" too', (INLINE.match(/changed across the whole site\./g) || []).length >= 4);
 
@@ -238,10 +241,12 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   check('5 the event\'s name keeps its room', /\.topbar \.ev-title\{[^}]*min-width:180px;[^}]*flex:1 1 220px;/.test(PAGE) && /\.topbar \[data-rv-account\]\{ flex-shrink:0; \}/.test(PAGE));
   check('5 its meta line is in its tooltip when cut', /metaEl\.title = meta/.test(SRC));
   check('5 the page switcher is in the tools row', /document\.querySelector\('\.ed-rail \.rail-fixed'\)/.test(body('renderPageSwitch')));
-  check('5 the mode switch keeps short words below 1180 px and its names for screen readers',
+  /* ONE editor (the owner, 12 Dec 2026): no mode switch in the top bar above a phone's width. The switch is kept
+     for a phone alone, where the tools row is put away: its short words, and its whole names for screen readers */
+  check('5 no mode switch in the top bar above a phone\'s width; on a phone it keeps short words and its names for screen readers',
+    /@media \(min-width: 720\.02px\)\{ \.mode-toggle\{ display:none !important; \} \}/.test(PAGE) &&
     /aria-label="Edit with AI"/.test(top) && /aria-label="Edit myself"/.test(top) && /class="mt-short"[^>]*>AI</.test(top) && /class="mt-short"[^>]*>Myself</.test(top) &&
-    /@media \(max-width: 1180px\)\{ \.mode-toggle \.mt-long\{ display:none; \} \.mode-toggle \.mt-short\{ display:inline; \}/.test(PAGE) &&
-    !/\.mode-toggle button span\{ position:absolute; width:1px/.test(PAGE));
+    /\.mode-toggle \.mt-long\{ display:none; \}/.test(PAGE) && !/\.mode-toggle button span\{ position:absolute; width:1px/.test(PAGE));
   check('5 the AI markers switch is in Layers', /id="lyr-ai-markers"/.test(MARKUP) && /getElementById\('ai-markers-toggle'\)/.test(body('initAiProvenanceToggle', INLINE)));
 
   /* the tools row with a side panel open on a multi-page site: moving the page switch into the row cut "⋯ More"
@@ -308,7 +313,7 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
     room.w = 1400; row.fit();
     check('5 room again (the panel or the chat closed): back as it was, no arrows, nothing scrolled', state() === '' && tools.scrollLeft === 0 && back.disabled && fwd.disabled && !tools.classList.s['more-start'] && !tools.classList.s['more-end'], state());
     room.w = 400; room.hidden = true; row.fit();
-    check('5 tools put away ("Edit with AI"): nothing is tightened or scrolled', state() === '', state());
+    check('5 tools put away (a phone): nothing is tightened or scrolled', state() === '', state());
   })();
   check('5 the row is fitted again whenever its room changes: the window, a panel or the chat, the page switch, the tools coming back',
     /watch\.observe\(rail\); watch\.observe\(tools\); watch\.observe\(rail\.querySelector\('\.rail-fixed'\)\);/.test(INLINE) && /window\.addEventListener\('resize', refit\)/.test(INLINE));
@@ -316,7 +321,37 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   check('5 the CSS of each step: less space around the tools, "Page" and More\'s word put away, the switch narrower',
     /\.ed-rail\.is-snug \.rail-btn\{ padding: 0 8px; \}/.test(PAGE) && /\.ed-rail\.is-snug \.ed-page-switch-label\{ position:absolute;/.test(PAGE) &&
     /\.ed-rail\.is-snugger \.rail-btn\{ padding: 0 6px; \}/.test(PAGE) && /\.ed-rail\.is-snugger \.rail-more-word\{ display:none; \}/.test(PAGE) && /\.ed-rail\.is-snugger \.ed-page-switch select\{ max-width: 92px; \}/.test(PAGE));
-  check('5 More keeps its name for screen readers when only "⋯" shows', /id="rail-btn-more"[^>]*aria-label="More tools"[^>]*>&#8943; <span class="rail-more-word">More<\/span><\/button>/.test(MARKUP));
+  check('5 More keeps its name for screen readers when only its three dots show', /id="rail-btn-more"[^>]*aria-label="More tools"[^>]*><svg[^>]*aria-hidden="true">(<circle [^>]*\/>){3}<\/svg><span class="rail-word rail-more-word">More<\/span><\/button>/.test(MARKUP));
+
+  /* ---- the tool rail people can see (the owner, 12 Dec 2026: "no options to add section, design") ---- */
+  var railRow = (MARKUP.match(/<div class="rail-tools">([\s\S]*?)<\/div>\s*<button type="button" class="rail-scroll" id="rail-scroll-fwd"/) || [])[1] || '';
+  var railBtns = railRow.match(/<button [^>]*class="rail-btn[^"]*"[^>]*>[\s\S]*?<\/button>/g) || [];
+  function wordOf(b) { return ((b.match(/<span class="rail-word(?: rail-more-word)?">([\s\S]*?)<\/span><\/button>/) || [])[1] || '').replace(/<span class="rail-word-short"[^>]*>[^<]*<\/span>/, '').replace(/<[^>]+>/g, ''); }
+  check('5 the tools, in the order a site is built: Add section, Add element, Design, Pages, Sections, Forms, Speakers and content, More',
+    railBtns.map(wordOf).join('|') === 'Add section|Add element|Design|Pages|Sections|Forms|Speakers and content|More', railBtns.map(wordOf));
+  check('5 each tool is a button with an icon drawn in lines (an inline SVG, never an emoji) and its name in words',
+    railBtns.length === 8 && railBtns.every(function (b) { return /^<button type="button" class="rail-btn/.test(b) && /<svg width="16" height="16" viewBox="0 0 24 24"[^>]*aria-hidden="true">/.test(b) && /<span class="rail-word/.test(b) && !/[\u2600-\u27BF\uD83C-\uDBFF]/.test(b); }));
+  check('5 "Add section" is the one filled button, in the red of the editor\'s primary buttons', railBtns.filter(function (b) { return /rail-btn-primary/.test(b); }).length === 1 && /rail-btn-primary/.test(railBtns[0]) &&
+    /\.rail-btn\.rail-btn-primary\{ background: var\(--accent\); border-color: var\(--accent\); color: var\(--accent-contrast\); \}/.test(PAGE));
+  check('5 every data-panel and id is as it was (nothing that opens a panel changed)', ['data-panel="predefined"', 'data-panel="add"', 'data-panel="design"', 'data-panel="layers"', 'data-panel="forms"', 'id="rail-btn-more"'].every(function (a) { return railBtns.join('\n').split(a).length === 2; }));
+  check('5 a tool that opens a panel says so to a screen reader (aria-controls, aria-expanded kept in step by syncRail)',
+    ['add', 'design', 'layers', 'forms'].every(function (k) { return new RegExp('data-panel="' + k + '" aria-controls="panel-' + k + '" aria-expanded="false"').test(railRow); }) &&
+    /b\.setAttribute\('aria-expanded', on \? 'true' : 'false'\);/.test(body('syncRail', INLINE)));
+  check('5 the keyboard\'s focus shows on a tool (a ring), and the row leaves it room', /\.rail-btn:focus-visible\{ outline: 2px solid var\(--accent\); outline-offset: 1px; \}/.test(PAGE) && /\.rail-tools\{[^}]*padding:0 3px;/.test(PAGE));
+  check('5 Pages: a menu of the site\'s pages with add, rename and remove — the page switch\'s own dialogs (askPage)',
+    /id="rail-btn-pages" data-action="pages" aria-haspopup="menu" aria-expanded="false" aria-controls="rail-pages-menu"/.test(railRow) && /id="rail-pages-menu" role="menu"/.test(MARKUP) &&
+    /ui\.askPage\('add'\)/.test(INLINE) && /ui\.askPage\('rename'\)/.test(INLINE) && /ui\.askPage\('remove'\)/.test(INLINE) && /ui\.showPage\(p\.slug\)/.test(INLINE) &&
+    /askPage: function \(what\) \{ var act = PAGE_ACTS\['__' \+ what\]; if \(act\) act\(\); \}/.test(SRC));
+  check('5 … and the page switch is kept, beside the device buttons', /pageSwitch\.className = 'ed-page-switch';/.test(body('renderPageSwitch')));
+  check('5 Speakers and content: the editor\'s content panel when it is loaded, else where the event rail\'s Content goes, through the guard for unsaved work',
+    /id="rail-btn-content" data-action="content" aria-label="Speakers and content"/.test(railRow) && /var C = window\.RevampEditorContent; return C && typeof C\.open === 'function' \? C : null;/.test(INLINE) &&
+    /if \(C\)\{ C\.open\(\); return; \}\s*window\.RevampTemplateUI\.leave\(window\.RevampRail\.href\('content', eventId\)\);/.test(INLINE) && /if \(section === 'content'\)\s+return '\/edit-event\.html\?event=' \+ ev \+ '#content\/basics';/.test(SIDEBAR));
+  check('5 the names stay while there is room: the icons alone are the last step before the row scrolls, "Add section" and the open tool keep their words',
+    /\.ed-rail\.is-snugger \.rail-btn:not\(\.rail-btn-primary\):not\(\.active\) \.rail-word\{ display:none; \}/.test(PAGE) && /@container railtools \(max-width: \d+px\)\{\s*\.ed-rail\.is-snug \.rail-btn \.rail-word-long\{ display:none; \}/.test(PAGE));
+  /* the tools are never put away for ETB2B AI: the live view's rules (body.ed-mode-ai) are a phone's, where the 720px
+     rules put the row away in any case, and the live view goes back to the canvas on a wider window */
+  check('5 the tools are on screen with ETB2B AI open: nothing but the phone\'s live view puts them away',
+    !/rvc-docked[^{}]*\.rail-tools[^{}]*\{[^}]*display:\s*none/.test(PAGE) && !/ai-chat-open[^{}]*\.rail-tools/.test(PAGE));
   check('5 the arrows are out of the tab order (Tab reaches every tool) and only shown while the row scrolls',
     /id="rail-scroll-back" data-dir="-1" tabindex="-1" aria-hidden="true"/.test(MARKUP) && /id="rail-scroll-fwd" data-dir="1" tabindex="-1" aria-hidden="true"/.test(MARKUP) &&
     /\.rail-scroll\{ display:none;/.test(PAGE) && /\.ed-rail\.has-more \.rail-scroll\{ display:block; \}/.test(PAGE) && /body\.ed-mode-ai \.rail-scroll\{ display:none !important; \}/.test(PAGE));

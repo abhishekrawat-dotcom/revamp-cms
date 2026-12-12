@@ -178,7 +178,7 @@ var SENTENCES = {
   /* the model meant to make a picture the words did not clearly ask for: asked once, with what it would show, and the
      owner's yes (or the scene, or the place) makes it (owner, 10 Nov 2026; one yes is enough: 16 Nov 2026) */
   offer: 'Do you want me to make a new {what} for {name}[[: {scene}]]? Say yes and I\'ll make it — or tell me what it should show instead.',
-  several: '{name} has several pictures — which one should I replace? Say which (for example “the first one”[[ or “the one of {label}”]]), or click it on the page in Edit myself and ask again.',
+  several: '{name} has several pictures — which one should I replace? Say which (for example “the first one”[[ or “the one of {label}”]]), or click it on the page and ask again.',
   records: 'The photos in {name} are the speakers\', partners\' or past edition\'s own, from Content, so I won\'t replace them with a made-up picture. I can give the section a background picture instead.',
   video: 'Your banner plays a video, so a new picture there would not be seen. Turn the video off in Design › Banner video, then ask again.',
   noBanner: 'I can\'t put a new picture in this banner — upload one in Design › Banner.',

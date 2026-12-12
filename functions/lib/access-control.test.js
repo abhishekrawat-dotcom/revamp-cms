@@ -467,7 +467,7 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
   r = await call('GET', '/api/chat/history?eventId=ac-dev-1', 'dev');
   check('6 …the editor chat\'s history too', r.status === 403 && r.body.code === 'no-section', r.body);
   var EAM6 = read('editor-ai-mode.js'), API6 = read('functions/lib/api.js');
-  check('6 the pages: the assistant, the editor\'s mode switch and Redesign with AI hidden; the editor stays in Edit myself; no Edit with AI on the preview',
+  check('6 the pages: the assistant, the editor\'s (phone) switch and Redesign with AI hidden; the editor stays on the canvas, no live view, no panel; no Edit with AI on the preview',
     /ai: \['\.rvc', '#ed-mode-toggle', '\[data-action="redesign-section"\]'/.test(AUTH6) && /function aiAllowed\(\)/.test(EAM6) && /if \(!aiAllowed\(\)\) return 'manual'/.test(EAM6) &&
     /if \(next === 'ai' && !aiAllowed\(\)\) return;/.test(EAM6) && /accessControl\.sectionOk\(user\.access, 'ai'\)/.test(API6) && /group\('ai', 'Assistant'\)/.test(SA6));
   check('6 Settings › Access: sections they can open, All sections, the presets', /Sections they can open/.test(SA6) && /All sections/.test(SA6) && /data-preset/.test(SA6) &&

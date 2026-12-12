@@ -66,7 +66,11 @@ check('G.4 every bold name is written in the app\'s own pages and scripts (a ren
 function onPage(file, text) { return fs.readFileSync(path.join(ROOT, file), 'utf8').indexOf(text) !== -1; }
 check('G.4 Create Event is the dashboard\'s button', onPage('Event_Listing.html', 'Create Event\n        </a>') || onPage('Event_Listing.html', '>Create Event</a>'));
 check('G.4 Create Event\'s four ways in are its buttons', ['>Generate from brief<', '>Choose a previous edition<', '>Import from Lovable<', '>Use this template<'].every(function (t) { return onPage('create-event.html', t); }));
-check('G.4 the site editor\'s two modes and Save', ['>Edit with AI<', '>Edit myself<', '>Save</button>'].every(function (t) { return onPage('custom_editor.html', t); }));
+/* one editor (12 Dec 2026): its tools are buttons above the page, ETB2B AI opens beside it; no modes to name */
+check('G.4 the site editor\'s tools (Add section, Add element, Design, Pages, Sections, Forms), Ask ETB2B AI and Save',
+  ['Add section', 'Add element', 'Design', 'Pages', 'Sections', 'Forms'].every(function (t) { return onPage('custom_editor.html', '<span class="rail-word">' + t + '</span></button>'); }) &&
+  onPage('etb2b-assistant.js', "launcherLabel: 'Ask ETB2B AI'") && onPage('custom_editor.html', '>Save</button>'));
+check('G.4 the guide no longer sends anyone to a mode of the editor', !/Edit myself|Edit with AI/.test(words));
 check('G.4 Send for approval… is the editor\'s and the console\'s red button (publish-flow.js words it)', onPage('custom_editor.html', '>Send for approval…</button>') && onPage('publish-flow.js', "'Send for approval…'"));
 check('G.4 the review page approves with Approve and publish, or Reject', onPage('review.html', '>Approve and publish</button>') && onPage('review.html', '>Reject</button>'));
 check('G.4 the rail has Speakers, Agenda, Sponsors, Content, Settings, Site editor, Promotions and Reporting', ['Speakers', 'Agenda', 'Sponsors', 'Content', 'Settings', 'Site editor', 'Promotions', 'Reporting'].every(function (l) { return onPage('sidebar.js', "label:'" + l + "'"); }));
