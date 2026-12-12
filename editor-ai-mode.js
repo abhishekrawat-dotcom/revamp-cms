@@ -103,7 +103,10 @@
     if (!aiAllowed()) return 'manual';
     if (asked === 'ai' || asked === 'manual') return asked;
     if (isNarrow) return 'ai';
-    return saved === 'ai' || saved === 'manual' ? saved : 'manual';
+    /* On a big screen the editor always opens with its tools (Edit myself), whatever was used last (the owner, 12 Dec
+       2026: someone who had used Edit with AI once opened every time without Add section or Design, and took them
+       for missing). Edit with AI is one click away, and an address that asks for it still opens in it. */
+    return 'manual';
   }
 
   /* ---------- the toggle ---------- */

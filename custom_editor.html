@@ -225,6 +225,18 @@
   }
   .rail-btn:hover{ color: var(--text); border-bottom-color: var(--border); }
   .rail-btn.active{ color: var(--accent-strong); border-bottom-color: var(--accent); }
+  /* The tools are buttons a first-time person can see (the owner, 12 Dec 2026: "no options to add section, design":
+     they were six grey words in a row). Each has a button's shape; "Add section", the one most people come for,
+     is first and in the brand's red. */
+  .ed-rail{ height: 46px; }
+  .rail-tools{ align-items:center; gap:6px; }
+  .rail-tools .rail-btn{ height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; }
+  .rail-tools .rail-btn:hover{ border-color: var(--text-faint); background: var(--surface-2, rgba(0,0,0,.04)); }
+  .rail-tools .rail-btn.active{ color: var(--accent-strong); border-color: var(--accent); background: rgba(237,26,59,.07); }
+  .rail-tools .rail-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+  .rail-tools .rail-btn[data-panel="predefined"]{ order: -1; background: #ED1A3B; border-color: #ED1A3B; color: #fff; }
+  .rail-tools .rail-btn[data-panel="predefined"]::before{ content: "+"; font-size: 16px; font-weight: 700; margin-right: 6px; line-height: 1; }
+  .rail-tools .rail-btn[data-panel="predefined"]:hover{ background: #c9142f; border-color: #c9142f; }
   /* When the row runs short of room (a side panel open on a laptop screen, a site with pages, whose page switch
      sits in this row), it first tightens, so every tool stays in view as it did before the page switch moved
      here (UX-078): .is-snug, then .is-snugger (fitToolsRow in the script below measures which one is needed).
@@ -1572,7 +1584,7 @@
          from SITE_TOOLS. Kept as #panel-design / data-panel="design": only the name people see changed, so the
          event rail's "Design" (the whole editor) and this panel no longer share one. -->
     <aside class="side-panel" id="panel-design" hidden aria-labelledby="panel-design-title">
-      <div class="side-panel-head"><div><h3 id="panel-design-title">Theme</h3><span class="side-panel-sub">Colors, fonts and corners of the whole site</span></div><button class="icon-btn" data-close-panel aria-label="Close Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+      <div class="side-panel-head"><div><h3 id="panel-design-title">Design</h3><span class="side-panel-sub">Colors, fonts and corners of the whole site</span></div><button class="icon-btn" data-close-panel aria-label="Close Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
       <div class="side-panel-body">
         <p class="th-note">Everything here changes the whole site. To style one text or button, click it on the page and use <b>Aa</b> on its toolbar.</p>
         <!-- an AI-designed site's themes (RevampTemplateUI.themesInfo / applyTheme) -->
@@ -1693,7 +1705,7 @@
         <button class="rail-btn" data-panel="add" title="Add a heading, text, button, picture or form to the section you clicked">Add element</button>
         <button class="rail-btn" data-panel="predefined" title="Add a new section to the page">Add section</button>
         <button class="rail-btn" data-panel="layers" title="The page's sections: move, rename, hide or jump to one">Sections</button>
-        <button class="rail-btn" data-panel="design" title="Colors, fonts and corners of the whole site">Theme</button>
+        <button class="rail-btn" data-panel="design" title="Colors, fonts and corners of the whole site">Design</button>
         <button class="rail-btn" data-panel="forms" title="Registration forms: make them, and put them on the page">Forms</button>
         <!-- tools for developers, kept out of the main path (UX-080) -->
         <button class="rail-btn" id="rail-btn-more" title="More tools" aria-label="More tools" aria-haspopup="menu" aria-expanded="false" aria-controls="rail-more-menu">&#8943; <span class="rail-more-word">More</span></button>
