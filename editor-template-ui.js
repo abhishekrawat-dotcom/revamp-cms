@@ -1255,6 +1255,9 @@
     link.setAttribute('data-rv-content-link', '');
     /* a kind with words of its own for this (testimonials: "Add what people said in Content › Testimonials") */
     link.textContent = (!waiting && tab.hint ? tab.hint : (waiting ? 'Confirm ' : 'Add ') + tab.many + ' in ' + tab.label) + ' ↗';
+    /* a kind the side panel of this editor holds (editor-content.js) is added right here: no way out is named */
+    var panel = typeof window !== 'undefined' ? window.RevampEditorContent : null;
+    if (panel && typeof panel.handles === 'function' && panel.handles(kind)) link.textContent = (waiting ? 'Confirm ' : 'Add ') + tab.many + ' here';
     note.appendChild(link);
   }
   function emptyPlaceOf(listParent) {
@@ -1808,6 +1811,101 @@
       actions: [{ label: 'Try again', onClick: function () { drawRecords(false); } }],
       dismissible: true
     });
+  }
+
+  /* ---------- the event's records changed without leaving the editor (editor-content.js) ----------
+     The owner, 12 Dec 2026: "Speakers, agenda and sponsors edited in a side panel: no leaving the editor to add a
+     speaker." The panel writes a record through the console's own routes (RevampCore) and then calls this: the page
+     draws Content again as it does on opening — a section for a kind that had none is added the same way
+     (ensureAutoSections), with the same "press Save to keep it" line — and the saved site is brought up to date the
+     way the console does it after a change in Content (RevampCore.stageSiteContent: a version of its own, "Content:
+     1 speaker added"). A page that stood as its saved version stands as the new one afterwards, so Save has nothing
+     to do; one that was "Updated automatically" stays that; a page with the person's own unsaved changes keeps them
+     unsaved. Waits while ETB2B AI is applying a change.
+     o.reveal { kind, id }: the record's card (else its section) is brought into view once drawn.
+     -> Promise<{ drawn, added: [kind], placed: { kind: true }, imported, staged }>; never rejects. */
+  function redrawRecords(o) {
+    o = o || {};
+    var none = { drawn: false, added: [], placed: {}, imported: false, staged: null };
+    if (!canvas || remounting || !eventId) return Promise.resolve(none);
+    return new Promise(function (done) {
+      whenAiIdle(function () {
+        if (!canvas || remounting) { done(none); return; }
+        flush();
+        var wasSaved = !saving && !isDirty();
+        var auto = !wasSaved && autoOnly() ? autoPoint() : null;
+        var seen = recordsSeen(), was = undoStack[undoPtr], added = [], changed = false, after = null;
+        ensureAutoSections().then(function (kinds) {
+          added = kinds || [];
+          added.forEach(function (kind) { if (addedAtOpening.indexOf(kind) === -1) addedAtOpening.push(kind); });
+          if (added.length) addedNoteGone = false;
+          return drawRecords(added.length > 0);
+        }).then(function () {
+          if (!canvas || remounting) return null;
+          after = undoStack[undoPtr];
+          changed = !canvas.sameSnapshot(after, was);
+          /* only the editor's own updates were on the page: these records are one more of them (UX-076) */
+          if (changed && auto && !added.length) {
+            var told = auto.names.slice();
+            recordsNamed(seen).forEach(function (n) { if (told.indexOf(n) === -1) told.push(n); });
+            autoPoints.push({ ptr: undoPtr, hash: snapHash(after), html: canvas.serialize(), names: told });
+          }
+          if (added.length) sectionsChanged();
+          pageChanged();
+          revealRecord(o.reveal);
+          /* the saved site follows Content, as after a change made in the console */
+          return RevampCore.stageSiteContent ? RevampCore.stageSiteContent(eventId).then(null, function (err) {
+            if (window.console) console.warn('[RevampTemplateUI] The change in Content could not be put on the saved site:', err && err.status, err && err.message);
+            return null;
+          }) : null;
+        }).then(function (staged) {
+          /* the page showed its saved version, and the saved site now shows these records too: it stands as that
+             version (nothing typed since, no save on its way) */
+          if (staged && staged.version && !staged.notSaved && wasSaved && changed && !added.length && canvas && !remounting && !saving && undoStack[undoPtr] === after) {
+            onSavedVersion(staged.version);
+            siteInfo = siteInfo || { required: true };
+            siteInfo.savedVersion = staged.version;
+            if (staged.pending) siteInfo.pending = { id: staged.pending.id, toVersion: staged.pending.toVersion };
+          }
+          renderSiteState();
+          var placed = {}, imported = /^imported-/.test((canvas && canvas.template.id) || '');
+          if (canvas && !remounting && window.RevampRecords) {
+            RevampRecords.KINDS.forEach(function (kind) {
+              try { if (CONTENT_MAP_KIND[kind] && kindPlaced(kind) && !canvas.doc.querySelector('template[data-rv-auto-off="' + kind + '"]')) placed[kind] = true; } catch (e) { /* not told */ }
+            });
+          }
+          done({ drawn: changed, added: added, placed: placed, imported: imported, staged: staged || null });
+        }).then(null, function (err) {
+          if (window.console) console.warn('[RevampTemplateUI] The records could not be drawn again:', err);
+          done(none);
+        });
+      });
+    });
+  }
+  /* a record's card on the page (else the section of its kind), scrolled into view */
+  function revealRecord(r) {
+    if (!r || !canvas || !canvas.doc) return;
+    try {
+      var id = String(r.id || '').replace(/["\\]/g, '\\$&'), kind = String(r.kind || '').replace(/["\\]/g, '\\$&');
+      var card = id ? canvas.doc.querySelector('[data-rv-section] [data-rv-id="' + id + '"]') : null;
+      var place = card || (kind ? canvas.doc.querySelector('[data-rv-repeat-template="' + kind + '"], [data-rv-item="' + kind + '"], [data-rv-empty-state="' + kind + '"]') : null);
+      var sec = place && place.closest('[data-rv-section]');
+      if (!sec || sec.classList.contains('is-hidden-sec')) return;
+      if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'center' });
+      else canvas.scrollToSection(sec);
+    } catch (e) { /* the page stays where it is */ }
+  }
+  /* the toolbar's "Edit this speaker" / "Add speakers", and the empty list's link: the panel, on that record or tab */
+  function contentPanelFor(kind) {
+    var P = window.RevampEditorContent;
+    return P && typeof P.handles === 'function' && typeof P.open === 'function' && P.handles(kind) ? P : null;
+  }
+  function openContentPanel(rec) {
+    var P = rec && contentPanelFor(rec.kind);
+    if (!P) return false;
+    var waiting = rec.state === 'empty' && rec.el.hasAttribute('data-rv-empty-waiting');
+    P.open(rec.kind, rec.state === 'record' ? { id: rec.el.getAttribute('data-rv-id') || '' } : { add: !waiting });
+    return true;
   }
 
   /* ---------- fonts on offer ----------
@@ -2486,7 +2584,13 @@
     // speakers or sponsors in Content, none of them Confirmed (fillEmptyNote)
     var waiting = rec.state === 'empty' && rec.el.hasAttribute('data-rv-empty-waiting');
     var words = rec.state === 'record' ? 'From ' + t.label : 'No ' + (waiting ? 'confirmed ' : '') + t.many + ' yet' + (hidden ? ' · hidden on the live site' : '');
-    return '<span class="tpl-tb-text">' + escHtml(words) + '</span>' +
+    /* edited here, in the side panel, without leaving the editor (editor-content.js; the owner, 12 Dec 2026) */
+    var panel = typeof window !== 'undefined' ? window.RevampEditorContent : null;
+    var inPanel = panel && typeof panel.handles === 'function' && panel.handles(rec.kind) ? '<button data-action="content-panel" title="Opens beside the page: nothing is left, and the page shows the change at once">' +
+      escHtml(rec.state === 'record' ? 'Edit this ' + t.one : (waiting ? 'Confirm ' : 'Add ') + t.many) + '</button>' : '';
+    /* with nothing to edit yet, the panel's button is the one way in: the same words twice said nothing more */
+    if (inPanel && rec.state !== 'record') href = '';
+    return '<span class="tpl-tb-text">' + escHtml(words) + '</span>' + inPanel +
       (href ? '<a class="tpl-tb-link" href="' + escHtml(href) + '" target="_blank" rel="noopener" title="Opens ' + escHtml(t.label) +
         ' in a new tab. Changes there are added to your site straight away; visitors see them once the site is published. This editor shows them the next time it opens.">' +
         (rec.state === 'record' ? 'Edit in Content' : (waiting ? 'Confirm ' : 'Add ') + escHtml(t.many) + ' in Content') + ' ↗</a>' : '');
@@ -2851,6 +2955,8 @@
       if (around) { if (editingEl) exitEdit(editingEl); selectElement(around); }
     } else if (action === 'deselect') {
       deselect();
+    } else if (action === 'content-panel') {
+      openContentPanel(recordOf(selectedEl));
     } else if (action.indexOf('item-') === 0) {
       onItemAction(action.slice(5), selectedEl);
     }
@@ -6829,6 +6935,8 @@
       var rec = recordOf(target);
       if (rec) {
         var href = target.closest('[data-rv-content-link]') ? contentHref(rec.kind) : '';
+        /* speakers, sessions, sponsors and FAQs are added in the side panel, without leaving (editor-content.js) */
+        if (target.closest('[data-rv-content-link]') && openContentPanel(rec)) href = '';
         if (href) window.open(href, '_blank', 'noopener');
         if (editingEl) exitEdit(editingEl);
         selectElement(rec.el);
@@ -12063,6 +12171,9 @@
     getDesign: getDesign, setDesign: whenPageFree(setDesign), designOptions: designOptions, checkImageUrl: checkImageUrl, themesInfo: themesInfo, applyTheme: whenPageFree(applyTheme),
     sectionEdgesInfo: sectionEdgesInfo, applySectionEdges: whenPageFree(applySectionEdges),
     selectedStyle: selectedStyle, styleSelected: whenPageFree(styleSelected),
+    /* Content's records drawn into the page again after one was added, changed or deleted in the editor's own side
+       panel (editor-content.js): see redrawRecords */
+    redrawRecords: redrawRecords,
     listSections: listSections, sectionInView: sectionInView, recordsOnPage: recordsOnPage, librarySections: librarySections, recordSections: recordSections, selectSection: whenPageFree(selectSection), moveSection: whenPageFree(moveSection),
     pages: function () { return sitePages().map(function (p) { return { slug: p.slug, title: p.title }; }); },
     currentPage: function () { return currentPage; }, showPage: function (slug) { return showPage(slug); },
