@@ -9,14 +9,16 @@
      - the place: the welcome, suggestions and quick ideas for a site page; the "Selected" chip (what is selected
        on the page goes with the message); pictures attached the editor's own way, numbered as the AI is told
        them; a PDF or deck read for its words, with the photos inside it taken out and kept with the event
-       (ai-docs-client.js read + storePictures), which ETB2B AI numbers after the attached pictures; the panel docked as a column beside the canvas in "Edit myself" (every width above a phone's) and
-       beside the live view in "Edit with AI" from 1100 px (NU-020), a half sheet on a phone's "Edit with AI", and
-       floating below the tools rail on an "Edit with AI" between the two; leaving the editor only
+       (ai-docs-client.js read + storePictures), which ETB2B AI numbers after the attached pictures; the panel docked as
+       a column beside the canvas, the tools row still above the page (one editor, 12 Dec 2026: every width above a
+       phone's; there is no other view there), and a half sheet under a phone's live view (editor-ai-mode.js: the
+       live view is the phone's alone now; the rules below that dock or float the panel beside a live view on a wider
+       window only ever apply for the moment before such a window goes back to the canvas); leaving the editor only
        through its own guard for unsaved work (RevampTemplateUI.leave);
      - the view editor-template-ui.js draws into: an answer with the change's card in it, the busy strip (with
        Stop while a message waits for its answer; a change being applied has its Stop on its card), the tray,
        "Show", "Open Content › Speakers";
-     - after a change in "Edit with AI" (UX-094): the live view brought to the changed section and outlined
+     - after a change while the phone's live view shows (UX-094): the live view brought to the changed section and outlined
        (RevampEditorMode.show), and, when the open panel would hide it, the panel folded into its bar ("Changed
        “Hero” · Undo · Back to chat"), unless the person is typing in it;
      - pictures given to ETB2B AI on another page of this event (RevampAssistant.takeCarry): uploaded the editor's
@@ -93,7 +95,7 @@
   /* the shared document reader (ai-docs-client.js, loaded before this file): PDFs and PowerPoint decks (owner decision 14) */
   function docsApi() { var D = root.RevampAiDocs; return D && isFn(D.read) && isFn(D.kindOf) ? D : null; }
   function acceptList() { var D = docsApi(); return ACCEPT + (D ? ',' + D.ACCEPT : ''); }
-  /* "Edit myself" docks the open panel as a column at every width above a phone's (PHONE_QUERY): floating, it would
+  /* The canvas (the one editor) docks the open panel as a column at every width above a phone's (PHONE_QUERY): floating, it would
      lie over the canvas's toolbars and the tools rail's Undo / Redo. Below 1100 px the column is 340 px wide, as
      the editor's own chat column was (custom_editor.html). */
   var DOCK_MIN_WIDTH = 721;
@@ -181,8 +183,8 @@
   function modes() { var M = root.RevampEditorMode; return M && isFn(M.mode) ? M : null; }
   function isAiMode() { var M = modes(); return !!M && M.mode() === 'ai'; }
   function eventIdHere() { var A = assistant(); try { return A && isFn(A.place) ? str(A.place().eventId) : ''; } catch (e) { return ''; } }
-  /* the docked column starts where the editor's workspace does: under the top bar, and under the "generated from a
-     brief" strip while it shows (its × must stay in sight) */
+  /* where the editor's workspace starts: under the top bar, and under the "generated from a brief" strip while it
+     shows (its × must stay in sight) */
   function workspaceTop() {
     var d = doc(), ws = d && isFn(d.querySelector) ? d.querySelector('.ed-workspace') : null;
     var r = null;
@@ -197,6 +199,11 @@
     try { r = rail && isFn(rail.getBoundingClientRect) ? rail.getBoundingClientRect() : null; } catch (e) { r = null; }
     return r && r.height > 0 ? Math.max(0, Math.round(r.bottom)) : workspaceTop();
   }
+  /* The docked column starts at the tools row's foot (one editor, 12 Dec 2026): the row keeps the window's whole
+     width above the page and the column both, so the tools keep their names while ETB2B AI is open (custom_editor.html
+     gives the column's room to what is under the row, not to the row). Where the row is not shown, the workspace's
+     top, as before. */
+  function dockTop() { return railBottom(); }
   /* the canvas measures the room it has on a resize: it is told when the docked column comes or goes */
   function refit() {
     try {
@@ -371,11 +378,11 @@
   function aiDockWide() {
     try { return !!(isFn(root.matchMedia) && root.matchMedia(AI_DOCK_QUERY).matches); } catch (e) { return false; }
   }
-  /* where the docked column starts (--rvc-dock-top) and the floating panel's top may reach (--rvc-ed-top) */
+  /* where the docked column starts (--rvc-dock-top: the tools row's foot) and the floating panel's top may reach (--rvc-ed-top) */
   function syncDockTop() {
     var w = wrapOf(chatRef);
     if (!w || !w.style || !isFn(w.style.setProperty)) return;
-    w.style.setProperty('--rvc-dock-top', workspaceTop() + 'px');
+    w.style.setProperty('--rvc-dock-top', dockTop() + 'px');
     w.style.setProperty('--rvc-ed-top', railBottom() + 'px');
   }
   function onOpenChange(open) {
@@ -542,7 +549,7 @@
       },
       // floating (narrower than the dock), the panel never sits on the editor's toolbars (custom_editor.html's
       // data-keep-clear list): one that comes under it folds it into its bar
-      dock: { minWidth: DOCK_MIN_WIDTH, top: workspaceTop(), foldOver: true },
+      dock: { minWidth: DOCK_MIN_WIDTH, top: dockTop(), foldOver: true },
       phoneSheet: isAiMode() ? 'half' : 'full',
       phoneQuery: PHONE_QUERY,
       // a click in the panel keeps the selected section, the message's reference (as the old column did)

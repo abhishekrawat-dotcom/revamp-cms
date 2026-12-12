@@ -8,7 +8,7 @@
 //     with the publish check's own rules on a stand-in page; the note is never saved (NU-018)
 //   5 the amber outline says what it is when pointed at (NU-009)
 //   6 Save says it is waiting, with its keys, after the person's own change (NU-035)
-//   7 ETB2B AI beside the page: docked in Edit with AI from 1100 px; one side panel at a time below 1600 px (NU-020)
+//   7 ETB2B AI beside the page: docked beside the canvas; one side panel at a time below 1600 px (NU-020)
 //   8 names: "Add element", "Add section", "Sections"; the rail's "Site editor"; the console's items marked (NU-021)
 //   9 a phone: the Mobile device chosen, the mode switch in words (NU-036)
 //  10 ES5
@@ -347,8 +347,12 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
 
 /* ======================= 7 ETB2B AI beside the page (NU-020) ======================= */
 (function () {
-  check('7 the docked column keeps its room in both modes from 1100 px', /@media \(min-width: 1100px\)\{ html\.rvc-docked \.ed-main\{ margin-right:400px; \} \}/.test(PAGE));
-  check('7 Edit with AI docks the panel from 1100 px, floating below it', /var AI_DOCK_QUERY = '\(min-width: 1100px\)';/.test(CHAT) && /chat\.setDock\(dockFor\(ai, aiDockWide\(\)\)\)/.test(CHAT) && /wideMq\.addEventListener\('change', syncMode\)/.test(CHAT));
+  check('7 the docked column keeps its room beside the page from 1100 px', /@media \(min-width: 1100px\)\{ html\.rvc-docked \.ed-main > :not\(\.ed-rail\)\{ margin-right:400px; \} \}/.test(PAGE));
+  check('7 … the tools row does not give way to it: the column starts at the row\'s foot', /function dockTop\(\) \{ return railBottom\(\); \}/.test(CHAT) && /dock: \{ minWidth: DOCK_MIN_WIDTH, top: dockTop\(\), foldOver: true \}/.test(CHAT) &&
+    /w\.style\.setProperty\('--rvc-dock-top', dockTop\(\) \+ 'px'\);/.test(CHAT));
+  /* the live view is a phone's now (one editor, 12 Dec 2026), where the panel is a sheet; the rule that docks it beside
+     a live view on a wide window stays for the moment before such a window goes back to the canvas */
+  check('7 a live view docks the panel from 1100 px, never floating over it there', /var AI_DOCK_QUERY = '\(min-width: 1100px\)';/.test(CHAT) && /chat\.setDock\(dockFor\(ai, aiDockWide\(\)\)\)/.test(CHAT) && /wideMq\.addEventListener\('change', syncMode\)/.test(CHAT));
   check('7 one side panel at a time below 1600 px: a tool panel closes ETB2B AI\'s column, and ETB2B AI closes the tool panel', /var SIDE_BY_SIDE_MIN = 1600;/.test(INLINE) &&
     /if \(!bothFit\(\) && aiDockedOpen\(\)\) window\.RevampAssistant\.close\(\);/.test(body('openPanel', INLINE)) && /if \(anyOpen\) closeToolPanels\(\);/.test(INLINE));
   /* run openPanel's rule on a stand-in: 1440 px with the column docked open */
@@ -371,8 +375,9 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
 /* ======================= 8 names (NU-021) ======================= */
 (function () {
   check('8 the tools row: "Add element", "Add section", "Sections" (the page\'s sections), each saying what it does',
-    /data-panel="add" title="Add a heading, text, button, picture or form to the section you clicked">Add element</.test(PAGE) &&
-    /data-panel="predefined" title="Add a new section to the page">Add section</.test(PAGE) && /data-panel="layers" title="The page's sections: move, rename, hide or jump to one">Sections</.test(PAGE));
+    /data-panel="add"[^>]* title="Add a heading, text, button, picture or form to the section you clicked">\s*<svg[\s\S]*?<\/svg><span class="rail-word">Add element</.test(PAGE) &&
+    /data-panel="predefined"[^>]* title="Add a new section to the page">\s*<svg[\s\S]*?<\/svg><span class="rail-word">Add section</.test(PAGE) &&
+    /data-panel="layers"[^>]* title="The page's sections: move, rename, hide or jump to one">\s*<svg[\s\S]*?<\/svg><span class="rail-word">Sections</.test(PAGE));
   check('8 the Sections panel is called so, and says how to add one', /<h3>Sections<\/h3>/.test(PAGE) && /To add one, use Add section\./.test(PAGE) && PAGE.indexOf('<h3>Layers</h3>') === -1);
   check('8 the event rail calls the editor "Site editor" (its id stays design)', /\{ id:'design', label:'Site editor', icon:/.test(SIDEBAR) && SIDEBAR.indexOf("label:'Design'") === -1);
   var wire = body('wireEventRail', INLINE);
@@ -394,7 +399,7 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
   var phone = []; var re = /@media \(max-width: 720px\)\{([\s\S]*?)\n  \}/g, m;
   while ((m = re.exec(PAGE))) phone.push(m[1]);
   var blk = phone.join('\n');
-  check('9 the mode switch says "AI" and "Myself" in words on a phone (the words take the icons\' place)', /\.mode-toggle \.mt-short\{ display:inline; \}/.test(blk) && /\.mode-toggle button svg\{ display:none; \}/.test(blk) &&
+  check('9 the phone\'s switch (it is on a phone only now) says "AI" and "Myself" in words (the words take the icons\' place)', /\.mode-toggle \.mt-short\{ display:inline; \}/.test(blk) && /\.mode-toggle button svg\{ display:none; \}/.test(blk) &&
     /<span class="mt-short" aria-hidden="true">AI<\/span>/.test(PAGE) && /<span class="mt-short" aria-hidden="true">Myself<\/span>/.test(PAGE));
   check('9 Help is a 40px tap on a phone', /\.rail-help\{ height:40px; min-width:40px; justify-content:center; \}/.test(blk));
 })();

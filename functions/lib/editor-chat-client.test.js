@@ -576,10 +576,10 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   check('E.1 scripts: the editor, its modes, then the kit, the events side, the shell and the editor\'s part', at.every(function (x, i) { return x !== -1 && (i === 0 || x > at[i - 1]); }), at);
   check('E.1 each of the four ETB2B AI scripts once', order.slice(2).every(function (f) { return PAGE.split('<script src="' + f + '"></script>').length === 2; }));
   check('E.1 the docked column keeps its room beside the canvas and beside the live view (both modes, 1100 px and wider: 400 px, NU-020)',
-    /@media \(min-width: ?1100px\)\{ ?html\.rvc-docked \.ed-main\{ ?margin-right: ?400px; ?\} ?\}/.test(PAGE));
+    /@media \(min-width: ?1100px\)\{ ?html\.rvc-docked \.ed-main > :not\(\.ed-rail\)\{ ?margin-right: ?400px; ?\} ?\}/.test(PAGE));
   var narrowDock = /@media \(max-width: ?1099\.98px\)\{([^@]*?)\n  \}/.exec(PAGE);
   check('E.1 …and below 1100 px a 340 px column with the same room kept (it docks above a phone\'s width)', !!narrowDock &&
-    /\.rvc\.rvc-is-docked\{ ?--rvc-panel-w: ?340px; ?\}/.test(narrowDock[1]) && /html\.rvc-docked body:not\(\.ed-mode-ai\) \.ed-main\{ ?margin-right: ?340px; ?\}/.test(narrowDock[1]), narrowDock && narrowDock[1]);
+    /\.rvc\.rvc-is-docked\{ ?--rvc-panel-w: ?340px; ?\}/.test(narrowDock[1]) && /html\.rvc-docked body:not\(\.ed-mode-ai\) \.ed-main > :not\(\.ed-rail\)\{ ?margin-right: ?340px; ?\}/.test(narrowDock[1]), narrowDock && narrowDock[1]);
   check('E.1 the floating panel\'s top stays below the tools rail (--rvc-ed-top), never over its Undo / Redo',
     /\.rvc:not\(\.rvc-is-docked\):not\(\.rvc-phone\) \.rvc-panel\{ ?max-height: ?calc\(100vh - var\(--rvc-bottom\) - var\(--rvc-gap\) - var\(--rvc-lift\) - var\(--rvc-ed-top, ?98px\) - 8px\); ?\}/.test(PAGE));
   check('E.1 the change card is styled in the panel\'s palette (.rvc .ai-task, --rvc-* tokens)', /\.rvc \.ai-task\{[^}]*var\(--rvc-/.test(PAGE));
@@ -608,8 +608,20 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   check('E.1 a key typed in the panel never reaches the editor\'s shortcuts', /at\.closest\('\.rvc'\)\) return;/.test(UI_SRC));
   ['show', 'whenShown', 'sectionRect', 'setChatOpen', 'onModeChange'].forEach(function (k) { check('E.1 RevampEditorMode.' + k, new RegExp('\\n\\s*' + k + ': ').test(MODE_SRC)); });
   check('E.1 the live view outlines a change "Changed by ETB2B AI" for 2 s (UX-094)', /FLASH_TAG = 'Changed by ETB2B AI'/.test(MODE_SRC) && /FLASH_MS = 2000/.test(MODE_SRC));
-  check('E.1 the live view\'s fallback is the console\'s, the hint stays short (UX-097)', MODE_SRC.indexOf('the preview could not be prepared, so this is the editor’s copy) —') === -1 &&
-    /console\.info\('\[editor-ai-mode\] the preview could not be prepared/.test(MODE_SRC) && MODE_SRC.indexOf("hint.textContent = 'Live view — click any section to ask ETB2B AI about it'") !== -1);
+  /* 12 Dec 2026 (one editor): the tools row is never replaced by a line of words, so the "Live view — click any
+     section…" hint that stood in its place is gone; the fallback is still only the console's */
+  check('E.1 the live view\'s fallback is the console\'s; no line of words takes the tools row\'s place (UX-097, one editor)', MODE_SRC.indexOf('the preview could not be prepared, so this is the editor’s copy) —') === -1 &&
+    /console\.info\('\[editor-ai-mode\] the preview could not be prepared/.test(MODE_SRC) && MODE_SRC.indexOf('ai-mode-hint') === -1 && PAGE.indexOf('ai-mode-hint') === -1);
+  /* ONE editor (the owner, 12 Dec 2026): above a phone's width "ai" is never another view — the canvas and its
+     tools stay, ETB2B AI's panel opens beside them and the section asked for is selected; nothing is remembered */
+  check('E.1 one editor: above a phone\'s width setMode("ai") opens the panel beside the canvas instead of the live view',
+    /if \(next === 'ai' && mode !== 'ai' && !narrow\(\)\) \{ beside\(opts\.section \|\| ''\); return; \}/.test(MODE_SRC) &&
+    /function beside\(section\) \{[\s\S]*?if \(sec\) UI\.selectSection\(sec\);[\s\S]*?if \(A && !A\.isOpen\(\)\) A\.open\(\);/.test(MODE_SRC));
+  check('E.1 one editor: an old ?mode=ai link opens the editor with the panel open beside the page', /else if \(asked === 'ai' && aiAllowed\(\)\) beside\(section\);/.test(MODE_SRC));
+  check('E.1 one editor: a live view left showing on a window made wider goes back to the canvas by itself',
+    /function widened\(\) \{ if \(isReady && mode === 'ai' && !narrow\(\)\) setMode\('manual'\); \}/.test(MODE_SRC) && /window\.addEventListener\('resize', widened\);/.test(MODE_SRC));
+  check('E.1 one editor: the mode is not remembered any more (nobody lands in an editor without tools)', !/localStorage|revamp\.editorMode|remember\(/.test(MODE_SRC));
+  check('E.1 one editor: ETB2B AI still only for someone given it (the safety check stays)', /if \(next === 'ai' && !aiAllowed\(\)\) return;/.test(MODE_SRC) && /if \(!c \|\| !aiAllowed\(\)\) return;/.test(MODE_SRC) && /if \(!aiAllowed\(\)\) return 'manual';/.test(MODE_SRC));
   check('E.1 the modes open the one panel (RevampAssistant), never a #chat-launcher click', /A\.open\(\)/.test(MODE_SRC) && !/launcher\.click\(\)/.test(MODE_SRC));
 
   /* ======== E.2 the pure parts ======== */
@@ -971,7 +983,9 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   await settle(6);
   check('E.9 Edit myself, 1440 px: the open panel is a column beside the canvas', d1.doc.documentElement.classList.contains('rvc-docked') && d1.chat().isDocked());
   check('E.9 …the canvas is told to refit', d1.resizes.n > r0);
-  check('E.9 …the column starts under the top bar', d1.wrap().style['--rvc-dock-top'] === '96px', d1.wrap().style['--rvc-dock-top']);
+  /* 12 Dec 2026 (one editor): the tools row keeps the window's whole width with ETB2B AI open, so the column starts
+     at the row's foot, not under the top bar beside the row */
+  check('E.9 …the column starts under the tools row, which keeps its whole width', d1.wrap().style['--rvc-dock-top'] === '134px', d1.wrap().style['--rvc-dock-top']);
   check('E.9 …and the floating panel\'s top may reach only the tools rail\'s foot', d1.wrap().style['--rvc-ed-top'] === '134px', d1.wrap().style['--rvc-ed-top']);
   var r1 = d1.resizes.n;
   d1.chat().close();
@@ -1110,9 +1124,24 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   check('E.3 a site that never opened: the client does not join', !nf.seam.view && nf.seam.changeFns.length === 0);
   check('E.3 …the shell mounts the events side alone and says why', !!nf.wrap() && wrapText(nf).indexOf('Editing this page with ETB2B AI isn’t available right now; reload the editor.') !== -1);
 
-  /* ======== E.11 the real "Edit with AI" live view after a change (editor-ai-mode.js) ========
-     on a window narrower than 1100 px, where the panel floats over the live view (NU-020: wider, it is docked beside it) */
-  var lv = editorPage({ realModes: true, vw: 1000 });
+  /* ======== E.11 the real live view after a change (editor-ai-mode.js) ========
+     The live view is the phone's now (12 Dec 2026, one editor): on a window of 720 px or less, where the panel is a
+     sheet over part of it. First, on a bigger window, the same call never leaves the canvas. */
+  var big = editorPage({ realModes: true, vw: 1000 });
+  var BM = big.M();
+  BM.ready();
+  await opened(big);
+  big.A.close();
+  await settle(4);
+  var bigFrames = big.frames.length;
+  BM.setMode('ai', { section: 'agenda' });
+  await runFor(big, 400);
+  check('E.11 one editor, 1000 px: setMode("ai") shows no live view — the canvas stays, the mode stays "manual"', BM.mode() === 'manual' && big.frames.length === bigFrames &&
+    !big.doc.body.classList.contains('ed-mode-ai') && big.auth.fetches.indexOf('/api/event/live-view') === -1, [BM.mode(), big.frames.length, bigFrames]);
+  check('E.11 …ETB2B AI\'s panel opens beside it, docked', big.chat().isOpen() && big.chat().isDocked());
+  check('E.11 …and nothing threw', big.thrown.length === 0, big.thrown);
+
+  var lv = editorPage({ realModes: true, vw: 700 });
   var LM = lv.M();
   check('E.11 the real modes are loaded', !!LM && typeof LM.show === 'function' && typeof LM.whenShown === 'function' && LM !== lv.modes.api);
   LM.ready();
@@ -1123,12 +1152,15 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   LM.setMode('ai');
   function onScreen(env) { var f = env.frames[env.frames.length - 1]; return !!f && !!f.contentDocument && f.isConnected && f.style.visibility === ''; }
   var firstAt = await runUntil(lv, function () { return onScreen(lv); }, 3000);
-  check('E.11 Edit with AI: the first live view is on screen, from the preview\'s own page', firstAt >= 0 && lv.auth.fetches.indexOf('/api/event/live-view') !== -1, firstAt);
+  check('E.11 a phone\'s live view: the first one is on screen, from the preview\'s own page', firstAt >= 0 && lv.auth.fetches.indexOf('/api/event/live-view') !== -1, firstAt);
   await runFor(lv, 40);
   var pick = lv.doc.querySelector('.ai-live-pick:not(.ai-live-flash)');
   check('E.11 the selected section is outlined on it', pick && !pick.hidden && pick.textContent === 'ETB2B AI: Agenda' && pick.style.top === '600px', pick && [pick.hidden, pick.textContent, pick.style.top]);
   check('E.11 nothing threw while it was drawn', lv.thrown.length === 0, lv.thrown);
-  check('E.11 the panel opened with the mode, floating (narrower than 1100 px)', lv.chat().isOpen() && !lv.chat().isDocked());
+  /* on a phone the live view opens without the sheet over it; opened, the sheet is not a docked column */
+  if (!lv.chat().isOpen()) lv.chat().open();
+  await settle(4);
+  check('E.11 the panel, opened over the phone\'s live view, is not a docked column', lv.chat().isOpen() && !lv.chat().isDocked());
 
   /* a change: the client's listener asks the real modes to show it; the panel lies over the hero, so it folds */
   panelEl(lv)._rect = R(1018, 160, 400, 640);
@@ -1158,7 +1190,7 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   LM.whenShown('hero').then(function (v) { waiting = v; });
   LM.setMode('manual');
   await settle(4);
-  check('E.11 back to Edit myself: whoever waits is told at once (false)', waiting === false);
+  check('E.11 back to the canvas: whoever waits is told at once (false)', waiting === false);
 
   /* the editor's own wait (editor-template-ui.js aiChangeShown, as it is), with the client listening */
   var acsSrc = (/  function topSectionOf\(el\) \{[\s\S]*?\n  \}\n  function aiChangeShown\(t, first\) \{[\s\S]*?\n  \}\n/.exec(UI_SRC) || [''])[0];

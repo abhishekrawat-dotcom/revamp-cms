@@ -1,10 +1,11 @@
 /* "Edit with AI" on a site's preview (/preview/<id>; added by functions/lib/api.js publishTransform with
    opts.editButton — never on a published page, never on a saved version opened for review, never in the
    editor's own live view). It changes nothing here: the site's one copy is the editor's, so the button only
-   takes the person there, in "Edit with AI" mode, at the section they were looking at:
+   takes the person there, at the section they were looking at, with ETB2B AI's panel open beside the page (the
+   editor has no modes any more: editor-ai-mode.js; on a phone it is the live view with ETB2B AI's sheet):
      /custom_editor.html?event=<id>&template=<template id>&mode=ai&section=<data-rv-key>
    The preview the editor's own Preview button opened still knows that editor tab (window.opener). Then that
-   tab is switched to "Edit with AI" at the section and this one closes, so the event is never open in two
+   tab goes to the section, with ETB2B AI open beside it, and this one closes, so the event is never open in two
    editors at once (the two would overwrite each other's work). Otherwise this tab becomes the editor.
 
    It sits with the theme switcher (rv-theme-switcher.js) in one column at the bottom right, in the same dark
@@ -54,7 +55,7 @@
   var link = document.createElement('a');
   link.setAttribute('data-rv-preview-edit', '');
   link.href = editorUrl('');
-  link.title = 'Open the editor in “Edit with AI” mode at this section';
+  link.title = 'Open the editor at this section, with ETB2B AI beside the page';
   link.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0">' +
     '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>' +
     '<span>Edit with AI</span>';
@@ -77,7 +78,7 @@
       window.close();
       // still here: this tab may not be closed by script — say where the change went
       setTimeout(function () {
-        note.textContent = 'Your editor tab is now in “Edit with AI” mode at this section. Switch back to it to carry on.';
+        note.textContent = 'Your editor tab now shows this section, with ETB2B AI open beside it. Switch back to it to carry on.';
         note.style.display = 'block';
       }, 300);
       return;

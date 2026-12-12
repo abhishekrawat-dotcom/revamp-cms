@@ -33,7 +33,7 @@
     titleFirstAi: 'Your site is ready to review',
     titleAgain: 'How to finish your site',
     leadAi: 'This draft is yours now. Generating from the brief again makes a new draft and does not change this one.',
-    foot: 'Prefer to ask? Choose Edit with AI at the top and tell ETB2B AI what to change. These steps open again from Help, above the page.',
+    foot: 'Prefer to ask? Press Ask ETB2B AI and say what to change: it opens beside the page, and the tools stay where they are. These steps open again from Help, above the page.',
     footPhone: 'These steps open again from Help, above the page.',
     gotIt: 'Got it',
     close: 'Close',
@@ -149,7 +149,7 @@
         (s.state ? '<span class="ed-step-state' + (s.done ? ' ok' : '') + '">' + esc(s.state) + '</span>' : '') + '</span>' +
         '<span class="ed-step-text">' + esc(s.text) + '</span></span></li>';
     }).join('') + '</ol>';
-    /* "Edit with AI" only for someone given ETB2B AI (Settings › Access sections) */
+    /* "Ask ETB2B AI" only for someone given ETB2B AI (Settings › Access sections) */
     var noAi = typeof window !== 'undefined' && window.RevampAuth && RevampAuth.sectionOk && !RevampAuth.sectionOk('ai');
     html += '<p class="ed-steps-foot">' + esc(st.phone || noAi ? TEXT.footPhone : TEXT.foot) + '</p>';
     /* Help (not the first-time welcome, kept short; not a phone, which has no keys) also lists the keyboard shortcuts

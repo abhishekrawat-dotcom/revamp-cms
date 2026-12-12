@@ -988,7 +988,7 @@
     'all-activity': ['a[href*="activity-log.html"]'],
     'app-settings': ['a[href*="settings.html"]'],
     /* the assistant (the owner, 17 Nov 2026: "I want to show AI bot on access based"): its button and panel (the chat
-       kit, .rvc), the editor's "Edit with AI | Edit myself" switch and its Redesign with AI */
+       kit, .rvc), the editor's "AI | Myself" switch (a phone's only, since 12 Dec 2026) and its Redesign with AI */
     ai: ['.rvc', '#ed-mode-toggle', '[data-action="redesign-section"]', '.ai-live-tag']
   };
   /* the page itself, for the pages that are one section (the console's views are checked by the console) */

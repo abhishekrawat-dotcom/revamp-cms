@@ -13,7 +13,8 @@
         an empty page, was deleted: PAY-009);
      2. the three pages this change gave a head: their titles ("<Page> — EventSphere", the tab form), the browser-tab
         icon line, no byte-order mark and no old name before the doctype;
-     3. the site editor on a phone (editor-ai-mode.js startMode): below 720 px it opens in Edit with AI unless the
+     3. what the site editor opens with (editor-ai-mode.js startMode; one editor since 12 Dec 2026): above a phone's
+        width always the canvas with its tools; below 720 px it opens in the live view with ETB2B AI unless the
         address asks for a mode, and the choice remembered for a bigger screen is left as it was;
      4. the phone rules: they are all inside a (max-width) media query, so nothing changes at 1440 px (and the sweep
         compared every changed page at 1440 before and after), the tools that need a big screen are put away there,
@@ -81,7 +82,10 @@ Object.keys(HEADS).forEach(function (rel) {
   check(rel + ': no old product name before the title', !/Revamp CMS|Oneworld/.test(top), top);
 });
 
-/* ---------- 3. which mode the editor opens in ---------- */
+/* ---------- 3. what the editor opens with ----------
+   ONE editor (the owner, 12 Dec 2026): above a phone's width there is the canvas with its tools and nothing else to
+   open in — not what the address asks, and nothing remembered (people who had chosen "Edit with AI" once kept landing
+   in an editor with no tools). A phone, where the tools row is put away, still opens in the live view. */
 var MODE_SRC = read('editor-ai-mode.js');
 function loadModes() {
   var listeners = {};
@@ -96,15 +100,17 @@ var M = loadModes();
 var startMode = M && M._test && M._test.startMode;
 check('editor-ai-mode.js offers startMode for this test', typeof startMode === 'function');
 if (typeof startMode === 'function') {
-  check('a phone opens in Edit with AI, whatever was remembered from a bigger screen',
-    startMode('', 'manual', true) === 'ai' && startMode('', '', true) === 'ai' && startMode(null, 'ai', true) === 'ai');
-  check('the address still wins on a phone (?mode=manual) and anywhere else',
-    startMode('manual', 'ai', true) === 'manual' && startMode('ai', 'manual', false) === 'ai' && startMode('manual', '', false) === 'manual');
-  check('a bigger screen always opens with its tools (Edit myself), whatever was used last (12 Dec 2026)',
-    startMode('', 'ai', false) === 'manual' && startMode('', 'manual', false) === 'manual' && startMode('', '', false) === 'manual' && startMode('bogus', 'nonsense', false) === 'manual');
+  check('a phone opens in the live view with ETB2B AI',
+    startMode('', true) === 'ai' && startMode(null, true) === 'ai' && startMode('ai', true) === 'ai' && startMode('bogus', true) === 'ai');
+  check('the address still asks for the canvas on a phone (?mode=manual)', startMode('manual', true) === 'manual');
+  check('a bigger screen always opens the one editor, the canvas with its tools — whatever the address asks',
+    startMode('', false) === 'manual' && startMode('ai', false) === 'manual' && startMode('manual', false) === 'manual' && startMode('bogus', false) === 'manual');
 }
-check('ready() opens in the mode startMode gives, for this visit only (keep: the remembered choice is not changed)',
-  /var start = startMode\(asked, remembered\(\), narrow\(\)\);/.test(MODE_SRC) && /if \(start === 'ai'\) setMode\('ai', \{ section: section, keep: true \}\);/.test(MODE_SRC));
+check('ready() opens with what startMode gives; nothing is remembered, nothing read back',
+  /var start = startMode\(asked, narrow\(\)\);/.test(MODE_SRC) && /if \(start === 'ai'\) setMode\('ai', \{ section: section \}\);/.test(MODE_SRC) &&
+  !/localStorage|remembered\(|remember\(/.test(MODE_SRC));
+check('an old ?mode=ai link on a bigger screen: the one editor, with ETB2B AI\'s panel open beside the page',
+  /else if \(asked === 'ai' && aiAllowed\(\)\) beside\(section\);/.test(MODE_SRC));
 
 /* ---------- 4. the phone rules ---------- */
 var EDITOR = read('custom_editor.html'), CSS = read('edit-event.css'), CONSOLE = read('edit-event.html');
@@ -180,8 +186,8 @@ function exactBlocks(src, q) {
    alone only below 900px as before, and where the site stands is never cut into a chip again. */
 check('editor, from 901px: Publish keeps its whole words (only publish-flow.js shortens it, below 600px)',
   EDITOR.indexOf('content:attr(data-rvpf-short)') === -1 && EDITOR.indexOf('(min-width: 901px)') === -1);
-check('editor: the mode switch shows its icons alone only below 900px',
-  /@media \(max-width: 900px\)\{ \.mode-toggle \.mt-short\{ display:none; \} \}/.test(EDITOR) && EDITOR.indexOf('@media (max-width: 1000px)') === -1);
+check('editor: no mode switch above a phone\'s width (one editor: the page with its tools, ETB2B AI beside it)',
+  /@media \(min-width: 720\.02px\)\{ \.mode-toggle\{ display:none !important; \} \}/.test(EDITOR) && EDITOR.indexOf('@media (max-width: 1000px)') === -1);
 check('editor: no rule treats where the site stands as a chip in the bar (it is words under the name)',
   EDITOR.indexOf('.topbar .site-state:not([hidden])') === -1 && EDITOR.indexOf('.topbar .site-state::before') === -1);
 var sideways = exactBlocks(EDITOR, '@media (max-width: 900px) and (max-height: 500px)').join('\n');

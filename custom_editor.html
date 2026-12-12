@@ -195,6 +195,15 @@
   /* ---------- the tools row's "More": tools for developers, out of the way of event managers (UX-080) ---------- */
   .rail-more-menu button{ display:flex; flex-direction:column; align-items:flex-start; gap:1px; }
   .rail-more-menu button small{ font-size:11.5px; font-weight:500; color: var(--text-muted); }
+  /* the tools row's "Pages": the site's pages, the one shown ticked, then add / rename / remove (what the page
+     switch beside the device buttons lists, as a button people can see) */
+  .rail-pages-menu{ min-width: 220px; max-width: 320px; max-height: min(70vh, 460px); overflow-y:auto; }
+  .rail-pages-menu button{ display:flex; align-items:center; gap:8px; }
+  .rail-pages-menu button .pg-tick{ width:14px; flex-shrink:0; color: var(--accent-strong); font-weight:800; }
+  .rail-pages-menu button .pg-name{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rail-pages-menu button[aria-checked="true"]{ color: var(--accent-strong); }
+  .rail-pages-menu button:focus-visible, .rail-more-menu button:focus-visible{ outline: 2px solid var(--accent); outline-offset: -2px; }
+  .rail-pages-menu .pg-note{ margin:0; padding: 6px 10px 8px; font-size:12px; line-height:1.45; color: var(--text-muted); }
   .lyr-ai-markers{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 10px; border:1px solid var(--border); border-radius:9px; background: var(--surface-2); }
   .lyr-ai-markers[hidden]{ display:none; }
   .lyr-ai-markers label{ font-size:12.5px; font-weight:600; }
@@ -211,45 +220,71 @@
      clips what overflows, so without it the right end of the tools row and the canvas are cut off and
      unreachable on a laptop screen */
   .ed-body{ flex:1; min-width:0; min-height:0; display:flex; position:relative; }
+  /* The tools are buttons a first-timer sees (the owner, 12 Dec 2026: "not easy for a no-code user… no options to
+     add section, design"): each an icon and a short name in a box of its own, "Add section" filled in the editor's
+     red as its primary buttons are. They were six grey words in a 38px strip, taken for a caption. The tool whose
+     panel is open is tinted. */
   .ed-rail{
-    height: 38px; flex-shrink:0; min-width:0; background: var(--surface); border-bottom: 1px solid var(--border);
-    display:flex; flex-direction:row; align-items:stretch; padding: 0 14px; gap: 4px; z-index: 40;
+    height: 50px; flex-shrink:0; min-width:0; background: var(--surface); border-bottom: 1px solid var(--border);
+    display:flex; flex-direction:row; align-items:stretch; padding: 0 12px; gap: 4px; z-index: 40;
   }
-  /* the panel buttons scroll sideways when they run out of room; the device switch and Undo / Redo never move */
-  .rail-tools{ flex:1; min-width:0; display:flex; align-items:stretch; gap:4px; overflow-x:auto; scrollbar-width:none; }
+  /* the panel buttons scroll sideways when they run out of room; the device switch and Undo / Redo never move.
+     The 3px around them is room for the keyboard's focus ring, which a scrolling box would cut. */
+  .rail-tools{ flex:1; min-width:0; display:flex; align-items:center; gap:6px; padding:0 3px; overflow-x:auto; scrollbar-width:none;
+    container: railtools / inline-size; }
   .rail-tools::-webkit-scrollbar{ display:none; }
   .rail-fixed{ flex-shrink:0; display:flex; align-items:stretch; }
   .rail-btn{
-    width:auto; height: 100%; flex-shrink:0; padding: 0 12px; border-radius: 0; border:none; border-bottom: 2.5px solid transparent; background:transparent; color: var(--text-muted);
-    display:flex; align-items:center; justify-content:center; font-size: 12.5px; font-weight:700; white-space:nowrap;
+    width:auto; height: 34px; flex-shrink:0; padding: 0 12px; border-radius: 9px; border:1px solid var(--border); background: var(--surface); color: var(--text);
+    display:inline-flex; align-items:center; justify-content:center; gap:7px; font: inherit; font-size: 13px; font-weight:700; white-space:nowrap; cursor:pointer;
+    box-shadow: var(--shadow-sm);
   }
-  .rail-btn:hover{ color: var(--text); border-bottom-color: var(--border); }
-  .rail-btn.active{ color: var(--accent-strong); border-bottom-color: var(--accent); }
-  /* The tools are buttons a first-time person can see (the owner, 12 Dec 2026: "no options to add section, design":
-     they were six grey words in a row). Each has a button's shape; "Add section", the one most people come for,
-     is first and in the brand's red. */
-  .ed-rail{ height: 46px; }
-  .rail-tools{ align-items:center; gap:6px; }
-  .rail-tools .rail-btn{ height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; }
-  .rail-tools .rail-btn:hover{ border-color: var(--text-faint); background: var(--surface-2, rgba(0,0,0,.04)); }
-  .rail-tools .rail-btn.active{ color: var(--accent-strong); border-color: var(--accent); background: rgba(237,26,59,.07); }
-  .rail-tools .rail-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
-  .rail-tools .rail-btn[data-panel="predefined"]{ order: -1; background: #ED1A3B; border-color: #ED1A3B; color: #fff; }
-  .rail-tools .rail-btn[data-panel="predefined"]::before{ content: "+"; font-size: 16px; font-weight: 700; margin-right: 6px; line-height: 1; }
-  .rail-tools .rail-btn[data-panel="predefined"]:hover{ background: #c9142f; border-color: #c9142f; }
+  .rail-btn svg{ flex-shrink:0; color: var(--text-muted); }
+  .rail-btn:hover{ background: var(--surface-2); border-color: var(--text-faint); }
+  .rail-btn:hover svg{ color: var(--text); }
+  .rail-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rail-btn.active, .rail-btn[aria-expanded="true"]{ background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+  .rail-btn.active svg, .rail-btn[aria-expanded="true"] svg{ color: currentColor; }
+  /* "Add section": the first thing a new person looks for, so the one filled button of the row */
+  .rail-btn.rail-btn-primary{ background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+  .rail-btn.rail-btn-primary svg{ color: currentColor; }
+  .rail-btn.rail-btn-primary:hover{ background: var(--accent-strong); border-color: var(--accent-strong); }
+  .rail-btn.rail-btn-primary:focus-visible{ outline-offset: 2px; }
+  .rail-btn[hidden]{ display:none; }
+  /* a long name has a short one: "Speakers and content" is "Content" when the tightened row (.is-snug) still has no
+     room for it (the row's own width is asked, not the window's: a panel or ETB2B AI beside the page decides it) */
+  .rail-btn .rail-word-short{ display:none; }
+  @container railtools (max-width: 820px){
+    .ed-rail.is-snug .rail-btn .rail-word-long{ display:none; }
+    .ed-rail.is-snug .rail-btn .rail-word-short{ display:inline; }
+  }
   /* When the row runs short of room (a side panel open on a laptop screen, a site with pages, whose page switch
      sits in this row), it first tightens, so every tool stays in view as it did before the page switch moved
      here (UX-078): .is-snug, then .is-snugger (fitToolsRow in the script below measures which one is needed).
      Only if that is still not enough does the row scroll, and then the side with more tools behind it fades
      and has an arrow, so no tool is taken for missing. */
   .ed-rail.is-snug{ padding: 0 8px; gap: 2px; }
-  .ed-rail.is-snug .rail-tools{ gap: 2px; }
+  .ed-rail.is-snug .rail-tools{ gap: 4px; }
   .ed-rail.is-snug .rail-btn{ padding: 0 8px; }
+  .ed-rail.is-snug .rail-btn{ gap: 5px; font-size: 12.5px; }
+  .ed-rail.is-snug .rail-btn svg{ width:15px; height:15px; }
+  /* Help keeps its "?" and gives its word's room to the tools' names (it says "Help" on hover and to a screen reader) */
+  .ed-rail.is-snug .rail-help-word{ display:none; }
+  .ed-rail.is-snug .rail-help{ padding:0 8px; }
   .ed-rail.is-snug .ed-page-switch{ padding-left: 3px; }
   .ed-rail.is-snug .ed-page-switch-label{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  .ed-rail.is-snug .ed-page-switch select{ max-width: 120px; }
+  .ed-rail.is-snug .ed-page-switch select{ max-width: 108px; }
   .ed-rail.is-snugger .rail-btn{ padding: 0 6px; }
   .ed-rail.is-snugger .rail-more-word{ display:none; }
+  /* the last step before the row scrolls (a panel or ETB2B AI open beside the page on a laptop screen): the icons
+     alone, each still saying its name on hover and to a screen reader (title, aria-label); "Add section" keeps
+     its words */
+  .ed-rail.is-snugger .rail-btn:not(.rail-btn-primary):not(.active){ width:34px; padding:0; }
+  .ed-rail.is-snugger .rail-btn:not(.rail-btn-primary):not(.active) .rail-word{ display:none; }
+  /* … and so does the tool whose panel is open beside the page, so the panel and its button share a name in sight */
+  .ed-rail.is-snugger .rail-btn.active .rail-word-long{ display:none; }
+  .ed-rail.is-snugger .rail-btn.active .rail-word-short{ display:inline; }
+  .ed-rail.is-snugger .rail-tools{ gap: 3px; }
   .ed-rail.is-snugger .ed-page-switch select{ max-width: 92px; }
   .rail-scroll{ display:none; flex-shrink:0; align-self:center; width:22px; height:26px; padding:0; border:1px solid var(--border); border-radius:6px;
     background: var(--surface); color: var(--text-muted); font-size:15px; font-weight:800; line-height:1; cursor:pointer; }
@@ -275,11 +310,13 @@
   .side-panel-head h3{ font-size: 15px; }
   .side-panel-body{ flex:1; overflow-y:auto; padding: 12px 14px 20px; display:flex; flex-direction:column; gap: 16px; }
 
-  /* ============ EDITOR MODES (editor-ai-mode.js) ============
-     The toggle in the top bar, and "Edit with AI": the site full width as its draft preview shows it (the live
-     view, #ai-live, over the canvas — which stays laid out underneath, out of sight, so every tool that measures
-     it still works), the editing tools put away, ETB2B AI docked beside it from 1100px and floating at the bottom
-     right on a narrower window. "Edit myself" is everything above, untouched. */
+  /* ============ ONE EDITOR; THE PHONE'S LIVE VIEW (editor-ai-mode.js) ============
+     Above a phone's width there is one editor: the canvas with the tools row, always, and ETB2B AI as a column
+     beside it. There is no switch in the top bar there (the owner, 12 Dec 2026): .mode-toggle shows at 720px or
+     less only, where the tools row is put away anyway and the editor opens in the live view — the site full width
+     as its draft preview shows it (#ai-live, over the canvas, which stays laid out underneath, out of sight, so
+     every tool that measures it still works), with ETB2B AI as a sheet along the bottom. body.ed-mode-ai is that
+     live view: it exists on a phone only (editor-ai-mode.js goes back to the canvas when the window is made wider). */
   .mode-toggle{ display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:10px; background: var(--surface-2); border:1px solid var(--border); flex-shrink:0; }
   .mode-toggle button{ display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 11px; border:0; border-radius:7px; background:transparent;
     color: var(--text-muted); font: inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
@@ -287,11 +324,10 @@
   .mode-toggle button[aria-checked="true"]{ background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
   .mode-toggle button[data-mode="ai"][aria-checked="true"]{ color: var(--review); }
   .mode-toggle button:focus-visible{ outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* a narrower bar shows the short names ("AI" / "Myself"), below 900px the icons alone; each button keeps its
-     whole name for screen readers (aria-label), and none is ever squeezed to nothing (UX-078) */
-  .mode-toggle .mt-short{ display:none; }
-  @media (max-width: 1180px){ .mode-toggle .mt-long{ display:none; } .mode-toggle .mt-short{ display:inline; } .mode-toggle button{ padding:0 9px; } }
-  @media (max-width: 900px){ .mode-toggle .mt-short{ display:none; } }
+  /* a phone only: its two short names, "AI" and "Myself" (the 720px rules below); each button keeps its whole name
+     for screen readers (aria-label). Wider than a phone there is nothing to switch, and no switch. */
+  .mode-toggle .mt-long{ display:none; }
+  @media (min-width: 720.02px){ .mode-toggle{ display:none !important; } }
 
   /* a site with internal pages: which page the canvas shows (editor-template-ui.js renderPageSwitch; hidden otherwise) */
   .ed-page-switch{ display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 4px 0 11px; border-radius:10px; background: var(--surface-2); border:1px solid var(--border); flex-shrink:0;
@@ -304,8 +340,7 @@
   .ed-rail .ed-page-switch{ align-self:center; height:30px; padding:0 3px 0 9px; margin-right:2px; }
   .ed-rail .ed-page-switch select{ height:24px; }
 
-  .ai-mode-hint{ display:none; align-self:center; flex:1; min-width:0; font-size:12.5px; font-weight:600; color: var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  body.ed-mode-ai .ai-mode-hint{ display:block; }
+  body.ed-mode-ai #rail-pages-menu{ display:none !important; }
   body.ed-mode-ai .rail-tools,
   body.ed-mode-ai #rail-more-menu,
   body.ed-mode-ai #panel-add, body.ed-mode-ai #panel-layers, body.ed-mode-ai #panel-design, body.ed-mode-ai #panel-forms, body.ed-mode-ai #lyr-ctx-menu,
@@ -330,11 +365,10 @@
   .ai-live-pick .ai-live-tag{ background:#8A5A9E; }
   .ai-live-status{ position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:#241B1A; color:#fff;
     font:600 12px/1.3 Inter, Arial, sans-serif; box-shadow:0 6px 18px rgba(0,0,0,.25); pointer-events:none; }
-  /* ETB2B AI is docked beside the live view from 1100px and floats at the bottom right below that (editor-chat-client.js); on a phone it is a half sheet
-     along the bottom, and the live view keeps the window above it, uncovered */
+  /* ETB2B AI is a half sheet along the bottom of the phone's live view (editor-chat-client.js), and the live view
+     keeps the window above it, uncovered */
   @media (max-width: 720px){
     body.ed-mode-ai.ai-chat-open .stage{ padding-bottom:56vh; }
-    body.ed-mode-ai .ai-mode-hint{ display:none; }
   }
   /* what ETB2B AI just changed, outlined for a moment on the live view (editor-ai-mode.js show) — over the site, so
      the same colours in both editor themes */
@@ -387,22 +421,25 @@
   .dev-error{ margin-right:auto; font-size:12.5px; color: var(--crit, #c0392b); }
   /* ---------- ETB2B AI in the editor ----------
      The one ETB2B AI panel of every console page (etb2b-chat.css, mounted by etb2b-assistant.js), with the editor's
-     part (editor-chat-client.js): docked as a column beside the canvas in "Edit myself" above a phone's width
-     (400px wide from 1100px, 340px below), and beside the live view in "Edit with AI" from 1100px, so it never lies
-     over the page being asked about (NU-020); narrower than that, "Edit with AI" has it floating at the bottom right
-     (a sheet on a phone), with its Close at the top.
+     part (editor-chat-client.js): docked as a column beside the canvas and under the tools row, above a phone's
+     width (400px wide from 1100px, 340px below), so it never lies over the page being asked about (NU-020) and the
+     tools stay on screen above it; on a phone it is a sheet, with its Close at the top.
      What the editor draws inside an answer — a change's card and its steps, a picture it made — is styled here in
      the panel's own palette (the kit's --rvc-* tokens), so the panel reads as one in the console's light and dark
      themes. */
-  /* the docked column: the canvas, or the live view, keeps the room beside it (the kit sets html.rvc-docked while it is
-     docked open); below 1100px only "Edit myself" docks it */
-  @media (min-width: 1100px){ html.rvc-docked .ed-main{ margin-right:400px; } }
+  /* the docked column: the canvas keeps the room beside it (the kit sets html.rvc-docked while it is docked open).
+     The tools row does not give way to it: it keeps the window's whole width, above the page and the column both
+     (the column starts at the row's foot: editor-chat-client.js dockTop), so the tools keep their names with ETB2B AI
+     open — on a laptop screen the row beside a 400px column had room for their icons only (12 Dec 2026). Everything
+     under the row (the notices, the page) makes room for the column. */
+  @media (min-width: 1100px){ html.rvc-docked .ed-main > :not(.ed-rail){ margin-right:400px; } }
   @media (max-width: 1099.98px){
     .rvc.rvc-is-docked{ --rvc-panel-w:340px; }
-    html.rvc-docked body:not(.ed-mode-ai) .ed-main{ margin-right:340px; }
+    html.rvc-docked body:not(.ed-mode-ai) .ed-main > :not(.ed-rail){ margin-right:340px; }
   }
-  /* floating (Edit with AI): the open panel's top stays below the tools rail, so the device switch and Undo / Redo
-     at its right end are never under it on a short window (editor-chat-client.js sets --rvc-ed-top to the rail's foot) */
+  /* floating (not docked, not a phone's sheet): the open panel's top stays below the tools rail, so the device switch
+     and Undo / Redo at its right end are never under it on a short window (editor-chat-client.js sets --rvc-ed-top to
+     the rail's foot) */
   .rvc:not(.rvc-is-docked):not(.rvc-phone) .rvc-panel{ max-height:calc(100vh - var(--rvc-bottom) - var(--rvc-gap) - var(--rvc-lift) - var(--rvc-ed-top, 98px) - 8px); }
   .rvc-ed-answer{ display:flex; flex-direction:column; gap:8px; min-width:0; }
   .rvc-ed-body{ min-width:0; }
@@ -1398,14 +1435,16 @@
 
   /* ---------- a phone or a narrow window (UX-002) ----------
      Below 900px the top bar takes two rows, so nothing is pushed off the screen (a tablet held upright laid it out
-     856px wide): the way back, the event's name, the mode switch, the light/dark switch and the account above (order
-     4, the default for the bar's own parts; where the site stands is under the name); Preview with its arrow, Save and
-     Publish below, Save and Publish with an icon beside their words. Every control there is a 40px tap target.
-     Below 720px, a phone: the editor opens in Edit with AI (editor-ai-mode.js startMode), the site at the phone's own
-     width and ETB2B AI as a sheet along the bottom. What needs a big screen is put away in both modes: the tools row
-     (Add, Sections, Layers, Theme, Forms, More) with the panels it opens, and the element and section pills with their
-     pop-ups; the device switch and Undo / Redo stay. The event's sections lie in one row along the top, as in the
-     console. */
+     856px wide): the way back, the event's name, (on a phone) the "AI | Myself" switch, the light/dark switch and the
+     account above (order 4, the default for the bar's own parts; where the site stands is under the name); Preview
+     with its arrow, Save and Publish below, Save and Publish with an icon beside their words. Every control there is a
+     40px tap target.
+     Below 720px, a phone: the editor opens in the live view (editor-ai-mode.js startMode), the site at the phone's own
+     width and ETB2B AI as a sheet along the bottom; the "AI | Myself" switch, on a phone only, leads to the canvas
+     and back. What needs a big screen is put away in both: the tools row (Add section, Add element, Design, Pages,
+     Sections, Forms, Speakers and content, More) with the panels it opens, and the element and section pills with
+     their pop-ups; the device switch and Undo / Redo stay. The event's sections lie in one row along the top, as in
+     the console. */
   @media (max-width: 900px){
     .topbar{ height:auto; flex-wrap:wrap; row-gap:0; column-gap:6px; padding:6px 10px 8px; }
     .topbar .topbar-acts{ display:contents; }
@@ -1452,6 +1491,7 @@
     .ed-rail .rail-tools, .ed-rail .rail-scroll, #rail-more-menu, #panel-add, #panel-layers, #panel-design, #panel-forms, #lyr-ctx-menu,
     .tpl-sel-toolbar, .tpl-sec-toolbar, .tpl-pop, #gt-style-pop{ display:none !important; }
     .tpl-sample-tag{ display:none !important; }
+    #rail-pages-menu{ display:none !important; }
     .ed-rail{ height:48px; padding:0 10px; }
     .ed-rail .rail-fixed{ margin-left:auto; }
     .device-toggle button{ width:40px; height:40px; }
@@ -1493,10 +1533,12 @@
          switcher is in the tools row. The light/dark switch and the account end the bar, as on every page (UX-007):
          as a 32px icon it leaves the event's name its room (measured at 1024 to 1440 px). -->
     <span class="topbar-acts">
-      <!-- the editor's two modes (editor-ai-mode.js): "Edit with AI" shows the site as its draft preview does,
-           with ETB2B AI floating over it; "Edit myself" is the canvas with every editing tool. Shown once the
-           site is on the canvas. data-keep-selection: switching keeps the selected section (the chat's reference). -->
-      <div class="mode-toggle" id="ed-mode-toggle" role="radiogroup" aria-label="Editor mode" data-keep-selection hidden>
+      <!-- A PHONE ONLY (720px or less; the CSS hides it on anything wider, where there is one editor: the page with
+           its tools, and ETB2B AI beside it — the owner, 12 Dec 2026). On a phone the tools row is put away, so the
+           editor opens in the live view (editor-ai-mode.js: the site as its draft preview shows it, ETB2B AI as a
+           sheet along the bottom) and this small switch leads to the page itself and back. Shown once the site is on
+           the canvas. data-keep-selection: switching keeps the selected section (the chat's reference). -->
+      <div class="mode-toggle" id="ed-mode-toggle" role="radiogroup" aria-label="What the phone shows" data-keep-selection hidden>
         <button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="ai" aria-label="Edit with AI" title="See the site as its preview does and change it by asking ETB2B AI">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>
           <span class="mt-long" aria-hidden="true">Edit with AI</span><span class="mt-short" aria-hidden="true">AI</span>
@@ -1622,8 +1664,9 @@
          The whole site's look, in one place (UX-080): the style bar that sat above the canvas is folded in here, in
          groups. Filled from the site itself (syncDesignPanel): its theme colours, its fonts, what it has set. A
          setting the site has nothing for is replaced by a line saying so (.dp-na). The rows in .th-rows are drawn
-         from SITE_TOOLS. Kept as #panel-design / data-panel="design": only the name people see changed, so the
-         event rail's "Design" (the whole editor) and this panel no longer share one. -->
+         from SITE_TOOLS. Kept as #panel-design / data-panel="design": only the name people see changed. It is
+         "Design" again, as the owner asked for a Design button people can find; the event rail's item for the whole
+         editor is "Site editor" now, so the two no longer share a name. -->
     <aside class="side-panel" id="panel-design" hidden aria-labelledby="panel-design-title">
       <div class="side-panel-head"><div><h3 id="panel-design-title">Design</h3><span class="side-panel-sub">Colours, fonts and shapes of the whole site</span></div><button class="icon-btn" data-close-panel aria-label="Close Design"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
       <div class="side-panel-body">
@@ -1752,16 +1795,25 @@
             reaches every tool and the row scrolls to the one focused by itself -->
        <button type="button" class="rail-scroll" id="rail-scroll-back" data-dir="-1" tabindex="-1" aria-hidden="true" title="More tools this way">&#8249;</button>
        <div class="rail-tools">
-        <!-- named for what each does (NU-021): "Sections" opened the gallery of new designs while "Layers" was the list
-             of the page's sections; now "Add section" adds one and "Sections" is the list (its panel is still
-             #panel-layers / data-panel="layers", so nothing that opens it changed) -->
-        <button class="rail-btn" data-panel="add" title="Add a heading, text, button, picture or form to the section you clicked">Add element</button>
-        <button class="rail-btn" data-panel="predefined" title="Add a new section to the page">Add section</button>
-        <button class="rail-btn" data-panel="layers" title="The page's sections: move, rename, hide or jump to one">Sections</button>
-        <button class="rail-btn" data-panel="design" title="Colors, fonts and corners of the whole site">Design</button>
-        <button class="rail-btn" data-panel="forms" title="Registration forms: make them, and put them on the page">Forms</button>
+        <!-- The tools, as buttons with an icon and a name (the owner, 12 Dec 2026), in the order a site is built:
+             Add section (the filled one), Add element, Design, Pages, Sections, Forms, Speakers and content, More.
+             Named for what each does (NU-021): "Add section" adds one and "Sections" is the list of the page's
+             (its panel is still #panel-layers / data-panel="layers"); "Design" is the whole site's look (its panel is
+             still #panel-design / data-panel="design": it was called Theme). Every data-panel and id is as it was, so
+             nothing that opens a panel changed. The icons are drawn in the event rail's line style (sidebar.js). -->
+        <button type="button" class="rail-btn rail-btn-primary" data-panel="predefined" aria-haspopup="dialog" title="Add a new section to the page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="18" height="7" rx="1.5"/><path d="M12 14v7M8.5 17.5h7"/></svg><span class="rail-word">Add section</span></button>
+        <button type="button" class="rail-btn" data-panel="add" aria-controls="panel-add" aria-expanded="false" title="Add a heading, text, button, picture or form to the section you clicked"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 8v8M8 12h8"/></svg><span class="rail-word">Add element</span></button>
+        <button type="button" class="rail-btn" data-panel="design" aria-controls="panel-design" aria-expanded="false" title="Colors, fonts and corners of the whole site"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z"/><circle cx="7.6" cy="11.6" r=".9"/><circle cx="10.6" cy="7.6" r=".9"/><circle cx="15.4" cy="7.8" r=".9"/></svg><span class="rail-word">Design</span></button>
+        <!-- the site's pages: go to one, add, rename, remove (the page switch beside the device buttons lists the
+             same; this is the button people look for) -->
+        <button type="button" class="rail-btn" id="rail-btn-pages" data-action="pages" aria-haspopup="menu" aria-expanded="false" aria-controls="rail-pages-menu" title="The pages of the site: go to one, add, rename or remove a page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h7l4 4v10H9z"/><path d="M16 3v4h4"/><path d="M5 7v14h11"/></svg><span class="rail-word">Pages</span></button>
+        <button type="button" class="rail-btn" data-panel="layers" aria-controls="panel-layers" aria-expanded="false" title="The page's sections: move, rename, hide or jump to one"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="18" height="5" rx="1.2"/><rect x="3" y="11" width="18" height="5" rx="1.2"/><path d="M4 20h16"/></svg><span class="rail-word">Sections</span></button>
+        <button type="button" class="rail-btn" data-panel="forms" aria-controls="panel-forms" aria-expanded="false" title="Registration forms: make them, and put them on the page"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/></svg><span class="rail-word">Forms</span></button>
+        <!-- the event's own records, which the page shows: window.RevampEditorContent.open() when that panel is
+             loaded (editor-content.js), else the event console's Content, where the event rail's Content goes -->
+        <button type="button" class="rail-btn" id="rail-btn-content" data-action="content" aria-label="Speakers and content" title="Speakers, agenda, sponsors and the event’s details, which the page shows"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="18" cy="9" r="2.4"/><path d="M15.5 14.2c2.6.4 4.5 2.6 4.5 5.3"/></svg><span class="rail-word"><span class="rail-word-long">Speakers and content</span><span class="rail-word-short" aria-hidden="true">Content</span></span></button>
         <!-- tools for developers, kept out of the main path (UX-080) -->
-        <button class="rail-btn" id="rail-btn-more" title="More tools" aria-label="More tools" aria-haspopup="menu" aria-expanded="false" aria-controls="rail-more-menu">&#8943; <span class="rail-more-word">More</span></button>
+        <button type="button" class="rail-btn" id="rail-btn-more" title="More tools" aria-label="More tools" aria-haspopup="menu" aria-expanded="false" aria-controls="rail-more-menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg><span class="rail-word rail-more-word">More</span></button>
        </div>
        <button type="button" class="rail-scroll" id="rail-scroll-fwd" data-dir="1" tabindex="-1" aria-hidden="true" title="More tools this way">&#8250;</button>
        <div class="rail-fixed">
@@ -1788,6 +1840,9 @@
         <button type="button" role="menuitem" id="rail-more-versions">Earlier versions<small>See what was saved before, and go back to it</small></button>
         <button type="button" role="menuitem" id="rail-more-dev">Developer zone<small>A section’s HTML, CSS and JS</small></button>
       </div>
+
+      <!-- the tools row's Pages (rail-btn-pages): drawn each time it opens, from the site's pages as they are -->
+      <div class="lyr-menu rail-pages-menu" id="rail-pages-menu" role="menu" aria-label="Pages of the site" data-keep-selection hidden></div>
 
       <div class="ed-notices" id="ed-notices"></div>
 
@@ -2209,7 +2264,7 @@
     function fit(){
       rail.classList.remove('has-more');
       for (var s = 0; s < STEPS.length; s++) rail.classList.remove(STEPS[s]);
-      // no width: the tools are put away ("Edit with AI"), there is nothing to fit
+      // no width: the tools are put away (a phone), there is nothing to fit
       if (tools.clientWidth){
         for (var i = 0; i < STEPS.length && overflows(); i++) rail.classList.add(STEPS[i]);
         if (overflows()) rail.classList.add('has-more');
@@ -2235,7 +2290,7 @@
       requestAnimationFrame(function(){ queued = false; row.fit(); });
     }
     /* the row's room changes with the window, a panel or the chat opening, and the page switch appearing once
-       the site is in; the tools come back from "Edit with AI" with a width again */
+       the site is in; the tools come back with a width again when a phone's window is made wider */
     if (window.ResizeObserver){
       var watch = new ResizeObserver(refit);
       watch.observe(rail); watch.observe(tools); watch.observe(rail.querySelector('.rail-fixed'));
@@ -2315,6 +2370,114 @@
       if (window.RevampLanguages) window.RevampLanguages.openFromMenu();
     });
   })();
+  /* The tools row's "Pages": what the page switch beside the device buttons lists, behind a button people can see
+     (the owner, 12 Dec 2026). The site's pages, the one shown ticked — a click shows that page — then "Add a
+     page…", and for a page other than Home "Rename this page…" and "Remove this page…": the same dialogs, the same
+     one undo step each (editor-template-ui.js "pages by hand"; askPage). A site that cannot have pages (an imported
+     design is one section holding everything) says so instead of offering what would not work. The menu is drawn
+     each time it opens. Arrow keys move along it, Escape closes it and gives the button the keyboard back. */
+  (function(){
+    var btn = document.getElementById('rail-btn-pages'), menu = document.getElementById('rail-pages-menu');
+    function close(back){
+      if (menu.hidden) return;
+      menu.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      if (back) btn.focus();
+    }
+    function item(label, onPick, opts){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', opts && opts.page ? 'menuitemradio' : 'menuitem');
+      if (opts && opts.page){
+        b.setAttribute('aria-checked', opts.current ? 'true' : 'false');
+        var tick = document.createElement('span'); tick.className = 'pg-tick'; tick.setAttribute('aria-hidden', 'true'); tick.textContent = opts.current ? '\u2713' : '';
+        var name = document.createElement('span'); name.className = 'pg-name'; name.textContent = label;
+        b.appendChild(tick); b.appendChild(name);
+        b.title = label;
+      } else b.textContent = label;
+      if (opts && opts.danger) b.className = 'danger';
+      b.addEventListener('click', function(){ close(false); onPick(); });
+      menu.appendChild(b);
+      return b;
+    }
+    function draw(){
+      var ui = window.RevampTemplateUI;
+      var pages = ui.pages(), cur = ui.currentPage(), byHand = ui.canEditPages();
+      menu.innerHTML = '';
+      [{ slug: 'home', title: 'Home' }].concat(pages).forEach(function(p){
+        item(p.title, function(){ ui.showPage(p.slug); }, { page: true, current: p.slug === cur });
+      });
+      if (byHand){
+        var sep = document.createElement('div'); sep.className = 'lyr-menu-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep);
+        item('+ Add a page\u2026', function(){ ui.askPage('add'); });
+        if (cur !== 'home'){
+          item('Rename this page\u2026', function(){ ui.askPage('rename'); });
+          item('Remove this page\u2026', function(){ ui.askPage('remove'); }, { danger: true });
+        }
+      } else if (!pages.length){
+        var note = document.createElement('p'); note.className = 'pg-note';
+        note.textContent = 'This site is one page. A design brought in from another website cannot have more pages here.';
+        menu.appendChild(note);
+      }
+    }
+    floatingClosers.push(function(){ close(false); });
+    btn.addEventListener('click', function(e){
+      e.stopPropagation();
+      if (!menu.hidden){ close(false); return; }
+      if (siteOpening()) return;
+      draw();
+      positionFloating(menu, btn);
+      // under the button's left edge, where the eye already is (More's menu hangs from its right edge)
+      var r = btn.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+      btn.setAttribute('aria-expanded', 'true');
+      var first = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button');
+      if (first) first.focus();
+    });
+    document.addEventListener('mousedown', function(e){
+      if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) close(false);
+    });
+    menu.addEventListener('keydown', function(e){
+      if (e.key === 'Escape'){ e.stopPropagation(); close(true); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+      var items = Array.prototype.slice.call(menu.querySelectorAll('button'));
+      if (!items.length) return;
+      e.preventDefault();
+      var i = items.indexOf(document.activeElement);
+      var to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+      items[to].focus();
+    });
+  })();
+
+  /* The tools row's "Speakers and content": the event's own records, which the page shows. With the editor's
+     content panel loaded (editor-content.js: window.RevampEditorContent.open) it opens beside the page, and nobody
+     leaves the editor. Until then it goes where the event rail's Content goes, the event console, through the
+     editor's own guard for unsaved work (RevampTemplateUI.leave), and the button says on hover that it leaves. A
+     design opened on its own (no event) has no records: the button is put away. */
+  (function(){
+    var btn = document.getElementById('rail-btn-content');
+    var q = new URLSearchParams(location.search), eventId = q.get('slug') || q.get('event') || '';
+    function panel(){ var C = window.RevampEditorContent; return C && typeof C.open === 'function' ? C : null; }
+    if (!eventId){ btn.hidden = true; return; }
+    var LEAVES = btn.title + ': opens in the event console and leaves the site editor (unsaved changes are asked about first)';
+    var STAYS = btn.title;
+    function say(){
+      var here = !!panel();
+      btn.title = here ? STAYS : LEAVES;
+      if (here) btn.setAttribute('aria-haspopup', 'dialog'); else btn.removeAttribute('aria-haspopup');
+    }
+    say();
+    // editor-content.js may load after this script: the hover line is right by the time anyone points at it
+    btn.addEventListener('mouseenter', say);
+    btn.addEventListener('focus', say);
+    btn.addEventListener('click', function(){
+      if (siteOpening()) return;
+      var C = panel();
+      if (C){ C.open(); return; }
+      window.RevampTemplateUI.leave(window.RevampRail.href('content', eventId));
+    });
+  })();
+
   /* true while the site is still opening (editor-template-ui.js setOpening): the tools wait, also from the keyboard */
   function siteOpening(){ return !!document.querySelector('.ed[data-opening]'); }
 
@@ -2334,6 +2497,8 @@
       var on = !panel.hidden;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      // and for a screen reader, that the button's panel (aria-controls) is open beside the page
+      b.setAttribute('aria-expanded', on ? 'true' : 'false');
     });
   }
   if (window.MutationObserver){
@@ -3703,7 +3868,7 @@
     var note = document.createElement('p');
     note.className = 'hint';
     note.style.cssText = 'margin:0 0 8px;font-size:12px;color:var(--text-muted);';
-    note.textContent = 'For the whole site, use Theme in the tools row.';
+    note.textContent = 'For the whole site, use Design in the tools row.';
     gtStylePopBody.appendChild(note);
     function read(tool){ var l = ui.selectedStyle(); return l ? l[tool.sel] : ''; }
     function write(tool, value){ var props = {}; props[tool.sel] = value; return ui.styleSelected(props); }

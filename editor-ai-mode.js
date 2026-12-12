@@ -1,12 +1,26 @@
-/* The site editor's two modes (custom_editor.html): "Edit with AI" and "Edit myself".
+/* ETB2B AI beside the page, and the phone's live view (custom_editor.html).
 
-   "Edit myself" is the editor as it always was: the canvas (editor-canvas.js) with selection, typing in place,
-   the panels, the section tools, and ETB2B AI docked as a column beside the canvas. Nothing here changes it.
+   ONE editor (the owner, 12 Dec 2026: "not easy for a no-code user… no options to add section, design"). The site
+   editor used to have two modes, switched at the top: "Edit with AI" put the whole tools row away and showed a live
+   view of the site with only ETB2B AI beside it, and the choice was remembered, so people landed in an editor with
+   no tools. Now, on every window wider than a phone's, there is one editor: the canvas (editor-canvas.js) with the
+   tools row above it, always, and ETB2B AI as a column that opens beside the page ("Ask ETB2B AI", the one panel of
+   every console page: etb2b-assistant.js; editor-chat-client.js is the editor's part of it). The section selected
+   on the page is the one ETB2B AI is asked about (its "Selected" chip), its changes land on the page with their
+   Undo, and nothing of what it can do went with the switch. Nothing is remembered any more: there is nothing to
+   choose.
+     - ?mode=ai in the address (an old link, the preview's "Edit with AI" button) opens the editor with ETB2B AI's
+       panel open beside the page, at ?section=<data-rv-key> with that section selected.
+     - setMode('ai') and openAt(key) do the same on such a window: the panel opened, the section selected.
 
-   "Edit with AI" shows the site as its draft preview shows it (/preview/<id>?draft=1), with ETB2B AI (the one
-   panel of every console page, etb2b-assistant.js; editor-chat-client.js is the editor's part of it) docked as a
-   column beside it from 1100 px, so the panel never lies over the page being asked about (NU-020), and floating at
-   the bottom right on a narrower window. The page in it is a throw-away copy: the
+   A phone (a window of 720 px or less) keeps what it had, because the tools row and the element and section
+   pills need a big screen and are put away there (custom_editor.html, the 720 px rules): it opens in the LIVE VIEW,
+   the site as its draft preview shows it (/preview/<id>?draft=1) at the phone's own width, with ETB2B AI as a
+   sheet along the bottom, and a small "AI | Myself" switch in the top bar, shown on a phone only, still leads to
+   the canvas and back. A window made wider than a phone's while the live view shows goes back to the canvas by
+   itself, so the tools are never out of sight where they fit.
+
+   The live view: the page in it is a throw-away copy, the
    editor's page (canvas.serialize()) put through the preview's own transform (POST /api/event/live-view ->
    lib/api.js publishTransform, liveView), shown in a frame of its own (the "live view") and drawn again after
    every change. So the site's runtime runs there as on the preview — carousels, reveals, the nav, pop-ups —
@@ -23,24 +37,25 @@
        popups, top navigation or forms, and such clicks are stopped); links within the page still scroll, and
        buttons that open, slide or play something on the page still work.
      - Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z / Y undo and redo, as on the canvas.
-     - on a phone the page is laid out at the phone's own width, the chat is a sheet along the bottom and the
+     - the page is laid out at the phone's own width, the chat is a sheet along the bottom and the
        live view keeps the window above it (a tap on a section opens it and keeps what was tapped in sight).
 
-   The mode signal for site code: the canvas's <html> carries data-rv-editor-mode="manual" (template-loader.js,
+   The signal for site code: the canvas's <html> carries data-rv-editor-mode="manual" (template-loader.js,
    with data-rv-editing), the live view's carries data-rv-editor-mode="ai" (and no data-rv-editing). See
    templates/_shared/et-runtime.js, "Which editor mode a page is in".
 
    Switching keeps the section in view, and never touches the page: what is being typed is recorded first.
-   The mode is remembered per signed-in user in this browser; ?mode=ai|manual in the address wins, and
-   ?section=<data-rv-key> scrolls to that section (the preview's "Edit with AI" button, rv-preview-edit.js).
+   ?mode=ai|manual in the address is read once, and ?section=<data-rv-key> scrolls to that section (the preview's
+   "Edit with AI" button, rv-preview-edit.js).
 
    window.RevampEditorMode
      ready()           custom_editor.html calls it once the site is on the canvas
-     mode()            "ai" | "manual"
-     setMode(m, opts)  opts.section: the section to show
+     mode()            "manual" (the canvas: always, above a phone's width) | "ai" (the phone's live view)
+     setMode(m, opts)  opts.section: the section to show. "ai" on a window wider than a phone's: the canvas stays,
+                       ETB2B AI's panel opens beside it and that section is selected
      onModeChange(fn)  fn(mode) after a switch
-     openAt(key)       "Edit with AI" at that section; false when the site is not open yet
-     show(key) -> Promise<bool>   "Edit with AI": the live view drawn at that section and the section outlined;
+     openAt(key)       ETB2B AI at that section (as setMode('ai')); false when the site is not open yet
+     show(key) -> Promise<bool>   the live view drawn at that section and the section outlined;
                        true once a live view that has it is on screen (whenShown), false when there is none
      whenShown(key) -> Promise<bool>   settles with the next live view put on screen
      sectionRect(key)  that section's box in the window, as much of it as the live view shows, or null
@@ -51,7 +66,7 @@
 
   var UI = null;
   var mode = 'manual', isReady = false;
-  var toggle = null, layer = null, viewport = null, status = null, hoverBox = null, pickBox = null, flashBox = null, hint = null;
+  var toggle = null, layer = null, viewport = null, status = null, hoverBox = null, pickBox = null, flashBox = null;
   var modeListeners = [];
   var shownWaiters = [];              // whenShown(): [{ key, resolve }] until the next live view is on screen
   var flashKey = '', flashTimer = 0;
@@ -68,22 +83,6 @@
   var qs = new URLSearchParams(location.search);
   var EVENT_ID = qs.get('slug') || qs.get('event') || '';
 
-  function store() { try { return window.localStorage; } catch (e) { return null; } }
-  function userKey() {
-    var u = null;
-    try { u = window.RevampAuth && RevampAuth.currentUser ? RevampAuth.currentUser() : null; } catch (e) { u = null; }
-    return 'revamp.editorMode.' + ((u && (u.uid || u.email)) || 'anon');
-  }
-  function remembered() {
-    var s = store(), v = null;
-    try { v = s && s.getItem(userKey()); } catch (e) { v = null; }
-    return v === 'ai' || v === 'manual' ? v : '';
-  }
-  function remember(m) {
-    var s = store();
-    try { if (s) s.setItem(userKey(), m); } catch (e) { /* private window or blocked storage: this visit only */ }
-  }
-
   function deviceName() {
     var b = document.querySelector('.device-toggle button.active');
     return b ? b.getAttribute('data-device') : 'desktop';
@@ -93,23 +92,19 @@
     return sizes[deviceName()] || sizes.desktop;
   }
   function narrow() { return window.innerWidth <= MOBILE_MAX; }
-  /* Which mode the editor opens in. A phone opens in Edit with AI whatever was chosen on a bigger screen: the tools of
-     Edit myself need a big screen, while the live view and ETB2B AI's sheet along the bottom are made for a phone
-     (UX-002). An address that asks for a mode (?mode=) still wins. Opening this way is for this visit only: the mode
-     remembered for this person is left as it is, for their next visit on a bigger screen. */
-  /* ETB2B AI not given to this person (Settings › Access): "Edit myself" only */
+  /* What the editor opens with. Above a phone's width there is one editor, the canvas with its tools, whatever the
+     address asks (?mode=ai opens ETB2B AI's panel beside it: ready). A phone opens in the live view with ETB2B AI's
+     sheet along the bottom: the tools need a big screen, while those two are made for a phone (UX-002); there
+     ?mode=manual still asks for the canvas. Nothing is remembered: an editor without tools is never come back to. */
+  /* ETB2B AI not given to this person (Settings › Access): the canvas only, and no panel */
   function aiAllowed() { return !(window.RevampAuth && RevampAuth.sectionOk && !RevampAuth.sectionOk('ai')); }
-  function startMode(asked, saved, isNarrow) {
+  function startMode(asked, isNarrow) {
     if (!aiAllowed()) return 'manual';
-    if (asked === 'ai' || asked === 'manual') return asked;
-    if (isNarrow) return 'ai';
-    /* On a big screen the editor always opens with its tools (Edit myself), whatever was used last (the owner, 12 Dec
-       2026: someone who had used Edit with AI once opened every time without Add section or Design, and took them
-       for missing). Edit with AI is one click away, and an address that asks for it still opens in it. */
-    return 'manual';
+    if (!isNarrow) return 'manual';
+    return asked === 'manual' ? 'manual' : 'ai';
   }
 
-  /* ---------- the toggle ---------- */
+  /* ---------- the phone's switch ("AI | Myself": custom_editor.html shows it at 720 px or less only) ---------- */
   function buildToggle() {
     toggle = document.getElementById('ed-mode-toggle');
     if (!toggle) return;
@@ -226,13 +221,6 @@
     frame.appendChild(layer);
     if (window.ResizeObserver) new ResizeObserver(function () { fitAll(); drawOverlay(); }).observe(viewport);
 
-    var rail = document.querySelector('.ed-rail .rail-fixed');
-    if (rail) {
-      hint = document.createElement('span');
-      hint.className = 'ai-mode-hint';
-      hint.textContent = 'Live view — click any section to ask ETB2B AI about it';
-      rail.parentNode.insertBefore(hint, rail);
-    }
     // the device switch acts on the live view too (its page re-lays itself out at the new width)
     Array.prototype.forEach.call(document.querySelectorAll('.device-toggle button'), function (b) {
       b.addEventListener('click', function () { setTimeout(function () { fitAll(); drawOverlay(); }, 0); });
@@ -285,8 +273,7 @@
         return body.html;
       });
     }).then(null, function (err) {
-      /* the page shown is the same, less the preview's finishing: that is for the console, not the person (UX-097),
-         whose hint stays "Live view — click any section to ask ETB2B AI about it" */
+      /* the page shown is the same, less the preview's finishing: that is for the console, not the person (UX-097) */
       if (!fallbackSaid && window.console) console.info('[editor-ai-mode] the preview could not be prepared, so the live view is the editor’s copy:', err && err.message);
       fallbackSaid = true;
       return localPage(UI.canvas() || c);
@@ -603,12 +590,27 @@
   /* ---------- switching ---------- */
   function canvasPlace(c) { return placeIn(c && c.doc); }
 
+  /* ETB2B AI beside the page (every window wider than a phone's): the canvas and its tools stay as they are, the
+     section asked for is selected — the chat's reference, brought into view (the same as a click on it) — and the
+     panel opens with its message box ready. This is what "Edit with AI" is now: no other view, nothing put away. */
+  function beside(section) {
+    var c = UI && UI.canvas();
+    if (!c || !aiAllowed()) return;
+    var sec = section ? c.sectionByKey(section) : null;
+    if (sec) UI.selectSection(sec);
+    var A = assistant();
+    if (A && !A.isOpen()) A.open();
+    else if (A && typeof A.focusInput === 'function') A.focusInput();
+  }
+
   function setMode(next, opts) {
     opts = opts || {};
     if (next !== 'ai' && next !== 'manual') return;
     if (next === 'ai' && !aiAllowed()) return;
     var c = UI && UI.canvas();
     if (!isReady || !c) return;
+    /* the live view is the phone's: anywhere wider "ai" is ETB2B AI's panel beside the canvas, never another view */
+    if (next === 'ai' && mode !== 'ai' && !narrow()) { beside(opts.section || ''); return; }
     if (next === mode) {
       if (next === 'ai' && opts.section) {
         if (!goToPlace(current && current.contentWindow, { key: opts.section, frac: 0 })) render({ key: opts.section, frac: 0 });
@@ -623,8 +625,6 @@
       layer.hidden = false;
       fitAll();
       render(place);
-      var A = assistant();
-      if (A && !A.isOpen() && !narrow() && opts.openChat !== false) A.open();
     } else {
       var at = placeIn(current && current.contentDocument);
       mode = 'manual';
@@ -645,11 +645,16 @@
         window.dispatchEvent(new Event('resize'));
       }); });
     }
-    if (!opts.keep) remember(mode);
     drawToggle();
-    // ETB2B AI's panel takes the mode's shape: docked beside the canvas, or floating over the live view
+    // ETB2B AI's panel takes the shape of what shows: docked beside the canvas, or the sheet under the live view
     modeListeners.forEach(function (fn) { try { fn(mode); } catch (err) { if (window.console) console.error(err); } });
   }
+
+  /* A window made wider than a phone's while the live view shows (a phone turned sideways, a small window pulled
+     wide): the canvas comes back by itself, with the tools row, which has its room again. Nobody has to know there
+     was another view. */
+  function widened() { if (isReady && mode === 'ai' && !narrow()) setMode('manual'); }
+  window.addEventListener('resize', widened);
 
   function ready() {
     if (isReady) return;
@@ -670,24 +675,26 @@
 
     var asked = qs.get('mode'), section = qs.get('section') || '';
     if (asked || section) {
-      // read once: a reload afterwards opens in the mode last chosen
+      // read once: a reload afterwards opens the editor as it always opens
       var url = new URL(location.href);
       url.searchParams.delete('mode'); url.searchParams.delete('section');
       try { history.replaceState(history.state, '', url.href); } catch (e) { /* the address stays as it is */ }
     }
-    var start = startMode(asked, remembered(), narrow());
-    // an address or the preview's button opens a mode for this visit; the mode remembered is the one last chosen
-    if (start === 'ai') setMode('ai', { section: section, keep: true });
+    var start = startMode(asked, narrow());
+    if (start === 'ai') setMode('ai', { section: section });
+    /* an old link or the preview's "Edit with AI" button (?mode=ai) on a bigger screen: the one editor, with ETB2B
+       AI's panel open beside the page and the section it names selected */
+    else if (asked === 'ai' && aiAllowed()) beside(section);
     else if (section) {
       var c = UI.canvas(), sec = c.sectionByKey(section);
       if (sec) c.scrollToSection(sec);
     }
   }
 
-  /* the person's access arrives after the editor may have opened in "Edit with AI" (a phone, a remembered mode):
-     without ETB2B AI it goes back to "Edit myself" */
+  /* the person's access arrives after a phone may have opened the live view: without ETB2B AI it goes back to the
+     canvas */
   if (typeof document.addEventListener === 'function') document.addEventListener('rv-sections', function () { if (mode === 'ai' && !aiAllowed()) setModeManualNow(); });
-  function setModeManualNow() { if (isReady) setMode('manual', { keep: true }); }
+  function setModeManualNow() { if (isReady) setMode('manual'); }
 
   window.RevampEditorMode = {
     ready: ready,
@@ -704,7 +711,7 @@
       if (!isReady) return false;
       /* called from the preview's tab, which closes straight after: the work is done on this page's own
          clock, not inside the other page's click */
-      setTimeout(function () { setMode('ai', { section: String(section || ''), keep: true }); }, 0);
+      setTimeout(function () { setMode('ai', { section: String(section || '') }); }, 0);
       return true;
     }
   };

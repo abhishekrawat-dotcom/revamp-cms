@@ -40,7 +40,7 @@
     { id: 'build', title: 'Choose how to build the site', where: 'Create Event',
       text: 'Pick **Generate from brief** (ETB2B AI writes the site from your overview document and links), **Choose a previous edition**, **Import from Lovable**, or a design from the templates with **Use this template**. Fill in the event details and press **Review and create**, check the summary, then **Create event** (**Generate my site** for a brief). The event is saved and the site editor opens.' },
     { id: 'design', title: 'Design the site', where: 'Site editor',
-      text: 'With **Edit myself**, click any text, picture or section on the page to change it. With **Edit with AI**, ask ETB2B AI for the change instead. Press **Save** to keep your changes: nothing goes live yet. To come back later, press the pencil (**Edit site**) on the event’s row on the dashboard.' },
+      text: 'Click any text, picture or section on the page to change it. The buttons above the page do the rest: **Add section**, **Add element**, **Design** (colors and fonts), **Pages**. Prefer to ask? Press **Ask ETB2B AI** and say what to change: it opens beside the page. Press **Save** to keep your changes: nothing goes live yet. To come back later, press the pencil (**Edit site**) on the event’s row on the dashboard.' },
     { id: 'content', title: 'Add speakers, agenda and sponsors', where: 'Event console',
       text: 'Click the event’s name on the dashboard to open its console. **Speakers**, **Agenda** and **Sponsors** are in the left rail, with **Add speakers**, **Add sessions** and **Add sponsors**. The dates, venue, gallery, FAQ and contact details are under **Content**, and the registration form under **Settings**.' },
     { id: 'preview', title: 'Check it', where: 'Console or site editor, top right',
@@ -59,7 +59,7 @@
       steps: [
         '**Create Event** on the events dashboard: choose the portal and the microsite type.',
         'Choose how to build the site (**Generate from brief**, a previous edition, a Lovable design or **Use this template**), fill in the details and press **Review and create**, check the summary, then **Create event**. The site editor opens.',
-        'Change the page with **Edit myself** or **Edit with AI**, and press **Save**.',
+        'Change the page: click what you want to change, use the buttons above it (**Add section**, **Design**), or press **Ask ETB2B AI**. Then press **Save**.',
         'Open the event’s console (click its name on the dashboard) to add **Speakers**, **Agenda** and **Sponsors**.',
         'Check it with **Preview**, at the top right.',
         'Press **Send for approval…** and send the review link to an approver yourself.',
@@ -78,8 +78,9 @@
       ask: 'how to edit, design or change the website, its words, pictures, colours or sections',
       steps: [
         'Open the site editor: the pencil (**Edit site**) on the event’s row on the dashboard, or **Site editor** in the event’s left rail.',
-        'With **Edit myself**, click any text, picture or section on the page to change it.',
-        'With **Edit with AI**, ask ETB2B AI for the change instead. You can switch between the two at any time.',
+        'Click any text, picture or section on the page to change it.',
+        'Use the buttons above the page: **Add section**, **Add element**, **Design** (the colors and fonts of the whole site), **Pages**, **Sections** and **Forms**.',
+        'Prefer to ask? Press **Ask ETB2B AI** and say what to change. It opens beside the page, and every change has an Undo.',
         'Press **Save** to keep your changes. Nothing goes live until it is approved.'
       ] },
     { id: 'content', title: 'How to add speakers, agenda and sponsors',
