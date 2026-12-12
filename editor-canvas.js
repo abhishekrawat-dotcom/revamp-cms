@@ -664,6 +664,33 @@
         try { rules = JSON.parse(json || '{}') || {}; } catch (e) { rules = {}; }
         render();
       },
+      /* A whole palette at once (the Design panel's "Colours": editor-design-presets.js; editor-template-ui.js
+         applyPalette): the settings above set together — the brand colour, the page background and the text colour,
+         each only where it was given — and, on an AI-designed site, what goes with them and has no setting of its
+         own: the panels' ground (--rv-surface), the quiet text (--rv-muted), the second brand colour, and the reading
+         colours of them all (rv-theme.js derivedVars: a brand button's words, the brand colour as small text), so
+         that words stay readable on the new grounds. c = { theme, accent, bg, surface, text, muted } (hex). */
+      setColours: function (c) {
+        c = c || {};
+        function ok(v) { return /^#[0-9a-f]{6}$/i.test(String(v || '')); }
+        if (ok(c.bg)) setters.bgColor(c.bg);
+        if (ok(c.text)) setters.textColor(c.text);
+        if (generated) {
+          if (ok(c.surface)) body.style.setProperty('--rv-surface', c.surface);
+          if (ok(c.muted)) body.style.setProperty('--rv-muted', c.muted);
+          if (ok(c.accent)) body.style.setProperty('--accent-color', c.accent);
+        }
+        if (ok(c.theme)) setters.themeColor(c.theme);
+        var T = window.RevampTheme;
+        if (generated && T && T.derivedVars) {
+          var d = T.derivedVars({ theme: toHex(cssVar('--theme-color')), accent: toHex(cssVar('--accent-color') || cssVar('--theme-color')),
+            bg: toHex(cssVar('--rv-bg')), surface: toHex(cssVar('--rv-surface') || cssVar('--rv-bg')), muted: toHex(cssVar('--rv-muted') || cssVar('--rv-text')) });
+          Object.keys(d).forEach(function (k) { body.style.setProperty(k, d[k]); });
+        }
+        return true;
+      },
+      /* whether a setting was set here (a rule of the editor's own), not only what the page shows for it */
+      isSet: function (key) { return rules[key] != null && rules[key] !== ''; },
       swatches: function () {
         var own = getters.themeColor();
         return [own].concat((conf.swatches || []).filter(function (c) { return c.toLowerCase() !== own; }));
@@ -1516,7 +1543,7 @@
     function restoreLook(snap) {
       var was = mountedLook();
       setBodyAttr('data-rv-theme', snap.theme || was.theme);
-      setBodyAttr('data-rv-mode', snap.theme ? (snap.mode || was.mode) : was.mode);
+      setBodyAttr('data-rv-mode', snap.mode || was.mode);
     }
 
     /* The site's page list (templates/_shared/rv-pages.js: <meta name="rv-pages">, in <head>) once pages were added,
@@ -1541,10 +1568,14 @@
         blocks: !!doc.querySelector('style[data-rv-blocks]'),
         nodes: nodes
       };
-      var theme = doc.body.getAttribute('data-rv-theme') || '';
+      var theme = doc.body.getAttribute('data-rv-theme') || '', mode = doc.body.getAttribute('data-rv-mode') || '';
       if (theme && theme !== (was.theme || '')) {
         snap.theme = theme;
-        snap.mode = doc.body.getAttribute('data-rv-mode') || '';
+        snap.mode = mode;
+      } else if (mode && mode !== (was.mode || '')) {
+        /* a palette of the other mode (the Design panel's "Colours": a dark palette on a light site) changes the
+           light-or-dark mark without changing the theme's name: the mark is part of the step by itself then */
+        snap.mode = mode;
       }
       var pagesNow = EP ? EP.state(doc) : pagesBase;
       if (pagesNow !== pagesBase) snap.pages = pagesNow;
@@ -1555,7 +1586,7 @@
     function sameSnapshot(a, b) {
       if (a && b && pagesOf(a) !== pagesOf(b)) return false;
       if (!a || !b || a.html !== b.html || a.body !== b.body || a.design !== b.design || a.generic !== b.generic || !a.blocks !== !b.blocks || a.nodes.length !== b.nodes.length) return false;
-      if ((a.theme || '') !== (b.theme || '') || (a.theme ? (a.mode || '') !== (b.mode || '') : false)) return false;
+      if ((a.theme || '') !== (b.theme || '') || (a.mode || '') !== (b.mode || '')) return false;
       for (var i = 0; i < a.nodes.length; i++) if (a.nodes[i] !== b.nodes[i]) return false;
       return true;
     }

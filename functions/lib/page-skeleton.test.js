@@ -100,8 +100,8 @@ if (typeof startMode === 'function') {
     startMode('', 'manual', true) === 'ai' && startMode('', '', true) === 'ai' && startMode(null, 'ai', true) === 'ai');
   check('the address still wins on a phone (?mode=manual) and anywhere else',
     startMode('manual', 'ai', true) === 'manual' && startMode('ai', 'manual', false) === 'ai' && startMode('manual', '', false) === 'manual');
-  check('a bigger screen opens in the mode remembered, else Edit myself',
-    startMode('', 'ai', false) === 'ai' && startMode('', 'manual', false) === 'manual' && startMode('', '', false) === 'manual' && startMode('bogus', 'nonsense', false) === 'manual');
+  check('a bigger screen always opens with its tools (Edit myself), whatever was used last (12 Dec 2026)',
+    startMode('', 'ai', false) === 'manual' && startMode('', 'manual', false) === 'manual' && startMode('', '', false) === 'manual' && startMode('bogus', 'nonsense', false) === 'manual');
 }
 check('ready() opens in the mode startMode gives, for this visit only (keep: the remembered choice is not changed)',
   /var start = startMode\(asked, remembered\(\), narrow\(\)\);/.test(MODE_SRC) && /if \(start === 'ai'\) setMode\('ai', \{ section: section, keep: true \}\);/.test(MODE_SRC));

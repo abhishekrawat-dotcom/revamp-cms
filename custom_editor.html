@@ -461,17 +461,55 @@
      pill in both themes, like the toolbars */
   .tpl-ai-busy{ position:absolute; z-index:39; padding:6px 12px; border-radius:999px; background:#241B1A; color:#fff; font-size:12px; font-weight:600; white-space:nowrap; pointer-events:none; box-shadow: var(--shadow-md); }
   .tpl-ai-busy[hidden]{ display:none; }
-  /* the Design panel's theme cards */
-  .dp-theme-list{ display:flex; flex-direction:column; gap:8px; }
-  .dp-theme{ display:flex; align-items:center; gap:12px; width:100%; padding:8px; border:1px solid var(--border); border-radius:10px; background: var(--surface); text-align:left; cursor:pointer; font:inherit; color: var(--text); }
+  /* the Design panel's theme cards: each a small picture of the page in that theme — its ground, a heading in its
+     font, lines of text and a button in its brand colour with its corners — over its name (12 Dec 2026) */
+  .dp-theme-list{ display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+  .dp-theme{ display:flex; flex-direction:column; gap:6px; min-width:0; padding:5px 5px 7px; border:1px solid var(--border); border-radius:10px; background: var(--surface); text-align:left; cursor:pointer; font:inherit; color: var(--text); }
   .dp-theme:hover{ border-color: var(--text-muted); }
   .dp-theme.on{ border-color: var(--accent, #D3141B); box-shadow: 0 0 0 1px var(--accent, #D3141B); }
-  .dp-theme-swatch{ position:relative; flex-shrink:0; width:64px; height:44px; border-radius:7px; border:1px solid; overflow:hidden; display:flex; align-items:flex-end; padding:5px; gap:3px; }
-  .dp-theme-swatch i{ width:12px; height:12px; border-radius:3px; }
-  .dp-theme-swatch b{ position:absolute; top:3px; right:6px; font-size:15px; font-weight:700; }
-  .dp-theme-t{ display:flex; flex-direction:column; min-width:0; }
-  .dp-theme-t strong{ font-size:13px; }
-  .dp-theme-t small{ font-size:11.5px; color: var(--text-muted); line-height:1.35; }
+  .dp-theme:focus-visible, .dp-pick:focus-visible, .dp-fine > summary:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .dp-theme-swatch{ display:flex; flex-direction:column; align-items:flex-start; gap:4px; height:76px; padding:8px 8px 7px; border-radius:6px; border:1px solid; overflow:hidden; }
+  .dp-theme-swatch b{ font-size:17px; font-weight:700; line-height:1; }
+  .dp-theme-swatch i{ display:block; height:3px; border-radius:2px; background:currentColor; opacity:.55; }
+  .dp-theme-swatch i.l1{ width:100%; }
+  .dp-theme-swatch i.l2{ width:68%; }
+  .dp-theme-swatch i.btn{ width:34px; height:13px; margin-top:auto; opacity:1; }
+  .dp-theme-t{ display:flex; flex-direction:column; min-width:0; padding:0 2px; }
+  .dp-theme-t strong{ font-size:11.5px; line-height:1.25; }
+  .dp-theme-t small{ display:none; }
+  /* the choices by picture (editor-design-presets.js): colour palettes, font pairs, button shapes */
+  .dp-group{ gap:8px; }
+  .dp-group .dp-section-title{ margin-bottom:0; }
+  .dp-pick{ min-width:0; border:1px solid var(--border); border-radius:10px; background: var(--surface); color: var(--text); font:inherit; text-align:left; cursor:pointer; }
+  .dp-pick:hover{ border-color: var(--text-muted); }
+  .dp-pick.on{ border-color: var(--accent, #D3141B); box-shadow: 0 0 0 1px var(--accent, #D3141B); }
+  .dp-pick-name{ display:block; font-size:11.5px; font-weight:600; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dp-pal-grid{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+  .dp-pal{ display:flex; flex-direction:column; gap:5px; padding:5px 5px 6px; }
+  .dp-pal .dp-pick-name{ padding:0 2px; }
+  .dp-pal-strip{ display:flex; align-items:center; gap:6px; height:38px; padding:0 8px; border-radius:6px; border:1px solid; }
+  .dp-pal-strip b{ flex:1 1 auto; font-size:15px; font-weight:700; line-height:1; }
+  .dp-pal-strip i{ display:block; flex:0 0 auto; }
+  .dp-pal-soft{ width:16px; height:16px; border-radius:4px; box-shadow: inset 0 0 0 1px rgba(128,128,128,.28); }
+  .dp-pal-btn{ width:34px; height:16px; border-radius:4px; }
+  .dp-font-grid{ display:flex; flex-direction:column; gap:6px; }
+  .dp-font{ display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px; }
+  .dp-font-aa{ flex:0 0 40px; font-size:25px; font-weight:700; line-height:1; text-align:center; }
+  .dp-font-words{ display:flex; flex-direction:column; gap:1px; min-width:0; }
+  .dp-font-words strong{ font-size:14px; font-weight:700; line-height:1.25; }
+  .dp-font-words small{ font-size:11.5px; line-height:1.3; color: var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dp-shape-grid{ display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+  .dp-shape{ display:flex; flex-direction:column; align-items:center; gap:6px; padding:9px 4px 7px; text-align:center; }
+  .dp-shape-btn{ display:block; width:44px; height:20px; background: var(--text); }
+  /* everything exact — each colour with its code, each font, the sizes, the background, the motion — closed until asked for */
+  .dp-fine{ border-top:1px solid var(--border); padding-top:12px; }
+  .dp-fine > summary{ display:flex; align-items:center; gap:8px; padding:2px 0; cursor:pointer; list-style:none; font-size:13px; font-weight:700; color: var(--text); border-radius:6px; }
+  .dp-fine > summary::-webkit-details-marker{ display:none; }
+  .dp-fine > summary::before{ content:''; flex-shrink:0; width:6px; height:6px; margin:0 3px 0 2px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); }
+  .dp-fine[open] > summary::before{ transform:rotate(45deg); }
+  .dp-fine-t{ display:flex; flex-direction:column; gap:1px; min-width:0; }
+  .dp-fine-t small{ font-size:11.5px; font-weight:500; color: var(--text-muted); }
+  .dp-fine-body{ display:flex; flex-direction:column; gap:16px; padding-top:14px; }
   .dp-edges{ display:flex; gap:0; border:1px solid var(--border); border-radius:9px; overflow:hidden; }
   .dp-edges button{ flex:1 1 0; min-height:34px; padding:6px 10px; border:0; background: var(--surface); color: var(--text); font:inherit; font-size:13px; cursor:pointer; }
   .dp-edges button + button{ border-left:1px solid var(--border); }
@@ -1577,14 +1615,17 @@
       <button data-menu-action="delete" class="danger">Delete</button>
     </div>
 
-    <!-- ============ THEME PANEL ============
+    <!-- ============ DESIGN PANEL (was "Theme") ============
+         The owner, 12 Dec 2026: "not easy for a no-code user… no options to add section, design". It opens on
+         pictures to click — the ready-made themes, colour palettes, font pairs, button shapes (#dp-presets,
+         editor-design-presets.js) — and every exact setting it had is under "Fine-tune" (#dp-fine), as it was.
          The whole site's look, in one place (UX-080): the style bar that sat above the canvas is folded in here, in
          groups. Filled from the site itself (syncDesignPanel): its theme colours, its fonts, what it has set. A
          setting the site has nothing for is replaced by a line saying so (.dp-na). The rows in .th-rows are drawn
          from SITE_TOOLS. Kept as #panel-design / data-panel="design": only the name people see changed, so the
          event rail's "Design" (the whole editor) and this panel no longer share one. -->
     <aside class="side-panel" id="panel-design" hidden aria-labelledby="panel-design-title">
-      <div class="side-panel-head"><div><h3 id="panel-design-title">Design</h3><span class="side-panel-sub">Colors, fonts and corners of the whole site</span></div><button class="icon-btn" data-close-panel aria-label="Close Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+      <div class="side-panel-head"><div><h3 id="panel-design-title">Design</h3><span class="side-panel-sub">Colours, fonts and shapes of the whole site</span></div><button class="icon-btn" data-close-panel aria-label="Close Design"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
       <div class="side-panel-body">
         <p class="th-note">Everything here changes the whole site. To style one text or button, click it on the page and use <b>Aa</b> on its toolbar.</p>
         <!-- an AI-designed site's themes (RevampTemplateUI.themesInfo / applyTheme) -->
@@ -1594,6 +1635,14 @@
           <span class="hint">The same pictures and words in another look — the whole site changes.</span>
         </div>
 
+        <!-- the choices by picture (editor-design-presets.js draw): colour palettes, font pairs, button shapes — one
+             click each, the whole site changes, one Undo step -->
+        <div id="dp-presets" style="display:contents"></div>
+
+        <!-- every exact setting the panel had, unchanged: closed until someone wants one (12 Dec 2026) -->
+        <details class="dp-fine" id="dp-fine">
+        <summary><span class="dp-fine-t"><strong>Fine-tune</strong><small>Exact colours, fonts, sizes, spacing and motion</small></span></summary>
+        <div class="dp-fine-body">
         <span class="dp-section-title">Colors</span>
         <div class="field" data-design-key="themeColor">
           <label>Site theme color</label>
@@ -1627,6 +1676,7 @@
             <option value="">As designed</option>
             <option value="2px">Sharp corners</option>
             <option value="10px">Soft corners</option>
+            <option value="18px">Round corners</option>
             <option value="100px">Pill corners</option>
           </select>
           <span class="dp-na" hidden></span>
@@ -1678,6 +1728,9 @@
           <span class="dp-autosave">Saved by itself as you change it, no need to press Save. A published site shows it within a minute, without publishing again.</span>
           <div id="dp-hero-video-body"></div>
         </div>
+
+        </div>
+        </details>
 
       </div>
     </aside>
@@ -1773,6 +1826,8 @@
 <script src="templates/_shared/rv-theme.js"></script>
 <script src="templates/_shared/rv-type.js"></script>
 <script src="templates/_shared/rv-look.js"></script>
+<!-- the Design panel's choices by picture: colour palettes, font pairs, button shapes -->
+<script src="editor-design-presets.js"></script>
 <script src="editor-store.js"></script>
 <!-- registration forms: the runtime only draws previews here (RV_FORMS_NO_AUTO), the builder edits them -->
 <script>window.RV_FORMS_NO_AUTO = true;</script>
@@ -3123,19 +3178,36 @@
     if (!info) return;
     themeList.textContent = '';
     info.themes.forEach(function(t){
+      /* marked only while the page still shows that theme's own colours: after a palette (below) the theme's card
+         is a choice again, and a click puts the theme back */
+      var on = t.id === info.current && info.exact !== false;
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'dp-theme' + (t.id === info.current ? ' on' : '');
-      b.setAttribute('aria-pressed', t.id === info.current ? 'true' : 'false');
+      b.className = 'dp-theme' + (on ? ' on' : '');
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.setAttribute('data-theme-id', t.id);
+      b.title = t.label + (t.blurb ? ': ' + t.blurb : '') + (on ? ' (in use)' : '');
       var c = t.colours;
-      b.innerHTML = '<span class="dp-theme-swatch" aria-hidden="true" style="background:' + c.bg + ';border-color:' + c.surface + '">' +
-        '<i style="background:' + c.surface + '"></i><i style="background:' + c.theme + '"></i><b style="color:' + c.text + ';font-family:' + window.RevampTheme.stack(t.headingFont).replace(/"/g, '') + '">Aa</b></span>' +
+      /* a small picture of the page in this theme: its ground and words, a heading in its font, a button in its
+         brand colour with its corners */
+      b.innerHTML = '<span class="dp-theme-swatch" aria-hidden="true" style="background:' + c.bg + ';border-color:' + c.surface + ';color:' + c.text + '">' +
+        '<b style="font-family:' + window.RevampTheme.stack(t.headingFont).replace(/"/g, '') + '">Aa</b><i class="l1"></i><i class="l2"></i>' +
+        '<i class="btn" style="background:' + (window.RevampTheme.fillFor(c.theme) || c.theme) + ';border-radius:' + Math.min(7, +t.radius || 0) + 'px"></i></span>' +
         '<span class="dp-theme-t"><strong></strong><small></small></span>';
       b.querySelector('strong').textContent = t.label;
       b.querySelector('small').textContent = t.blurb || '';
       themeList.appendChild(b);
     });
+  }
+  /* colour palettes, font pairs and button shapes, by picture (editor-design-presets.js): drawn with the panel,
+     from what the page shows now; one click is one change to the whole site, said with Undo */
+  var presetBox = document.getElementById('dp-presets');
+  if (window.RevampDesignPresets) window.RevampDesignPresets.wire(presetBox, window.RevampTemplateUI);
+  function syncPresets(){
+    if (!window.RevampDesignPresets) return;
+    // nothing to show before the site is on the canvas
+    if (siteOpening()) { presetBox.textContent = ''; return; }
+    window.RevampDesignPresets.draw(presetBox, window.RevampTemplateUI);
   }
   themeList.addEventListener('click', function(e){
     var b = e.target.closest('[data-theme-id]');
@@ -3166,6 +3238,7 @@
   function syncDesignPanel(){
     var ui = window.RevampTemplateUI, opts = ui.designOptions();
     syncThemes();
+    syncPresets();
     syncEdges();
     syncSiteTools();
     // a setting the site has nothing for: its control makes way for the reason

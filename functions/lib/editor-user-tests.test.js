@@ -98,7 +98,16 @@ function el(tag, attrs, kids) {
   check('1 Redo puts them back', attrs['data-rv-theme'] === 'dark' && attrs['data-rv-mode'] === 'dark', attrs);
   var snap = body('snapshot', CANVAS), same = body('sameSnapshot', CANVAS);
   check('1 a step records the theme only once the page was given one (a page nobody themed has the steps it had)',
-    /if \(theme && theme !== \(was\.theme \|\| ''\)\) \{\s*snap\.theme = theme;\s*snap\.mode = doc\.body\.getAttribute\('data-rv-mode'\) \|\| '';/.test(snap));
+    /if \(theme && theme !== \(was\.theme \|\| ''\)\) \{\s*snap\.theme = theme;\s*snap\.mode = mode;/.test(snap) && /mode = doc\.body\.getAttribute\('data-rv-mode'\) \|\| '';/.test(snap));
+  /* a palette of the other mode (the Design panel's "Colours", 12 Dec 2026) changes the light-or-dark mark and not the
+     theme's name: the mark is then part of the step by itself, and still nothing is recorded on a page nobody changed */
+  check('1 … and the light-or-dark mark by itself only once it differs from the page as mounted', /\} else if \(mode && mode !== \(was\.mode \|\| ''\)\) \{[\s\S]*?snap\.mode = mode;\s*\}/.test(snap));
+  attrs['data-rv-mode'] = 'dark';                                             // Design > Colours > a dark palette
+  C.restoreLook({});                                                          // Undo
+  check('1 Undo after a dark palette takes the dark mark off', !('data-rv-theme' in attrs) && attrs['data-rv-mode'] === 'light', attrs);
+  C.restoreLook({ mode: 'dark' });                                            // Redo
+  check('1 Redo puts the dark mark back, with no theme named', !('data-rv-theme' in attrs) && attrs['data-rv-mode'] === 'dark', attrs);
+  C.restoreLook({});
   check('1 two steps in different themes are different steps', /\(a\.theme \|\| ''\) !== \(b\.theme \|\| ''\)/.test(same));
   check('1 restore() puts the step\'s theme on the page', /setStyleAttr\(doc\.body, snap\.body\);\s*\n\s*restoreLook\(snap\);/.test(body('restore', CANVAS)));
 
