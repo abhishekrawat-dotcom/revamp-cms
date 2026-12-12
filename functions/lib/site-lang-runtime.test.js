@@ -164,5 +164,28 @@ ok(/if \(PAGE_LANG\) body\.lang = PAGE_LANG;/.test(FORMS_SRC), 'a registration f
 /* the runtime's address was bumped for it (functions/lib/forms.js) */
 ok(require('./forms').FORMS_RUNTIME_V >= 8, 'the forms runtime\'s address was bumped for the languages');
 
+/* ---------- the forms' own words, laid over a form on a language's page (rv-forms.js localize) ---------- */
+ok(/page\.payload = validPayload\(inline\) \? localize\(inline\) : null;/.test(FORMS_SRC) && /page\.payload = localize\(p\);/.test(FORMS_SRC), 'the forms that came with the page and the forms fetched afresh both go through localize()');
+ok(/function localize\(p\) \{\s*if \(!PAGE_LANG \|\|/.test(FORMS_SRC), 'on the main language\'s page localize() changes nothing');
+ok(/put\(f, 'title'\); put\(f, 'intro'\); put\(f, 'submitLabel'\);/.test(FORMS_SRC) && /put\(fields\[j\], 'label'\); put\(fields\[j\], 'placeholder'\); put\(fields\[j\], 'help'\);/.test(FORMS_SRC) && !/put\([^)]*'options'/.test(FORMS_SRC),
+  'the same fields as site-lang.js formWords reads; a list\'s choices are left (a choice is the stored answer)');
+
+/* ---------- the after-event line (rv-after.js) in Hindi on a Hindi page ---------- */
+(function () {
+  var src = fs.readFileSync(path.join(__dirname, '..', '..', 'templates', '_shared', 'rv-after.js'), 'utf8');
+  function load(lang) {
+    var doc = { documentElement: { getAttribute: function (n) { return n === 'data-rv-lang' ? lang : null; } }, readyState: 'loading', addEventListener: function () {} };
+    var win = { document: doc }; win.window = win;
+    var mod = { exports: {} };
+    vm.runInNewContext(src, { window: win, document: doc, module: mod, exports: mod.exports, console: console, setTimeout: setTimeout });
+    return (mod.exports && mod.exports.WORDS) || (win.RevampAfter && win.RevampAfter.WORDS) || null;
+  }
+  var en = load(null), hi = load('hi'), ta = load('ta');
+  ok(!!en && en.took === 'This event took place on ' && en.tookEnd === '.', 'rv-after: the main language\'s sentences are as they were');
+  ok(!!hi && Object.keys(en).every(function (k) { return typeof hi[k] === 'string' && hi[k] && hi[k] !== en[k]; }), 'rv-after: every sentence has its Hindi on a Hindi page');
+  ok(!!ta && Object.keys(en).every(function (k) { return ta[k] === en[k]; }), 'rv-after: a language with no table stays in the main language');
+  ok(require('./site-after').RUNTIME_V >= 2, 'rv-after: its address was bumped for it');
+})();
+
 if (failures.length) { console.error('site-lang-runtime: ' + failures.length + ' of ' + checks + ' checks FAILED\n  - ' + failures.join('\n  - ')); process.exit(1); }
 console.log('site-lang-runtime: all ' + checks + ' checks passed');

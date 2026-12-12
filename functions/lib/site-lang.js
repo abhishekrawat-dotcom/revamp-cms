@@ -120,7 +120,8 @@ var ATOM = { br: 1, wbr: 1, img: 1, svg: 1, picture: 1 };
 /* never read: code, other documents, controls whose words are values, and the ETB2B footer */
 var SKIP = { script: 1, style: 1, noscript: 1, template: 1, iframe: 1, canvas: 1, video: 1, audio: 1, object: 1, textarea: 1, select: 1,
   pre: 1, code: 1, math: 1, head: 1, footer: 1, title: 1, svg: 1 };
-var TEXT_ATTRS = ['alt', 'title', 'placeholder', 'aria-label'];
+/* data-rv-form-title / -note: the heading and the line a button's pop-up form opens with ("Partner with us") */
+var TEXT_ATTRS = ['alt', 'title', 'placeholder', 'aria-label', 'data-rv-form-title', 'data-rv-form-note'];
 var HEAD_METAS = { 'description': 1, 'og:title': 1, 'og:description': 1, 'twitter:title': 1, 'twitter:description': 1 };
 
 function tree(tokens, from, to) {
@@ -467,7 +468,8 @@ function chunks(items) {
 var SCHEMA = { type: 'OBJECT', properties: { translations: { type: 'ARRAY', items: { type: 'OBJECT',
   properties: { id: { type: 'INTEGER' }, text: { type: 'STRING' } }, required: ['id', 'text'] } } }, required: ['translations'] };
 var KIND_SAYS = { alt: 'a picture\'s description', title: 'a browser tab\'s title', placeholder: 'the hint inside a form box', 'aria-label': 'a button\'s spoken name',
-  value: 'a button', content: 'a search result\'s description', form: 'a registration form\'s label' };
+  value: 'a button', content: 'a search result\'s description', form: 'a registration form\'s label',
+  'data-rv-form-title': 'the heading of a pop-up form', 'data-rv-form-note': 'the line under a pop-up form\'s heading' };
 /* o: { from: { name }, to: { name, native }, event: { name }, items, names: [every protected name] } */
 function buildPrompt(o) {
   var to = o.to.name + (o.to.native && o.to.native !== o.to.name ? ' (' + o.to.native + ')' : '');

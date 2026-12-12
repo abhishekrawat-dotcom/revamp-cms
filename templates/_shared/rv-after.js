@@ -65,8 +65,30 @@
     ended: 'This event has ended.',
     closed: 'Registration is closed: this event has ended.',
     contact: 'Contact the team',
-    dismiss: 'Dismiss'
+    dismiss: 'Dismiss',
+    tookEnd: '.'
   };
+  /* A site in more than one language (functions/lib/site-lang.js): a language's page says <html data-rv-lang="hi">,
+     and these sentences, which this file writes itself, are then in that language where there is a table for it.
+     The main language's page has no such mark and everything is as it was. The date is the event's own words. */
+  var WORDS_LANG = {
+    hi: {
+      highlights: 'झलकियाँ देखें',
+      took: 'यह आयोजन इस तारीख़ को हुआ: ',
+      ended: 'यह आयोजन समाप्त हो चुका है।',
+      closed: 'पंजीकरण बंद है: यह आयोजन समाप्त हो चुका है।',
+      contact: 'टीम से संपर्क करें',
+      dismiss: 'बंद करें',
+      tookEnd: '।'
+    }
+  };
+  (function () {
+    try {
+      var h = typeof document !== 'undefined' && document.documentElement, code = h && h.getAttribute ? h.getAttribute('data-rv-lang') : '';
+      var t = code && Object.prototype.hasOwnProperty.call(WORDS_LANG, code) ? WORDS_LANG[code] : null;
+      if (t) for (var k in t) if (Object.prototype.hasOwnProperty.call(t, k) && Object.prototype.hasOwnProperty.call(WORDS, k)) WORDS[k] = t[k];
+    } catch (e) { /* the main language's words */ }
+  })();
   var CTA = '[data-rv-form], [data-register-cta], a[href="#register"], a[href^="#rv-form-"]';
   var EMBED = '[data-rv-form-embed]';
   var FORM_ID_RE = /^[a-z][a-z0-9-]{0,39}$/;
@@ -336,7 +358,7 @@
     fresh.setAttribute('role', 'region');
     fresh.setAttribute('aria-label', WORDS.ended);
     var inner = make('div', 'rv-after-in');
-    var text = make('p', 'rv-after-text', mode === 'closed' ? WORDS.closed : date ? WORDS.took + date + '.' : WORDS.ended);
+    var text = make('p', 'rv-after-text', mode === 'closed' ? WORDS.closed : date ? WORDS.took + date + WORDS.tookEnd : WORDS.ended);
     text.setAttribute('role', 'status');
     inner.appendChild(text);
     if (mode === 'closed' && contactId) inner.appendChild(goLink('rv-after-link', WORDS.contact, contactId));

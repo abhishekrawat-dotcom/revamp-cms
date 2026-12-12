@@ -393,7 +393,8 @@ function handleTranslate(req, res) {
 }
 
 /* ---------- GET /api/event/site/language: every text with its translation ---------- */
-var KIND_LABEL = { text: '', form: 'Form', title: 'Browser tab', alt: 'Picture description', placeholder: 'Hint in a form box', 'aria-label': 'Spoken name', value: 'Button', content: 'Search and sharing' };
+var KIND_LABEL = { text: '', form: 'Form', title: 'Browser tab', alt: 'Picture description', placeholder: 'Hint in a form box', 'aria-label': 'Spoken name', value: 'Button', content: 'Search and sharing',
+  'data-rv-form-title': 'Form heading', 'data-rv-form-note': 'Form introduction' };
 function handleGet(req, res) {
   H.withAdmin(req, res, function (fb) {
     var qs = H.queryOf(req), eventId = H.eventIdOr400(res, qs.get('eventId')), lang = eventId ? langOr400(res, qs.get('lang')) : '';
@@ -731,14 +732,14 @@ function checkItems(fb, eventId, data) {
   var langs = langsOf(data), codes = Object.keys(langs).sort();
   if (!codes.length || !H.siteVersionOf(data)) return Promise.resolve([]);
   return Promise.all([sourceOf(fb, eventId, data), Promise.all(codes.map(function (c) { return readDict(fb, dictPath(eventId, c)); }))]).then(function (r) {
-    var items = [], main = mainOf(data);
+    var items = [], main = mainOf(data), tpl = (data.site && data.site.templateId) || data.templateId || '';
     codes.forEach(function (c, i) {
       var st = statusOf(r[0].keys, r[1][i].units), n = st.missing.length, name = viewOf(c, langs[c]).name;
       if (!n) return;
       items.push({ code: 'language-' + c, level: 'info', title: name + ': ' + n + (n === 1 ? ' text has' : ' texts have') + ' changed since ' + (n === 1 ? 'it was' : 'they were') + ' translated',
         lines: st.missing.slice(0, 5).map(function (k) { return '“' + SL.plainOf(k.key).slice(0, 70) + '”' + (k.section ? ' — ' + k.section : ''); }).concat(n > 5 ? ['… and ' + (n - 5) + ' more'] : []),
         hint: 'On the ' + name + ' site ' + (n === 1 ? 'it shows' : 'they show') + ' in ' + main.name + ' until translated. In the site editor, open ' + name + ' and press “Translate what changed”.',
-        fix: [{ href: '/custom_editor.html?event=' + encodeURIComponent(eventId) + '&lang=' + c, label: 'Open ' + name + ' in the site editor' }] });
+        fix: [{ href: '/custom_editor.html?event=' + encodeURIComponent(eventId) + (tpl ? '&template=' + encodeURIComponent(tpl) : '') + '&lang=' + c, label: 'Open ' + name + ' in the site editor' }] });
     });
     return items;
   }).then(null, function (err) {
@@ -750,4 +751,6 @@ function checkItems(fb, eventId, data) {
 module.exports = { wire: wire, LIMITS: LIMITS,
   handleList: handleList, handleAdd: handleAdd, handleTranslate: handleTranslate, handleGet: handleGet, handlePut: handlePut, handleRemove: handleRemove,
   handleRequest: handleRequest, handleApprovalGet: handleApprovalGet, handleDecide: handleDecide,
-  handlePublicLang: handlePublicLang, previewPass: previewPass, mainPass: mainPass, langStamp: langStamp, sitemapEntries: sitemapEntries, checkItems: checkItems };
+  handlePublicLang: handlePublicLang, previewPass: previewPass, mainPass: mainPass, langStamp: langStamp, sitemapEntries: sitemapEntries, checkItems: checkItems,
+  /* for the tests and the QA harness: a language's version put live, as an approval does it */
+  _testHooks: { publishLang: publishLang, langsOf: langsOf } };

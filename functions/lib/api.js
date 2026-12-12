@@ -7389,8 +7389,11 @@ function langRoute(handler) {
   return function (req, res) {
     var mod = langModule();
     if (!mod) {
-      if (siteLang.on()) return sendJson(res, 503, { error: 'This part of the service is not available right now. Please try again shortly.', code: 'module-unavailable' });
-      return sendJson(res, 404, { error: 'No such endpoint: ' + req.method + ' ' + String(req.url || '').split('?')[0] });
+      /* the caller is checked first, as on every route (someone signed out, or with Books only, is told that) */
+      return withAdmin(req, res, function () {
+        if (siteLang.on()) return sendJson(res, 503, { error: 'This part of the service is not available right now. Please try again shortly.', code: 'module-unavailable' });
+        sendJson(res, 404, { error: 'No such endpoint: ' + req.method + ' ' + String(req.url || '').split('?')[0] });
+      });
     }
     return mod[handler](req, res);
   };
@@ -8566,6 +8569,8 @@ module.exports._testHooks.previousLiveOf = previousLiveOf;
 module.exports._testHooks.isoOf = isoOf;
 module.exports._testHooks.livePageAsServed = livePageAsServed;
 module.exports._testHooks.forgetCachedPage = forgetCachedPage;
+/* lib/api-lang.js wired as a request wires it (null while SITE_LANGUAGES is off) */
+module.exports._testHooks.langModule = langModule;
 /* The internals of lib/api-generate.js, lib/api-chat.js and lib/api-import.js that the tests and tools/ read here, as
    they did before those routes were moved (BE-017): each is read from its own module, loaded and wired as a request
    would be, on its first read — never when this file is loaded. */

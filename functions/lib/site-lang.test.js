@@ -21,7 +21,7 @@ var PAGE = '<!DOCTYPE html><html lang="en"><head><title>Big Summit 2027</title><
   '<meta property="og:url" content="https://x.test/e/big"><link rel="canonical" href="https://x.test/e/big"><style>h1{font-family:"Inter",sans-serif}</style></head><body>' +
   '<nav data-rv-section="nav"><a href="#a">Agenda</a><a href="#b">Speakers</a></nav>' +
   '<section data-rv-section="hero"><h1>Join <strong>500+ senior</strong> leaders<br>in Mumbai</h1><p>Asha Rao</p><p>Write to hello@big.test</p><p>hello@big.test</p>' +
-  '<a class="btn" href="#r" aria-label="Register now">Register</a><img src="a.png" alt="A crowd at the venue"><p class="notranslate">Never me</p><p translate="no">Nor me</p>' +
+  '<a class="btn" href="#r" aria-label="Register now">Register</a><a href="#register" data-rv-form-title="Partner with us" data-rv-form-note="The team will get in touch." data-rv-form-source="partner-enquiry">Join as partner</a><img src="a.png" alt="A crowd at the venue"><p class="notranslate">Never me</p><p translate="no">Nor me</p>' +
   '<script>var words = "Not a text";</script><pre>code words</pre></section>' +
   '<section data-rv-section="about"><p>Fish &amp; chips &lt;here&gt;</p><p>Register</p></section>' +
   '<footer data-rv-section="footer"><p>About ETB2B</p></footer>' +
@@ -60,6 +60,7 @@ check('2.12 entities are read as the letters they are', keys.indexOf('Fish & chi
 check('2.13 each text says its section', ex.keys.filter(function (k) { return k.key === 'Agenda'; })[0].section === 'nav');
 check('2.14 a form\'s title, button, labels and hints are texts', ['Send', 'Full name', 'Your name', 'City'].every(function (w) { return ex.keys.some(function (k) { return k.key === w && k.kind === 'form'; }); }), keys);
 check('2.15 a list\'s choices are not (a choice is the stored answer)', keys.indexOf('Delhi') === -1);
+check('2.17 the heading and the line of a button\'s pop-up form are texts; its source is not', keys.indexOf('Partner with us') !== -1 && keys.indexOf('The team will get in touch.') !== -1 && keys.indexOf('partner-enquiry') === -1);
 check('2.16 a page with no body, or nothing at all', SL.extract('', K).keys.length === 0 && SL.extract('<p>Hello there</p>', K).keys.length === 0);
 
 /* ---------- 3 ---------- */
@@ -71,6 +72,7 @@ check('3.1 every text is laid over', ap.missing.length === 0 && ap.applied === e
 check('3.2 the formatting moves with the words', ap.html.indexOf('<h1>Mumbai में <strong>500+ वरिष्ठ</strong> नेताओं से<br>जुड़ें</h1>') !== -1, ap.html.slice(0, 900));
 check('3.3 words are written safely', ap.html.indexOf('<p>मछली &amp; &lt;चिप्स&gt;</p>') !== -1);
 check('3.4 attributes', ap.html.indexOf('alt="हि A crowd at the venue"') !== -1 && ap.html.indexOf('aria-label="हि Register now"') !== -1);
+check('3.11 a pop-up form\'s heading and line', ap.html.indexOf('data-rv-form-title="हि Partner with us" data-rv-form-note="हि The team will get in touch." data-rv-form-source="partner-enquiry"') !== -1);
 check('3.5 a name, the footer and code are as they were', ap.html.indexOf('<p>Asha Rao</p>') !== -1 && ap.html.indexOf('<p>About ETB2B</p>') !== -1 && ap.html.indexOf('var words = "Not a text";') !== -1);
 check('3.6 the forms themselves are untouched, their words beside them', ap.html.indexOf('"label":"Full name"') !== -1 && /<script id="rv-forms-lang" type="application\/json" data-rv-runtime>\{[^<]*"Full name":"हि Full name"/.test(ap.html));
 check('3.7 laid over twice, the forms\' words are there once', SL.apply(ap.html, {}, K).html.split('id="rv-forms-lang"').length === 1 && SL.apply(SL.apply(PAGE, dict, K).html, dict, K).html.split('id="rv-forms-lang"').length <= 2);
