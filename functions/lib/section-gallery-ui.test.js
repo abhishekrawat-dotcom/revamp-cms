@@ -23,18 +23,22 @@ check('it is saved as the Developer zone shows it, a button for one of this even
   /galleryCall\('POST', '\/api\/section-gallery', \{/.test(ED));
 check('a design already in the gallery is answered in the dialog with its name, who added it and when',
   /r\.status === 409 && r\.body\.existing/.test(ED) && /'This design is in the gallery already, as “' \+ r\.body\.existing\.name/.test(ED));
-check('Add section has no tab of the gallery\'s own: each design is under the tab of its kind, first, under its own heading (owner, 19 Nov 2026)',
+/* since 12 Dec 2026 the sixteen tabs are six plain kinds (editor-add-section.test.js): a gallery design is with the
+   designs of its own kind, as it was under that kind's tab */
+check('Add section has no tab of the gallery\'s own: each design is with the designs of its kind, first (owner, 19 Nov 2026)',
   !/addTab\(GALLERY/.test(HTML) && /var t = api\.galleryTabOf\(item\) \|\| \{\};\n      if \(t\.key && categories\.indexOf\(t\.key\) !== -1\) return t\.key;/.test(HTML) &&
   /* the saved designs first, then (unless the page already has the event's records of that kind: user test, 5 Dec 2026) the ready-made ones */
-  /var saved = drawSaved\(key, false\);[\s\S]{0,1200}if \(saved\) gridLine\('Ready-made designs', 'variant-group'\);/.test(HTML) && /gridLine\('From the template gallery', 'variant-group'\);/.test(HTML));
-check('…a kind Add section has no tab for gets one of its own, after the others; each tab counts its designs',
-  /\.forEach\(function\(key\)\{ if \(!tabEl\(key\)\) addTab\(key, gal\.labels\[key\]\); \}\);/.test(HTML) && /Object\.keys\(gal\.byTab\)\.forEach\(markCount\);/.test(HTML) &&
-  /if \(key\.indexOf\(KIND\) === 0\)\{ drawSaved\(key, true\); return; \}/.test(HTML));
+  /\(gal\.byTab\[kind\] \|\| \[\]\)\.forEach\(function\(item\)\{ if \(api\.galleryFits\(item\)\) out\.push\(\{ gallery: item \}\); \}\);[\s\S]{0,1600}\(sectionVariants\[kind\] \|\| \[\]\)\.forEach\(function\(variant\)\{/.test(HTML));
+check('…a kind Add section does not have is under "More designs", by its name; each tab counts its designs',
+  /more\.kinds = Object\.keys\(gal\.byTab\)\.filter\(function\(key\)\{ return key\.indexOf\(KIND\) === 0; \}\)/.test(HTML) && /if \(filled\.length > 1 \|\| g === more\) gridLine\(kindName\(k\.kind\), 'variant-group'\);/.test(HTML) &&
+  /badge\.textContent = String\(n\);/.test(HTML) && /if \(kind\.indexOf\(KIND\) === 0\) return out;/.test(HTML));
 check('…cards drawn with this site\'s stylesheets in a frame no script runs in',
-  /frame\.setAttribute\('sandbox', 'allow-same-origin'\);/.test(HTML) && /frame\.srcdoc = api\.galleryPreviewDoc\(full\);/.test(HTML));
+  /frame\.setAttribute\('sandbox', 'allow-same-origin'\);/.test(HTML) && /return api\.galleryItem\(item\.id\)\.then\(function\(full\)\{ return api\.galleryPreviewDoc\(full\); \}\);/.test(HTML) && /frame\.srcdoc = doc;/.test(HTML));
 check('saving says which tab of Add section it will be under', /from Add section › ' \+ escHtml\(galleryTabOf\(/.test(ED) && /Add it to any site from Add section › ' \+ galleryTabOf\(/.test(ED));
-check('…one made for sites of another design is shown but cannot be added; the person who added it can take it out (twice to confirm)',
-  /if \(!fits\)\{ card\.setAttribute\('aria-disabled', 'true'\);/.test(HTML) && /if \(item\.canDelete\)\{/.test(HTML) && /api\.galleryDelete\(item\.id\)/.test(HTML));
+/* since 12 Dec 2026 what cannot be added is left out, not shown greyed out (the owner): it is counted in the one quiet
+   line at the foot of the dialog */
+check('…one made for sites of another design is not offered here (counted in the line at the foot); the person who added one can take it out (twice to confirm)',
+  /if \(!api\.galleryFits\(item\)\)\{ gal\.elsewhere\+\+; return; \}/.test(HTML) && /made for sites of another design, so /.test(HTML) && /if \(item\.canDelete\)\{/.test(HTML) && /api\.galleryDelete\(item\.id\)/.test(HTML));
 check('adding it copies its pictures into this event first (the server), then puts it on the page',
   /galleryCall\('POST', '\/api\/section-gallery\/use', \{ eventId: eventId, id: id \}\)/.test(ED) && /insertSection\(\{ gallery: r\.body\.item \}/.test(ED));
 check('an AI-designed section gets a type of its own here, never "<type>-<number>", its CSS scoped to it and kept right after it',

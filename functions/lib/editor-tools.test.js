@@ -438,9 +438,12 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
 
   // the picker: every tab in view, readable previews
   check('7 the picker\'s tabs wrap instead of running off the edge, and fade where they scroll', /\.variant-tabs\{ display:flex; flex-wrap:wrap;/.test(PAGE) && /function syncTabFade\(\)/.test(INLINE) && /more-end/.test(INLINE));
-  check('7 a design\'s preview is drawn wide and cut to its top, not shrunk whole', /mountVariantPreview\(card\.querySelector\('\.variant-thumb'\), variant\.html\);/.test(INLINE) && /aspect-ratio: 960 \/ 440/.test(PAGE) &&
-    /\.variant-thumb-scale\{ position:absolute; top:0; left:0; width:960px;/.test(PAGE) && /scale\(' \+ \(thumbW \/ naturalW\) \+ '\)'/.test(INLINE));
-  check('7 … in the demo look\'s colours and fonts (a .frame of its own), so its headings are not the panel\'s small text', /look\.className = 'frame';/.test(body('mountVariantPreview', INLINE)));
+  /* since 12 Dec 2026 a design's picture is the section in a frame of its own, with this site's stylesheets
+     (editor-add-section.test.js): still drawn wide and cut to its top, now 1180px wide */
+  check('7 a design\'s preview is drawn wide and cut to its top, not shrunk whole', /var PIC_W = 1180;/.test(INLINE) && /aspect-ratio: 960 \/ 440/.test(PAGE) &&
+    /\.gal-thumb-frame\{ position:absolute; top:0; left:0; width:1180px;/.test(PAGE) && /frame\.style\.transform = 'scale\(' \+ \(w \/ PIC_W\) \+ '\)'/.test(INLINE));
+  check('7 … in this site\'s own colours and fonts (the page for its frame is made from the site\'s stylesheets), so its headings are not the panel\'s small text',
+    /return api\.sectionPreviewDoc\(spec\);/.test(body('openSectionPicker', INLINE)) && /canvas\.genericCss\(restoreOpts\(\)\.siteCss\)/.test(body('sectionPreviewDoc')));
   /* in a 768 px tall window the grid's auto rows shrank below the cards (a card clipping its content counts as
      able to shrink to nothing), so the second row covered the first row's names and a click picked the wrong
      design (re-check of UX-081): each row is as tall as its cards, and the preview keeps its height */
