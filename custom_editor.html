@@ -867,6 +867,71 @@
   /* the Forms panel holds the forms builder (forms-builder.js), a little wider than the other panels */
   #panel-forms{ width: 340px; max-width: 100%; }
   #panel-forms .side-panel-body{ gap: 0; padding-top: 8px; }
+  /* ---------- Speakers and content panel (editor-content.js; the owner, 12 Dec 2026) ----------
+     The event's speakers, sessions, sponsors and FAQs, listed and edited beside the page: nothing is left to add a
+     speaker. As wide as the Forms panel; put away with the other tool panels in "Edit with AI" and on a phone. */
+  #panel-content{ width: 340px; max-width: 100%; }
+  #panel-content .side-panel-body{ gap: 12px; padding-top: 10px; }
+  body.ed-mode-ai #panel-content{ display:none; }
+  @media (max-width: 720px){ #panel-content{ display:none !important; } }
+  .ecp-tabs{ display:flex; gap:2px; padding:3px; border:1px solid var(--border); border-radius:9px; background: var(--surface-2); }
+  .ecp-tabs button{ flex:1; min-width:0; height:30px; padding:0 4px; border:0; border-radius:7px; background:none; color: var(--text-muted); font-size:12.5px; font-weight:700; white-space:nowrap; }
+  .ecp-tabs button:hover{ color: var(--text); }
+  .ecp-tabs button[aria-selected="true"]{ background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+  .ecp-tabs button small{ font-weight:600; color: var(--text-faint); margin-left:3px; }
+  .ecp-add{ width:100%; justify-content:center; }
+  .ecp-note{ font-size:12px; line-height:1.45; color: var(--text-muted); background: var(--surface-2); border:1px solid var(--border); border-radius:9px; padding:8px 10px; }
+  .ecp-note.is-bad{ color: var(--crit); background: var(--crit-soft); border-color: transparent; }
+  .ecp-note.is-ok{ color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+  .ecp-note button{ border:0; background:none; padding:0; color:inherit; font:inherit; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
+  .ecp-list{ display:flex; flex-direction:column; gap:6px; list-style:none; margin:0; padding:0; }
+  .ecp-group{ margin:6px 0 0; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color: var(--text-faint); }
+  .ecp-row{ position:relative; display:flex; align-items:center; gap:10px; padding:7px 8px; border:1px solid var(--border); border-radius:10px; background: var(--surface); }
+  .ecp-row:hover, .ecp-row:focus-within{ border-color: var(--text-faint); }
+  .ecp-open{ flex:1; min-width:0; display:flex; align-items:center; gap:10px; border:0; background:none; padding:0; text-align:left; color:inherit; }
+  .ecp-thumb{ flex:0 0 38px; width:38px; height:38px; border-radius:50%; background: var(--surface-3) center/cover no-repeat; display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:800; color: var(--text-muted); overflow:hidden; }
+  .ecp-thumb.is-logo{ border-radius:7px; background-color:#fff; background-size:contain; border:1px solid var(--border); }
+  .ecp-thumb.is-time{ border-radius:7px; width:54px; flex-basis:54px; font-size:11px; line-height:1.15; text-align:center; }
+  .ecp-words{ flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+  .ecp-words b{ font-size:13.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ecp-words span{ font-size:12px; line-height:1.35; color: var(--text-muted); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; }
+  .ecp-off{ display:inline-block; margin-top:2px; align-self:flex-start; padding:1px 6px; border-radius:5px; background: var(--warn-soft); color: var(--warn); font-size:11px; font-weight:800; font-style:normal; white-space:nowrap; }
+  .ecp-acts{ display:flex; align-items:center; gap:0; flex-shrink:0; }
+  .ecp-acts button{ width:26px; height:28px; border:0; border-radius:6px; background:none; color: var(--text-faint); display:flex; align-items:center; justify-content:center; }
+  .ecp-acts button:hover, .ecp-acts button:focus-visible{ background: var(--surface-2); color: var(--text); }
+  .ecp-acts button[data-ecp-del]:hover{ color: var(--crit); }
+  .ecp-acts button[disabled]{ opacity:.3; pointer-events:none; }
+  .ecp-ask{ flex:1; min-width:0; display:flex; flex-direction:column; gap:8px; font-size:12.5px; line-height:1.45; }
+  .ecp-ask div{ display:flex; gap:8px; }
+  .ecp-empty{ text-align:center; padding:22px 12px; border:1px dashed var(--border); border-radius:10px; color: var(--text-muted); font-size:12.5px; line-height:1.5; }
+  .ecp-empty b{ display:block; color: var(--text); font-size:13.5px; margin-bottom:2px; }
+  .ecp-foot{ margin-top:auto; padding-top:10px; border-top:1px solid var(--border); font-size:12px; line-height:1.45; color: var(--text-muted); }
+  .ecp-foot a{ color: var(--text); font-weight:700; text-decoration:underline; text-underline-offset:2px; }
+  .ecp-back{ align-self:flex-start; display:inline-flex; align-items:center; gap:4px; border:0; background:none; padding:2px 0; color: var(--text-muted); font-size:12.5px; font-weight:700; }
+  .ecp-back:hover{ color: var(--text); }
+  .ecp-form{ display:flex; flex-direction:column; gap:12px; }
+  .ecp-form h4{ font-size:14.5px; margin:0; }
+  .ecp-form .field label span{ font-weight:600; color: var(--text-faint); }
+  .ecp-form .field .ecp-err{ font-size:12px; font-weight:600; color: var(--crit); }
+  .ecp-form .inp.is-bad{ border-color: var(--crit); }
+  .ecp-two{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .ecp-pic{ display:flex; align-items:center; gap:12px; }
+  .ecp-pic .ecp-thumb{ flex-basis:56px; width:56px; height:56px; font-size:11px; }
+  .ecp-pic .ecp-thumb.is-logo{ flex-basis:84px; width:84px; }
+  .ecp-pic div{ display:flex; flex-wrap:wrap; gap:6px; }
+  .ecp-more{ border:1px solid var(--border); border-radius:10px; padding:0 10px; }
+  .ecp-more > summary{ cursor:pointer; padding:9px 0; font-size:12.5px; font-weight:700; color: var(--text-muted); }
+  .ecp-more[open] > summary{ color: var(--text); }
+  .ecp-more > div{ display:flex; flex-direction:column; gap:12px; padding:2px 0 12px; }
+  .ecp-people{ max-height:168px; overflow-y:auto; border:1px solid var(--border); border-radius:8px; padding:4px; display:flex; flex-direction:column; }
+  .ecp-people label{ display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:6px; font-size:13px; font-weight:500; color: var(--text); }
+  .ecp-people label:hover{ background: var(--surface-2); }
+  .ecp-people label small{ color: var(--text-faint); font-size:11.5px; }
+  .ecp-save{ display:flex; align-items:center; gap:8px; position:sticky; bottom:-20px; margin:0 -14px -20px; padding:10px 14px 14px; background: var(--surface); border-top:1px solid var(--border); }
+  .ecp-save .ecp-del{ margin-left:auto; color: var(--crit); }
+  .ecp-loading{ padding:26px 0; text-align:center; font-size:12.5px; font-weight:600; color: var(--text-muted); }
+  /* the event rail's Speakers, Agenda and Sponsors open that panel here: marked as open while it shows their tab */
+  #global-rail .rail-item[data-ecp-open]{ background: var(--surface-2); color: var(--text); }
   .forms-tab-list{ display:flex; flex-direction:column; gap:10px; }
   .forms-tab-list .hint{ font-size:12.5px; color:var(--text-muted); }
   /* the frame stretches to the available stage height so .tpl-viewport gets a stable, non-circular size for
@@ -1844,6 +1909,15 @@
       <div class="side-panel-body" id="forms-panel-body"></div>
     </aside>
 
+    <!-- ============ SPEAKERS AND CONTENT PANEL ============
+         The event's speakers, sessions, sponsors and FAQs (editor-content.js), added and changed beside the page
+         through the console's own Content routes: the page shows each change at once. The event rail's Speakers,
+         Agenda and Sponsors open it on their tab; RevampEditorContent.open() opens it from anywhere else. -->
+    <aside class="side-panel" id="panel-content" data-keep-selection hidden aria-labelledby="panel-content-title">
+      <div class="side-panel-head"><div><h3 id="panel-content-title">Speakers and content</h3><span class="side-panel-sub">Shown on the page as soon as you save</span></div><button class="icon-btn" data-close-panel aria-label="Close Speakers and content"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+      <div class="side-panel-body" id="content-panel-body"></div>
+    </aside>
+
     <!-- ============ CANVAS ============ -->
     <main class="ed-main" aria-busy="true">
       <!-- ============ EDITOR TOOLS RAIL ============ -->
@@ -1974,6 +2048,8 @@
 <script src="editor-versions.js"></script>
 <!-- More › Languages…: a site in more than one language (only while the server's switch is on) -->
 <script src="editor-languages.js"></script>
+<!-- the Speakers and content panel: the event's speakers, sessions, sponsors and FAQs edited beside the page -->
+<script src="editor-content.js"></script>
 <!-- the keyboard shortcuts of what is selected, and one place up or down (the list is in Help) -->
 <script src="editor-keys.js"></script>
 <script src="editor-template-ui.js"></script>
@@ -2009,6 +2085,8 @@
         eventId: editorEventId,
         onSection: function(section){
           if (section === 'design') return;
+          /* Speakers, Agenda and Sponsors open beside the page (editor-content.js; the owner, 12 Dec 2026): nothing is left */
+          if (contentPanelHas(section)){ window.RevampEditorContent.open(section); return; }
           window.RevampTemplateUI.leave(window.RevampRail.href(section, editorEventId));
         }
       });
@@ -2017,6 +2095,12 @@
       document.querySelectorAll('#global-rail .rail-item[data-section]').forEach(function(item){
         var section = item.getAttribute('data-section');
         if (section === 'design') return;
+        /* these three stay in the editor: no arrow, and the words say what a click does */
+        if (contentPanelHas(section)){
+          var name = item.querySelector('.rl');
+          item.setAttribute('title', (name ? name.textContent : section) + ': add and change them here, beside the page');
+          return;
+        }
         item.setAttribute('data-leaves', '');
         var label = item.querySelector('.rl');
         var where = section === 'marketing' ? 'Promotions' : section === 'audience' ? 'Reporting' : 'the event console';
@@ -2024,6 +2108,11 @@
           ' and leaves the site editor (unsaved changes are asked about first)';
         if (!item.hasAttribute('title')) item.setAttribute('title', words);
       });
+    }
+    /* true for an item of the event rail that the Speakers and content panel holds (editor-content.js) */
+    function contentPanelHas(section){
+      var P = window.RevampEditorContent;
+      return !!(P && typeof P.handles === 'function' && typeof P.open === 'function' && P.handles(section));
     }
     document.querySelector('.topbar .back-btn').addEventListener('click', function(e){
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -2364,6 +2453,16 @@
   var railBtns = document.querySelectorAll('.rail-btn[data-panel]');
   var panels = { add: document.getElementById('panel-add'), layers: document.getElementById('panel-layers'), design: document.getElementById('panel-design'), forms: document.getElementById('panel-forms') };
 
+  /* ---------- speakers and content (editor-content.js) ----------
+     One more panel of the same kind, kept apart from the list above: the event's speakers, sessions, sponsors and
+     FAQs. It opens and closes like the others (one panel at a time), through openPanel. */
+  panels.content = document.getElementById('panel-content');
+  if (window.RevampEditorContent && panels.content){
+    RevampEditorContent.init({ eventId: editorEventId, body: document.getElementById('content-panel-body'), panel: panels.content,
+      openPanel: function(){ if (siteOpening()) return false; openPanel('content'); return true; },
+      closePanel: function(){ panels.content.hidden = true; syncRail(); } });
+  }
+
   /* ---------- registration forms (editor-forms.js) ----------
      The event's forms are fetched as the editor opens: the link pop-over, the Add panel's Form, the section
      picker's Form tab and the chat all need them. The Forms panel holds the builder. */
@@ -2592,6 +2691,7 @@
     if (name === 'layers') rebuildLayersPanel();
     if (name === 'design') syncDesignPanel();
     if (name === 'forms' && window.RevampEditorForms) RevampEditorForms.panelShown();
+    if (name === 'content' && window.RevampEditorContent) RevampEditorContent.panelShown();
   }
   railBtns.forEach(function(b){
     b.addEventListener('click', function(){
