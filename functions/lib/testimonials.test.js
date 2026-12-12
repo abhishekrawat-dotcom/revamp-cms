@@ -142,10 +142,12 @@ check('the editor never adds it when it opens: it is not one of the kinds record
 
 /* ---------- Add section offers it, once ---------- */
 var PICKER = read('custom_editor.html');
-check('Add section has a “What people say” tab of its own, one card, added in one click', /recordSecs\.forEach\(function\(r\)\{ addTab\(REC \+ r\.kind, r\.name\); \}\);/.test(PICKER) &&
+/* since 12 Dec 2026 it is one card among the event's numbers, quotes and photos, with its picture; once on the page
+   it is left out and named in "Already on your site" (editor-add-section.test.js) */
+check('Add section has “What people say” as one card of its own, added in one click', /if \(k === REC\) recordSecs\.forEach\(function\(r\)\{ kinds\.push\(REC \+ r\.kind\); \}\);/.test(PICKER) &&
   /use\(\{ name: r\.name, records: r\.kind \}\)/.test(PICKER) && /recordSections: recordSections/.test(ED));
-check('…marked “Already on your site” once it is there (the card cannot be used again)', /buildLibraryCard\(\{ name: r\.name, snippet: r\.about, onPage: r\.onPage \}/.test(PICKER) &&
-  /if \(item\.onPage\)\{ card\.setAttribute\('aria-disabled', 'true'\); return card; \}/.test(PICKER) && /onPage: recordSectionOnPage\(kind\)/.test(ED));
+check('…not offered once it is there, and named in “Already on your site”', /if \(r\.onPage\)\{ if \(already\) already\.push\(r\.name\); return; \}/.test(PICKER) &&
+  /'Already on your site: ' \+ names\.join\(', '\)/.test(PICKER) && /onPage: recordSectionOnPage\(kind\)/.test(ED));
 check('…and the editor itself refuses a second one, by any road', /if \(recordKind && RevampRecords\.OPTIONAL\[recordKind\] && recordSectionOnPage\(recordKind\)\) \{/.test(ED));
 check('it is offered once in the picker: no ready-made design of the same name beside it', count(PICKER, /What people say/g) === 1 && count(ED, /name: 'What people say'/g) === 1);
 var kindForName = (new Function(ED.slice(ED.indexOf('function kindForName(name) {'), ED.indexOf('var CONTENT_MAP_KIND')) + '; return kindForName;'))();

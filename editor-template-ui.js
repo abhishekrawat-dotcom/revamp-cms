@@ -22,6 +22,7 @@
    Sections, for the page's side panels (every change is one undo step):
      listSections() -> [{ el, key, type, name, hidden, pinned, canMoveUp, canMoveDown, bound, current }] in page order
      librarySections() -> [{ id, name, snippet, onPage }] the site's own sections that can be added again
+     sectionPreviewDoc(spec) -> a whole small page showing a section before it is added (Add section's pictures), '' when it cannot be drawn
      selectSection(el), moveSection(el, toIndex), setHidden(el, hide), duplicateSection(el), deleteSection(el)
      (asks first), renameSection(el, name), insertSection({ libraryId } | { name, html, plain }, afterEl)
      addBlock(kind, opts) adds a heading / text / button / image / divider / spacer / form / countdown / video / map /
@@ -133,6 +134,7 @@
        page shown follow it */
     if (canvas && !remounting) showPage(currentPage, true);
     notifyFocus(); if (host && host.onSectionsChanged) host.onSectionsChanged();
+    repositionToolbars();          // the "+ Add section" between the sections follows the list (placeAddGaps)
   }
   function designChanged() { if (host && host.onDesignChange) host.onDesignChange(); }
   /* the page itself changed (a new undo step, an undo / redo, a canvas put back): editor-ai-mode.js redraws
@@ -2714,6 +2716,7 @@
   function positionToolbars() {
     positionBusyPills();
     placeSampleTag();
+    placeAddGaps();                // "+ Add section" between the sections in view
     if (!canvas || remounting || !selToolbar) return;
     /* while ETB2B AI is applying a change neither pill shows: their tools would change the page under it (UX-090).
        Anything still selected gets its pills back when the change is on the page (setAiWorking). */
@@ -3142,6 +3145,97 @@
       (d.documentElement.getAttribute('class') ? ' class="' + escHtml(d.documentElement.getAttribute('class')) + '"' : '') + '><head><meta charset="utf-8"><base href="' + escHtml(d.baseURI) + '">' + head +
       (sectionCss ? '<style>' + sectionCss.replace(/<\/style/gi, '') + '</style>' : '') +
       '<style>html,body{margin:0!important;overflow:hidden!important}</style></head><body' + (d.body.getAttribute('class') ? ' class="' + escHtml(d.body.getAttribute('class')) + '"' : '') +
+      (d.body.getAttribute('style') ? ' style="' + escHtml(d.body.getAttribute('style')) + '"' : '') + '>' + open + html + close + '</body></html>';
+  }
+  /* ---------- a small picture of a section before it is added (Add section's cards) ----------
+     The owner, 12 Dec 2026: each choice of Add section shows what it looks like. Like a gallery card's picture
+     (galleryPreviewDoc), it is the section itself — its own markup with this site's stylesheets, colours and fonts,
+     inside the boxes the site puts its sections in — as a whole page for a frame the dialog draws small. Nothing in
+     it can do anything: its scripts are taken out here and the frame is sandboxed with scripts off
+     (custom_editor.html), so no script runs, no link is followed and no form is sent; nothing is put on the page.
+       spec { libraryId }      one of the site's own sections, as the design came with it
+            { records: kind }  the section that shows the event's records of a kind (createAutoSection): its heading
+                               and a few of its cards with the words they have before the records fill them
+            { formId }         a heading, a line and one of the event's forms
+            { html }           a ready-made design, in this site's colours (canvas.genericCss)
+     -> '' when it cannot be drawn (the card then shows its name alone). */
+  var PREVIEW_ITEMS = { speakers: 4, partners: 4, glimpses: 3, testimonials: 3, contact: 3, faq: 3, sessions: 3 };
+  function recordKindOf(name) {
+    if (!canvas || remounting || /^imported-/.test(canvas.template.id || '')) return '';
+    var kind = kindForName(name);
+    return kind && AUTO_SECTIONS[kind] ? kind : '';
+  }
+  function formPreviewHtml(formId) {
+    var api = formsApi(), form = api && api.get(formId);
+    if (!form) return null;
+    var css = '', inner = '';
+    try {
+      /* drawn in a document of its own, so the canvas gets neither the form's styles nor its preview */
+      var scratch = document.implementation.createHTMLDocument('');
+      var box = scratch.createElement('div');
+      scratch.body.appendChild(box);
+      var RF = window.RevampForms;
+      RF.ensureStyles(scratch, { editor: true });
+      RF.render(api.publicOf(form), box, { mode: 'editor-preview', showTitle: false });
+      css = Array.prototype.map.call(scratch.querySelectorAll('style'), function (st) { return st.textContent; }).join('\n');
+      inner = box.innerHTML;
+    } catch (e) { css = ''; inner = ''; }
+    if (!inner) {
+      inner = (form.fields || []).filter(function (f) { return f && f.type !== 'consent'; }).slice(0, 6).map(function (f) {
+        return '<p style="margin:0 0 6px;font-size:15px;font-weight:600">' + escHtml(f.label || 'Untitled field') + '</p><div style="height:46px;margin:0 0 18px;border:1px solid rgba(128,128,128,.45);border-radius:6px"></div>';
+      }).join('');
+    }
+    var heading = form.title || form.name;
+    return { css: css, html: '<section class="rv-generic" data-rv-section="generic">' + api.sectionHtml(form, heading, form.intro || 'Fill in your details below.')
+      .replace(/<p class="rv-form-fallback"[\s\S]*?<\/p>/, '<div>' + inner + '</div>') + '</section>' };
+  }
+  function sectionPreviewDoc(spec) {
+    if (!canvas || remounting || !canvas.doc || !spec) return '';
+    var d = canvas.doc, html = '', css = '';
+    function genericCssOnce() { return d.querySelector('style[data-rv-generic]') ? '' : canvas.genericCss(restoreOpts().siteCss); }
+    try {
+      if (spec.libraryId) {
+        var item = canvas.library().filter(function (it) { return it.id === spec.libraryId; })[0];
+        if (!item) return '';
+        html = item.html;
+        if (!d.querySelector('style[data-rv-style="' + String(item.id).replace(/["\\]/g, '\\$&') + '"]')) css = canvas.libraryCss(item.id);
+      } else if (spec.records) {
+        if (!AUTO_SECTIONS[spec.records]) return '';
+        var auto = createAutoSection(spec.records), one = auto.querySelector('[data-rv-repeat-template]');
+        for (var i = 1; one && i < (PREVIEW_ITEMS[spec.records] || 3); i++) one.parentNode.appendChild(one.cloneNode(true));
+        html = auto.outerHTML;
+      } else if (spec.formId) {
+        var f = formPreviewHtml(spec.formId);
+        if (!f) return '';
+        html = f.html;
+        css = genericCssOnce() + '\n' + f.css;
+      } else if (spec.html) {
+        html = '<section class="rv-generic" data-rv-section="generic">' + spec.html + '</section>';
+        css = genericCssOnce();
+      } else return '';
+    } catch (e) { return ''; }
+    /* every stylesheet the page has, wherever it sits (a design kept as files keeps each section's CSS beside the
+       section), but the editor's own outlines and marks */
+    var head = '';
+    Array.prototype.forEach.call(d.querySelectorAll('link[rel~="stylesheet"], style'), function (n) {
+      if (n.hasAttribute('data-rv-editor') || (n.getAttribute('href') || '').indexOf('editor-canvas.css') !== -1) return;
+      head += n.outerHTML;
+    });
+    var root = canvas.contentRoot(), open = '', close = '';
+    for (var n = root; n && n !== d.body; n = n.parentElement) {
+      var tag = n.tagName.toLowerCase();
+      open = '<' + tag + (n.id ? ' id="' + escHtml(n.id) + '"' : '') + (n.getAttribute('class') ? ' class="' + escHtml(n.getAttribute('class')) + '"' : '') + '>' + open;
+      close += '</' + tag + '>';
+    }
+    html = String(html || '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '').replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    /* what a script would have brought into view on the live page (a block that fades in when it is scrolled to) is
+       simply there; nothing moves */
+    var still = '.animated{opacity:1!important;animation:none!important;transform:none!important}' +
+      '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.001s!important;transition-delay:0s!important}';
+    return '<!doctype html><html' + (d.documentElement.getAttribute('style') ? ' style="' + escHtml(d.documentElement.getAttribute('style')) + '"' : '') +
+      (d.documentElement.getAttribute('class') ? ' class="' + escHtml(d.documentElement.getAttribute('class')) + '"' : '') + '><head><meta charset="utf-8"><base href="' + escHtml(d.baseURI) + '">' + head +
+      (css ? '<style>' + css.replace(/<\/style/gi, '') + '</style>' : '') +
+      '<style>html,body{margin:0!important;overflow:hidden!important}' + still + '</style></head><body' + (d.body.getAttribute('class') ? ' class="' + escHtml(d.body.getAttribute('class')) + '"' : '') +
       (d.body.getAttribute('style') ? ' style="' + escHtml(d.body.getAttribute('style')) + '"' : '') + '>' + open + html + close + '</body></html>';
   }
   /* "Add to gallery", on a section's pill: the name it is listed by, then the save — or the design already there */
@@ -5976,6 +6070,129 @@
     } catch (e) { return null; }
   }
 
+  /* ---------- "+ Add section" on the page itself ----------
+     The owner, 12 Dec 2026: "not easy for a no-code user… no options to add section". A section was added only from
+     the small "Add section" above the page. Now a thin line with a round "+" and the words "Add section" shows
+     between two sections when the pointer is near where they meet; a click opens Add section with the new section
+     going exactly there (host.pickSection(after): the dialog's "It is added below …").
+
+     Where they are kept: in #frame, the editor's own page, beside the two pills — never in the canvas's document.
+     So nothing of them can be in canvas.snapshot() (the content column's own elements), in canvas.serialize() (the
+     canvas's document), in a saved page, the preview or the published site, and drawing them is no undo step
+     (functions/lib/editor-add-section.test.js pins this). They are placed with the pills (positionToolbars), from
+     the sections' places on screen.
+
+     Which gaps: between every two sections of the page shown that follow each other, hidden ones too (a slim bar in
+     the editor). Not above the first section or below the last (the top bar, the footer); not between the top bar
+     and the banner, which sits right under it; not where the design keeps a section at the page's start or end
+     (canvas.pinned): the new section would be pulled past it (canvas.insertSection), not put where the "+" was.
+
+     Seen: near the pointer (onAddGapPointer; ADD_GAP_NEAR px either side of the meeting line), under the pointer
+     itself, and with the keyboard's focus on it — each is a real <button>, so Tab reaches the ones in view and Enter
+     opens the dialog. Where there is no pointer to bring near (a touch screen) they are always there, smaller
+     (custom_editor.html, .tpl-add-gap). Not while ETB2B AI is changing the page, and not while a text is typed in. */
+  var ADD_GAP_NEAR = 26;
+  var addGapLayer = null, addGapBtns = [], addGapSpots = [], addGapNear = null;
+  function addGapPairs() {
+    var secs = pageSections().filter(function (sec) { return isLive(sec) && sec.getBoundingClientRect().height > 0; });
+    var pairs = [];
+    for (var i = 0; i + 1 < secs.length; i++) {
+      var a = secs[i], b = secs[i + 1];
+      if (canvas.pinned(a) === 'end' || canvas.pinned(b) === 'start') continue;
+      var ta = a.getAttribute('data-rv-section'), tb = b.getAttribute('data-rv-section');
+      if ((ta === 'nav' || a.hasAttribute('data-rv-etnav')) && (tb === 'hero' || b.classList.contains('hero-root'))) continue;
+      pairs.push({ after: a, before: b });
+    }
+    return pairs;
+  }
+  function buildAddGapLayer() {
+    addGapLayer = document.createElement('div');
+    addGapLayer.className = 'tpl-add-gaps';
+    addGapLayer.addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('.tpl-add-gap') : null;
+      if (!btn || !isLive(btn.__after) || aiWorking) return;
+      host.pickSection(btn.__after);
+    });
+    frame.appendChild(addGapLayer);
+    /* the pointer went from the page onto the "+" itself: it stays; anywhere else in the editor: it goes */
+    document.addEventListener('mousemove', function (e) {
+      if (!addGapNear) return;
+      var t = e.target && e.target.nodeType === 1 ? e.target : null;
+      if (t && t.closest('.tpl-add-gap')) return;
+      setAddGapNear(null);
+    });
+  }
+  function setAddGapNear(btn) {
+    if (addGapNear === btn) return;
+    if (addGapNear) addGapNear.classList.remove('is-near');
+    addGapNear = btn && btn.isConnected && !btn.hidden ? btn : null;
+    if (addGapNear) addGapNear.classList.add('is-near');
+  }
+  function placeAddGaps() {
+    if (!frame) return;
+    var off = !canvas || remounting || aiWorking || !!editingEl || !host || !host.pickSection;
+    if (off && !addGapLayer) return;
+    if (!addGapLayer) buildAddGapLayer();
+    if (addGapLayer.parentNode !== frame) frame.appendChild(addGapLayer);
+    var pairs = [];
+    if (!off) { try { pairs = addGapPairs(); } catch (e) { pairs = []; } }
+    addGapSpots = [];
+    var fr = frame.getBoundingClientRect(), used = 0;
+    var nearAfter = addGapNear ? addGapNear.__after : null;      // the page scrolled under a still pointer: its "+" goes with its gap
+    pairs.forEach(function (pair) {
+      var a = canvas.screenRect(pair.after), b = canvas.screenRect(pair.before);
+      /* where they meet: the top of the lower one (the upper one may be a bar that stays at the top of the window) */
+      var y = Math.abs(b.top - a.bottom) < 40 ? (a.bottom + b.top) / 2 : b.top;
+      if (y < fr.top + 24 || y > fr.bottom - 24) return;         // out of view: no button, so Tab never lands on one unseen
+      var left = Math.max(b.left, fr.left), right = Math.min(b.right, fr.right);
+      if (right - left < 120) return;
+      var btn = addGapBtns[used];
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tpl-add-gap';
+        btn.innerHTML = '<span class="tpl-add-gap-line" aria-hidden="true"></span><span class="tpl-add-gap-pill"><span class="tpl-add-gap-plus" aria-hidden="true">+</span>Add section</span>';
+        addGapBtns.push(btn);
+        addGapLayer.appendChild(btn);
+      }
+      used++;
+      btn.hidden = false;
+      btn.__after = pair.after;
+      var name = pair.after.getAttribute('data-sec-name') || '';
+      var label = name ? 'Add a section below “' + name + '”' : 'Add a section here';
+      if (btn.getAttribute('aria-label') !== label) { btn.setAttribute('aria-label', label); btn.title = label; }
+      btn.style.left = Math.round(left - fr.left) + 'px';
+      btn.style.width = Math.round(right - left) + 'px';
+      btn.style.top = Math.round(y - fr.top) + 'px';
+      /* the meeting line as the canvas's own pointer events give it (the canvas may be drawn smaller than it is) */
+      var rb = pair.before.getBoundingClientRect(), ra = pair.after.getBoundingClientRect();
+      addGapSpots.push({ btn: btn, y: Math.abs(rb.top - ra.bottom) < 40 ? (ra.bottom + rb.top) / 2 : rb.top });
+    });
+    for (var i = used; i < addGapBtns.length; i++) {
+      /* one that had the keyboard's focus and is gone (the page scrolled, its section was taken away): the page gets it */
+      if (document.activeElement === addGapBtns[i]) addGapBtns[i].blur();
+      addGapBtns[i].hidden = true;
+      addGapBtns[i].__after = null;
+    }
+    if (addGapNear && (addGapNear.hidden || addGapNear.__after !== nearAfter)) {
+      setAddGapNear(addGapBtns.filter(function (b) { return !b.hidden && b.__after === nearAfter; })[0] || null);
+    }
+  }
+  var addGapPlacedAt = 0;
+  function onAddGapPointer(e) {
+    /* the page's own layout moves without telling anyone (a picture arrives, a font): where the sections meet is
+       read again as the pointer moves, a few times a second */
+    var now = Date.now();
+    if (now - addGapPlacedAt > 250) { addGapPlacedAt = now; placeAddGaps(); }
+    if (!addGapSpots.length || e.buttons) { if (addGapNear) setAddGapNear(null); return; }
+    var best = null, dist = ADD_GAP_NEAR;
+    addGapSpots.forEach(function (spot) {
+      var d = Math.abs(e.clientY - spot.y);
+      if (d <= dist) { dist = d; best = spot.btn; }
+    });
+    setAddGapNear(best);
+  }
+
   /* spec: { libraryId } — one of the site's own sections — or { name, html } — one of the editor's generic
      designs. Goes after afterEl, else after the active section, else at the end of the page. */
   /* whether the page shows the records of a kind in a list already (Add section offers such a section once) */
@@ -6884,6 +7101,9 @@
     canvas.doc.addEventListener('drop', onTypingDrop, true);
     canvas.doc.addEventListener('input', onCanvasInput, true);
     canvas.win.addEventListener('scroll', repositionToolbars, { passive: true });
+    // "+ Add section" shows between two sections while the pointer is near where they meet
+    canvas.doc.addEventListener('mousemove', onAddGapPointer, true);
+    setTimeout(placeAddGaps, 600);          // there for the keyboard before anything on the page has moved
     // the amber outline says what it is when pointed at (NU-009)
     canvas.doc.addEventListener('mouseover', onCanvasHover, true);
     canvas.doc.documentElement.addEventListener('mouseleave', hideSampleTag);
@@ -12071,6 +12291,8 @@
     insertSection: whenPageFree(insertSection), addBlock: whenPageFree(addBlock),
     galleryFamily: galleryFamily, galleryFits: galleryFits, galleryTabOf: galleryTabOf, galleryList: galleryList, galleryItem: galleryItem,
     galleryPreviewDoc: galleryPreviewDoc, galleryDelete: galleryDelete, addFromGallery: addFromGallery,
+    /* Add section's pictures (custom_editor.html): a small page of a section before it is added; the kind of list a design's name stands for */
+    sectionPreviewDoc: sectionPreviewDoc, recordKindOf: recordKindOf,
     /* forms (editor-forms.js): formsChanged() after the event's forms changed — previews drawn again and the
        live view told (onFormsChange(fn)); unlinkForm(id) before a form is deleted; placeFormSection(id, afterEl);
        revealElement(el) selects and shows a button or embed */

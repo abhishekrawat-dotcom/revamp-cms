@@ -593,9 +593,6 @@
   .lyr-empty{ font-size:12.5px; color: var(--text-muted); padding:10px 4px; }
   .blk-none{ font-size:12.5px; color: var(--text-muted); }
   .variant-card.lib-card .variant-card-body{ padding:16px 15px; gap:6px; min-height:112px; }
-  .variant-card.lib-card.is-on-page{ cursor:default; opacity:.6; }
-  .variant-card.lib-card.is-on-page:hover{ border-color: var(--border); box-shadow:none; transform:none; }
-  .variant-card.lib-card.is-on-page .variant-card-use{ color: var(--text-muted); }
   .lyr-row .eye{ flex-shrink:0; color: var(--text-faint); background:none; border:none; padding:5px; border-radius:5px; display:flex; }
   .lyr-row .eye:hover{ background: var(--surface-3); color: var(--text); }
   .lyr-row .lyr-menu-btn{ flex-shrink:0; color: var(--text-faint); background:none; border:none; padding:5px; border-radius:5px; display:flex; }
@@ -927,18 +924,21 @@
   /* drawn 960px wide (a laptop's narrow window, so the words come out larger in the card) and cut to the top */
   /* flex-shrink:0: the preview keeps its height in the card's column, so the name below it is never squeezed over */
   .variant-thumb{ position:relative; display:block; flex-shrink:0; aspect-ratio: 960 / 440; overflow:hidden; background:var(--bg); border-bottom:1px solid var(--border); }
-  .variant-thumb-scale{ position:absolute; top:0; left:0; width:960px; transform-origin: top left; pointer-events:none; }
-  .variant-lightbox-body .variant-thumb-scale{ width:1180px; }
-  /* the preview sits in a .frame of its own, for the demo look's --site-* colours and fonts (declared on .frame
-     below); without them its headings fell back to the panel's small text */
-  .variant-thumb-scale > .frame{ width:100%; max-width:none; box-shadow:none; outline:0; border-radius:0; }
-  .variant-thumb-scale *{ pointer-events:none !important; }
+  /* a choice's picture: the section in a frame of its own, 1180px wide, scaled into the card (.gal-thumb-frame
+     below). Until it is drawn the card shows a quiet grey; one that cannot be drawn shows its name alone. */
+  .variant-thumb.sec-pic{ background:#fff; }
+  .variant-thumb.sec-pic.is-loading{ background:linear-gradient(100deg, var(--surface-2) 30%, var(--bg) 50%, var(--surface-2) 70%); background-size:200% 100%; animation:sec-pic-wait 1.2s linear infinite; }
+  .variant-thumb.sec-pic.is-loading .gal-thumb-frame{ visibility:hidden; }
+  .variant-thumb.sec-pic-none{ display:none; }
+  @keyframes sec-pic-wait{ from{ background-position:200% 0; } to{ background-position:-200% 0; } }
+  @media (prefers-reduced-motion: reduce){ .variant-thumb.sec-pic.is-loading{ animation:none; } }
   .variant-thumb-expand{
     position:absolute; top:8px; right:8px; width:26px; height:26px; border-radius:7px; border:none;
     background:rgba(20,16,6,.55); color:#fff; display:flex; align-items:center; justify-content:center;
     opacity:0; transition:opacity .12s ease; z-index:2; cursor:pointer;
   }
-  .variant-card:hover .variant-thumb-expand{ opacity:1; }
+  .variant-card:hover .variant-thumb-expand, .variant-card:focus-within .variant-thumb-expand{ opacity:1; }
+  .variant-card:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
   /* the Template gallery's cards: each section drawn in a frame of its own with this site's stylesheets, 1180px wide */
   .gal-card .gal-thumb{ background:#fff; }
   .gal-thumb-frame{ position:absolute; top:0; left:0; width:1180px; height:1400px; border:0; transform-origin:top left; pointer-events:none; }
@@ -946,22 +946,49 @@
   .gal-card.is-arming{ border-color:#ED1C24; }
   .gal-card.is-arming .gal-remove{ opacity:1; background:#ED1C24; }
   .gal-card.is-busy{ opacity:.7; cursor:progress; }
-  .gal-card.is-elsewhere{ cursor:default; }
-  .gal-card.is-elsewhere .gal-thumb{ opacity:.55; }
-  .gal-card.is-elsewhere:hover{ border-color: var(--border); box-shadow:none; transform:none; }
-  .gal-card.is-elsewhere .variant-card-use{ color: var(--text-muted); }
   .variant-card-body{ padding:11px 13px 13px; display:flex; flex-direction:column; gap:3px; }
   .variant-card-body strong{ font-size:13px; }
   .variant-card-body span{ font-size:11.5px; color:var(--text-muted); line-height:1.4; }
   .variant-card-use{ margin-top:8px; font-size:11.5px; font-weight:700; color:var(--accent-strong); }
   @media (max-width: 620px){ .variant-grid{ grid-template-columns:1fr; } }
+  /* the dialog keeps its height from one kind to the next, whether it holds two designs or twelve, and its last
+     line stays in a short window (a 720px tall one cut it off) */
+  .variant-modal .variant-grid{ max-height:min(56vh, calc(100vh - 350px)); min-height:min(56vh, 430px, calc(100vh - 350px)); }
+  /* what cannot be added is not shown greyed out: one quiet line at the foot of the dialog names it */
+  .modal-body p.variant-already{ margin:12px 2px 0; font-size:12px; line-height:1.5; color:var(--text-faint); text-align:left; }
+
+  /* ---------- "+ Add section" between two sections of the page (editor-template-ui.js placeAddGaps) ----------
+     The editor's own, in #frame beside the pills: never in the page. Each is a button as wide as the page and no
+     taller than a line, lying on the line where two sections meet; only its pill takes the pointer, and only while
+     it is seen, so nothing invisible is ever in the way of a click on the page. Seen near the pointer (.is-near),
+     under it, and with the keyboard on it; always, smaller, where there is no pointer to bring near (a touch
+     screen). */
+  .tpl-add-gap{ position:absolute; z-index:30; height:0; margin:0; padding:0; border:0; background:none; font:inherit; color:#fff; cursor:pointer; opacity:0; pointer-events:none; transition:opacity .12s ease; }
+  .tpl-add-gap[hidden]{ display:none; }
+  .tpl-add-gap-line{ position:absolute; left:0; right:0; top:-1px; height:2px; background:var(--accent); border-radius:2px; }
+  .tpl-add-gap-pill{ position:absolute; left:50%; top:0; transform:translate(-50%, -50%); display:inline-flex; align-items:center; gap:7px; height:30px; padding:0 14px 0 5px; border-radius:999px; background:var(--accent); color:#fff; font-size:12.5px; font-weight:600; line-height:1; white-space:nowrap; box-shadow:0 2px 10px rgba(20,16,6,.28); }
+  .tpl-add-gap-plus{ display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:#fff; color:var(--accent-strong); font-size:17px; font-weight:700; line-height:1; }
+  .tpl-add-gap.is-near, .tpl-add-gap:hover, .tpl-add-gap:focus-visible{ opacity:1; }
+  .tpl-add-gap.is-near .tpl-add-gap-pill, .tpl-add-gap:hover .tpl-add-gap-pill, .tpl-add-gap:focus-visible .tpl-add-gap-pill{ pointer-events:auto; }
+  .tpl-add-gap:focus{ outline:none; }
+  .tpl-add-gap:focus-visible .tpl-add-gap-pill{ outline:2px solid #fff; outline-offset:-4px; box-shadow:0 0 0 3px var(--accent-strong), 0 2px 10px rgba(20,16,6,.28); }
+  .tpl-add-gap-pill:hover{ background:var(--accent-strong); }
+  @media (hover: none){
+    .tpl-add-gap{ opacity:.92; }
+    .tpl-add-gap .tpl-add-gap-line{ display:none; }
+    .tpl-add-gap .tpl-add-gap-pill{ pointer-events:auto; height:28px; }
+  }
+  /* not while ETB2B AI edits the page for the person, and not on a phone, where the page is looked at, not built */
+  body.ed-mode-ai .tpl-add-gaps{ display:none !important; }
+  @media (max-width: 720px){ .tpl-add-gaps{ display:none !important; } }
+  @media print{ .tpl-add-gaps{ display:none !important; } }
 
   .variant-lightbox-scrim{ position:fixed; inset:0; background:rgba(20,16,6,.6); z-index:95; display:flex; align-items:center; justify-content:center; padding:26px; }
   .variant-lightbox{ background:var(--surface); border-radius:14px; box-shadow:var(--shadow-lg); width:100%; max-width:1040px; max-height:88vh; display:flex; flex-direction:column; overflow:hidden; }
   .variant-lightbox-head{ display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--border); }
   .variant-lightbox-head strong{ flex:1; font-size:14px; }
   .variant-lightbox-body{ overflow:auto; background:var(--bg); flex:1; }
-  .variant-lightbox-body .variant-thumb-scale{ position:static; transform-origin: top left; }
+  .variant-lightbox-pic{ position:relative; overflow:hidden; background:#fff; min-height:200px; }
   .variant-lightbox-foot{ display:flex; justify-content:flex-end; gap:9px; padding:12px 16px; border-top:1px solid var(--border); }
 
   /* notices that stay above the canvas until dealt with; several can show at once */
@@ -2322,9 +2349,10 @@
     });
   });
   /* ---------- section picker ----------
-     One way to add a section, from the section pill's "+ Section", the tools row's "Sections" and the Layers
-     menu's "Add section below": the site's own sections first (RevampTemplateUI.librarySections()), then the
-     generic designs below. The choice is handed to RevampTemplateUI.insertSection(), which puts it on the canvas. */
+     One way to add a section, from the "+ Add section" between two sections on the page, the section pill's
+     "+ Section", the tools row's "Add section" and the Layers menu's "Add section below": the site's own sections
+     first (RevampTemplateUI.librarySections()), then the kinds below, each choice with its picture. The choice is
+     handed to RevampTemplateUI.insertSection(), which puts it on the canvas. */
   var predefinedDescriptions = {
     discussion: 'Topics and questions for the event.', attend: 'Who will get the most value.', why: 'Benefits of joining the event.',
     overview: 'A clear event summary and highlights.', stats: 'Important event numbers and milestones.', contact: 'A clear way to reach the event team.',
@@ -2344,90 +2372,128 @@
     return genericCssText;
   }
 
-  /* Renders `html` at its natural (desktop) width inside a fixed-height window, then
-     scales it down to fit `thumb`'s measured width — a true live preview of the design
-     rather than an abstract placeholder. */
-  function mountVariantPreview(thumb, html, mode){
-    var scaleEl = document.createElement('div');
-    scaleEl.className = 'variant-thumb-scale';
-    var look = document.createElement('div');
-    look.className = 'frame';
-    look.innerHTML = html;
-    scaleEl.appendChild(look);
-    thumb.appendChild(scaleEl);
-    function applyScale(){
-      var thumbW = thumb.clientWidth || thumb.getBoundingClientRect().width;
-      if (!thumbW) return;
-      // the width it is drawn at (.variant-thumb-scale: 960px in a card, the page's 1180px in "Preview larger")
-      var naturalW = scaleEl.offsetWidth || 1180;
-      if (mode === 'contain'){
-        var naturalH = scaleEl.offsetHeight || 1;
-        var thumbH = thumb.clientHeight || thumb.getBoundingClientRect().height;
-        var scale = Math.min(thumbW / naturalW, thumbH / naturalH);
-        scaleEl.style.top = '50%';
-        scaleEl.style.left = '50%';
-        scaleEl.style.transformOrigin = 'center center';
-        scaleEl.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
-      } else {
-        scaleEl.style.transform = 'scale(' + (thumbW / naturalW) + ')';
+  /* ---------- a choice's picture ----------
+     The owner, 12 Dec 2026: "no options to add section, design" — the choices were names and a sentence. Each
+     choice now shows what it looks like: the section itself, with this site's stylesheets, colours and fonts, drawn
+     1180px wide in a frame of its own and scaled down into the card, cut to its top so its words can be read
+     (UX-081). The page for the frame comes from RevampTemplateUI (sectionPreviewDoc, galleryPreviewDoc), with the
+     section's scripts taken out; the frame is sandboxed with scripts off and takes no pointer or key, so nothing
+     in a picture runs, no link is followed and no form is sent. A picture is drawn when its card comes into view
+     (watchPictures), so a kind with many designs opens as fast as one with two.
+     getDoc() -> the page as a string, or a Promise of it; '' or a failure leaves the card with its name alone. */
+  var PIC_W = 1180;
+  function pictureFrame(doc){
+    var frame = document.createElement('iframe');
+    frame.className = 'gal-thumb-frame';
+    frame.setAttribute('sandbox', 'allow-same-origin');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.setAttribute('inert', '');
+    frame.tabIndex = -1;
+    frame.srcdoc = doc;
+    return frame;
+  }
+  function drawPicture(thumb){
+    var getDoc = thumb.__picture;
+    if (!getDoc) return;
+    thumb.__picture = null;
+    function none(){ thumb.classList.remove('is-loading'); thumb.classList.add('sec-pic-none'); }
+    var got;
+    try { got = getDoc(); } catch (e) { none(); return; }
+    Promise.resolve(got).then(function(doc){
+      if (!document.contains(thumb)) return;
+      if (!doc){ none(); return; }
+      var frame = pictureFrame(doc);
+      thumb.insertBefore(frame, thumb.firstChild);
+      function fit(){ var w = thumb.clientWidth; if (w) frame.style.transform = 'scale(' + (w / PIC_W) + ')'; }
+      /* a section shorter than the card's window (a band of one line) sits in its middle, on the page's own ground,
+         not at the top of an empty box */
+      function settle(){
+        if (!document.contains(frame)) return;
+        try {
+          var d = frame.contentDocument, room = thumb.clientHeight, tall = d.body.offsetHeight * (thumb.clientWidth / PIC_W);
+          var ground = d.defaultView.getComputedStyle(d.body).backgroundColor;
+          if (ground && ground !== 'transparent' && ground !== 'rgba(0, 0, 0, 0)') thumb.style.background = ground;
+          frame.style.top = tall > 0 && tall < room ? Math.round((room - tall) / 2) + 'px' : '';
+        } catch (e) { /* the picture stays at the top */ }
+      }
+      frame.addEventListener('load', function(){ thumb.classList.remove('is-loading'); fit(); settle(); setTimeout(settle, 700); });
+      fit(); requestAnimationFrame(fit);
+    }, none);
+  }
+  /* -> watch(thumb, getDoc): the picture is drawn when the card is in, or near, what the grid shows */
+  function watchPictures(scroller){
+    var io = window.IntersectionObserver ? new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        io.unobserve(en.target);
+        drawPicture(en.target);
+      });
+    }, { root: scroller, rootMargin: '240px 0px' }) : null;
+    function watch(thumb, getDoc){
+      thumb.classList.add('sec-pic', 'is-loading');
+      thumb.__picture = getDoc;
+      if (io) io.observe(thumb); else drawPicture(thumb);
+    }
+    watch.stop = function(){ if (io) io.disconnect(); };
+    return watch;
+  }
+
+  /* One choice: its picture, its name under it and one quiet line. The whole card is the button (Enter and Space
+     too). o: { name, note, picture: getDoc or null, onUse, larger: whether "Preview larger" is offered, cls } */
+  function buildSectionCard(o, watch){
+    var card = document.createElement('div');
+    card.className = 'variant-card' + (o.cls ? ' ' + o.cls : '');
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    card.innerHTML =
+      (o.picture ? '<span class="variant-thumb"></span>' : '') +
+      '<span class="variant-card-body"><strong>' + escHtml(o.name) + '</strong>' + (o.note ? '<span>' + escHtml(o.note) + '</span>' : '') + '</span>';
+    card.setAttribute('aria-label', 'Add “' + o.name + '”');
+    if (o.picture){
+      var thumb = card.querySelector('.variant-thumb');
+      watch(thumb, o.picture);
+      if (o.larger){
+        var expandBtn = document.createElement('button');
+        expandBtn.type = 'button';
+        expandBtn.className = 'variant-thumb-expand';
+        expandBtn.title = 'Preview larger';
+        expandBtn.setAttribute('aria-label', 'Preview “' + o.name + '” larger');
+        expandBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+        thumb.appendChild(expandBtn);
+        expandBtn.addEventListener('click', function(e){
+          e.stopPropagation();
+          openVariantLightbox(o.name, o.picture, o.onUse);
+        });
+        expandBtn.addEventListener('keydown', function(e){ e.stopPropagation(); });
       }
     }
-    requestAnimationFrame(applyScale);
-    /* Web fonts (Fraunces/Manrope) load async with font-display:swap, so the first
-       measurement can happen against fallback-font metrics — re-measure once the
-       real fonts are in so text-heavy designs (e.g. the editorial layout's tight
-       max-width heading) don't lock in a scale sized for the wrong line-wrap. */
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(applyScale);
-    return scaleEl;
-  }
-
-  function buildVariantCard(variant, onUse){
-    var card = document.createElement('div');
-    card.className = 'variant-card';
-    card.setAttribute('role', 'button');
-    card.tabIndex = 0;
-    card.innerHTML =
-      '<span class="variant-thumb"></span>' +
-      '<span class="variant-card-body"><strong>' + escHtml(variant.name) + '</strong><span>' + escHtml(variant.description) + '</span><span class="variant-card-use">Use this design &rarr;</span></span>';
-    /* drawn at the page's own width and cut to its top, not shrunk whole into the card: shrunk whole, a tall
-       design's words were too small to read (UX-081). "Preview larger" shows all of it. */
-    mountVariantPreview(card.querySelector('.variant-thumb'), variant.html);
-
-    var expandBtn = document.createElement('button');
-    expandBtn.type = 'button';
-    expandBtn.className = 'variant-thumb-expand';
-    expandBtn.title = 'Preview larger';
-    expandBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
-    card.querySelector('.variant-thumb').appendChild(expandBtn);
-    expandBtn.addEventListener('click', function(e){
-      e.stopPropagation();
-      openVariantLightbox(variant, onUse);
-    });
-
-    card.addEventListener('click', onUse);
+    card.addEventListener('click', o.onUse);
     card.addEventListener('keydown', function(e){
-      if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); onUse(); }
+      if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); o.onUse(); }
     });
     return card;
   }
 
-  /* one of the site's own sections: its name and first heading (it cannot be drawn here without the site's CSS) */
-  function buildLibraryCard(item, onUse){
-    var card = document.createElement('div');
-    card.className = 'variant-card lib-card' + (item.onPage ? ' is-on-page' : '');
-    card.innerHTML =
-      '<span class="variant-card-body"><strong>' + escHtml(item.name) + '</strong>' +
-      '<span>' + escHtml(item.onPage ? (item.single ? 'A site has one of these, and yours is on the page.' : 'It shows this event’s records from the Content tabs, so a second one would only repeat them.') : (item.snippet || 'A section of this site’s design.')) + '</span>' +
-      '<span class="variant-card-use">' + (item.onPage ? 'Already on your site' : 'Add this section &rarr;') + '</span></span>';
-    if (item.onPage){ card.setAttribute('aria-disabled', 'true'); return card; }
-    card.setAttribute('role', 'button');
-    card.tabIndex = 0;
-    card.addEventListener('click', onUse);
-    card.addEventListener('keydown', function(e){
-      if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); onUse(); }
-    });
-    return card;
-  }
+  /* ---------- Add section ----------
+     The kinds of section, in the words of someone who has never built a site (the owner, 12 Dec 2026: sixteen tabs
+     of names were "not easy for a no-code user"). Each kind of the list before is under one of six; a design of
+     the template gallery is with the designs of its own section's kind (api.galleryTabOf), as it was under that tab. */
+  var PICK_FORMS = ':forms', PICK_REC = ':records:', PICK_KIND = ':kind:', PICK_OWN = ':own', PICK_MORE = ':more';
+  var PICK_GROUPS = [
+    { key: 'about', label: 'About the event', kinds: ['overview', 'why', 'attend', 'waits'] },
+    { key: 'people', label: 'People', kinds: ['speaker'] },
+    { key: 'programme', label: 'Programme', kinds: ['agenda', 'discussion'] },
+    /* the event's proof: its numbers, what people say about it (each list the event keeps and adds by hand: the
+       picker puts them here, see openSectionPicker), its photos */
+    { key: 'proof', label: 'Numbers, quotes and photos', kinds: ['stats', PICK_REC, 'glimpses'] },
+    { key: 'sponsors', label: 'Sponsors', kinds: ['sponsors'] },
+    { key: 'signup', label: 'Sign-up, contact and FAQ', kinds: [PICK_FORMS, 'contact', 'faq'] }
+  ];
+  /* what each kind is called above its designs, and in "Already on your site" */
+  var PICK_KIND_NAMES = { overview: 'Overview', why: 'Why join', attend: 'Who should attend', waits: 'What awaits you', speaker: 'Speakers',
+    agenda: 'Agenda', discussion: 'Discussion points', stats: 'Numbers', glimpses: 'Glimpses', sponsors: 'Sponsors', contact: 'Contact us', faq: 'FAQ' };
+  /* where the records of a kind are entered, for the one card that shows them */
+  var PICK_RECORD_WHERE = { faq: 'FAQ', speakers: 'Speakers', sessions: 'Agenda', partners: 'Sponsors', glimpses: 'Gallery', contact: 'Contact' };
 
   // afterEl: the section the new one goes below; null: below the selected section, else below the one in view, else at the end of the page
   function openSectionPicker(afterEl){
@@ -2440,7 +2506,7 @@
     }
     var own = api.librarySections();
     var categories = Object.keys(sectionTemplates).filter(function(k){ return predefinedDescriptions[k]; });
-    var OWN = ':own';
+    var OWN = PICK_OWN;
     var opener = document.activeElement;
     var scrim = document.createElement('div');
     scrim.className = 'scrim';
@@ -2452,15 +2518,18 @@
       '<p class="variant-note"></p>' +
       '<div class="variant-tabs" id="variant-tabs"></div>' +
       '<div class="variant-grid" id="variant-modal-grid"></div>' +
+      '<p class="variant-already" id="variant-already" hidden></p>' +
       '</div></div>';
     var afterName = afterEl && afterEl.isConnected ? afterEl.getAttribute('data-sec-name') : '';
     scrim.querySelector('.variant-note').textContent = afterName
-      ? 'It is added below “' + afterName + '”. Pick one of this site’s own sections, a design from the template gallery or a ready-made design. Gallery designs are under the tab of their kind.'
-      : 'It is added at the end of the page. Pick one of this site’s own sections, a design from the template gallery or a ready-made design. Gallery designs are under the tab of their kind.';
+      ? 'It is added below “' + afterName + '”. Each picture shows the section as it will look on your site: pick one.'
+      : 'It is added at the end of the page. Each picture shows the section as it will look on your site: pick one.';
     document.body.appendChild(scrim);
 
     var tabsEl = scrim.querySelector('#variant-tabs');
     var gridEl = scrim.querySelector('#variant-modal-grid');
+    var alreadyEl = scrim.querySelector('#variant-already');
+    var watch = watchPictures(gridEl);
 
     function addTab(key, label){
       var tab = document.createElement('button');
@@ -2471,20 +2540,31 @@
       tabsEl.appendChild(tab);
       tab.addEventListener('click', function(){ setActiveTab(key); });
     }
-    var FORMS = ':forms', formsApi = window.RevampEditorForms || null;
-    /* The template gallery's designs (editor-template-ui.js, functions/lib/section-gallery.js), each under the tab of its
-       own kind (api.galleryTabOf) — never a tab of their own (the owner, 19 Nov 2026: "If I am adding any overview
+    var FORMS = PICK_FORMS, formsApi = window.RevampEditorForms || null;
+    /* The template gallery's designs (editor-template-ui.js, functions/lib/section-gallery.js), each with the designs
+       of its own kind (api.galleryTabOf) — never a tab of their own (the owner, 19 Nov 2026: "If I am adding any overview
        section to the template then it should be added under Overview section only. similarly for all. If there is no
-       relevant sections create a section for that"): a kind with no tab here gets one, after the others. */
-    var KIND = ':kind:', hasGallery = typeof api.galleryList === 'function' && typeof api.galleryTabOf === 'function';
-    var gal = { state: hasGallery ? 'loading' : 'none', byTab: {}, labels: {}, error: '' };
+       relevant sections create a section for that"): a kind Add section does not have is under "More designs", by its name. */
+    var KIND = PICK_KIND, hasGallery = typeof api.galleryList === 'function' && typeof api.galleryTabOf === 'function';
+    var gal = { state: hasGallery ? 'loading' : 'none', byTab: {}, labels: {}, error: '', elsewhere: 0 };
     /* sections that show a list the event keeps and are added by hand, once ("What people say": the testimonials of
-       Content › Testimonials): a tab each, by its name */
-    var REC = ':records:', recordSecs = typeof api.recordSections === 'function' ? api.recordSections() : [];
-    if (own.length) addTab(OWN, 'From this site');
-    if (formsApi) addTab(FORMS, 'Form');
-    recordSecs.forEach(function(r){ addTab(REC + r.kind, r.name); });
-    categories.forEach(function(key){ addTab(key, sectionTemplates[key].name); });
+       Content › Testimonials): one card each, with the event's numbers and photos */
+    var REC = PICK_REC, recordSecs = typeof api.recordSections === 'function' ? api.recordSections() : [];
+    /* the six kinds as this dialog has them: the lists added by hand take their place among the proof, the Form
+       kind is there only where the editor has forms */
+    var groups = PICK_GROUPS.map(function(g){
+      var kinds = [];
+      g.kinds.forEach(function(k){
+        if (k === REC) recordSecs.forEach(function(r){ kinds.push(REC + r.kind); });
+        else if (k === FORMS){ if (formsApi) kinds.push(k); }
+        else if (categories.indexOf(k) !== -1) kinds.push(k);
+      });
+      return { key: g.key, label: g.label, kinds: kinds };
+    });
+    var more = { key: PICK_MORE, label: 'More designs', kinds: [] };
+    groups.push(more);
+    if (own.some(function(item){ return !item.onPage; })) addTab(OWN, 'From this site');
+    groups.forEach(function(g){ addTab(g.key, g.label); });
     /* where the tabs scroll (a phone; elsewhere they wrap onto a second row), the edge with more tabs behind it
        fades, so none is taken for the last (UX-081) */
     function syncTabFade(){
@@ -2499,25 +2579,8 @@
       close();
       api.insertSection(spec, afterEl);
     }
-    /* the Form tab: a section with a heading, a line and one of the event's forms, filled in on the page */
-    function drawFormCards(){
-      gridEl.innerHTML = '';
-      if (!formsApi.loaded()){
-        gridEl.innerHTML = '<p class="hint" style="grid-column:1/-1">Loading the forms…</p>';
-        formsApi.load().then(function(){ if (document.contains(gridEl) && tabsEl.querySelector('.variant-tab.active[data-tab-key="' + FORMS + '"]')) drawFormCards(); });
-        return;
-      }
-      formsApi.list().forEach(function(f){
-        var item = { name: f.name, snippet: (f.title && f.title !== f.name ? '“' + f.title + '” · ' : '') + (f.fields || []).length + ' fields — a heading, a line and the form, filled in right on the page.', onPage: false };
-        var card = buildLibraryCard(item, function(){ close(); api.placeFormSection(f.id, afterEl); });
-        card.querySelector('.variant-card-use').innerHTML = 'Add this form &rarr;';
-        gridEl.appendChild(card);
-      });
-      var make = buildLibraryCard({ name: 'Create a form…', snippet: 'Make a new form in the Forms panel, then come back and add it.', onPage: false }, function(){ close(); formsApi.openPanel(); });
-      make.querySelector('.variant-card-use').innerHTML = 'Open Forms &rarr;';
-      gridEl.appendChild(make);
-    }
-    /* the template gallery's designs: the tab each goes under, its count on the tab, and the hint lines in the grid */
+    function picture(spec){ return typeof api.sectionPreviewDoc === 'function' ? function(){ return api.sectionPreviewDoc(spec); } : null; }
+    /* the template gallery's designs: the kind each is with, and the lines in the grid */
     function galleryTabKey(item){
       var t = api.galleryTabOf(item) || {};
       if (t.key && categories.indexOf(t.key) !== -1) return t.key;
@@ -2527,60 +2590,132 @@
     }
     function tabEl(key){ return tabsEl.querySelector('.variant-tab[data-tab-key="' + key + '"]'); }
     function activeKey(){ var t = tabsEl.querySelector('.variant-tab.active'); return t ? t.getAttribute('data-tab-key') : ''; }
-    function markCount(key){
-      var tab = tabEl(key);
-      if (!tab) return;
-      var n = (gal.byTab[key] || []).length, badge = tab.querySelector('.tab-count');
-      if (!n){ if (badge) badge.remove(); tab.removeAttribute('title'); return; }
-      if (!badge){ badge = document.createElement('span'); badge.className = 'tab-count'; tab.appendChild(badge); }
-      badge.textContent = String(n);
-      tab.title = n + (n === 1 ? ' design' : ' designs') + ' from the template gallery';
-    }
     function gridLine(text, cls){
       var p = document.createElement('p');
       p.className = cls || 'hint'; p.style.gridColumn = '1/-1'; p.textContent = text;
       gridEl.appendChild(p);
       return p;
     }
-    /* the designs saved for this tab, first, under their own heading; a design made for sites of another design is shown
-       but cannot be added, after those that can */
-    function drawSaved(key, only){
-      if (gal.state === 'error'){ gridLine(gal.error); return 0; }
-      var list = (gal.byTab[key] || []).slice().sort(function(a, b){ return (api.galleryFits(b) ? 1 : 0) - (api.galleryFits(a) ? 1 : 0); });
-      if (!list.length){
-        if (only) gridLine(gal.state === 'loading' ? 'Loading the template gallery…' : 'Nothing is left under this tab: its designs were taken out of the template gallery.');
-        return 0;
+    function kindName(kind){
+      if (kind === FORMS) return 'Forms';
+      if (kind.indexOf(REC) === 0) return (recordSecs.filter(function(r){ return REC + r.kind === kind; })[0] || {}).name || '';
+      if (kind.indexOf(KIND) === 0) return gal.labels[kind] || 'Saved sections';
+      return PICK_KIND_NAMES[kind] || (sectionTemplates[kind] || {}).name || kind;
+    }
+    /* What a kind offers now — only what can be added. A choice that cannot be is not drawn greyed out with a
+       sentence of why, as it was: it is left out, and "Already on your site" at the foot of the dialog names it
+       (already, when given, collects those names).
+         a list the event keeps (speakers, agenda, sponsors, photos, FAQs, contacts, what people say): one card, the
+           section that shows that list — whichever ready-made design was picked, that is the section that was
+           added (RevampTemplateUI.insertSection), so three designs were three ways to the same thing; none once
+           the page has it: a second could only repeat it
+         anything else: the designs saved for it in the template gallery, then the ready-made designs
+       -> [{ gallery: item } | { name, note, picture, onUse, larger } | { line }] */
+    function kindOffers(kind, already){
+      var out = [];
+      if (kind === FORMS){
+        if (!formsApi.loaded()) return [{ line: 'Loading the forms…', forms: true }];
+        formsApi.list().forEach(function(f){
+          var n = (f.fields || []).length;
+          out.push({ name: f.name, note: (f.title && f.title !== f.name ? '“' + f.title + '” · ' : '') + n + (n === 1 ? ' field' : ' fields') + ' — a heading, a line and the form, filled in right on the page.',
+            picture: picture({ formId: f.id }), larger: true, onUse: function(){ close(); api.placeFormSection(f.id, afterEl); } });
+        });
+        out.push({ name: 'Create a form…', note: 'Make a new form in the Forms panel, then come back and add it.', picture: null, cls: 'lib-card', onUse: function(){ close(); formsApi.openPanel(); } });
+        return out;
       }
-      gridLine('From the template gallery', 'variant-group');
-      list.forEach(function(item){ gridEl.appendChild(buildGalleryCard(item, key)); });
-      return list.length;
+      if (kind.indexOf(REC) === 0){
+        recordSecs.filter(function(r){ return REC + r.kind === kind; }).forEach(function(r){
+          if (r.onPage){ if (already) already.push(r.name); return; }
+          out.push({ name: r.name, note: r.about, picture: picture({ records: r.kind }), larger: true, onUse: function(){ use({ name: r.name, records: r.kind }); } });
+        });
+        return out;
+      }
+      (gal.byTab[kind] || []).forEach(function(item){ if (api.galleryFits(item)) out.push({ gallery: item }); });
+      /* a kind of section only the gallery has: its designs alone */
+      if (kind.indexOf(KIND) === 0) return out;
+      var tpl = sectionTemplates[kind], name = tpl.name;
+      /* a kind the event keeps records of, already on the page: its ready-made designs are not offered a second time */
+      if (api.recordsOnPage && api.recordsOnPage(name)){ if (already) already.push(kindName(kind)); return out; }
+      var records = typeof api.recordKindOf === 'function' ? api.recordKindOf(name) : '';
+      if (records){
+        out.push({ name: kindName(kind), note: 'Shows what is entered under Content › ' + (PICK_RECORD_WHERE[records] || 'Content') + ' in the event console, and follows it by itself.',
+          picture: picture({ records: records }), larger: true, onUse: function(){ use({ name: name, html: tpl.html }); } });
+        return out;
+      }
+      (sectionVariants[kind] || []).forEach(function(variant){
+        out.push({ name: variant.name, note: variant.description, picture: picture({ html: variant.html }), larger: true,
+          onUse: function(){ use({ name: variant.name, html: variant.html }); } });
+      });
+      return out;
+    }
+    function groupOf(key){ return groups.filter(function(g){ return g.key === key; })[0] || null; }
+    function galleryCount(g){
+      var n = 0;
+      g.kinds.forEach(function(kind){ (gal.byTab[kind] || []).forEach(function(item){ if (api.galleryFits(item)) n++; }); });
+      return n;
+    }
+    /* each tab: there only while it has something to add; how many template gallery designs it holds; and the one
+       quiet line of what is on the site already */
+    function syncTabs(){
+      var already = [];
+      groups.forEach(function(g){
+        var tab = tabEl(g.key), offers = 0;
+        g.kinds.forEach(function(kind){ offers += kindOffers(kind, already).length; });
+        if (!tab) return;
+        tab.hidden = !offers;
+        var n = galleryCount(g), badge = tab.querySelector('.tab-count');
+        if (!n){ if (badge) badge.remove(); tab.removeAttribute('title'); }
+        else {
+          if (!badge){ badge = document.createElement('span'); badge.className = 'tab-count'; tab.appendChild(badge); }
+          badge.textContent = String(n);
+          tab.title = n + (n === 1 ? ' design' : ' designs') + ' from the template gallery';
+        }
+      });
+      /* by the names the site's own sections have (what Sections lists), each once: "FAQs", not "FAQ, FAQs" */
+      already = own.filter(function(item){ return item.onPage && !item.single; }).map(function(item){ return item.name; }).concat(already);
+      var seen = {}, names = already.filter(function(n){ var k = String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '').replace(/s$/, ''); if (!k || seen[k]) return false; seen[k] = 1; return true; });
+      var lines = [];
+      if (names.length) lines.push('Already on your site: ' + names.join(', ') + '. ' + (names.length === 1 ? 'It is' : 'Each is') + ' filled from Content in the event console, so a second one would only repeat it.' +
+        (api.listSections().some(function(i){ return i.hidden; }) ? ' If you cannot see one on the page, it may be hidden: open Sections to show it.' : ''));
+      if (gal.elsewhere) lines.push(gal.elsewhere + (gal.elsewhere === 1 ? ' design of the template gallery was' : ' designs of the template gallery were') + ' made for sites of another design, so ' + (gal.elsewhere === 1 ? 'it is' : 'they are') + ' not offered here.');
+      if (gal.state === 'error') lines.push(gal.error);
+      alreadyEl.textContent = lines.join(' ');
+      alreadyEl.hidden = !lines.length;
+      syncTabFade();
+    }
+    function firstTab(){
+      var t = Array.prototype.filter.call(tabsEl.querySelectorAll('.variant-tab'), function(x){ return !x.hidden; })[0];
+      return t ? t.getAttribute('data-tab-key') : '';
     }
     function forgetGalleryItem(item, key){
       gal.byTab[key] = (gal.byTab[key] || []).filter(function(x){ return x.id !== item.id; });
-      markCount(key);
-      if (activeKey() === key) drawTab(key);
+      syncTabs();
+      var now = activeKey();
+      if (now && tabEl(now) && tabEl(now).hidden) setActiveTab(firstTab()); else if (now) drawTab(now);
     }
     if (hasGallery) api.galleryList().then(function(items){
       gal.state = 'ready';
-      items.forEach(function(item){ var key = galleryTabKey(item); (gal.byTab[key] = gal.byTab[key] || []).push(item); });
-      /* a kind with no tab here gets one, after the others, in the order of their names */
-      Object.keys(gal.byTab).filter(function(key){ return key.indexOf(KIND) === 0; })
-        .sort(function(a, b){ return gal.labels[a].localeCompare(gal.labels[b]); })
-        .forEach(function(key){ if (!tabEl(key)) addTab(key, gal.labels[key]); });
-      Object.keys(gal.byTab).forEach(markCount);
-      syncTabFade();
+      items.forEach(function(item){
+        /* one made for sites of another design cannot be added to this one: counted for the line at the foot, not shown */
+        if (!api.galleryFits(item)){ gal.elsewhere++; return; }
+        var key = galleryTabKey(item); (gal.byTab[key] = gal.byTab[key] || []).push(item);
+      });
+      /* a kind Add section does not have is under "More designs", in the order of their names */
+      more.kinds = Object.keys(gal.byTab).filter(function(key){ return key.indexOf(KIND) === 0; })
+        .sort(function(a, b){ return gal.labels[a].localeCompare(gal.labels[b]); });
+      if (!document.contains(gridEl)) return;
+      syncTabs();
       var now = activeKey();
-      if (document.contains(gridEl) && now && gal.byTab[now]) drawTab(now);
+      if (!now || (tabEl(now) && tabEl(now).hidden)) setActiveTab(firstTab());
+      else if (groupOf(now) && galleryCount(groupOf(now))) drawTab(now);
     }, function(err){
       gal.state = 'error';
       gal.error = (err && err.message ? err.message : 'The template gallery could not be loaded.') + ' Close this and open Add section again to see its designs.';
-      var now = activeKey();
-      if (document.contains(gridEl) && categories.indexOf(now) !== -1) drawTab(now);
+      if (document.contains(gridEl)) syncTabs();
     });
     function buildGalleryCard(item, key){
-      var fits = api.galleryFits(item);
       var card = document.createElement('div');
-      card.className = 'variant-card gal-card' + (fits ? '' : ' is-elsewhere');
+      card.className = 'variant-card gal-card';
       var when = item.savedAt ? new Date(item.savedAt).toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' }) : '';
       var from = item.fromEvent && item.fromEvent.name ? 'From ' + item.fromEvent.name : '';
       var meta = [from, item.savedByName ? 'added by ' + item.savedByName : '', when].filter(Boolean).join(', ');
@@ -2588,20 +2723,14 @@
         '<span class="variant-thumb gal-thumb"></span>' +
         '<span class="variant-card-body"><strong>' + escHtml(item.name) + '</strong>' +
         '<span>' + escHtml(meta) + (item.records ? escHtml('. Shows this event’s own records from Content.') : '') + '</span>' +
-        '<span class="variant-card-use">' + (fits ? 'Add this section &rarr;' : escHtml(item.family === 'gen' ? 'Made for AI-designed sites' : 'Made for sites of another design')) + '</span></span>';
+        '<span class="variant-card-use" hidden></span></span>';
       var thumb = card.querySelector('.gal-thumb'), use = card.querySelector('.variant-card-use');
-      api.galleryItem(item.id).then(function(full){
-        if (!document.contains(thumb)) return;
-        var frame = document.createElement('iframe');
-        frame.className = 'gal-thumb-frame';
-        frame.setAttribute('sandbox', 'allow-same-origin');
-        frame.setAttribute('aria-hidden', 'true');
-        frame.tabIndex = -1;
-        frame.srcdoc = api.galleryPreviewDoc(full);
-        thumb.appendChild(frame);
-        function fit(){ var w = thumb.clientWidth; if (w) frame.style.transform = 'scale(' + (w / 1180) + ')'; }
-        fit(); requestAnimationFrame(fit);
-      }, function(){ thumb.classList.add('gal-thumb-none'); });
+      function say(text){ use.textContent = text || ''; use.hidden = !text; }
+      /* its picture: the design as the gallery keeps it, asked for when the card comes into view, drawn with this
+         site's stylesheets in a frame no script runs in (pictureFrame) */
+      watch(thumb, function(){
+        return api.galleryItem(item.id).then(function(full){ return api.galleryPreviewDoc(full); });
+      });
       if (item.canDelete){
         var remove = document.createElement('button');
         remove.type = 'button';
@@ -2611,34 +2740,35 @@
         remove.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
         thumb.appendChild(remove);
         var armed = 0;
+        remove.addEventListener('keydown', function(e){ e.stopPropagation(); });
         remove.addEventListener('click', function(e){
           e.stopPropagation();
           /* a second click within a few seconds takes it out: sites that used it keep their copy */
           if (!armed){
-            armed = setTimeout(function(){ armed = 0; use.innerHTML = fits ? 'Add this section &rarr;' : use.textContent; card.classList.remove('is-arming'); }, 4000);
+            armed = setTimeout(function(){ armed = 0; say(''); card.classList.remove('is-arming'); }, 4000);
             card.classList.add('is-arming');
-            use.textContent = 'Click the bin again to take it out of the gallery (sites that use it keep it)';
+            say('Click the bin again to take it out of the gallery (sites that use it keep it)');
             return;
           }
           clearTimeout(armed); armed = 0;
-          use.textContent = 'Taking it out…';
+          say('Taking it out…');
           api.galleryDelete(item.id).then(function(){ card.remove(); forgetGalleryItem(item, key); },
-            function(err){ card.classList.remove('is-arming'); use.textContent = err && err.message ? err.message : 'It could not be taken out. Please try again.'; });
+            function(err){ card.classList.remove('is-arming'); say(err && err.message ? err.message : 'It could not be taken out. Please try again.'); });
         });
       }
-      if (!fits){ card.setAttribute('aria-disabled', 'true'); card.title = 'This section was made for ' + (item.family === 'gen' ? 'AI-designed sites' : 'sites of another design') + ', so it cannot be added to this one.'; return card; }
       card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', 'Add “' + item.name + '”');
       card.tabIndex = 0;
       var busy = false;
       function go(){
         if (busy) return;
         busy = true;
         card.classList.add('is-busy');
-        use.textContent = 'Adding…';
+        say('Adding…');
         api.addFromGallery(item.id, afterEl).then(function(){ close(); }, function(err){
           busy = false;
           card.classList.remove('is-busy');
-          use.textContent = err && err.message ? err.message : 'It could not be added. Please try again.';
+          say(err && err.message ? err.message : 'It could not be added. Please try again.');
         });
       }
       card.addEventListener('click', go);
@@ -2656,50 +2786,60 @@
       drawTab(key);
     }
     function drawTab(key){
+      watch.stop();
+      watch = watchPictures(gridEl);
       gridEl.innerHTML = '';
-      if (key === FORMS){ drawFormCards(); return; }
-      if (key.indexOf(REC) === 0){
-        recordSecs.filter(function(r){ return REC + r.kind === key; }).forEach(function(r){
-          var card = buildLibraryCard({ name: r.name, snippet: r.about, onPage: r.onPage }, function(){ use({ name: r.name, records: r.kind }); });
-          if (r.onPage) card.querySelector('.variant-card-body span').textContent = 'It is on your site already, and shows everything in the list: a second one would only repeat it.';
-          gridEl.appendChild(card);
-        });
-        return;
-      }
+      gridEl.scrollTop = 0;
       if (key === OWN){
         own.forEach(function(item){
-          gridEl.appendChild(buildLibraryCard(item, function(){ use({ libraryId: item.id }); }));
+          if (item.onPage) return;
+          gridEl.appendChild(buildSectionCard({ name: item.name, note: item.snippet || 'A section of this site’s design.', picture: picture({ libraryId: item.id }), larger: true,
+            onUse: function(){ use({ libraryId: item.id }); } }, watch));
         });
         return;
       }
-      /* a kind of section only the gallery has: its designs alone */
-      if (key.indexOf(KIND) === 0){ drawSaved(key, true); return; }
-      var saved = drawSaved(key, false);
-      /* a kind the event keeps records of, already on the page: said so, with where its content is changed; its
-         ready-made designs are not offered a second time */
-      var has = api.recordsOnPage ? api.recordsOnPage((sectionTemplates[key] || {}).name || key) : '';
-      if (has){
-        var WHERE = { faq: ['FAQs', 'FAQ'], speakers: ['speakers', 'Speakers'], sessions: ['agenda', 'Agenda'], partners: ['sponsors', 'Sponsors'], glimpses: ['gallery', 'Gallery'], contact: ['contacts', 'Contact'] }[has] || [has, 'Content'];
-        gridLine('Your site already has its ' + WHERE[0] + ' section, filled from Content › ' + WHERE[1] + ' in the event console. Add or change them there and the section follows.' +
-          (api.listSections().some(function(i){ return i.hidden; }) ? ' If you cannot see it on the page, it may be hidden: open Sections to show it.' : ''));
-        return;
-      }
-      if (saved) gridLine('Ready-made designs', 'variant-group');
-      sectionVariants[key].forEach(function(variant){
-        gridEl.appendChild(buildVariantCard(variant, function(){ use({ name: variant.name, html: variant.html }); }));
+      var g = groupOf(key);
+      if (!g) return;
+      var filled = g.kinds.map(function(kind){ return { kind: kind, offers: kindOffers(kind) }; }).filter(function(k){ return k.offers.length; });
+      if (!filled.length){ gridLine(gal.state === 'loading' ? 'Loading the template gallery…' : 'Nothing is left here to add.'); return; }
+      filled.forEach(function(k){
+        /* its name above its designs, where the tab holds more than one kind (a tab's own name says the one) */
+        if (filled.length > 1 || g === more) gridLine(kindName(k.kind), 'variant-group');
+        k.offers.forEach(function(o){
+          if (o.line){
+            gridLine(o.line);
+            if (o.forms) formsApi.load().then(function(){ if (document.contains(gridEl)){ syncTabs(); if (activeKey() === key) drawTab(key); } });
+            return;
+          }
+          gridEl.appendChild(o.gallery ? buildGalleryCard(o.gallery, k.kind) : buildSectionCard(o, watch));
+        });
       });
     }
 
-    setActiveTab(own.length ? OWN : categories[0]);
+    syncTabs();
+    setActiveTab(firstTab());
 
+    /* Escape closes; Tab stays inside the dialog (it went on to the page behind it) */
     function onKey(e){
-      if (e.key !== 'Escape' || document.querySelector('.variant-lightbox-scrim')) return;
-      e.stopPropagation();
-      close();
+      if (document.querySelector('.variant-lightbox-scrim')) return;
+      if (e.key === 'Escape'){
+        e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      var box = scrim.querySelector('.variant-modal');
+      var stops = Array.prototype.filter.call(box.querySelectorAll('button, [tabindex="0"]'), function(el){ return el.offsetWidth > 0 && !el.disabled; });
+      if (!stops.length){ e.preventDefault(); return; }
+      var first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+      if (!box.contains(at) || at === box){ e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+      else if (e.shiftKey && at === first){ e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && at === last){ e.preventDefault(); first.focus(); }
     }
     function close(){
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', syncTabFade);
+      watch.stop();
       scrim.remove();
       if (opener && opener.focus && document.contains(opener)) opener.focus();
     }
@@ -2709,23 +2849,56 @@
     scrim.querySelector('.variant-modal').focus();
   }
 
-  function openVariantLightbox(variant, onUse){
+  /* "Preview larger": the whole section, at the page's width, in the same kind of frame as its card's picture */
+  function openVariantLightbox(name, getDoc, onUse){
+    var opener = document.activeElement;
     var scrim = document.createElement('div');
     scrim.className = 'variant-lightbox-scrim';
     scrim.innerHTML =
-      '<div class="variant-lightbox">' +
-      '<div class="variant-lightbox-head"><strong>' + escHtml(variant.name) + '</strong><button class="icon-btn" id="variant-lightbox-close" title="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
-      '<div class="variant-lightbox-body" id="variant-lightbox-body"></div>' +
-      '<div class="variant-lightbox-foot"><button class="btn btn-ghost btn-sm" id="variant-lightbox-cancel">Cancel</button><button class="btn btn-primary btn-sm" id="variant-lightbox-use">Use this design</button></div>' +
+      '<div class="variant-lightbox" role="dialog" aria-modal="true" aria-label="' + escHtml(name) + '">' +
+      '<div class="variant-lightbox-head"><strong>' + escHtml(name) + '</strong><button class="icon-btn" id="variant-lightbox-close" title="Close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
+      '<div class="variant-lightbox-body" id="variant-lightbox-body"><div class="variant-lightbox-pic"></div></div>' +
+      '<div class="variant-lightbox-foot"><button class="btn btn-ghost btn-sm" id="variant-lightbox-cancel">Cancel</button><button class="btn btn-primary btn-sm" id="variant-lightbox-use">Add this section</button></div>' +
       '</div>';
     document.body.appendChild(scrim);
-    mountVariantPreview(scrim.querySelector('#variant-lightbox-body'), variant.html);
+    var body = scrim.querySelector('#variant-lightbox-body'), pic = scrim.querySelector('.variant-lightbox-pic');
+    var doc = '';
+    try { doc = getDoc() || ''; } catch (e) { doc = ''; }
+    if (doc){
+      var frame = pictureFrame(doc);
+      pic.appendChild(frame);
+      var fit = function(){
+        var w = body.clientWidth, scale = w / PIC_W, h = 0;
+        try { h = frame.contentDocument.body.offsetHeight; } catch (e) { h = 0; }      // the section's own height, not the frame's window
+        h = Math.max(200, Math.min(h || 900, 6000));
+        frame.style.height = h + 'px';
+        frame.style.transform = 'scale(' + scale + ')';
+        pic.style.height = Math.ceil(h * scale) + 'px';
+      };
+      fit();
+      frame.addEventListener('load', function(){ fit(); setTimeout(fit, 400); });
+    }
 
-    function close(){ scrim.remove(); }
+    function onKey(e){
+      if (e.key === 'Escape'){ e.stopPropagation(); close(); return; }
+      if (e.key !== 'Tab') return;
+      var stops = scrim.querySelectorAll('button');
+      var first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+      if (!scrim.contains(at)){ e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && at === first){ e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && at === last){ e.preventDefault(); first.focus(); }
+    }
+    function close(){
+      document.removeEventListener('keydown', onKey, true);
+      scrim.remove();
+      if (opener && opener.focus && document.contains(opener)) opener.focus();
+    }
+    document.addEventListener('keydown', onKey, true);
     scrim.addEventListener('click', function(e){ if (e.target === scrim) close(); });
     scrim.querySelector('#variant-lightbox-close').addEventListener('click', close);
     scrim.querySelector('#variant-lightbox-cancel').addEventListener('click', close);
     scrim.querySelector('#variant-lightbox-use').addEventListener('click', function(){ close(); onUse(); });
+    scrim.querySelector('#variant-lightbox-use').focus();
   }
 
   /* ---------- generic section designs (the picker's ready-made designs) ---------- */

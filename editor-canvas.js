@@ -1645,6 +1645,11 @@
       pagesBase: function () { return pagesBase; },
 
       library: function () { return library.slice(); },
+      /* for a small picture of a section before it is added (Add section's cards, editor-template-ui.js
+         sectionPreviewDoc): the CSS a section of the design came with, by its type, and the CSS of the ready-made
+         designs as this site would show them. Both only read: nothing is put on the page. */
+      libraryCss: function (id) { return ownCss[id] || ''; },
+      genericCss: function (siteCss) { return scopeGenericCss(siteCss || ''); },
       createLibrarySection: function (id) {
         var item = library.filter(function (s) { return s.id === id; })[0];
         var tmp = doc.createElement('div');
