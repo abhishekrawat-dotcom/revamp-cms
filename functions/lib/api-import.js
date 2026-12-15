@@ -339,6 +339,13 @@ function runImportLovableFromUrl(fb, res, importId, url, by) {
    metadata service at 169.254.169.254, say). safeFetch resolves each name once and connects to exactly the
    address it checked, checks each redirect the same way, and stops at a time limit and a size cap (per kind of
    file for media: lib/import-media.js LIMITS). A refused or failed file is left out, never the whole import. */
+/* A stylesheet is asked for as the browser that drew the page asks for it. A font service answers each browser
+   with the files that browser can use: Google Fonts sends a plain fetcher fixed-weight .ttf files with none of a
+   variable font's settings, so a page set in Fraunces lost its optical size and its large headings came out wider
+   and heavier than the original's (making-ai-work, 15 Dec 2026); a browser is sent the variable .woff2 the
+   original shows. Anything else is answered the same either way. */
+var STYLESHEET_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 function importRenderedPage(fb, importId, url, rawHtml, by) {
   return Promise.resolve().then(function () {
     var html = stripAllScriptTags(rawHtml);
@@ -346,7 +353,7 @@ function importRenderedPage(fb, importId, url, rawHtml, by) {
       /* The address is read out of markup, where "&" is written "&amp;": left like that, a fonts stylesheet
          asked for several families answers with the first one only, and the page's other fonts are lost. */
       var abs; try { abs = new URL(String(href).replace(/&amp;/g, '&'), url).href; } catch (e) { return Promise.resolve(null); }
-      return safeFetch(abs, { timeoutMs: 15000, maxBytes: 3 * 1024 * 1024, accept: /^text\/(?:css|plain)$/, headers: { Accept: 'text/css,*/*;q=0.1' } })
+      return safeFetch(abs, { timeoutMs: 15000, maxBytes: 3 * 1024 * 1024, accept: /^text\/(?:css|plain)$/, headers: { Accept: 'text/css,*/*;q=0.1' }, userAgent: STYLESHEET_UA })
         .then(function (r) { return r.status >= 200 && r.status < 300 ? r.body.toString('utf8') : null; })
         .catch(function (err) {
           console.error('import-lovable: stylesheet "' + abs + '" not fetched — ' + ((err && err.code) || (err && err.message)));
