@@ -674,7 +674,7 @@ function readLog(fb, n) {
 
 module.exports = {
   ALLOWED_DOMAIN: ALLOWED_DOMAIN, FIRST_ADMIN: FIRST_ADMIN, ROLES: ROLES, RANK: RANK, LABELS: LABELS, ALL: ALL, CACHE_MS: CACHE_MS,
-  readConfig: readConfig, forget: forget, accessOf: accessOf, can: can, portalOk: portalOk, eventOk: eventOk, everywhere: everywhere,
+  readConfig: readConfig, forget: forget, signedIn: signedIn, accessOf: accessOf, can: can, portalOk: portalOk, eventOk: eventOk, everywhere: everywhere,
   approverEmails: approverEmails, approversWith: approversWith, publicView: publicView, deniedSentence: deniedSentence, isCompany: isCompany,
   needFor: needFor, everywhereOnly: everywhereOnly, refusedSentence: refusedSentence, outsideSentence: outsideSentence,
   booksOnly: booksOnly, BOOKS_ONLY_SENTENCE: BOOKS_ONLY_SENTENCE, BOOKS_NEEDS_ROLE: BOOKS_NEEDS_ROLE,

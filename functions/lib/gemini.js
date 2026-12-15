@@ -28,6 +28,9 @@
    What the provider said is written to the server log and never returned. Each call logs one line with
    its route, event, outcome, duration, prompt size and token counts. */
 
+/* every call's log line is also written down as one document (lib/ai-ledger.js: the owner's API usage page) */
+var ledger = require('./ai-ledger');
+
 var GEMINI_API_BASE = 'https://generativelanguage.googleapis.com';
 var GEMINI_TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-3.8-flash';
 var GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
@@ -107,11 +110,11 @@ function mayRetry(result, opts, timeoutMs) {
   return true;
 }
 
-function logCall(kind, opts, started, attempts, promptChars, outcome) {
+function logCall(kind, opts, started, attempts, promptChars, outcome, model) {
   var usage = outcome.usage || {};
   var line = {
     at: 'gemini', kind: kind, route: opts.route || '', eventId: opts.eventId || '', user: opts.user || '',
-    code: outcome.code || 'ok', ms: Date.now() - started, attempts: attempts, promptChars: promptChars,
+    model: model || '', code: outcome.code || 'ok', ms: Date.now() - started, attempts: attempts, promptChars: promptChars,
     promptTokens: usage.promptTokenCount || 0, outputTokens: usage.candidatesTokenCount || 0,
     thoughtTokens: usage.thoughtsTokenCount || 0, totalTokens: usage.totalTokenCount || 0
   };
@@ -122,6 +125,7 @@ function logCall(kind, opts, started, attempts, promptChars, outcome) {
   } else {
     console.log(JSON.stringify(line));
   }
+  ledger.record(line);
 }
 
 /* The shared exchange: the key, the timeout that leaves room before deadlineAt, the one permitted retry,
@@ -130,13 +134,13 @@ function call(kind, model, body, promptChars, opts, read) {
   var started = Date.now();
   var apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    logCall(kind, opts, started, 0, promptChars, { code: 'ai-config', detail: 'GEMINI_API_KEY is not set' });
+    logCall(kind, opts, started, 0, promptChars, { code: 'ai-config', detail: 'GEMINI_API_KEY is not set' }, model);
     return Promise.resolve(failure('ai-config', { provider: 'gemini' }));
   }
   var timeoutMs = opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS;
   if (opts.deadlineAt) timeoutMs = Math.min(timeoutMs, opts.deadlineAt - Date.now());
   if (timeoutMs < 1000) {
-    logCall(kind, opts, started, 0, promptChars, { code: 'ai-timeout', detail: 'no time left before the deadline' });
+    logCall(kind, opts, started, 0, promptChars, { code: 'ai-timeout', detail: 'no time left before the deadline' }, model);
     return Promise.resolve(failure('ai-timeout', { timeoutMs: opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TIMEOUT_MS, provider: 'gemini' }));
   }
 
@@ -154,10 +158,10 @@ function call(kind, model, body, promptChars, opts, read) {
       }
       var outcome = result.code ? result : read(result.data);
       if (outcome.code) {
-        logCall(kind, opts, started, n, promptChars, Object.assign({ usage: result.usage }, outcome));
+        logCall(kind, opts, started, n, promptChars, Object.assign({ usage: result.usage }, outcome), model);
         return failure(outcome.code, outcome.code === 'ai-timeout' ? { timeoutMs: timeoutMs, provider: 'gemini', usage: bill(result.usage, false) } : { provider: 'gemini', usage: bill(result.usage, false) });
       }
-      logCall(kind, opts, started, n, promptChars, { usage: result.usage });
+      logCall(kind, opts, started, n, promptChars, { usage: result.usage }, model);
       return Object.assign(outcome, { provider: 'gemini', model: model, usage: bill(result.usage, true) });
     });
   }

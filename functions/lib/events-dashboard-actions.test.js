@@ -175,7 +175,9 @@ function page(o) {
       getIdToken: function () { return Promise.resolve('token'); },
       currentUser: function () { return { uid: 'u-asha', email: ME, displayName: 'Asha Rao' }; },
       authedFetch: function (url, opts) { var body = opts && opts.body ? JSON.parse(opts.body) : undefined; return Promise.resolve(route((opts && opts.method) || 'GET', url, body)); },
-      redirectToSignIn: function () { signIns++; }
+      redirectToSignIn: function () { signIns++; },
+      /* GET /api/access/me as auth.js hands it over, only when a test gives one (o.access) */
+      access: o.access ? function () { return Promise.resolve(o.access); } : undefined
     },
     /* portal-picker.js as the page uses it: ET's roster, every portal as the working one */
     RevampPortals: {
@@ -384,6 +386,21 @@ async function main() {
   S = page({});
   await flush();
   check('…while config/approvals names nobody, everyone approves (lib/access.js), so everyone gets the link', !!S.$('menu-ai-report'));
+  /* API usage (api-usage.html; the owner, 15 Dec 2026) is one person's: the link is drawn only when the server's answer
+     says so (GET /api/access/me you.aiUsage, sent to the owner alone: ai-usage.test.js), never from an address here */
+  check('API usage: no link without the server\'s word (no access answer at all)', !S.$('menu-api-usage') && !!S.$('menu-ai-report'));
+  S = page({ approvers: ['Asha.Rao@timesinternet.in'], access: { you: { email: 'asha.rao@timesinternet.in', role: 'admin' } } });
+  await flush();
+  check('…none for an admin and approver the server did not name', !S.$('menu-api-usage') && !!S.$('menu-ai-report'), S.$('more-menu').innerHTML.slice(-400));
+  S = page({ approvers: ['boss@timesinternet.in'], access: { you: { email: 'asha.rao@timesinternet.in', role: 'editor', aiUsage: 'yes' } } });
+  await flush();
+  check('…none for a value that is not exactly true', !S.$('menu-api-usage'));
+  S = page({ approvers: ['boss@timesinternet.in'], access: { you: { email: 'asha.rao@timesinternet.in', role: 'editor', aiUsage: true } } });
+  await flush();
+  check('…the server says aiUsage: true: ⋯ → Reports links "API usage" (api-usage.html), last, also for someone who is not an approver',
+    !!S.$('menu-api-usage') && S.$('menu-api-usage').getAttribute('href') === 'api-usage.html' && /API usage/.test(S.$('menu-api-usage').textContent) &&
+    !S.$('menu-ai-report') && S.$('more-menu').innerHTML.indexOf('menu-activity-log') < S.$('more-menu').innerHTML.indexOf('menu-api-usage'), S.$('more-menu').innerHTML.slice(-500));
+  check('…and the dashboard names nobody\'s address for it', !/sachitanand/i.test(PAGE));
   /* the approvers could not be read: both stay offered, the server decides, and its 403 is said and corrects the menu */
   S = page({ approvers: ['boss@timesinternet.in'], approvalsFail: true });
   await flush();

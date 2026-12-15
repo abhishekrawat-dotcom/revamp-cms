@@ -98,6 +98,8 @@
 //                          dashBotHelpers() for what it is handed.
 //     lib/ai-learn.js      the record of what people ask ETB2B AI (both chats write it), GET /api/ai-report and
 //                          POST /api/ai-report/resolve (the approvers' report), POST /api/ai-qa/note (a page error).
+//     lib/ai-usage.js      GET /api/ai-usage: every AI call recorded (lib/ai-ledger.js), added up, for the owner alone;
+//                          anybody else gets this file's own 404 for an address that does not exist.
 //     lib/ai-habits.js     what the record makes faster: GET /api/ai-habits (the panel's one-click suggestions and the
 //                          person's shortcuts), POST /api/ai-habits/shortcuts (save, rename, delete one), and the
 //                          team's examples every ETB2B AI prompt gets (examplesFor).
@@ -8117,6 +8119,17 @@ function aiLearnRoute(handler) {
   };
 }
 
+/* lib/ai-usage.js (API usage: every AI call recorded, added up, for the owner alone). It checks the caller itself and
+   answers anybody else what an address that does not exist answers; a module that cannot be loaded answers the same,
+   never a 503 that would say the route is there. */
+function aiUsageRoute(req, res) {
+  var mod = null;
+  try { mod = require('./ai-usage'); }
+  catch (err) { console.error('api: could not load lib/ai-usage.js — ' + (err && err.stack || err)); }
+  if (mod && typeof mod.handle === 'function') return mod.handle(req, res);
+  sendJson(res, 404, { error: 'No such endpoint: ' + req.method + ' ' + String(req.url || '').split('?')[0] });
+}
+
 /* lib/ai-habits.js (the panel's suggestions from the record, and each person's shortcuts) is handed this file's
    helpers on each call, as lib/ai-learn.js is; a module that fails to load costs only its own routes the 503. */
 function aiHabitsRoute(handler) {
@@ -8235,6 +8248,7 @@ var ROUTES = {
   'GET /api/ai-report': aiLearnRoute('handleReport'),         // what people ask ETB2B AI, for the approvers (lib/ai-learn.js)
   'POST /api/ai-report/resolve': aiLearnRoute('handleResolve'),
   'POST /api/ai-qa/note': aiLearnRoute('handleNote'),
+  'GET /api/ai-usage': aiUsageRoute,                          // API usage, the owner alone (lib/ai-usage.js)
   'GET /api/ai-habits': aiHabitsRoute('handleHabits'),        // the panel's one-click suggestions and shortcuts (lib/ai-habits.js)
   'POST /api/ai-habits/shortcuts': aiHabitsRoute('handleShortcuts'),
   'POST /api/extract-brief': generate('handleExtractBrief'),

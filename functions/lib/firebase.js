@@ -38,6 +38,9 @@
 //                                           (lib/ops-migrate-imports.js moves them)
 //     config/…                              team settings: access (lib/access-control.js), approvals
 //     books/{bookId}, bookTemplates, bookFontCollections, bookAssets   Books, the coffee table book editor (lib/api-books.js)
+//     aiCalls/{id}, aiCallMonths/{YYYY-MM}  every AI call the platform makes, and the months added up (lib/ai-ledger.js,
+//                                           lib/ai-usage.js: the owner's API usage page). firestore.rules' deny-all keeps
+//                                           them out of every browser, as everything else
 //     sharePreviews, dashChats, aiChats, promoIcons, aiQuota, the speaker and sponsor pages, …   each in its module
 //   Storage (private unless storage.rules lists the prefix as public by ACL)
 //     events/{eventId}/site/                the saved site: snapshot.json, page.html, versions/, drafts/ (previews)

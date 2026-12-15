@@ -37,6 +37,8 @@
    provider said BEFORE that text is shortened, so no part of it survives at the cut. */
 
 const { failure, RETRY_PAUSE_MS, IMAGE_TYPES, MAX_IMAGES } = require('./gemini');
+/* every call's log line is also written down as one document (lib/ai-ledger.js: the owner's API usage page) */
+const ledger = require('./ai-ledger');
 
 var CLAUDE_API_BASE = 'https://api.anthropic.com';
 var CLAUDE_API_VERSION = '2023-06-01';
@@ -300,6 +302,8 @@ function logCall(opts, model, mode, started, attempts, promptChars, outcome, api
     model: model, mode: mode, code: outcome.code || 'ok', ms: Date.now() - started, attempts: attempts, promptChars: promptChars,
     promptTokens: usage.input || 0, outputTokens: usage.output || 0, costUsd: costUsd(model, usage)
   };
+  /* the prompt tokens written to or read from the provider's cache (priced in costUsd), only when there were any */
+  if (usage.cacheWrite || usage.cacheRead) line.cacheTokens = (usage.cacheWrite || 0) + (usage.cacheRead || 0);
   function safe(detail, max) { return scrub(detail, apiKey).slice(0, max); }
   /* plain mode only: what the provider said when it refused the strict request, so the parameter at fault can be fixed */
   if (outcome.strictRefusal) line.strictRefusal = safe(outcome.strictRefusal, 300);
@@ -310,6 +314,7 @@ function logCall(opts, model, mode, started, attempts, promptChars, outcome, api
   } else {
     console.log(JSON.stringify(line));
   }
+  ledger.record(line);
 }
 
 /* routes whose schema the provider refused as too large for strict mode: asked plainly from then on */

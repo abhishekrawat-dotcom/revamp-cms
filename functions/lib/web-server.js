@@ -74,6 +74,14 @@ function acceptedEncoding(req){
   return ok('br') ? 'br' : ok('gzip') ? 'gzip' : '';
 }
 
+/* Pages one person alone may open (API usage, the owner's: lib/ai-usage.js isViewer, on the sign-in the gate checked,
+   req.user). To anybody else — and wherever no gate ran (REVAMP_AUTH_DISABLED=1) — they are a file that does not exist:
+   the same 404 as any other. */
+const OWNER_ONLY_PAGES = new Set(['api-usage.html']);
+function ownerOnlyOk(req){
+  try { return require('./ai-usage').isViewer(req.user); } catch (e) { return false; }
+}
+
 /* The app's own pages (every one of them signed-in, and the sign-in page) may be shown in a frame only by the app
    itself — the site editor's canvas, the review page's panes, Promotions inside the console — never by another site,
    which could otherwise lay its own page over Publish or Delete (clickjacking, BE-057). X-Frame-Options says the same
@@ -156,7 +164,9 @@ function handler(o){
     if (rel.indexOf('\0') !== -1) return notFound(req, res);
     if (rel.endsWith('/')) rel += 'index.html';
     const file = path.join(root, rel);
-    if (!file.startsWith(root + path.sep) || !isServableFile(path.relative(root, file).split(path.sep).join('/'))) return notFound(req, res);
+    const relPath = path.relative(root, file).split(path.sep).join('/');
+    if (!file.startsWith(root + path.sep) || !isServableFile(relPath)) return notFound(req, res);
+    if (OWNER_ONLY_PAGES.has(relPath.toLowerCase()) && !ownerOnlyOk(req)) return notFound(req, res);
 
     fs.stat(file, function(err, st){
       if (err) return notFound(req, res);
@@ -189,4 +199,4 @@ function handler(o){
   };
 }
 
-module.exports = { handler, cacheFor, send, fail, keepServing, TYPES, APP_PAGE_HEADERS, ROOT };
+module.exports = { handler, cacheFor, send, fail, keepServing, TYPES, APP_PAGE_HEADERS, ROOT, OWNER_ONLY_PAGES };

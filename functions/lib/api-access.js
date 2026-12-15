@@ -1,7 +1,8 @@
 /* Settings › Access — who may use ETB2B EventSphere, as what, and in which portals (lib/access-control.js has the
    rule itself and the list's shape). lib/api.js routes these here.
 
-     GET  /api/access/me       anyone let in -> { you: { email, role, label, portals, sections, books, member }, canManage,
+     GET  /api/access/me       anyone let in -> { you: { email, role, label, portals, sections, books, member, aiUsage (the
+                               owner alone: true, lib/ai-usage.js; nobody else has the key) }, canManage,
                                roles, portals: [{ slug, name }], sections: [{ id, label, group }], presets,
                                booksRoles: [{ id, label }], domain }; someone with Books only (role 'books') gets
                                only { you, roles, canManage: false, booksRoles, domain, admins }
@@ -45,6 +46,9 @@ function handleMe(req, res) {
       /* Books only: their own access and who to ask, not the events side's portal roster (publicView) */
       if (!AC.booksOnly(decoded.access)) out.portals = etEvents.portalList();
       delete out.members;
+      /* API usage (lib/ai-usage.js): the dashboard's link is drawn from this, said to the one person who may open it
+         and to nobody else in any form (no false, no key) */
+      try { if (out.you && !AC.booksOnly(decoded.access) && require('./ai-usage').isViewer(decoded)) out.you.aiUsage = true; } catch (e) { /* no link */ }
       H.sendJson(res, 200, out);
     }).catch(function (err) { failed(res, 'read', err); });
   });
