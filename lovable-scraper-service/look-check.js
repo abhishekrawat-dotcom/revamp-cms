@@ -121,7 +121,17 @@ function pageFacts() {
       if (seen >= 250 || noise(a) || !shown(a)) return;
       var t = clean(a.innerText || a.textContent || a.getAttribute('aria-label'));
       if (!t || t.length > 80) return;
-      out.links.push(t);
+      /* what it is: a button (or a link that leads nowhere else), a link to a place on this page, or one to another
+         page or site — which the import leads to this site's own pages or hides, as its report says */
+      var href = a.tagName === 'A' ? String(a.getAttribute('href') || '') : '', kind = 'button';
+      if (href && !/^javascript:/i.test(href)) {
+        kind = 'away';
+        try {
+          var to = new URL(href, location.href);
+          if (/^#/.test(href) || (to.origin === location.origin && to.pathname === location.pathname)) kind = 'here';
+        } catch (e) { /* not an address */ }
+      }
+      out.links.push({ t: t, k: kind });
       seen++;
     });
     Array.prototype.forEach.call(document.images, function (img) {
@@ -356,9 +366,10 @@ function heightSpan(o, c, pairs, dh) {
   return best && (best.from || best.to) ? { from: best.from, to: best.to, next: best.next } : null;
 }
 
+function labelOf(l) { return typeof l === 'string' ? l : (l && l.t) || ''; }
 function countLabels(list) {
   var out = {};
-  (list || []).forEach(function (t) { var k = norm(t); if (k) out[k] = (out[k] || 0) + 1; });
+  (list || []).forEach(function (l) { var k = norm(labelOf(l)); if (k) out[k] = (out[k] || 0) + 1; });
   return out;
 }
 
@@ -392,12 +403,12 @@ function compareSize(orig, copy, size, opts) {
   numbers.places = m.pairs.slice(0, 40).map(function (p) { return [o.headings[p[0]].y, c.headings[p[1]].y, o.headings[p[0]].text.slice(0, 32)]; });
   if (m.missing.length) {
     var gone = m.missing.map(function (i) { return o.headings[i].text; });
-    add('headings-missing', 'headings-missing:' + gone.map(norm).join('|'),
+    add('headings-missing', 'headings-missing',
       (gone.length === 1 ? 'A heading of the original is missing: ' : gone.length + ' headings of the original are missing: ') + listWords(gone) + '.', []);
   }
   if (m.moved.length) {
     var moved = m.moved.map(function (i) { return o.headings[i].text; });
-    add('headings-order', 'headings-order:' + moved.map(norm).join('|'),
+    add('headings-order', 'headings-order',
       (moved.length === 1 ? 'A heading comes at another place than in the original: ' : moved.length + ' headings come in another order than in the original: ') + listWords(moved) + '.', []);
   }
 
@@ -453,13 +464,16 @@ function compareSize(orig, copy, size, opts) {
   }
 
   /* buttons and links */
-  var lo = countLabels(o.links), lc = countLabels(c.links), hidden = countLabels(opts.hidden || []), lost = [];
+  /* the original's buttons and links to places on its own page; its links to other pages and sites are the import's
+     to lead to this site's pages or hide (its report says which), so they are not counted here */
+  var mine = (o.links || []).filter(function (l) { return typeof l === 'string' || l.k !== 'away'; });
+  var lo = countLabels(mine), lc = countLabels(c.links), hidden = countLabels(opts.hidden || []), lost = [];
   Object.keys(lo).forEach(function (k) {
     if (hidden[k] || /edit with lovable|lovable/.test(k)) return;
-    if (!lc[k]) lost.push(o.links.filter(function (t) { return norm(t) === k; })[0]);
+    if (!lc[k]) lost.push(labelOf(mine.filter(function (l) { return norm(labelOf(l)) === k; })[0]));
   });
   if (lost.length) {
-    add('links-missing', 'links-missing:' + lost.map(norm).join('|'),
+    add('links-missing', 'links-missing',
       (lost.length === 1 ? 'A button or link of the original is missing: ' : lost.length + ' buttons or links of the original are missing: ') + listWords(lost) + '.', []);
   }
 

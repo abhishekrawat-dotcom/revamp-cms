@@ -94,6 +94,11 @@ ok(bad.differences.filter(function (d) { return d.code === 'blank'; })[0].stops.
 var hid = look.compareSize(orig, copy, PHONE, { hidden: ['Agenda'] });
 ok(codes(hid).indexOf('links-missing') === -1, 'links the import hid on purpose do not count');
 
+/* links to the original's other pages are the import's to lead or hide: only buttons and same-page links count */
+var lk = look.compareSize({ facts: facts({ headings: H, links: [{ t: 'Sponsors', k: 'away' }, { t: 'Register now', k: 'button' }, { t: 'Agenda', k: 'here' }] }), errors: [], stops: [] },
+  { facts: facts({ headings: H, links: [{ t: 'Agenda', k: 'here' }] }), errors: [], stops: [] }, COMPUTER, {});
+ok(lk.differences.length === 1 && /“Register now”/.test(lk.differences[0].words) && !/Sponsors/.test(lk.differences[0].words), 'a missing button is said; a link to another page is not', lk.differences);
+
 /* moving parts (a canvas of drifting dots) are left out of the comparison of screens */
 var dotsO = { facts: facts({ headings: H }), errors: [], stops: stops(4, function (k) { return withText(dark, 0.2, k + 9); }) };
 var dotsC = { facts: facts({ headings: H }), errors: [], stops: stops(4, function () { return dark; }) };
