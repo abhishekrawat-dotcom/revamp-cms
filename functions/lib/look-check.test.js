@@ -164,6 +164,36 @@ function post(port, p, headers, body) {
   });
 }
 (async function () {
+  /* ---------- each page in a window of its own (16 Dec 2026) ----------
+     A page in a tab behind another is hidden and Chrome does not draw it: the original's own script stood still (GSAP
+     never gave making-ai-work's last held section its length; framer-motion's cards stayed where they start). The
+     check asks for a window per page — the original, the copy and the page that reads the screens — and takes a tab
+     from a browser that cannot open one. A stand-in browser, no Chrome: its first page refuses to be used, which ends
+     the run once every page has been asked for, and every page is closed. */
+  function standIn(windows) {
+    var asked = [], closed = 0;
+    function page() {
+      return { setContent: function () { return Promise.reject(new Error('stand-in: stop here')); }, close: function () { closed++; return Promise.resolve(); } };
+    }
+    return {
+      asked: asked, closed: function () { return closed; },
+      newPage: function (o) {
+        asked.push(o ? o.type || 'tab' : 'tab');
+        if (o && !windows) return Promise.reject(new Error('Protocol error: no windows here'));
+        return Promise.resolve(page());
+      }
+    };
+  }
+  var win = standIn(true), winErr = null;
+  try { await look.runLookCheck(win, { original: 'https://a.lovable.app/', copy: { html: '<p>x</p>', at: 'https://app.example/preview/x' } }); } catch (e) { winErr = e; }
+  ok(winErr && /stand-in/.test(winErr.message) && win.asked.join() === 'window,window,window' && win.closed() === 3,
+    'the original, the copy and the screen reader each opened in a window of their own (never a hidden tab), and closed', { asked: win.asked, closed: win.closed() });
+  var tabs = standIn(false), tabsErr = null;
+  try { await look.runLookCheck(tabs, { original: 'https://a.lovable.app/', copy: { html: '<p>x</p>', at: 'https://app.example/preview/x' } }); } catch (e) { tabsErr = e; }
+  ok(tabsErr && /stand-in/.test(tabsErr.message) && tabs.asked.join() === 'window,tab,window,tab,window,tab' && tabs.closed() === 3,
+    'a browser that cannot open a window: a tab each instead, and the check goes on', { asked: tabs.asked, closed: tabs.closed() });
+  ok(look.VERSION >= 2, 'a check made with each page in a window is told apart from the ones before (version 2)', look.VERSION);
+
   var compared = [];
   var svc = scraper.createService({ secret: 'test-secret-for-the-unit-test',
     check: function (u) { return Promise.resolve(/internal/.test(u) ? { code: 'blocked-address' } : null); },

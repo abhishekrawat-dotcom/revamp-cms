@@ -1454,7 +1454,8 @@ async function scrapeUrl(url, opts) {
 }
 
 // Compares the original page with our copy (look-check.js runLookCheck): copy = { html, at }. The two pages are
-// walked at the same time, in two tabs, so Chrome is told not to slow the one it does not show. -> result
+// walked at the same time, each in a window of its own (look-check.js shownPage: a tab behind another is hidden, and
+// its own script stands still), and Chrome is told not to slow either. -> result
 //   opts: as inGuardedBrowser's, and hidden: link labels the import took out on purpose
 async function compareUrl(original, copy, opts) {
   opts = opts || {};

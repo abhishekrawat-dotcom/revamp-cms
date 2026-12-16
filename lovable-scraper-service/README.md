@@ -188,7 +188,10 @@ Body:   {"original": "https://example.lovable.app/",
 400 / 401 / 413 / 429 / 503 / 504 / 500   as for /scrape
 ```
 
-Two tabs open side by side, at a computer size (1440 x 900) and a phone size (390 x 844): the original
+Two windows open side by side, at a computer size (1440 x 900) and a phone size (390 x 844) -- a window
+each, never a tab behind another: Chrome does not draw a hidden tab, so the original's own script stood
+still there (GSAP never gave a held section its length, framer-motion's entrances never played) and the
+check blamed our copy for it (16 Dec 2026; a copier that still opens tabs needs the redeploy). The original
 from its own address, our copy from `copyHtml` served at `copyAt` by request interception (so its own
 pictures and fonts load from the real app, but nothing is saved anywhere and no page of ours is
 visited signed in). Any later attempt of either page to go to another address is stopped. Both are
