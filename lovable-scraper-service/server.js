@@ -519,10 +519,10 @@ function motionRecorder() {
     }
   }
   function note(t, k, q, v) { (t[k] = t[k] || []).push([q, v]); }
-  /* how much of the words in the pinned element can be read now: in the window, not faded (opacity at least a
-     half, up through it), and not covered or cut away (what is drawn at its middle is it) */
+  /* which words in the pinned element can be read now, and how many letters they have: in the window, not faded
+     (opacity at least a half, up through it), and not covered or cut away (what is drawn at its middle is it) */
   function readable(root) {
-    var n = 0, vw = window.innerWidth, vh = window.innerHeight, op = new Map();
+    var n = 0, which = [], vw = window.innerWidth, vh = window.innerHeight, op = new Map();
     function opacity(e) {
       if (!e || e === root.parentElement) return 1;
       if (!op.has(e)) op.set(e, (+getComputedStyle(e).opacity || 0) * opacity(e.parentElement));
@@ -535,24 +535,25 @@ function motionRecorder() {
       var r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       if (!r.width || !r.height || cx < 0 || cy < 0 || cx > vw || cy > vh || opacity(e) < 0.5) continue;
       var hit = document.elementFromPoint(cx, cy);
-      if (hit && (hit === e || e.contains(hit) || hit.contains(e))) n += words.length;
+      if (hit && (hit === e || e.contains(hit) || hit.contains(e))) { n += words.length; which.push(i); }
     }
-    return n;
+    return { n: n, which: which };
   }
   /* The state the page is written in (M.pinWrite): what the editor, a search engine and a page without its
      script show. Where the pin starts with little to read (panels still to come in), the first state that has
-     come in fully — the middle of the first stretch where the most of it can be read, before anything covers it
-     again; else the pin's start. In px past the start. */
+     come in fully — the middle of the stretch where the words that have come in are all still there, before
+     anything covers one of them (the next panel); else the pin's start. seen: [[px past the start, readable()]] */
   function restingPlace(seen) {
     var max = 0;
-    seen.forEach(function (s) { max = Math.max(max, s[1]); });
-    if (!seen.length || seen[0][1] >= max * 0.5) return 0;
+    seen.forEach(function (s) { max = Math.max(max, s[1].n); });
+    if (!seen.length || seen[0][1].n >= max * 0.5) return 0;
+    function holds(a, b) { return b.which.every(function (w) { return a.which.indexOf(w) !== -1; }); }   // a reads all b does
     var i = 0;
-    while (i < seen.length && seen[i][1] < max * 0.5) i++;
+    while (i < seen.length && seen[i][1].n < max * 0.5) i++;
     var j = i;
-    while (j + 1 < seen.length && seen[j + 1][1] >= seen[j][1]) j++;
+    while (j + 1 < seen.length && holds(seen[j + 1][1], seen[j][1])) j++;
     var k = j;
-    while (k - 1 >= i && seen[k - 1][1] === seen[j][1]) k--;
+    while (k - 1 >= i && holds(seen[k - 1][1], seen[j][1])) k--;
     return seen[Math.floor((k + j) / 2)][0];
   }
   M.pinWalk = async function (until) {
