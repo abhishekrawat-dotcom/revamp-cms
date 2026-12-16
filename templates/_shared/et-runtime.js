@@ -70,7 +70,11 @@
          until then), loops, and motion tied to the scroll. The markup carries every element as its entrance
          ends, so the editor, a visitor who asked for no motion and a browser without the script see the page
          complete; the published page holds those elements back until this script has taken them over
-         (api.js MOTION_HOLD), and lets them go after a few seconds if it never does.
+         (api.js MOTION_HOLD), and lets them go after a few seconds if it never does;
+       · a section the original pinned while the visitor scrolled (data-rv-pin) is held at the top of the window
+         for as long as the original held it, what is in it moving with the scroll as it did — only where the
+         original pins it (from its width up, never for a visitor who asked for less motion, never while
+         editing); elsewhere it is the plain section (playPins below).
      Content still caught at the start of a reveal — a word of a heading parked below its frame, a picture
      behind a shut curtain — is shown as it ends (an import made before motion was recorded has no
      data-rv-motion to play).

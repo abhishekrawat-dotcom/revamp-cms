@@ -173,7 +173,8 @@ async function main() {
   console.log('capturing ' + url + (HTML_ARG ? ' (from ' + HTML_ARG + ')' : ' on this machine\'s Chrome') + '…');
   const raw = await capture(url);
   console.log('captured ' + raw.length + ' characters: ' + count(raw, /data-rv-tab="/g) + ' tabs, ' + count(raw, /data-rv-tabpanel="/g) + ' tab panels, ' +
-    count(raw, /data-rv-scrolled-class=/g) + ' top-bar changes on scroll, ' + count(raw, /aria-expanded=/g) + ' rows that open');
+    count(raw, /data-rv-scrolled-class=/g) + ' top-bar changes on scroll, ' + count(raw, /aria-expanded=/g) + ' rows that open, ' +
+    count(raw, /data-rv-pin=/g) + ' pinned sections');
 
   const newId = importStore.newImportId();
   let target = fb, store = null;

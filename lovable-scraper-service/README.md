@@ -30,7 +30,11 @@ tab's own look, its background picture and progress bar), every FAQ answer and a
 `aria-controls`), and the top bar's look once scrolled. The page's own motion is recorded on the way
 (`motionRecorder`): each entrance as the page opens or as an element comes into view (its keyframes, timing
 and what the page watched to set it off), each loop, and each motion tied to the scroll — written on the
-element as `data-rv-motion`, with the element left as its entrance ends. `templates/_shared/et-runtime.js`
+element as `data-rv-motion`, with the element left as its entrance ends. A section the page pins while the
+visitor scrolls (GSAP ScrollTrigger's `.pin-spacer`) is walked through in fine steps (the page's clock moved on
+so a smoothed scrub settles at each), tried at narrower widths to see where the page still pins it, and written
+as `data-rv-pin` on its spacer (how long it holds, by the window's height or width, from what width) with each
+moving element's values by place in the hold (`data-rv-motion` p / pt / pc). `templates/_shared/et-runtime.js`
 brings all of these back to life on the imported page, motion included. A change here reaches new imports
 only once this service is deployed again
 (below); `tools/reimport-lovable.js` runs the same capture on an operator's own Chrome to import one

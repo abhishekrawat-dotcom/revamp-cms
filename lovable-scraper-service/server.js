@@ -301,6 +301,8 @@ function createGate(maxActive, maxWaiting) {
 //     top to bottom, and put back at the top;
 //   - the page's own motion (entrances, loops, motion tied to the scroll): recorded on that walk and written
 //     on each element as data-rv-motion (motionRecorder, below), for et-runtime.js to play again;
+//   - a section the page pins while the visitor scrolls (GSAP ScrollTrigger's pin-spacer): walked through in fine
+//     steps and tried at narrower widths (recordPins), written as data-rv-pin with what moves in it by place;
 //   - a top bar that changes once the visitor scrolls (a transparent bar turning into a floating, frosted
 //     one): the classes of the bar and of everything in it are read with the page scrolled, and each element
 //     whose classes differ there carries them as data-rv-scrolled-class (et-runtime.js swaps them);
