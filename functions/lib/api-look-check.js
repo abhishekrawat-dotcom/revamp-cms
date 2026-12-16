@@ -10,8 +10,8 @@
         answers { status: 'done', check } | { status: 'failed', reason }. It takes about a minute: Create Event asks
         for it without waiting on it, right after the import; the event console asks for it when an imported site
         has none yet (an import made before this, or a check that could not finish). With eventId, the copy compared
-        is that event's site as last saved (when it uses this import), else the import itself as the site editor
-        builds it.
+        is that event's site as Create Event saved it (when it uses this import and nobody has changed or published
+        it since), else the import itself as the site editor builds it.
    GET  /api/import-lovable/check?importId=     signed in (routeApi's caller check, as GET /api/imported-section)
         -> { status: 'none' | 'running' | 'done' | 'failed', check? }: the check kept, with its small pictures.
 
@@ -87,7 +87,10 @@ function copyPage(fb, importId, rec, eventId, access) {
        event's saved page is not read for them: the import itself is compared */
     if (data && access && !accessControl.eventOk(access, data)) data = null;
     var uses = data && ((data.site && data.site.templateId) || data.templateId) === tpl;
-    var version = uses ? H.siteVersionOf(data) : 0;
+    /* the saved site only while it is still as Create Event saved it (version 1, never published): once a person has
+       changed it, their own changes (a new year, a logo picture) are not what the import failed to carry over, so the
+       import itself is compared */
+    var version = uses && H.siteVersionOf(data) === 1 && data.published !== true ? 1 : 0;
     var saved = version ? H.readObject(fb, H.sitePath(eventId, 'page.html')) : Promise.resolve(null);
     return saved.then(function (html) {
       if (html) return visitorPage(fb, html, eventId, data, tpl).then(function (page) { return { html: page, from: 'saved', eventId: eventId, version: version }; });

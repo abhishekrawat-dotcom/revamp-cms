@@ -82,9 +82,12 @@ var c = codes(bad);
   ok(c.indexOf(code) !== -1, 'found: ' + code, c);
 });
 function wordsOf(r, code) { var d = r.differences.filter(function (x) { return x.code === code; })[0]; return d ? d.words : ''; }
-ok(/^On a phone the page scrolls sideways: it is 1440 px wide on a 390 px screen\.$/.test(wordsOf(bad, 'sideways')), 'sideways, in plain words', wordsOf(bad, 'sideways'));
+ok(/^On a phone the page is wider than the screen, so it scrolls sideways\.$/.test(wordsOf(bad, 'sideways')), 'sideways, in plain words (no pixels)', wordsOf(bad, 'sideways'));
 ok(/^On a phone, 2 screens are blank where the original shows the “Questions” section\.$/.test(wordsOf(bad, 'blank')), 'blank screens, named by the original\'s section', wordsOf(bad, 'blank'));
-ok(/page is 590 px longer than the original, most of it just before the “Speakers” section/.test(wordsOf(bad, 'height')), 'how much longer, and where from', wordsOf(bad, 'height'));
+ok(/page is a little longer than the original, most of it just before the “Speakers” section/.test(wordsOf(bad, 'height')), 'how much longer (in screens, no pixels), and where from', wordsOf(bad, 'height'));
+ok(look.screensOf(300, 844) === 'a little' && look.screensOf(900, 900) === 'about 1 screen' && look.screensOf(1350, 900) === 'about 1.5 screens' && look.screensOf(2757, 900) === 'about 3 screens',
+  'a length counted in screens', [look.screensOf(300, 844), look.screensOf(900, 900), look.screensOf(1350, 900), look.screensOf(2757, 900)]);
+ok(!/\bpx\b/.test(bad.differences.map(function (d) { return d.words; }).join(' ')), 'no pixels in any sentence a person reads', bad.differences.map(function (d) { return d.words; }));
 ok(/heavier, wider version of the font: they are drawn about 10% wider/.test(wordsOf(bad, 'font-wider')), 'large headings drawn wider', wordsOf(bad, 'font-wider'));
 ok(/A heading of the original is missing: “Questions”/.test(wordsOf(bad, 'headings-missing')), 'the missing heading named', wordsOf(bad, 'headings-missing'));
 ok(/“Agenda”/.test(wordsOf(bad, 'links-missing')) && !/Lovable/.test(wordsOf(bad, 'links-missing')), 'the missing button named', wordsOf(bad, 'links-missing'));
@@ -182,6 +185,34 @@ function post(port, p, headers, body) {
   var scrapeStill = await post(port, '/scrape', S, JSON.stringify({ url: 'http://internal.example/' }));
   ok(scrapeStill.status === 400 && scrapeStill.body.code === 'blocked-address', '/scrape answers as before', scrapeStill);
   svc.close();
+
+  /* which copy is compared: the event's saved site only while it is as Create Event saved it (version 1, never
+     published); once a person has changed or published it, the import itself (their own changes are not the import's) */
+  var savedReads = [];
+  lookApi.wire({
+    publishTransform: function (html) { return html; }, deliverPage: function (p) { return p; },
+    readObject: function (_fb, p) { savedReads.push(p); return Promise.resolve('<!DOCTYPE html><p>SAVED SITE</p>'); },
+    sitePath: function (id, f) { return 'events/' + id + '/site/' + f; },
+    eventDocRef: function (_fb, id) { return { get: function () { return Promise.resolve({ exists: true, data: function () { return EV[id]; } }); } }; },
+    siteVersionOf: function (d) { return +d.siteVersion || 0; }, publicFormsFor: function () { return Promise.resolve(null); },
+    withHeroVideo: function (_fb, p) { return Promise.resolve(p); }, sendFailure: function () {},
+    importedMarkup: function (h) { return h; }, importedFrame: function (o, c) { return { open: o || '', close: c || '' }; }
+  });
+  var EV = {
+    fresh: { templateId: 'imported-imp-abc', siteVersion: 1 },
+    edited: { templateId: 'imported-imp-abc', siteVersion: 4 },
+    live: { templateId: 'imported-imp-abc', siteVersion: 1, published: true },
+    other: { templateId: 'gen-other', siteVersion: 1 }
+  };
+  var fbStub = { bucket: { name: 'b', file: function () { return { download: function () { return Promise.resolve([Buffer.from('<section><h1>IMPORT ITSELF</h1></section>')]); } }; } } };
+  var rec = { sectionHtmlPath: 'imports/imp-abc/section.html', page: { title: 'T' } };
+  var got = {};
+  for (const id of ['fresh', 'edited', 'live', 'other']) got[id] = await lookApi.copyPage(fbStub, 'imp-abc', rec, id, null);
+  ok(got.fresh.from === 'saved' && /SAVED SITE/.test(got.fresh.html) && got.fresh.eventId === 'fresh', 'a site as Create Event saved it: the saved site is compared', got.fresh.from);
+  ok(got.edited.from === 'import' && /IMPORT ITSELF/.test(got.edited.html) && !/SAVED SITE/.test(got.edited.html), 'a site a person has changed: the import itself is compared', got.edited.from);
+  ok(got.live.from === 'import' && /IMPORT ITSELF/.test(got.live.html), 'a published site: the import itself is compared', got.live.from);
+  ok(got.other.from === 'import' && got.other.eventId === '', 'an event that does not use this import: the import itself, under no event', got.other);
+  ok(savedReads.length === 1 && savedReads[0] === 'events/fresh/site/page.html', 'only the untouched site\'s saved page is read', savedReads);
 
   if (failures.length) {
     console.log(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - '));

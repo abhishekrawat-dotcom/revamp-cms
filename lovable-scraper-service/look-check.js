@@ -376,6 +376,14 @@ function countLabels(list) {
 /* The differences of one size. side: { facts, errors: [text], stops: [{ y, rgb, rects }] } for each page; size as
    in SIZES; opts.hidden: labels the import took out on purpose. Pure.
    -> { differences: [{ code, key, size, words, stops: [k] }], numbers } */
+/* a length in plain words, counted in screens of this size (most people reading it are not technical: no pixels)
+   -> 'a little' | 'about 1 screen' | 'about 2.5 screens' */
+function screensOf(px, screenHeight) {
+  var n = Math.round(px / Math.max(1, screenHeight) * 2) / 2;
+  if (n < 1) return 'a little';
+  return 'about ' + n + (n === 1 ? ' screen' : ' screens');
+}
+
 function compareSize(orig, copy, size, opts) {
   opts = opts || {};
   var o = orig.facts, c = copy.facts, out = [], where = size.name === 'phone' ? 'On a phone' : 'On a computer';
@@ -394,7 +402,7 @@ function compareSize(orig, copy, size, opts) {
   /* wider than the screen: the page scrolls sideways */
   var vw = size.width;
   if (c.width > vw + TOL.widthPx && o.width <= vw + TOL.widthPx) {
-    add('sideways', 'sideways:' + size.name, where + ' the page scrolls sideways: it is ' + c.width + ' px wide on a ' + vw + ' px screen.', [0], { copyWidth: c.width, screen: vw });
+    add('sideways', 'sideways:' + size.name, where + ' the page is wider than the screen, so it scrolls sideways.', [0], { copyWidth: c.width, screen: vw });
   }
 
   /* the headings */
@@ -428,7 +436,7 @@ function compareSize(orig, copy, size, opts) {
       else why = ', most of it between the ' + quote(span.from.text) + ' and ' + quote(span.to.text) + ' sections';
       at = [near(((span.from ? span.from.y : 0) + (span.to ? span.to.y : o.height)) / 2 - size.height / 2)];
     }
-    add('height', 'height:' + size.name, where + ' the page is ' + Math.abs(dh) + ' px ' + (dh > 0 ? 'longer' : 'shorter') + ' than the original' + why + '.',
+    add('height', 'height:' + size.name, where + ' the page is ' + screensOf(Math.abs(dh), size.height) + ' ' + (dh > 0 ? 'longer' : 'shorter') + ' than the original' + why + '.',
       at.filter(function (k) { return k >= 0; }), { original: o.height, copy: c.height });
   }
 
@@ -727,6 +735,7 @@ async function runLookCheck(browser, opts) {
 }
 
 module.exports = {
+  screensOf: screensOf,
   VERSION: VERSION, SIZES: SIZES, GRID: GRID, TOL: TOL, PHONE_UA: PHONE_UA,
   runLookCheck: runLookCheck,
   /* in the page */
