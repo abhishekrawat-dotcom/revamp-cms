@@ -27,7 +27,7 @@
    The pure parts (compareSize, finish, words…) are exported for the tests (functions/lib/look-check.test.js). */
 'use strict';
 
-var VERSION = 1;
+var VERSION = 2;   // 2: each page in a window of its own (shownPage), 16 Dec 2026
 var SIZES = [
   { name: 'computer', width: 1440, height: 900, mobile: false, maxStops: 14 },
   { name: 'phone', width: 390, height: 844, mobile: true, maxStops: 16 }
@@ -632,12 +632,26 @@ async function walk(page, ys, deadlineAt) {
   return stops;
 }
 
+/* Each page in a window of its own, never in a tab behind another. A tab behind another is hidden, and Chrome does
+   not draw a hidden page: its requestAnimationFrame never runs, so the page's own script stands still wherever it
+   waits for a frame. The original's did, ours did not (it sets its lengths at once): GSAP never gave the original
+   making-ai-work's last held section its length, so the original was measured 1.5 screens shorter than a visitor
+   sees it, and framer-motion's entrances stood where they start, so the original's cards were caught still sliding
+   in, or not yet there, on screens of cio-awards and trendies-award (16 Dec 2026). The two pages are walked at the
+   same time, so both must be shown at once: a window each. A puppeteer that cannot open a window gives a tab. */
+async function shownPage(browser) {
+  try { return await browser.newPage({ type: 'window' }); } catch (e) { return browser.newPage(); }
+}
+function visibility(page) {
+  return page.evaluate(function () { return document.visibilityState; }).catch(function () { return 'unknown'; });
+}
+
 async function runLookCheck(browser, opts) {
   opts = opts || {};
   var started = Date.now(), log = opts.log || function () {};
   var deadlineAt = opts.deadlineAt || (started + 100000);
   var sizes = opts.sizes || SIZES;
-  var pages = [await browser.newPage(), await browser.newPage(), await browser.newPage()];
+  var pages = [await shownPage(browser), await shownPage(browser), await shownPage(browser)];
   var lab = pages[2], perSize = [], numbers = {}, shots = {}, partial = false, failedSizes = null;
   try {
     await lab.setContent('<!DOCTYPE html><html><body></body></html>');
@@ -647,14 +661,16 @@ async function runLookCheck(browser, opts) {
       if (Date.now() > deadlineAt - 25000) { partial = true; break; }
       var po = pages[0], pc = pages[1];
       if (s > 0 || !po || !pc) {
-        /* a fresh tab for each size: a page laid out for one screen is opened again at the next */
+        /* a fresh window for each size: a page laid out for one screen is opened again at the next */
         await Promise.all([po && po.close().catch(function () {}), pc && pc.close().catch(function () {})]);
-        po = pages[0] = await browser.newPage();
-        pc = pages[1] = await browser.newPage();
+        po = pages[0] = await shownPage(browser);
+        pc = pages[1] = await shownPage(browser);
       }
       try {
         var navMs = Math.max(8000, Math.min(30000, deadlineAt - Date.now() - 40000));
         var errs = await Promise.all([openSide(po, { url: opts.original }, size, navMs, log), openSide(pc, opts.copy, size, navMs, log)]);
+        var shown = await Promise.all([visibility(po), visibility(pc)]);
+        if (shown[0] !== 'visible' || shown[1] !== 'visible') log(size.name + ': a page is not shown (original ' + shown[0] + ', copy ' + shown[1] + '): its own motion may stand still');
         var facts = await Promise.all([survey(po, size), survey(pc, size)]);
         var m = matchHeadings(facts[0].headings, facts[1].headings);
         var map = placeMap(facts[0], facts[1], m.pairs);
@@ -673,6 +689,7 @@ async function runLookCheck(browser, opts) {
         var o = { facts: facts[0], errors: errs[0], stops: walked[0] }, c = { facts: facts[1], errors: errs[1], stops: walked[1] };
         var res = compareSize(o, c, size, { hidden: opts.hidden });
         perSize.push(res);
+        if (shown[0] !== 'visible' || shown[1] !== 'visible') res.numbers.notShown = shown;
         numbers[size.name] = res.numbers;
         shots[size.name] = { original: walked[0], copy: walked[1] };
         log(size.name + ': ' + res.differences.length + ' differences, ' + res.numbers.stops + ' screens, ' + Math.round((Date.now() - started) / 1000) + ' s');
