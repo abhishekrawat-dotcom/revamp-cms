@@ -8597,6 +8597,7 @@ module.exports = { handleApi };
 // import pipeline and the AI sanitizers without a live Gemini call or a real ID token, and the publish
 // transform on a page held in a file. Nothing in this repo's runtime imports from this property.
 module.exports._testHooks = {
+  lookCheckHelpers: lookCheckHelpers,   // tools/check-import.js
   onDarkCopy: onDarkCopy, darkCopyOf: darkCopyOf, darkCopyNote: darkCopyNote, storeOnDarkUnit: storeOnDarkUnit, embeddedYearFont: embeddedYearFont,
   unansweredLogoNote: unansweredLogoNote, logoNoteError: logoNoteError, LOGO_NOTE_CODE: LOGO_NOTE_CODE,
   redrawYearInPng: redrawYearInPng, embedsMainPicture: embedsMainPicture, stageContent: stageContent, sitePath: sitePath, readObject: readObject, saveObject: saveObject, publishedObjectPath: publishedObjectPath,

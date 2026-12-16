@@ -367,6 +367,8 @@ function compareSize(orig, copy, size, opts) {
 
   /* the headings */
   var m = matchHeadings(o.headings, c.headings);
+  /* where each heading both pages have is on each: [original y, copy y, its first words] */
+  numbers.places = m.pairs.slice(0, 40).map(function (p) { return [o.headings[p[0]].y, c.headings[p[1]].y, o.headings[p[0]].text.slice(0, 32)]; });
   if (m.missing.length) {
     var gone = m.missing.map(function (i) { return o.headings[i].text; });
     add('headings-missing', 'headings-missing:' + gone.map(norm).join('|'),
@@ -381,14 +383,25 @@ function compareSize(orig, copy, size, opts) {
   /* the length of the page, and where the difference comes from */
   var dh = c.height - o.height;
   if (Math.abs(dh) > TOL.heightPx && Math.abs(dh) > o.height * TOL.heightShare) {
-    var jump = null, prev = 0;
+    /* the step between two headings that holds most of it — or the part after the last heading both pages have */
+    var jump = null, prev = 0, last = null;
     m.pairs.forEach(function (p) {
       var d = c.headings[p[1]].y - o.headings[p[0]].y, step = d - prev;
-      if (Math.abs(step) > Math.abs(dh) * 0.5 && (!jump || Math.abs(step) > Math.abs(jump.step))) jump = { step: step, text: o.headings[p[0]].text };
+      if (Math.abs(step) > Math.abs(dh) * 0.5 && (!jump || Math.abs(step) > Math.abs(jump.step))) jump = { step: step, text: o.headings[p[0]].text, y: o.headings[p[0]].y };
       prev = d;
+      last = o.headings[p[0]];
     });
-    add('height', 'height:' + size.name, where + ' the page is ' + Math.abs(dh) + ' px ' + (dh > 0 ? 'longer' : 'shorter') + ' than the original' +
-      (jump ? ', most of it just before the ' + quote(jump.text) + ' section' : '') + '.', [], { original: o.height, copy: c.height });
+    var tail = dh - prev, at = [];
+    var near = function (y) {
+      var best = -1;
+      (orig.stops || []).forEach(function (s, k) { if (best === -1 || Math.abs(s.y - y) < Math.abs(orig.stops[best].y - y)) best = k; });
+      return best;
+    };
+    var why = '';
+    if (jump && Math.abs(jump.step) >= Math.abs(tail)) { why = ', most of it just before the ' + quote(jump.text) + ' section'; at = [near(jump.y - size.height / 2)]; }
+    else if (last && Math.abs(tail) > Math.abs(dh) * 0.5) { why = ', most of it after the ' + quote(last.text) + ' section, near the end'; at = [near(last.y + size.height)]; }
+    add('height', 'height:' + size.name, where + ' the page is ' + Math.abs(dh) + ' px ' + (dh > 0 ? 'longer' : 'shorter') + ' than the original' + why + '.',
+      at.filter(function (k) { return k >= 0; }), { original: o.height, copy: c.height });
   }
 
   /* the fonts: a font the original shows that does not load here; large headings drawn wider or narrower */
@@ -628,6 +641,18 @@ async function runLookCheck(browser, opts) {
       }
       delete diff.stopsBySize;
       delete diff.key;
+    }
+    /* every pair of screens, small (tools/check-import.js --out: for a person going through a page by eye) */
+    if (opts.allScreens) {
+      result.screens = {};
+      for (var sn in shots) {
+        result.screens[sn] = [];
+        for (var i = 0; i < Math.min(shots[sn].original.length, shots[sn].copy.length); i++) {
+          var a = await lab.evaluate(readScreen, shots[sn].original[i].shot, 1, 1, THUMB_W[sn] || 200);
+          var b = await lab.evaluate(readScreen, shots[sn].copy[i].shot, 1, 1, THUMB_W[sn] || 200);
+          result.screens[sn].push({ k: i, original: a.thumb, copy: b.thumb });
+        }
+      }
     }
     result.version = VERSION;
     result.numbers = numbers;
