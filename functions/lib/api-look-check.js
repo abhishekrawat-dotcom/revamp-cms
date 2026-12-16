@@ -50,6 +50,11 @@ var RUNNING_MS = 4 * 60 * 1000;          // a check under way longer than this h
 var COPIER_TIMEOUT_MS = 118000;          // the service's own budget is 110 s
 var MAX_COPY_BYTES = 9 * 1024 * 1024;    // the page handed over (the service takes 10 MB)
 var WORDS_KEPT = 8;
+/* a kept check made by an older engine (lovable-scraper-service/look-check.js VERSION) is made again, so a check
+   that has since been mended never keeps showing what it got wrong. 2: each page in a window of its own (16 Dec 2026:
+   version 1 read the original in a hidden tab, where its own motion stood still) */
+var MIN_VERSION = 2;
+function current(lc) { return !!lc && lc.status === 'done' && (+lc.version || 1) >= MIN_VERSION; }
 
 function resultPath(importId) { return importStore.folderOf(importId) + RESULT_FILE; }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -176,7 +181,7 @@ function runCheck(fb, importId, eventId, access) {
     var data = rec.data;
     if (!data || data.importStatus === 'failed' || !data.sourceUrl) return { status: 'failed', reason: 'not-an-import' };
     var lc = data.lookCheck || {};
-    if (lc.status === 'done') return readResult(fb, importId).then(function (check) { return check ? { status: 'done', check: check } : startRun(); });
+    if (current(lc)) return readResult(fb, importId).then(function (check) { return check ? { status: 'done', check: check } : startRun(); });
     if (lc.status === 'running' && Date.now() - Date.parse(lc.startedAt || 0) < RUNNING_MS) return { status: 'running' };
     return startRun();
 
@@ -239,7 +244,7 @@ function handleGet(req, res) {
     var lc = rec.data.lookCheck || {};
     if (lc.status === 'running' && Date.now() - Date.parse(lc.startedAt || 0) < RUNNING_MS) return sendJson(res, 200, { status: 'running' });
     if (lc.status === 'failed') return sendJson(res, 200, { status: 'failed', reason: lc.reason || 'failed', failedAt: lc.failedAt || '' });
-    if (lc.status !== 'done') return sendJson(res, 200, { status: 'none' });
+    if (!current(lc)) return sendJson(res, 200, { status: 'none' });
     return readResult(fb, importId).then(function (check) {
       sendJson(res, 200, check ? { status: 'done', check: Object.assign({ checkedAt: lc.checkedAt }, check) } : { status: 'none' });
     });
@@ -250,7 +255,7 @@ function handleGet(req, res) {
    import record's summary. Pure. */
 function siteCheckItem(lookCheck, importId) {
   var lc = lookCheck || {};
-  if (lc.status !== 'done') return null;
+  if (!current(lc)) return null;
   if (lc.same) {
     return { code: 'look', level: 'info', title: 'Looks the same as the original Lovable site',
       lines: [], hint: 'Compared with the original on a computer and a phone' + (lc.checkedAt ? ' on ' + String(lc.checkedAt).slice(0, 10) : '') + '.', look: { importId: importId } };
@@ -261,4 +266,4 @@ function siteCheckItem(lookCheck, importId) {
       'What the import could not carry over is listed here, with the two screens side by side.', look: { importId: importId } };
 }
 
-module.exports = { wire, handleStart, handleGet, siteCheckItem, runCheck, copyPage, importDocument, summaryOf, hiddenLabels, RESULT_FILE, resultPath };
+module.exports = { wire, handleStart, handleGet, siteCheckItem, runCheck, current, MIN_VERSION, copyPage, importDocument, summaryOf, hiddenLabels, RESULT_FILE, resultPath };

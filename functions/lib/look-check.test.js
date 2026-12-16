@@ -127,12 +127,14 @@ ok(both.differences.filter(function (d) { return d.code === 'height'; }).length 
 ok(both.differences[0].code === 'blank' && /differences found$/.test(both.title) && !both.same, 'the most telling first, and the count in the title', both.title);
 
 /* ---------- what the app keeps and shows ---------- */
-var sum = lookApi.summaryOf({ version: 1, same: false, title: '3 differences found', differences: [{ words: 'a' }, { words: 'b' }, { words: 'c' }], ms: 50000 }, { from: 'import', eventId: '', version: 0 });
+var sum = lookApi.summaryOf({ version: 2, same: false, title: '3 differences found', differences: [{ words: 'a' }, { words: 'b' }, { words: 'c' }], ms: 50000 }, { from: 'import', eventId: '', version: 0 });
 ok(sum.status === 'done' && sum.count === 3 && sum.words.join() === 'a,b,c' && sum.from === 'import', 'the summary kept on the import', sum);
 var item = lookApi.siteCheckItem(sum, 'imp-abc');
 ok(item.code === 'look' && item.level === 'warn' && item.title === '3 differences from the original Lovable site' && item.lines.length === 3 && item.look.importId === 'imp-abc', 'the console\'s site check lists them', item);
-var well = lookApi.siteCheckItem({ status: 'done', same: true, checkedAt: '2026-12-16T10:00:00Z' }, 'imp-abc');
+var well = lookApi.siteCheckItem({ status: 'done', version: 2, same: true, checkedAt: '2026-12-16T10:00:00Z' }, 'imp-abc');
 ok(well.level === 'info' && /Looks the same/.test(well.title), 'all well: one line that holds nothing back', well);
+ok(lookApi.siteCheckItem(Object.assign({}, sum, { version: 1 }), 'imp-abc') === null && !lookApi.current({ status: 'done' }) && lookApi.current({ status: 'done', version: lookApi.MIN_VERSION }) &&
+  look.VERSION >= lookApi.MIN_VERSION, 'a check made by an older engine is not listed, and is made again (the engine\'s version is at least the one asked for)', sum);
 ok(lookApi.siteCheckItem({ status: 'running' }, 'imp-abc') === null && lookApi.siteCheckItem(null, 'imp-abc') === null, 'no check yet: nothing listed');
 ok(lookApi.hiddenLabels({ importRepairs: [{ label: 'Agenda' }, { text: 'Menu' }, {}] }).join() === 'Agenda,Menu', 'the import\'s own repairs are handed over as labels');
 

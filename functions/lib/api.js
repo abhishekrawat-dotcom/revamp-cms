@@ -6679,6 +6679,8 @@ function importLookOf(fb, data) {
   }).then(function (rec) {
     var lc = (rec.data && rec.data.lookCheck) || {};
     var status = lc.status || 'none';
+    /* a check made by an older engine counts as none: the console makes it again (api-look-check.js MIN_VERSION) */
+    if (status === 'done' && !require('./api-look-check').current(lc)) status = 'none';
     if (status === 'running' && !(Date.now() - Date.parse(lc.startedAt || 0) < 4 * 60 * 1000)) status = 'failed';
     if (!rec.data || rec.data.importStatus === 'failed' || !rec.data.sourceUrl) status = 'unavailable';
     return { importId: importId, status: status, failedAt: lc.failedAt || '', item: require('./api-look-check').siteCheckItem(lc, importId) };
