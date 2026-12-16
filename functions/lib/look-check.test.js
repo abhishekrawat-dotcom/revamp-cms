@@ -1,0 +1,173 @@
+/* node functions/lib/look-check.test.js — "does the copy look like the original?" (lovable-scraper-service/look-check.js):
+   the pure parts — headings paired, places mapped, screens read as blank or different, the differences said in plain
+   words — and what the app keeps and shows of a check (lib/api-look-check.js, look-check-ui.js), and the capture
+   service's POST /compare refusing what it must. No network, no Firebase, no Chrome. Exits 1 on any failure. */
+const path = require('path');
+const look = require('../../lovable-scraper-service/look-check');
+const lookApi = require('./api-look-check');
+
+var failures = [], checks = 0;
+function ok(cond, label, detail) { checks++; if (!cond) failures.push(label + (detail !== undefined ? '\n      ' + JSON.stringify(detail).slice(0, 400) : '')); }
+
+var G = look.GRID, CELLS = G.cols * G.rows;
+var COMPUTER = look.SIZES[0], PHONE = look.SIZES[1];
+
+/* screens as grids of cells: one colour, or one colour with "text" in some cells */
+function flat(r, g, b) { var a = new Array(CELLS * 3); for (var i = 0; i < CELLS; i++) { a[i * 3] = r; a[i * 3 + 1] = g; a[i * 3 + 2] = b; } return a; }
+function withText(base, share, seed) {
+  var a = base.slice(), n = Math.round(CELLS * share), x = seed || 7;
+  for (var k = 0; k < n; k++) { x = (x * 48271) % 2147483647; var i = x % CELLS; a[i * 3] = 230; a[i * 3 + 1] = 220; a[i * 3 + 2] = 200; }
+  return a;
+}
+function facts(o) {
+  return Object.assign({ width: 1440, height: 6000, viewport: 1440, headings: [], links: [], pictures: 10, broken: [], canvases: 0, fonts: [], fontFiles: {} }, o || {});
+}
+function heads(list) { return list.map(function (h) { return { tag: 'h2', text: h[0], y: h[1], size: h[2] || 40, family: h[3] || 'Fraunces', weight: '600', drawn: h[4] || 400 }; }); }
+function stops(n, rgbOf) { var out = []; for (var k = 0; k < n; k++) out.push({ y: k * 800, rgb: rgbOf(k), rects: [] }); return out; }
+function codes(r) { return r.differences.map(function (d) { return d.code; }).sort().join(','); }
+
+/* ---------- the pieces ---------- */
+ok(look.norm('  The “AI” Mandate! ') === 'the ai mandate', 'words compared without case, quotes or punctuation', look.norm('  The “AI” Mandate! '));
+
+var m = look.matchHeadings(heads([['Intro', 0], ['Speakers', 100], ['Agenda', 200], ['FAQ', 300]]), heads([['Intro', 0], ['Agenda', 150], ['Speakers', 260], ['Venue', 280]]));
+ok(m.pairs.length === 2 && m.missing.length === 1 && m.moved.length === 1 && m.extra.length === 1, 'headings paired in order: one missing (FAQ), one out of order, one extra', m);
+
+var mp = look.placeMap({ height: 3000, headings: heads([['A', 1000], ['B', 2000]]) }, { height: 3500, headings: heads([['A', 1000], ['B', 2500]]) }, [[0, 0], [1, 1]]);
+ok(mp(500) === 500 && mp(1500) === 1750 && mp(2000) === 2500 && mp(2900) === 3400, 'a place of the original is found on the copy, stretched between the headings both have', [mp(500), mp(1500), mp(2000), mp(2900)]);
+
+var st = look.stopsFor(10000, 900, 14);
+ok(st[0] === 0 && st[st.length - 1] === 9100 && st.length === 13, 'stops about a screen apart, top to bottom', st);
+ok(look.stopsFor(40000, 900, 14).length === 14 && look.stopsFor(800, 900, 14).length === 1, 'fewer, further apart, on a very long page; one on a page shorter than a screen');
+
+var mask = look.maskCells([[0, 0, 720, 450]], 1440, 900, G.cols, G.rows);
+ok(Object.keys(mask).length === (G.cols / 2) * Math.ceil(G.rows / 2) && mask[0] && !mask[G.cols - 1], 'a canvas covering a quarter of the screen masks a quarter of its cells', Object.keys(mask).length);
+
+var dark = flat(8, 12, 30);
+ok(look.screenContent(dark, null, CELLS).share === 0, 'an even dark screen shows nothing');
+ok(look.screenContent(withText(dark, 0.08), null, CELLS).share > look.TOL.contentDeviation, 'a dark screen with words on it shows something');
+ok(look.screenContent(withText(dark, 0.001), null, CELLS).share < look.TOL.blankDeviation, 'a stray dot is still an empty screen');
+ok(look.screenChange(dark, dark, null, CELLS) === 0 && look.screenChange(dark, flat(240, 240, 240), null, CELLS) === 1, 'the same screen has not changed; a dark and a white one have');
+ok(look.screenChange(withText(dark, 0.3, 3), withText(dark, 0.3, 3), null, CELLS) === 0, 'the same words at the same places: no change');
+
+ok(look.sectionAt(heads([['Intro', 0], ['Questions', 4000], ['Footer', 6000]]), 3800, 900) === 'Questions', 'the section seen at a place is the heading above the middle of the screen');
+
+/* ---------- a copy that looks the same ---------- */
+var H = heads([['The Great AI Power Shift', 400], ['Speakers', 2000], ['Questions', 4200]]);
+var screens = function (k) { return withText(dark, 0.06, k + 3); };
+var same = look.compareSize({ facts: facts({ headings: H, links: ['Register', 'Edit with Lovable'] }), errors: ['their own error'], stops: stops(8, screens) },
+  { facts: facts({ height: 6100, headings: H, links: ['Register'] }), errors: [], stops: stops(8, screens) }, COMPUTER, {});
+ok(same.differences.length === 0, 'the same page (100 px longer, the badge gone, the original\'s own error): no difference', same.differences);
+var fin = look.finish([same]);
+ok(fin.same === true && fin.title === 'Looks the same as the original', 'its verdict says so', fin);
+
+/* ---------- a copy with the problems a person found by hand ---------- */
+var Hc = heads([['The Great AI Power Shift', 400, 40, 'Fraunces', 440], ['Speakers', 2600, 40, 'Fraunces', 440]]);
+var Ho = heads([['The Great AI Power Shift', 400, 40, 'Fraunces', 400], ['Speakers', 2000, 40, 'Fraunces', 400], ['Questions', 4200]]);
+var orig = { facts: facts({ width: 390, height: 6000, headings: Ho, links: ['Register', 'Agenda'], pictures: 12 }), errors: [],
+  stops: stops(8, function (k) { return withText(dark, 0.06, k + 1); }) };
+var copy = { facts: facts({ width: 1440, height: 6590, headings: Hc, links: ['Register'], pictures: 6, broken: ['a.jpg', 'b.jpg'] }), errors: ['x is not defined'],
+  stops: stops(8, function (k) { return k >= 5 && k <= 6 ? dark : withText(dark, 0.06, k + 1); }) };
+var bad = look.compareSize(orig, copy, PHONE, {});
+var c = codes(bad);
+['sideways', 'headings-missing', 'height', 'font-wider', 'links-missing', 'pictures-broken', 'pictures-missing', 'errors', 'blank'].forEach(function (code) {
+  ok(c.indexOf(code) !== -1, 'found: ' + code, c);
+});
+function wordsOf(r, code) { var d = r.differences.filter(function (x) { return x.code === code; })[0]; return d ? d.words : ''; }
+ok(/^On a phone the page scrolls sideways: it is 1440 px wide on a 390 px screen\.$/.test(wordsOf(bad, 'sideways')), 'sideways, in plain words', wordsOf(bad, 'sideways'));
+ok(/^On a phone, 2 screens are blank where the original shows the “Questions” section\.$/.test(wordsOf(bad, 'blank')), 'blank screens, named by the original\'s section', wordsOf(bad, 'blank'));
+ok(/page is 590 px longer than the original, most of it just before the “Speakers” section/.test(wordsOf(bad, 'height')), 'how much longer, and where from', wordsOf(bad, 'height'));
+ok(/heavier, wider version of the font: they are drawn about 10% wider/.test(wordsOf(bad, 'font-wider')), 'large headings drawn wider', wordsOf(bad, 'font-wider'));
+ok(/A heading of the original is missing: “Questions”/.test(wordsOf(bad, 'headings-missing')), 'the missing heading named', wordsOf(bad, 'headings-missing'));
+ok(/“Agenda”/.test(wordsOf(bad, 'links-missing')) && !/Lovable/.test(wordsOf(bad, 'links-missing')), 'the missing button named', wordsOf(bad, 'links-missing'));
+ok(bad.differences.filter(function (d) { return d.code === 'blank'; })[0].stops.join() === '5,6', 'the blank screens are the ones pictured', bad.differences);
+
+/* a link the import itself took out (its report says so already) is not said again */
+var hid = look.compareSize(orig, copy, PHONE, { hidden: ['Agenda'] });
+ok(codes(hid).indexOf('links-missing') === -1, 'links the import hid on purpose do not count');
+
+/* moving parts (a canvas of drifting dots) are left out of the comparison of screens */
+var dotsO = { facts: facts({ headings: H }), errors: [], stops: stops(4, function (k) { return withText(dark, 0.2, k + 9); }) };
+var dotsC = { facts: facts({ headings: H }), errors: [], stops: stops(4, function () { return dark; }) };
+dotsO.stops.forEach(function (s) { s.rects = [[0, 0, 1440, 900]]; });
+ok(look.compareSize(dotsO, dotsC, COMPUTER, {}).differences.length === 0, 'a screen that is all canvas is not called blank or different');
+
+/* another font: said as such, not as wider */
+var famC = heads([['The Great AI Power Shift', 400, 40, 'Times New Roman', 520], ['Speakers', 2000, 40, 'Times New Roman', 520], ['Questions', 4200, 40, 'Times New Roman']]);
+var fam = look.compareSize({ facts: facts({ headings: H, fonts: [{ family: 'Fraunces', faces: 2, loaded: 2, variable: true }] }), errors: [], stops: [] },
+  { facts: facts({ headings: famC, fonts: [{ family: 'Fraunces', faces: 2, loaded: 0, variable: false }] }), errors: [], stops: [] }, COMPUTER, {});
+ok(/The font “Fraunces” does not load/.test(fam.differences.map(function (d) { return d.words; }).join(' | ')) && codes(fam).indexOf('font-wider') === -1, 'a font that does not load is said; its fallback\'s width is not', fam.differences);
+
+/* ---------- both sizes as one list ---------- */
+var both = look.finish([look.compareSize(orig, copy, COMPUTER, {}), bad]);
+var missing = both.differences.filter(function (d) { return d.code === 'headings-missing'; });
+ok(missing.length === 1 && missing[0].sizes.join() === 'computer,phone', 'the same difference at both sizes is said once', missing);
+ok(both.differences.filter(function (d) { return d.code === 'height'; }).length === 2, 'a size\'s own measure stays one line per size');
+ok(both.differences[0].code === 'blank' && /differences found$/.test(both.title) && !both.same, 'the most telling first, and the count in the title', both.title);
+
+/* ---------- what the app keeps and shows ---------- */
+var sum = lookApi.summaryOf({ version: 1, same: false, title: '3 differences found', differences: [{ words: 'a' }, { words: 'b' }, { words: 'c' }], ms: 50000 }, { from: 'import', eventId: '', version: 0 });
+ok(sum.status === 'done' && sum.count === 3 && sum.words.join() === 'a,b,c' && sum.from === 'import', 'the summary kept on the import', sum);
+var item = lookApi.siteCheckItem(sum, 'imp-abc');
+ok(item.code === 'look' && item.level === 'warn' && item.title === '3 differences from the original Lovable site' && item.lines.length === 3 && item.look.importId === 'imp-abc', 'the console\'s site check lists them', item);
+var well = lookApi.siteCheckItem({ status: 'done', same: true, checkedAt: '2026-12-16T10:00:00Z' }, 'imp-abc');
+ok(well.level === 'info' && /Looks the same/.test(well.title), 'all well: one line that holds nothing back', well);
+ok(lookApi.siteCheckItem({ status: 'running' }, 'imp-abc') === null && lookApi.siteCheckItem(null, 'imp-abc') === null, 'no check yet: nothing listed');
+ok(lookApi.hiddenLabels({ importRepairs: [{ label: 'Agenda' }, { text: 'Menu' }, {}] }).join() === 'Agenda,Menu', 'the import\'s own repairs are handed over as labels');
+
+var doc = lookApi.importDocument('imp-abc', 'Making <AI> Work', [{ id: 'imported', html: '<style>.x{}</style><div class="rv-imported"><h1>Hi</h1></div>' }], null);
+ok(/<title>Making &lt;AI&gt; Work<\/title>/.test(doc) && /<div data-rv-section="imported" class="rv-imported"><h1>Hi/.test(doc) && /et-runtime\.js/.test(doc) &&
+  /<body id="imported" data-rv-template-id="imported-imp-abc" class="microsite imported-microsite"/.test(doc), 'the import built as the site editor builds it', doc.slice(0, 600));
+
+/* the small pictures are shown only as the check's own JPEGs; words are escaped */
+global.window = global;
+require('../../look-check-ui.js');
+var ui = global.RevampLookCheck;
+var html = ui.html({ status: 'done', check: { differences: [{ words: '<b>x</b>', shots: [{ size: 'phone', original: 'data:image/jpeg;base64,AAAA', copy: 'javascript:alert(1)' }] }] } });
+ok(/&lt;b&gt;x&lt;\/b&gt;/.test(html) && /src="data:image\/jpeg;base64,AAAA"/.test(html) && !/javascript:/.test(html), 'words escaped; only the check\'s JPEGs become pictures', html);
+ok(/Looks the same as the original/.test(ui.html({ status: 'done', check: { differences: [] } })) && /Comparing/.test(ui.html({ status: 'running' })) && ui.html({ status: 'failed' }) === '',
+  'one line when all is well, one while it runs, nothing when it could not be made');
+
+/* ---------- the capture service: POST /compare refuses what it must ---------- */
+const scraper = require('../../lovable-scraper-service/server.js');
+const http = require('http');
+function post(port, p, headers, body) {
+  return new Promise(function (resolve) {
+    var req = http.request({ host: '127.0.0.1', port: port, path: p, method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers) }, function (res) {
+      var chunks = [];
+      res.on('data', function (d) { chunks.push(d); });
+      res.on('end', function () { var t = Buffer.concat(chunks).toString(); var j = {}; try { j = JSON.parse(t); } catch (e) { /* not json */ } resolve({ status: res.statusCode, body: j }); });
+    });
+    req.on('error', function (e) { resolve({ status: 0, body: { error: e.message } }); });
+    req.end(body);
+  });
+}
+(async function () {
+  var compared = [];
+  var svc = scraper.createService({ secret: 'test-secret-for-the-unit-test',
+    check: function (u) { return Promise.resolve(/internal/.test(u) ? { code: 'blocked-address' } : null); },
+    compare: function (original, copyIn, opts) { compared.push({ original: original, at: copyIn.at, html: copyIn.html, hidden: opts.hidden }); return Promise.resolve({ same: true, differences: [] }); } });
+  await new Promise(function (r) { svc.listen(0, '127.0.0.1', r); });
+  var port = svc.address().port, S = { 'X-Scraper-Secret': 'test-secret-for-the-unit-test' };
+  var body = JSON.stringify({ original: 'https://a.lovable.app/', copyHtml: '<!DOCTYPE html><p>copy</p>', copyAt: 'https://app.example/preview/x', hidden: ['Agenda', 5] });
+  var noSecret = await post(port, '/compare', {}, body);
+  ok(noSecret.status === 401, 'no secret: refused', noSecret);
+  var good = await post(port, '/compare', S, body);
+  ok(good.status === 200 && good.body.result && good.body.result.same === true && compared.length === 1 && compared[0].at === 'https://app.example/preview/x' &&
+    compared[0].hidden.join() === 'Agenda', 'with the secret: compared, the copy shown at the address given, labels kept as text', { good: good, compared: compared });
+  var internal = await post(port, '/compare', S, JSON.stringify({ original: 'https://a.lovable.app/', copyHtml: '<p>x</p>', copyAt: 'http://internal.example/' }));
+  ok(internal.status === 400 && internal.body.code === 'blocked-address' && compared.length === 1, 'the copy shown at an address that is not public: refused', internal);
+  var missingCopy = await post(port, '/compare', S, JSON.stringify({ original: 'https://a.lovable.app/', copyAt: 'https://app.example/x' }));
+  ok(missingCopy.status === 400 && missingCopy.body.code === 'bad-request', 'no copy: refused', missingCopy);
+  var big = await post(port, '/compare', S, JSON.stringify({ original: 'https://a.lovable.app/', copyAt: 'https://app.example/x', copyHtml: 'x'.repeat(scraper.LIMITS.MAX_COMPARE_BYTES + 10) }));
+  ok(big.status === 413, 'a page over the limit: refused', big.status);
+  var scrapeStill = await post(port, '/scrape', S, JSON.stringify({ url: 'http://internal.example/' }));
+  ok(scrapeStill.status === 400 && scrapeStill.body.code === 'blocked-address', '/scrape answers as before', scrapeStill);
+  svc.close();
+
+  if (failures.length) {
+    console.log(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - '));
+    process.exit(1);
+  }
+  console.log('look-check: all ' + checks + ' checks passed');
+  process.exit(0);
+})().catch(function (e) { console.log('look-check: crashed — ' + (e && e.stack)); process.exit(1); });
