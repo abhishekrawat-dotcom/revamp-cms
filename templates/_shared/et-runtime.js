@@ -1060,6 +1060,170 @@
     draw();
   }
 
+  /* ---------- imported pages: sections the original pinned (data-rv-pin) ----------
+     A section the original held still in the window for a stretch of the scroll (GSAP ScrollTrigger's pin) while
+     what is in it moved with the scroll: panels taking turns, a row of cards sliding sideways, a picture growing to
+     fill the window. lovable-scraper-service recorded it: on the pin's wrapper (.pin-spacer), data-rv-pin =
+     { d: how long it holds, in thousandths of the unit — the window's height, or its width with u: "w"; t: how far
+     down the window it holds, in thousandths of its height; c: the unit as captured, px; w: the narrowest window
+     it was pinned at (none: every width) }, and on each element in it that moves, in data-rv-motion, p: { property:
+     [[place, value], …] }, pt: [[place, words], …], pc: [[place, classes], …], a place being how far the scroll is
+     past the pin's start, in thousandths of the unit.
+     The markup has the wrapper laying nothing out (display: contents) and what moves at its first state: so the
+     section reads complete in the editor, with no script, on a window narrower than w and for a visitor who asked
+     for less motion (the original does not pin for them either) — there what moves is let go to the page's own
+     CSS: its place and size as the page lays it out, shown (opacity, clip-path, filter) as at its end.
+     Where it pins, the wrapper is given the section's height and the hold, the section sticks at the top of the
+     window (position: sticky — a box around it that clips with overflow: hidden is made to clip with
+     overflow: clip instead, which does not stop it sticking), and what moves is drawn at each scroll. A browser
+     where it does not stick after all gets the unpinned page, never an empty stretch. */
+  var PIN_SHOWN = { opacity: 1, 'clip-path': 1, filter: 1 };
+  var PIN_PX = /(-?(?:\d+\.?\d*|\.\d+))px/g;
+
+  function pinScaled(v, k) {
+    return k === 1 ? v : String(v).replace(PIN_PX, function (all, n) { return Math.round(parseFloat(n) * k * 100) / 100 + 'px'; });
+  }
+  function pinStep(steps, q) {
+    var v = steps[0][1];
+    for (var i = 1; i < steps.length && steps[i][0] <= q; i++) v = steps[i][1];
+    return v;
+  }
+  function pinMoving(el) {
+    var out = [];
+    each([el].concat(Array.prototype.slice.call(el.querySelectorAll('[data-rv-motion]'))), function (e) {
+      var m;
+      try { m = JSON.parse(e.getAttribute('data-rv-motion')); } catch (err) { return; }
+      if (m && typeof m === 'object' && (m.p || m.pt || m.pc)) out.push({ el: e, m: m });
+    });
+    return out;
+  }
+  /* the boxes around a pinned section that clip with overflow: hidden (which would stop it sticking): made to clip
+     with overflow: clip; a box that really scrolls is left, and the section not pinned */
+  function pinUnclip(x) {
+    x.unclipped = [];
+    var html = getComputedStyle(document.documentElement);
+    var bodyIsWindow = html.overflowX === 'visible' && html.overflowY === 'visible';   // the body's overflow is the window's then
+    for (var a = x.sp.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      if (a === document.body && bodyIsWindow) break;
+      var cs = getComputedStyle(a), ox = cs.overflowX, oy = cs.overflowY;
+      if (!/hidden|auto|scroll/.test(ox + ' ' + oy)) continue;
+      /* auto beside hidden was written visible (CSS turns it to auto) — unless the box does scroll that way */
+      var nx = ox === 'hidden' ? 'clip' : ox === 'auto' && oy === 'hidden' && a.scrollWidth <= a.clientWidth + 1 ? 'visible' : ox;
+      var ny = oy === 'hidden' ? 'clip' : oy === 'auto' && ox === 'hidden' && a.scrollHeight <= a.clientHeight + 1 ? 'visible' : oy;
+      if (/auto|scroll/.test(nx + ' ' + ny) || !pinClipWorks()) { pinReclip(x); return false; }
+      x.unclipped.push([a, a.style.overflowX, a.style.overflowY]);
+      a.style.overflowX = nx;
+      a.style.overflowY = ny;
+    }
+    return true;
+  }
+  function pinReclip(x) {
+    (x.unclipped || []).forEach(function (u) { u[0].style.overflowX = u[1]; u[0].style.overflowY = u[2]; });
+    x.unclipped = [];
+  }
+  var pinClip = null;
+  function pinClipWorks() {
+    if (pinClip === null) pinClip = !!(window.CSS && CSS.supports && CSS.supports('overflow-x', 'clip'));
+    return pinClip;
+  }
+
+  function playPins(root, still) {
+    var pins = [];
+    each(root.querySelectorAll('[data-rv-pin]'), function (sp) {
+      var cfg;
+      try { cfg = JSON.parse(sp.getAttribute('data-rv-pin')); } catch (err) { return; }
+      var el = sp.firstElementChild;
+      if (!cfg || typeof cfg !== 'object' || !(cfg.d > 0) || !el) return;
+      pins.push({
+        sp: sp, el: el, cfg: cfg, moving: pinMoving(el), on: null, last: null,
+        mq: cfg.w > 0 && window.matchMedia ? window.matchMedia('(min-width: ' + cfg.w + 'px)') : null
+      });
+    });
+    if (!pins.length) return;
+    var vw = -1, vh = 0;
+
+    function off(x) {
+      x.sp.style.height = '';
+      x.sp.style.display = 'contents';
+      x.el.style.position = '';
+      x.el.style.top = '';
+      pinReclip(x);
+      x.moving.forEach(function (t) {
+        var p = t.m.p || {};
+        for (var k in p) {
+          if (PIN_SHOWN[k]) t.el.style.setProperty(k, p[k][p[k].length - 1][1]);
+          else t.el.style.removeProperty(k);
+        }
+      });
+      x.last = null;
+    }
+    function layout() {
+      /* a phone's bar coming and going changes the window's height a little as the visitor scrolls: the hold
+         keeps its length then */
+      if (window.innerWidth !== vw || Math.abs(window.innerHeight - vh) > vh * 0.2) { vw = window.innerWidth; vh = window.innerHeight; }
+      pins.forEach(function (x) {
+        var on = !still && !x.broken && (!x.mq || x.mq.matches);
+        if (on && x.on !== true && !pinUnclip(x)) { on = false; x.broken = true; }
+        if (!on) { if (x.on !== false) off(x); x.on = false; return; }
+        x.on = true;
+        x.unit = x.cfg.u === 'w' ? vw : vh;
+        x.len = x.cfg.d / 1000 * x.unit;
+        x.k = x.cfg.c > 0 ? x.unit / x.cfg.c : 1;
+        x.top = Math.round((x.cfg.t || 0) / 1000 * vh);
+        x.sp.style.display = 'block';
+        x.el.style.position = 'sticky';
+        x.el.style.top = x.top + 'px';
+        x.sp.style.height = Math.round(x.el.offsetHeight + x.len) + 'px';
+        x.last = null;
+      });
+      draw();
+    }
+    var queued = false;
+    function draw() {
+      queued = false;
+      var y = window.pageYOffset;
+      /* every place read before anything is written: one layout per frame */
+      var at = pins.map(function (x) { return x.on ? [x.sp.getBoundingClientRect().top + y, x.el.getBoundingClientRect().top] : null; });
+      var again = false;
+      pins.forEach(function (x, i) {
+        if (!x.on) return;
+        var into = y - (at[i][0] - x.top);
+        /* held where it should be: else this browser does not keep it, and the page is shown unpinned */
+        if (into > 8 && into < x.len - 8 && Math.abs(at[i][1] - x.top) > 3) { x.broken = true; again = true; return; }
+        var q = Math.round(into / x.unit * 1000);
+        if (q === x.last) return;
+        x.last = q;
+        x.moving.forEach(function (t) {
+          var m = t.m;
+          for (var k in m.p) {
+            var v = valueAt(m.p[k], q);
+            if (v != null) t.el.style.setProperty(k, pinScaled(v, x.k));
+          }
+          if (m.pt && !t.el.children.length) {
+            var words = pinStep(m.pt, q);
+            if (t.el.textContent !== words) t.el.textContent = words;
+          }
+          if (m.pc) {
+            var cls = pinStep(m.pc, q);
+            if (ownClasses(t.el).join(' ') !== cls.split(/\s+/).filter(Boolean).join(' ')) swapClass(t.el, cls);
+          }
+        });
+      });
+      if (again) layout();
+    }
+    function ask() { if (!queued) { queued = true; requestAnimationFrame(draw); } }
+    window.addEventListener('scroll', ask, { passive: true });
+    window.addEventListener('resize', layout);
+    pins.forEach(function (x) {
+      if (x.mq && x.mq.addEventListener) x.mq.addEventListener('change', layout);
+      /* pictures and fonts arriving change the section's height, and with it the wrapper's */
+      if (window.ResizeObserver) new ResizeObserver(function () {
+        if (x.on && Math.abs(x.sp.offsetHeight - x.el.offsetHeight - x.len) > 1) x.sp.style.height = Math.round(x.el.offsetHeight + x.len) + 'px';
+      }).observe(x.el);
+    });
+    layout();
+  }
+
   /* Plays the motion of every imported page here, once for each. Never while editing: the editor shows each element
      as its motion ends, and does not mark the page as started (that mark would be saved with it). A page of ours has
      one imported part; another website with sections copied from one has a part per section, and may put one in
@@ -1072,9 +1236,11 @@
     });
     if (!roots.length) return;
     each(roots, function (r) { r.__rvMotion = true; });
-    var allowed = !!Element.prototype.animate && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    var allowed = !!Element.prototype.animate && !still;
     var runs = [];
     if (allowed) each(roots, function (root) { playMotion(root, runs); });
+    each(roots, function (root) { playPins(root, still); });
     /* a printed page shows everything as it ends */
     if (runs.length && !motionRuns.length) window.addEventListener('beforeprint', function () {
       motionRuns.forEach(function (a) { try { if (a.playState !== 'idle') a.finish(); } catch (err) { /* already done */ } });
