@@ -8043,38 +8043,38 @@
      left to run (about a minute) while the details are filled in. Its answer is shown in the summary before the
      event is created (openCreateReview), with a short toast when it arrives; nothing waits for it and nothing has
      to be pressed. The event console's site check keeps it afterwards. */
-  var lookStates = {};            // importId -> { status, check }
+  var lookStates = {};            // import id -> { status, check }
   var LOOK_POLL_MS = 8000, LOOK_POLL_FOR_MS = 5 * 60 * 1000;
   function lookStateFor(templateId){
     var id = isImportedTemplate(templateId) ? String(templateId).slice(9) : '';
     return id ? lookStates[id] || null : null;
   }
-  function lookChanged(importId, announce){
-    var st = lookStates[importId];
+  function lookChanged(lookId, announce){
+    var st = lookStates[lookId];
     var box = $('review-look');
-    if (box && S.template === 'imported-' + importId) box.innerHTML = RevampLookCheck.html(st);
-    if (!announce || !st || st.status !== 'done' || !st.check || S.template !== 'imported-' + importId) return;
+    if (box && S.template === 'imported-' + lookId) box.innerHTML = RevampLookCheck.html(st);
+    if (!announce || !st || st.status !== 'done' || !st.check || S.template !== 'imported-' + lookId) return;
     var n = (st.check.differences || []).length;
     toast(n ? (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site were found. They are listed, with pictures, before you create the event.'
       : 'Checked against the original Lovable site on a computer and a phone: it looks the same.', { type: n ? 'info' : 'success' });
   }
   /* starts the check of an import (or picks up the one under way or made already), then follows it until it is done */
-  function startLookCheck(importId, announce){
-    if (!window.RevampLookCheck || !/^[a-z0-9][a-z0-9-]{0,59}$/.test(importId || '')) return;
-    var had = lookStates[importId];
+  function startLookCheck(lookId, announce){
+    if (!window.RevampLookCheck || !/^[a-z0-9][a-z0-9-]{0,59}$/.test(lookId || '')) return;
+    var had = lookStates[lookId];
     if (had && (had.status === 'done' || had.status === 'starting' || had.status === 'running')) return;
-    lookStates[importId] = { status: 'starting' };
+    lookStates[lookId] = { status: 'starting' };
     RevampLookCheck.styles();
     var since = Date.now();
     function settle(body){
-      lookStates[importId] = body && body.status ? body : { status: 'failed' };
-      lookChanged(importId, announce);
-      if (lookStates[importId].status === 'running' && Date.now() - since < LOOK_POLL_FOR_MS) setTimeout(follow, LOOK_POLL_MS);
+      lookStates[lookId] = body && body.status ? body : { status: 'failed' };
+      lookChanged(lookId, announce);
+      if (lookStates[lookId].status === 'running' && Date.now() - since < LOOK_POLL_FOR_MS) setTimeout(follow, LOOK_POLL_MS);
     }
     function follow(){
-      apiFetch('/api/import-lovable/check?importId=' + encodeURIComponent(importId)).then(readJson).then(settle, function(){ settle({ status: 'failed' }); });
+      apiFetch('/api/import-lovable/check?importId=' + encodeURIComponent(lookId)).then(readJson).then(settle, function(){ settle({ status: 'failed' }); });
     }
-    apiFetch('/api/import-lovable/check', { method: 'POST', body: JSON.stringify({ importId: importId }) })
+    apiFetch('/api/import-lovable/check', { method: 'POST', body: JSON.stringify({ importId: lookId }) })
       .then(readJson).then(settle, function(){ settle({ status: 'failed' }); });
   }
 
