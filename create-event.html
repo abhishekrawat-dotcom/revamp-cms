@@ -8045,6 +8045,7 @@
      to be pressed. The event console's site check keeps it afterwards. */
   var lookStates = {};            // import id -> { status, check }
   var LOOK_POLL_MS = 8000, LOOK_POLL_FOR_MS = 5 * 60 * 1000;
+  var lookToast = null;           // closes the toast that said the check was done
   function lookStateFor(templateId){
     var id = isImportedTemplate(templateId) ? String(templateId).slice(9) : '';
     return id ? lookStates[id] || null : null;
@@ -8056,7 +8057,7 @@
     // no toast while the review is open: the list is in front of the person already, and a toast would cover Create
     if (!announce || box || !st || st.status !== 'done' || !st.check || S.template !== 'imported-' + lookId) return;
     var n = (st.check.differences || []).length;
-    toast(n ? (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site were found. They are listed, with pictures, before you create the event.'
+    lookToast = toast(n ? (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site were found. They are listed, with pictures, before you create the event.'
       : 'Checked against the original Lovable site on a computer and a phone: it looks the same.', { type: n ? 'info' : 'success' });
   }
   /* starts the check of an import (or picks up the one under way or made already), then follows it until it is done */
@@ -12877,6 +12878,7 @@
        when the draft was opened again since) */
     var importedLook = isImportedTemplate(S.template) && window.RevampLookCheck;
     if (importedLook) { RevampLookCheck.styles(); if (!lookStateFor(S.template)) startLookCheck(S.template.slice(9), false); }
+    if (lookToast) { lookToast(); lookToast = null; }      // the review shows the list itself: its toast would only cover Create
     openModal({
       title: exists ? 'Save “' + named + '” and open the editor?' : 'Create “' + named + '”?',
       sub: (exists ? 'This event already exists, so its details are updated. ' : '') + 'It is saved as a draft and opens in the site editor. Nothing is published yet.',
