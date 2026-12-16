@@ -110,6 +110,11 @@ var famC = heads([['The Great AI Power Shift', 400, 40, 'Times New Roman', 520],
 var fam = look.compareSize({ facts: facts({ headings: H, fonts: [{ family: 'Fraunces', faces: 2, loaded: 2, variable: true }] }), errors: [], stops: [] },
   { facts: facts({ headings: famC, fonts: [{ family: 'Fraunces', faces: 2, loaded: 0, variable: false }] }), errors: [], stops: [] }, COMPUTER, {});
 ok(/The font “Fraunces” does not load/.test(fam.differences.map(function (d) { return d.words; }).join(' | ')) && codes(fam).indexOf('font-wider') === -1, 'a font that does not load is said; its fallback\'s width is not', fam.differences);
+/* the usual case: the page still asks for "Fraunces", the browser draws a stand-in, wider */
+var standIn = look.compareSize({ facts: facts({ headings: H, fonts: [{ family: 'Fraunces', faces: 2, loaded: 2, variable: true }] }), errors: [], stops: [] },
+  { facts: facts({ headings: heads([['The Great AI Power Shift', 400, 40, 'Fraunces', 470], ['Speakers', 2000, 40, 'Fraunces', 470], ['Questions', 4200, 40, 'Fraunces', 470]]),
+    fonts: [{ family: 'Fraunces', faces: 2, loaded: 0, variable: false }] }), errors: [], stops: [] }, COMPUTER, {});
+ok(codes(standIn) === 'font-missing', 'a stand-in font\'s width is not called "a heavier, wider version of the font"', standIn.differences);
 
 /* ---------- both sizes as one list ---------- */
 var both = look.finish([look.compareSize(orig, copy, COMPUTER, {}), bad]);

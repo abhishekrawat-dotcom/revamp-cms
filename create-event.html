@@ -8053,7 +8053,8 @@
     var st = lookStates[lookId];
     var box = $('review-look');
     if (box && S.template === 'imported-' + lookId) box.innerHTML = RevampLookCheck.html(st);
-    if (!announce || !st || st.status !== 'done' || !st.check || S.template !== 'imported-' + lookId) return;
+    // no toast while the review is open: the list is in front of the person already, and a toast would cover Create
+    if (!announce || box || !st || st.status !== 'done' || !st.check || S.template !== 'imported-' + lookId) return;
     var n = (st.check.differences || []).length;
     toast(n ? (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site were found. They are listed, with pictures, before you create the event.'
       : 'Checked against the original Lovable site on a computer and a phone: it looks the same.', { type: n ? 'info' : 'success' });

@@ -441,12 +441,15 @@ function compareSize(orig, copy, size, opts) {
   if (notLoaded.length) {
     add('font-missing', 'font-missing:' + notLoaded.map(norm).join('|'), (notLoaded.length === 1 ? 'The font ' + quote(notLoaded[0]) + ' does not load, so another one shows.' : 'The fonts ' + listWords(notLoaded) + ' do not load, so others show.'), []);
   }
+  var missingSet = {};
+  notLoaded.forEach(function (f) { missingSet[norm(f)] = 1; });
   var ratios = [], otherFamily = null, ratioSample = null;
   m.pairs.forEach(function (p) {
     var ho = o.headings[p[0]], hc = c.headings[p[1]];
     if (ho.size < TOL.largeHeadingPx || !ho.drawn || !hc.drawn) return;
     if (norm(ho.family) !== norm(hc.family)) { if (!otherFamily) otherFamily = { original: ho.family, copy: hc.family }; return; }
     if (Math.abs(ho.size - hc.size) > 0.5) return;            // a heading set at another size is a layout matter, not the font's
+    if (missingSet[norm(ho.family)]) return;                  // drawn in a stand-in font: the missing font is the difference, said above
     ratios.push(hc.drawn / ho.drawn);
     if (!ratioSample) ratioSample = ho.text;
   });
