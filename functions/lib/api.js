@@ -6705,7 +6705,8 @@ function handleSiteCheck(req, res) {
       }, lookFields(look));
       if (of === 'live' && !published) return sendJson(res, 200, Object.assign(base, { items: [], blocking: false, found: false }));
       return readObject(fb, of === 'live' ? publishedObjectPath(eventId) : sitePath(eventId, 'page.html')).then(function (html) {
-        if (html == null) return sendJson(res, 200, Object.assign(base, { items: [], blocking: false, found: false }));
+        /* a site never saved: nothing to check on it, but an imported one still says how its import compares with the original */
+        if (html == null) return sendJson(res, 200, Object.assign(base, { items: of === 'saved' && look && look.item ? [look.item] : [], blocking: false, found: false }));
         /* the saved version of a live site is checked against the live page, as asking for its approval will be */
         return (of === 'saved' ? livePageOf(fb, eventId, data) : Promise.resolve(null)).then(function (livePage) {
           var advisory = qs.get('advisory') === '1' ? { version: of === 'live' ? base.publishedVersion : base.savedVersion, waitMs: advisoryWait(qs.get('wait')), since: since } : null;

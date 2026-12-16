@@ -538,26 +538,30 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 /* A page set to a size, opened at an address — or, for our copy handed over as markup, at the address it is shown at,
    answered with that markup while every other request goes out as usual. Collects the page's own errors. */
-async function openSide(page, side, size, timeoutMs) {
+async function openSide(page, side, size, timeoutMs, log) {
   var errors = [];
   page.on('pageerror', function (e) { if (errors.length < 20) errors.push(String((e && e.message) || e).split('\n')[0].slice(0, 160)); });
   await page.setViewport({ width: size.width, height: size.height, deviceScaleFactor: 1, isMobile: !!size.mobile, hasTouch: !!size.mobile });
   if (size.mobile) await page.setUserAgent(PHONE_UA);
-  var url = side.url || side.at;
-  if (side.html != null) {
-    await page.setRequestInterception(true);
-    var served = false;
-    page.on('request', function (req) {
-      if (req.interceptResolutionState && req.interceptResolutionState().action === 'already-handled') return;
-      if (!served && req.isNavigationRequest() && req.frame() === page.mainFrame() && req.url().split('#')[0] === url.split('#')[0]) {
-        served = true;
-        return req.respond({ status: 200, contentType: 'text/html; charset=utf-8', headers: { 'Cache-Control': 'no-store' }, body: side.html });
-      }
-      req.continue();
-    });
-  }
+  var url = side.url || side.at, opened = false;
+  /* Once open, the page stays: a script of the page that sends it elsewhere (or reloads it) is stopped, so both
+     pages are walked as they were opened. Our copy is answered with its markup at its address. */
+  await page.setRequestInterception(true);
+  page.on('request', function (req) {
+    if (req.interceptResolutionState && req.interceptResolutionState().action === 'already-handled') return;
+    var main = req.isNavigationRequest() && req.frame() === page.mainFrame();
+    if (main && opened) {
+      if (log) log('a page tried to go to ' + req.url().slice(0, 120) + ': stopped');
+      return req.abort('aborted');
+    }
+    if (main && side.html != null && req.url().split('#')[0] === url.split('#')[0]) {
+      return req.respond({ status: 200, contentType: 'text/html; charset=utf-8', headers: { 'Cache-Control': 'no-store' }, body: side.html });
+    }
+    req.continue();
+  });
   try { await page.goto(url, { waitUntil: 'networkidle2', timeout: timeoutMs }); }
   catch (e) { /* a page that never goes quiet is checked as it stands */ }
+  opened = true;
   await sleep(2500);
   try { await page.evaluate(hideNoise); } catch (e) { /* a page with no body yet */ }
   return errors;
@@ -609,7 +613,7 @@ async function runLookCheck(browser, opts) {
   var deadlineAt = opts.deadlineAt || (started + 100000);
   var sizes = opts.sizes || SIZES;
   var pages = [await browser.newPage(), await browser.newPage(), await browser.newPage()];
-  var lab = pages[2], perSize = [], numbers = {}, shots = {}, partial = false;
+  var lab = pages[2], perSize = [], numbers = {}, shots = {}, partial = false, failedSizes = null;
   try {
     await lab.setContent('<!DOCTYPE html><html><body></body></html>');
     for (var s = 0; s < sizes.length; s++) {
@@ -617,36 +621,48 @@ async function runLookCheck(browser, opts) {
       /* each size needs about a third of a minute; one that would not fit is left out, and the result says so */
       if (Date.now() > deadlineAt - 25000) { partial = true; break; }
       var po = pages[0], pc = pages[1];
-      if (s > 0) {
+      if (s > 0 || !po || !pc) {
         /* a fresh tab for each size: a page laid out for one screen is opened again at the next */
-        await Promise.all([po.close(), pc.close()]);
+        await Promise.all([po && po.close().catch(function () {}), pc && pc.close().catch(function () {})]);
         po = pages[0] = await browser.newPage();
         pc = pages[1] = await browser.newPage();
       }
-      var navMs = Math.max(8000, Math.min(30000, deadlineAt - Date.now() - 40000));
-      var errs = await Promise.all([openSide(po, { url: opts.original }, size, navMs), openSide(pc, opts.copy, size, navMs)]);
-      var facts = await Promise.all([survey(po, size), survey(pc, size)]);
-      var m = matchHeadings(facts[0].headings, facts[1].headings);
-      var map = placeMap(facts[0], facts[1], m.pairs);
-      var ysO = stopsFor(facts[0].height, size.height, size.maxStops);
-      var ysC = ysO.map(function (y) { return Math.max(0, Math.min(Math.max(0, facts[1].height - size.height), map(y))); });
-      var walkUntil = deadlineAt - (s < sizes.length - 1 ? 30000 : 6000);
-      var walked = await Promise.all([walk(po, ysO, walkUntil), walk(pc, ysC, walkUntil)]);
-      if (walked[0].length < ysO.length) partial = true;
-      for (var side = 0; side < 2; side++) {
-        for (var k = 0; k < walked[side].length; k++) {
-          var st = walked[side][k];
-          var read = await lab.evaluate(readScreen, st.shot, GRID.cols, GRID.rows, 0);
-          st.rgb = read.rgb;
+      try {
+        var navMs = Math.max(8000, Math.min(30000, deadlineAt - Date.now() - 40000));
+        var errs = await Promise.all([openSide(po, { url: opts.original }, size, navMs, log), openSide(pc, opts.copy, size, navMs, log)]);
+        var facts = await Promise.all([survey(po, size), survey(pc, size)]);
+        var m = matchHeadings(facts[0].headings, facts[1].headings);
+        var map = placeMap(facts[0], facts[1], m.pairs);
+        var ysO = stopsFor(facts[0].height, size.height, size.maxStops);
+        var ysC = ysO.map(function (y) { return Math.max(0, Math.min(Math.max(0, facts[1].height - size.height), map(y))); });
+        var walkUntil = deadlineAt - (s < sizes.length - 1 ? 30000 : 6000);
+        var walked = await Promise.all([walk(po, ysO, walkUntil), walk(pc, ysC, walkUntil)]);
+        if (walked[0].length < ysO.length) partial = true;
+        for (var side = 0; side < 2; side++) {
+          for (var k = 0; k < walked[side].length; k++) {
+            var st = walked[side][k];
+            var read = await lab.evaluate(readScreen, st.shot, GRID.cols, GRID.rows, 0);
+            st.rgb = read.rgb;
+          }
         }
+        var o = { facts: facts[0], errors: errs[0], stops: walked[0] }, c = { facts: facts[1], errors: errs[1], stops: walked[1] };
+        var res = compareSize(o, c, size, { hidden: opts.hidden });
+        perSize.push(res);
+        numbers[size.name] = res.numbers;
+        shots[size.name] = { original: walked[0], copy: walked[1] };
+        log(size.name + ': ' + res.differences.length + ' differences, ' + res.numbers.stops + ' screens, ' + Math.round((Date.now() - started) / 1000) + ' s');
+      } catch (err) {
+        /* a tab that crashed or was taken away: this size is left out, the result says it is partial, the next size
+           gets fresh tabs */
+        log(size.name + ': could not be compared (' + String((err && err.message) || err).slice(0, 160) + ')');
+        partial = true;
+        (failedSizes = failedSizes || []).push(size.name);
+        pages[0] = pages[1] = null;
+        try { await po.close(); } catch (e) { /* gone */ }
+        try { await pc.close(); } catch (e) { /* gone */ }
       }
-      var o = { facts: facts[0], errors: errs[0], stops: walked[0] }, c = { facts: facts[1], errors: errs[1], stops: walked[1] };
-      var res = compareSize(o, c, size, { hidden: opts.hidden });
-      perSize.push(res);
-      numbers[size.name] = res.numbers;
-      shots[size.name] = { original: walked[0], copy: walked[1] };
-      log(size.name + ': ' + res.differences.length + ' differences, ' + res.numbers.stops + ' screens, ' + Math.round((Date.now() - started) / 1000) + ' s');
     }
+    if (!perSize.length) throw new Error('the pages could not be compared' + (failedSizes ? ' (' + failedSizes.join(', ') + ')' : ''));
     var result = finish(perSize);
     /* the pairs of small pictures: the screens each difference names (a difference that names none gets the first
        screen of its size when it is about the page as a whole, e.g. sideways scrolling) */
@@ -686,9 +702,10 @@ async function runLookCheck(browser, opts) {
     result.numbers = numbers;
     result.ms = Date.now() - started;
     if (partial) result.partial = true;
+    if (failedSizes) result.notCompared = failedSizes;
     return result;
   } finally {
-    for (var p = 0; p < pages.length; p++) { try { await pages[p].close(); } catch (e) { /* gone */ } }
+    for (var p = 0; p < pages.length; p++) { try { if (pages[p]) await pages[p].close(); } catch (e) { /* gone */ } }
   }
 }
 
