@@ -410,7 +410,11 @@ function motionRecorder() {
     window.IntersectionObserver = Watching;
   }
 
+  /* the style each element had before the page's script first changed it (a pinned section's own, under what
+     the pin wrote on it: M.pinWrite) */
+  M.firstStyle = new Map();
   new MutationObserver(function (list) {
+    list.forEach(function (m) { if (m.target.nodeType === 1 && !M.firstStyle.has(m.target)) M.firstStyle.set(m.target, m.oldValue); });
     if (!M.on || !M.walk) return;
     list.forEach(function (m) {
       var el = m.target;
@@ -420,7 +424,7 @@ function motionRecorder() {
       var p = progress(el);
       PROPS.forEach(function (k) { see(d, k, el.style.getPropertyValue(k), p); });
     });
-  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['style'] });
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true });
 
   /* an animation run by the scroll changes no style: its values are read from what is drawn, at each step of
      the walk and through each such element's own way across the window (M.tied, recordMotion) */
@@ -454,6 +458,151 @@ function motionRecorder() {
     return out;
   };
 
+  /* ---------- sections the page pins while the visitor scrolls (GSAP ScrollTrigger's pin) ----------
+     The pinned element holds still in the window for a stretch of the scroll (its pin-spacer is that much taller
+     than it) while what is in it moves with the scroll: panels taking turns, a row of cards sliding sideways, a
+     picture growing to fill the window. Each pin is found (M.findPins), walked through in fine steps with what is
+     in it read at each (M.pinWalk: the styles, words and classes the page's script writes, by how far the scroll
+     is past the pin's start, in thousandths of the window's height), told at which widths the page pins it
+     (pinWidths) and written on the page (M.write, M.pinWrite) for templates/_shared/et-runtime.js to play again. */
+  var MAX_PINS = 8, MAX_PIN_ELEMENTS = 400, MAX_PIN_STEPS = 72;
+  M.pins = [];
+  function docTop(el) { return el.getBoundingClientRect().top + window.pageYOffset; }
+  M.findPins = function () {
+    var vh = window.innerHeight;
+    M.pins = [];
+    Array.prototype.forEach.call(document.querySelectorAll('.pin-spacer'), function (sp) {
+      var el = sp.firstElementChild;
+      if (!el || M.pins.length >= MAX_PINS || M.pins.some(function (x) { return x.sp.contains(sp) || sp.contains(x.sp); })) return;
+      var d = sp.offsetHeight - el.offsetHeight;
+      if (d < vh * 0.2) return;   // pinned for less than a fifth of the window: nothing to see held
+      M.pins.push({ sp: sp, el: el, top: docTop(sp), d: d, vh: vh, w: 0, tracks: new Map() });
+    });
+    return M.pins.length;
+  };
+  /* pinned now: inside its spacer, which is taller than it */
+  M.pinnedNow = function (x) {
+    var sp = x.el.parentElement;
+    return !!sp && x.el.isConnected && /(^|\s)pin-spacer(\s|$)/.test(sp.className || '') && sp.offsetHeight - x.el.offsetHeight > 20;
+  };
+  function frame() { return new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); }
+  function look(els) {
+    var s = '';
+    for (var i = 0; i < els.length; i++) s += (els[i].getAttribute('style') || '') + '|' + (els[i].getAttribute('class') || '') + '|';
+    return s;
+  }
+  /* a scroll tied to the page's script through a frame or a smoothing of its own: read once it has stopped moving */
+  async function still(els) {
+    await frame(); await frame();
+    var was = look(els);
+    for (var i = 0; i < 14; i++) {
+      await frame();
+      var now = look(els);
+      if (now === was) return;
+      was = now;
+    }
+  }
+  function note(t, k, q, v) { (t[k] = t[k] || []).push([q, v]); }
+  M.pinWalk = async function (until) {
+    var vh = window.innerHeight, steps = 0;
+    for (var n = 0; n < M.pins.length; n++) {
+      var x = M.pins[n];
+      if (Date.now() > until) { x.skip = true; continue; }
+      /* where it holds: the scroll at which it stands still in the window, and how far down the window it stands
+         (at the top for a pin that starts "top top") */
+      x.at = null;
+      var tries = [0, 0.5, 1];
+      for (var i = 0; i < tries.length && x.at === null; i++) {
+        var y = Math.max(0, Math.round(x.top + x.d / 2 - tries[i] * vh));
+        window.scrollTo({ top: y, behavior: 'instant' });
+        await frame(); await frame(); await frame();
+        var a = x.el.getBoundingClientRect().top;
+        window.scrollTo({ top: y + 12, behavior: 'instant' });
+        await frame(); await frame(); await frame();
+        if (window.pageYOffset === y + 12 && Math.abs(x.el.getBoundingClientRect().top - a) < 1.5 && a > -2 && a < vh) x.at = Math.round(Math.max(0, a));
+      }
+      if (x.at === null) { x.skip = true; continue; }
+      x.start = x.top - x.at;
+      var els = [x.el].concat(Array.prototype.slice.call(x.el.querySelectorAll('*'))).slice(0, MAX_PIN_ELEMENTS);
+      var step = Math.max(24, x.d / MAX_PIN_STEPS);
+      for (var yy = x.start - vh; yy <= x.start + x.d + vh * 0.5 && Date.now() < until; yy += step) {
+        window.scrollTo({ top: Math.max(0, Math.round(yy)), behavior: 'instant' });
+        await still(els);
+        steps++;
+        var q = Math.round((window.pageYOffset - x.start) / vh * 1000);
+        els.forEach(function (e) {
+          var t = x.tracks.get(e);
+          if (!t) { t = {}; x.tracks.set(e, t); }
+          PROPS.forEach(function (k) {
+            /* the pinned element's own place is the pin's doing */
+            if (e === x.el && k !== 'opacity' && k !== 'clip-path' && k !== 'filter') return;
+            note(t, k, q, e.style.getPropertyValue(k) || '');
+          });
+          if (!e.children.length && (e.textContent || '').length <= 80) note(t, '#text', q, e.textContent || '');
+          if (e !== x.el) note(t, '#class', q, e.getAttribute('class') || '');
+        });
+      }
+    }
+    return steps;
+  };
+  /* what the pin wrote on the page taken off: the spacer lays nothing out (et-runtime.js gives it its height
+     where the pin plays), the pinned element has its own style back; what is in it is left at its first state */
+  M.pinWrite = function () {
+    var n = 0;
+    M.pins.forEach(function (x) {
+      if (x.skip || !x.el.isConnected || !x.el.parentNode) return;
+      var el = x.el, sp = el.parentElement;
+      if (!sp || !/(^|\s)pin-spacer(\s|$)/.test(sp.className || '')) {
+        sp = document.createElement('div');
+        sp.className = 'pin-spacer';
+        el.parentNode.insertBefore(sp, el);
+        sp.appendChild(el);
+      }
+      sp.setAttribute('style', 'display: contents;');
+      var own = M.firstStyle.has(el) ? M.firstStyle.get(el) : el.getAttribute('style');
+      if (own) el.setAttribute('style', own); else el.removeAttribute('style');
+      var cfg = { d: Math.round(x.d / x.vh * 1000), t: Math.round(x.at / x.vh * 1000) };
+      if (x.w) cfg.w = x.w;
+      sp.setAttribute('data-rv-pin', JSON.stringify(cfg));
+      [el].concat(Array.prototype.slice.call(el.querySelectorAll('[data-rv-motion]'))).forEach(function (e) {
+        var m;
+        try { m = JSON.parse(e.getAttribute('data-rv-motion') || 'null'); } catch (err) { return; }
+        if (!m) return;
+        Object.keys(m.p || {}).forEach(function (k) { e.style.setProperty(k, m.p[k][0][1]); });
+        if (m.pt && !e.children.length) e.textContent = m.pt[0][1];
+        if (m.pc) e.setAttribute('class', m.pc[0][1]);
+      });
+      n++;
+    });
+    return n;
+  };
+  function pinOf(el) {
+    for (var i = 0; i < M.pins.length; i++) if (!M.pins[i].skip && M.pins[i].el.contains(el)) return M.pins[i];
+    return null;
+  }
+  /* a pinned element's motion: each value at each step, the steps where nothing changed dropped (a value held
+     between two steps keeps both ends) */
+  function pinTrack(list) {
+    var values = {};
+    list.forEach(function (s) { values[s[1]] = 1; });
+    if (Object.keys(values).length < 2) return null;
+    var out = list.filter(function (s, i) {
+      return i === 0 || i === list.length - 1 || s[1] !== list[i - 1][1] || s[1] !== list[i + 1][1];
+    });
+    if (out.length > MAX_PIN_STEPS + 24) {
+      var keep = [];
+      for (var j = 0; j < MAX_PIN_STEPS + 24; j++) keep.push(out[Math.round(j * (out.length - 1) / (MAX_PIN_STEPS + 23))]);
+      out = keep;
+    }
+    return out;
+  }
+  /* words or classes: only where they change */
+  function pinSteps(list) {
+    var out = [];
+    list.forEach(function (s) { if (!out.length || out[out.length - 1][1] !== s[1]) out.push(s); });
+    return out.length > 1 ? out : null;
+  }
+
   function keyframes(list) {
     return (list || []).map(function (f) {
       var o = {};
@@ -481,6 +630,10 @@ function motionRecorder() {
   M.write = function () {
     M.on = false;
     var written = 0;
+    /* what moves in a pinned section only by its words or classes (a "2 / 4" counter) */
+    M.pins.forEach(function (x) {
+      if (!x.skip) x.tracks.forEach(function (t, el) { if (!M.data.get(el)) { M.data.set(el, { runs: [], seen: {} }); M.els.push(el); } });
+    });
     M.els.forEach(function (el) {
       if (written >= MAX_ELEMENTS || !el.isConnected) return;
       var d = M.data.get(el), m = {}, enter = [], loops = [], scroll = {}, moved = {};
@@ -509,8 +662,22 @@ function motionRecorder() {
       var drawn = {};
       d.runs.forEach(function (r) { if (r.scroll && r.kf && r.kf[0]) Object.keys(r.kf[0]).forEach(function (k) { drawn[cssName(k)] = 1; }); });
       /* tied to the scroll: read at three places or more, with more than one value, and about one value to a
-         place — an entrance timed by the clock runs through many values at each place it passes */
-      Object.keys(d.seen).forEach(function (k) {
+         place — an entrance timed by the clock runs through many values at each place it passes. In a pinned
+         section, by the pin's own walk instead (its place in the page means nothing while it is held) */
+      var pin = pinOf(el);
+      if (pin) {
+        var t = pin.tracks.get(el) || {}, p = {};
+        Object.keys(t).forEach(function (k) {
+          if (k.charAt(0) === '#' || moved[k]) return;
+          var track = pinTrack(t[k]);
+          if (track) p[k] = track;
+        });
+        if (Object.keys(p).length) m.p = p;
+        var words = t['#text'] && pinSteps(t['#text']), cls = t['#class'] && pinSteps(t['#class']);
+        if (words) m.pt = words;
+        if (cls) m.pc = cls;
+      }
+      if (!pin) Object.keys(d.seen).forEach(function (k) {
         var all = drawn[k] ? d.seen[k].filter(function (x) { return x.drawn; }) : d.seen[k], places = {}, pairs = {}, values = {};
         all.forEach(function (x) { var at = Math.round(x.p); places[at] = 1; pairs[at + ' ' + x.v] = 1; values[x.v] = 1; });
         var nPlaces = Object.keys(places).length;
@@ -530,9 +697,9 @@ function motionRecorder() {
       }
       if (loops.length) m.l = loops;
       if (Object.keys(scroll).length) m.s = scroll;
-      if (!m.a && !m.l && !m.s) return;
+      if (!m.a && !m.l && !m.s && !m.p && !m.pt && !m.pc) return;
       var json = JSON.stringify(m);
-      if (json.length > MAX_ATTR) return;
+      if (json.length > (pin ? MAX_ATTR * 4 : MAX_ATTR)) return;
       /* the element as its entrance leaves it */
       (m.a || []).forEach(function (x) {
         var last = x.k[x.k.length - 1];
@@ -587,6 +754,51 @@ async function recordMotion(page) {
   }, SETTLE_MAX_LATE_REVEALS);
 }
 
+/* Pinned sections (motionRecorder M.findPins): each walked through (M.pinWalk), then the window made narrower in
+   steps — the widths a page's own CSS changes at (Tailwind's sm, md, lg, xl) and a phone's — to see which the page
+   still pins at: a page often pins a section on a wide window only and stacks it on a phone. The pin is played
+   from the narrowest width it was seen pinned at with every wider one pinned too (none: at every width). The
+   window is put back as it was, and the page at the top. At most budgetMs. */
+var PIN_BUDGET_MS = 30000;
+var PIN_WIDTHS = [1280, 1024, 768, 640, 390];
+async function recordPins(page, budgetMs) {
+  if (!(budgetMs > 4000)) return 0;
+  var until = Date.now() + budgetMs;
+  var found = await page.evaluate(function () { var M = window.__rvMotion; return M && M.findPins ? M.findPins() : 0; });
+  if (!found) return 0;
+  await page.evaluate(function (u) { return window.__rvMotion.pinWalk(u); }, until - PIN_WIDTHS.length * 900 - 1500);
+  var view = page.viewport() || { width: 1440, height: 900 };
+  var pinned = [];
+  for (var i = 0; i < PIN_WIDTHS.length && Date.now() < until - 1500; i++) {
+    var w = PIN_WIDTHS[i];
+    if (w >= view.width) continue;
+    await page.setViewport({ width: w, height: w < 600 ? 844 : view.height });
+    await sleep(800);
+    pinned.push({ w: w, on: await page.evaluate(function () { return window.__rvMotion.pins.map(function (x) { return window.__rvMotion.pinnedNow(x); }); }) });
+  }
+  if (pinned.length) {
+    await page.setViewport(view);
+    await sleep(900);
+  }
+  /* from the narrowest width with every wider one pinned too; a width left untried (out of time) is not
+     taken for pinned */
+  var tried = PIN_WIDTHS.filter(function (w) { return w < view.width; }).length === pinned.length;
+  var from = await page.evaluate(function (pinned, tried) {
+    var M = window.__rvMotion;
+    return M.pins.map(function (x, k) {
+      var w = tried ? 0 : (pinned.length ? pinned[pinned.length - 1].w : window.innerWidth);
+      for (var i = 0; i < pinned.length; i++) {
+        if (!pinned[i].on[k]) { w = i ? pinned[i - 1].w : window.innerWidth; break; }
+      }
+      x.w = w;
+      return w;
+    });
+  }, pinned, tried);
+  await page.evaluate(function () { window.scrollTo({ top: 0, behavior: 'instant' }); });
+  await sleep(300);
+  return from.length;
+}
+
 /* opts.budgetMs: less than SETTLE_BUDGET_MS when the render as a whole has less time left (capturePage) */
 async function settlePage(page, opts) {
   var budget = opts && opts.budgetMs > 0 ? Math.min(opts.budgetMs, SETTLE_BUDGET_MS) : SETTLE_BUDGET_MS;
@@ -619,6 +831,9 @@ async function settlePage(page, opts) {
     await wait(300);
     if (M) M.sample();
   }, SETTLE_MAX_SCROLL_STEPS);
+  try { await recordPins(page, Math.min(deadline - Date.now() - 15000, PIN_BUDGET_MS)); } catch (err) {
+    console.error('scrape: the page\'s pinned sections could not be recorded (' + err.message + ').');
+  }
   try { await recordMotion(page); } catch (err) {
     console.error('scrape: the page\'s motion could not be recorded (' + err.message + ').');
     await page.evaluate(function () { window.scrollTo({ top: 0, behavior: 'instant' }); });
@@ -920,6 +1135,7 @@ async function settlePage(page, opts) {
 /* Runs in the page, in one go: what settlePage prepared is put into the markup and the markup is read, with
    no moment in between for the page's own script to redraw anything. */
 function finishPage() {
+  try { if (window.__rvMotion && window.__rvMotion.pinWrite) window.__rvMotion.pinWrite(); } catch (e) { /* the pins are read as they stand */ }
   try {
     (window.__rvCarousels || []).forEach(function (c) {
       if (!c.holder.isConnected) return;
