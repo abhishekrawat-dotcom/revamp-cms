@@ -6666,17 +6666,43 @@ function advisoryLeft(a) {
   var wait = Math.max(0, +a.waitMs || 0);
   return a.since > 0 ? Math.max(0, wait - (Date.now() - a.since)) : wait;
 }
+/* An imported site's "does the copy look like the original?" (lib/api-look-check.js), for the site check: the item it
+   gives (null when there is none) and where the check stands, so the console starts one an import has not had (an
+   import made before the check existed, or one whose check could not finish). Never rejects. -> null for a site that
+   is not imported, else { importId, status: 'none' | 'running' | 'done' | 'failed', failedAt, item } */
+function importLookOf(fb, data) {
+  var tpl = String((data && data.site && data.site.templateId) || (data && data.templateId) || '');
+  if (!/^imported-/.test(tpl)) return Promise.resolve(null);
+  var importId = tpl.slice(9);
+  return Promise.resolve().then(function () {
+    return require('./import-store').readRecord(fb, importId);
+  }).then(function (rec) {
+    var lc = (rec.data && rec.data.lookCheck) || {};
+    var status = lc.status || 'none';
+    if (status === 'running' && !(Date.now() - Date.parse(lc.startedAt || 0) < 4 * 60 * 1000)) status = 'failed';
+    if (!rec.data || rec.data.importStatus === 'failed' || !rec.data.sourceUrl) status = 'unavailable';
+    return { importId: importId, status: status, failedAt: lc.failedAt || '', item: require('./api-look-check').siteCheckItem(lc, importId) };
+  }).then(null, function (err) {
+    console.error('api: the look check of ' + importId + ' could not be read — ' + (err && err.message));
+    return null;
+  });
+}
+function lookFields(look) { return look ? { lookCheck: { importId: look.importId, status: look.status, failedAt: look.failedAt } } : {}; }
+
 function handleSiteCheck(req, res) {
   var since = Date.now();
   withAdmin(req, res, function (fb) {
     var qs = queryOf(req), eventId = eventIdOr400(res, qs.get('eventId'));
     if (!eventId) return;
     var of = qs.get('of') === 'saved' ? 'saved' : 'live';
+    var look = null;
     loadLiveEvent(fb, eventId).then(function (data) {
-      var published = data.published === true, base = {
+      return importLookOf(fb, data).then(function (l) { look = l; return data; });
+    }).then(function (data) {
+      var published = data.published === true, base = Object.assign({
         eventId: eventId, of: of, published: published, publishedVersion: published ? (+data.publishedVersion || 0) : 0, savedVersion: siteVersionOf(data),
         approvalVersion: data.approval && +data.approval.toVersion || 0
-      };
+      }, lookFields(look));
       if (of === 'live' && !published) return sendJson(res, 200, Object.assign(base, { items: [], blocking: false, found: false }));
       return readObject(fb, of === 'live' ? publishedObjectPath(eventId) : sitePath(eventId, 'page.html')).then(function (html) {
         if (html == null) return sendJson(res, 200, Object.assign(base, { items: [], blocking: false, found: false }));
@@ -6688,7 +6714,10 @@ function handleSiteCheck(req, res) {
           /* the saved site's languages: one line each for texts changed since they were translated (api-lang.js) */
           var lm = of === 'saved' ? langModule() : null;
           return (lm ? lm.checkItems(fb, eventId, data) : Promise.resolve([])).then(function (langItems) {
-            sendJson(res, 200, Object.assign(base, { items: langItems.length ? check.items.concat(langItems) : check.items, blocking: check.blocking, found: true, pending: check.pending || 0 }));
+            var items = langItems.length ? check.items.concat(langItems) : check.items;
+            /* an imported site: how its copy compares with the original Lovable site */
+            if (look && look.item) items = items.concat([look.item]);
+            sendJson(res, 200, Object.assign(base, { items: items, blocking: check.blocking, found: true, pending: check.pending || 0 }));
           });
         });
       });

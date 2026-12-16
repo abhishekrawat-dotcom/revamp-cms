@@ -234,6 +234,19 @@
       done.appendChild(el('span', 'sc-msg', item.settled));
       n.appendChild(done);
     }
+    /* an imported site's comparison with the original Lovable site: its differences with their pairs of screens
+       (look-check-ui.js), read when the item is drawn; the words above stay until they come */
+    if (item.code === 'look' && item.level === 'warn' && item.look && item.look.importId && window.RevampLookCheck) {
+      var pics = el('div', 'sc-look');
+      n.appendChild(pics);
+      call('GET', '/api/import-lovable/check?importId=' + encodeURIComponent(item.look.importId)).then(function (got) {
+        if (!got || got.status !== 'done' || !got.check || !(got.check.differences || []).length) return;
+        window.RevampLookCheck.styles();
+        pics.innerHTML = window.RevampLookCheck.listHtml(got.check);
+        var words = n.querySelector('ul');
+        if (words && words.parentNode === n) n.removeChild(words);
+      }, function () { /* the words are there already */ });
+    }
     if (item.action && item.action.kind) {
       var act = el('div', 'sc-act');
       var b = el('button', 'btn btn-secondary', item.action.label);
@@ -300,6 +313,7 @@
       if (mine !== asking) return;
       render(r);
       told();
+      lookFor(r);
     }, function () {
       /* the console works without it; a failure here is not the owner's to read — the Dashboard's Site row says the
          site could not be checked just now (NEW-11) */
@@ -307,6 +321,21 @@
       failed = true;
       told();
     });
+  }
+
+  /* An imported site whose import has not been compared with the original Lovable site yet (an import made before the
+     check existed, or one whose check could not finish): the comparison is started here, once per visit, and the
+     check read again when it is done. It takes about a minute; nothing waits for it. */
+  var lookAsked = {};
+  function lookFor(r) {
+    var lc = r && r.lookCheck;
+    if (!lc || !lc.importId || lookAsked[lc.importId]) return;
+    var stale = lc.status === 'failed' && !(Date.now() - Date.parse(lc.failedAt || 0) < 30 * 60 * 1000);
+    if (lc.status !== 'none' && !stale) return;
+    lookAsked[lc.importId] = true;
+    call('POST', '/api/import-lovable/check', { importId: lc.importId, eventId: eventId }).then(function (got) {
+      if (got && got.status === 'done' && started) window.RevampSiteCheck.reload();
+    }, function () { /* tried again on the next visit */ });
   }
 
   /* NEW-11: the Dashboard's Site row reads the check and opens its list */
