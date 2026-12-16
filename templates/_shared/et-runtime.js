@@ -219,7 +219,28 @@
     each(document.querySelectorAll('style[data-rv-imported-css]'), function (st) {
       try { endStates(st.sheet.cssRules, false, out); } catch (err) { /* a sheet that cannot be read adds nothing */ }
     });
+    out.push(pinEditorCss());
     return out.join('\n');
+  }
+
+  /* The editor's narrower views (a phone) of a section the original pinned only from a width up (data-rv-pin w,
+     playPins below): the markup holds it as a wide window shows it (panels yet to come covered), the page there
+     unpinned shows what moves in it as the original stacks it — so does the editor, by these rules alone (nothing
+     in the page is changed while editing). Its place and size are left as written. */
+  function pinEditorCss() {
+    var widths = {};
+    each(document.querySelectorAll('[data-rv-pin]'), function (sp) {
+      var cfg;
+      try { cfg = JSON.parse(sp.getAttribute('data-rv-pin')); } catch (err) { return; }
+      if (cfg && cfg.w > 0 && cfg.w < 100000) widths[Math.round(cfg.w)] = 1;
+    });
+    return Object.keys(widths).map(function (w) {
+      var pin = 'html[data-rv-editing] [data-rv-pin*=\'"w":' + w + '}\'] ';
+      return '@media (max-width: ' + (w - 0.02) + 'px){' +
+        pin + '[data-rv-motion*=\'"opacity":[[\']{opacity:1!important}' +
+        pin + '[data-rv-motion*=\'"clip-path":[[\']{clip-path:none!important}' +
+        pin + '[data-rv-motion*=\'"filter":[[\']{filter:none!important}}';
+    }).join('\n');
   }
 
   function hasContent(el) {
