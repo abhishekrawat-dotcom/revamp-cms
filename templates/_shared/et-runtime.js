@@ -1197,7 +1197,9 @@
           var m = t.m;
           for (var k in m.p) {
             var v = valueAt(m.p[k], q);
-            if (v != null) t.el.style.setProperty(k, pinScaled(v, x.k));
+            /* important: the rules the page keeps for visitors who asked for no motion, applied here to show what an
+               import caught hidden (settledCss), would otherwise hold it at its end */
+            if (v != null) t.el.style.setProperty(k, pinScaled(v, x.k), 'important');
           }
           if (m.pt && !t.el.children.length) {
             var words = pinStep(m.pt, q);
