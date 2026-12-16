@@ -57,7 +57,9 @@ var TOL = {
 /* Hides what never counts and marks it (data-rv-look-noise), on both pages alike. Runs in the page. */
 function hideNoise() {
   var css = '#lovable-badge,[data-rv-preview-ribbon],[data-rv-preview-edit],.rv-preview-edit,.rv-ck,[data-rv-theme-switcher]' +
-    '{visibility:hidden!important}';
+    '{visibility:hidden!important}' +
+    /* a page that scrolls smoothly on its own (scroll-behavior: smooth) would still be on its way when its screen is taken */
+    'html,body{scroll-behavior:auto!important}';
   if (!document.getElementById('rv-look-noise')) {
     var st = document.createElement('style');
     st.id = 'rv-look-noise';
@@ -335,6 +337,25 @@ function sectionAt(headings, y, vh) {
   return best ? best.text : '';
 }
 
+/* Where on the page most of a difference of length comes from: the shortest stretch between two headings both pages
+   have (or the top, or the end) over which the copy gains (or loses) at least 60% of it. Pure.
+   -> null | { from: heading | null (the top), to: heading | null (the end), next: true when the two are neighbours } */
+function heightSpan(o, c, pairs, dh) {
+  var pts = [{ y: 0, d: 0, h: null, i: -1 }];
+  pairs.forEach(function (p, i) { pts.push({ y: o.headings[p[0]].y, d: c.headings[p[1]].y - o.headings[p[0]].y, h: o.headings[p[0]], i: i }); });
+  pts.push({ y: o.height, d: dh, h: null, i: pairs.length });
+  var best = null;
+  for (var a = 0; a < pts.length; a++) {
+    for (var b = a + 1; b < pts.length; b++) {
+      var gain = pts[b].d - pts[a].d;
+      if (gain * dh <= 0 || Math.abs(gain) < Math.abs(dh) * 0.6) continue;
+      var len = pts[b].y - pts[a].y;
+      if (!best || len < best.len) best = { len: len, from: pts[a].h, to: pts[b].h, next: pts[b].i - pts[a].i === 1 };
+    }
+  }
+  return best && (best.from || best.to) ? { from: best.from, to: best.to, next: best.next } : null;
+}
+
 function countLabels(list) {
   var out = {};
   (list || []).forEach(function (t) { var k = norm(t); if (k) out[k] = (out[k] || 0) + 1; });
@@ -383,23 +404,19 @@ function compareSize(orig, copy, size, opts) {
   /* the length of the page, and where the difference comes from */
   var dh = c.height - o.height;
   if (Math.abs(dh) > TOL.heightPx && Math.abs(dh) > o.height * TOL.heightShare) {
-    /* the step between two headings that holds most of it — or the part after the last heading both pages have */
-    var jump = null, prev = 0, last = null;
-    m.pairs.forEach(function (p) {
-      var d = c.headings[p[1]].y - o.headings[p[0]].y, step = d - prev;
-      if (Math.abs(step) > Math.abs(dh) * 0.5 && (!jump || Math.abs(step) > Math.abs(jump.step))) jump = { step: step, text: o.headings[p[0]].text, y: o.headings[p[0]].y };
-      prev = d;
-      last = o.headings[p[0]];
-    });
-    var tail = dh - prev, at = [];
+    var span = heightSpan(o, c, m.pairs, dh), why = '', at = [];
     var near = function (y) {
       var best = -1;
       (orig.stops || []).forEach(function (s, k) { if (best === -1 || Math.abs(s.y - y) < Math.abs(orig.stops[best].y - y)) best = k; });
       return best;
     };
-    var why = '';
-    if (jump && Math.abs(jump.step) >= Math.abs(tail)) { why = ', most of it just before the ' + quote(jump.text) + ' section'; at = [near(jump.y - size.height / 2)]; }
-    else if (last && Math.abs(tail) > Math.abs(dh) * 0.5) { why = ', most of it after the ' + quote(last.text) + ' section, near the end'; at = [near(last.y + size.height)]; }
+    if (span) {
+      if (!span.from) why = ', most of it before the ' + quote(span.to.text) + ' section';
+      else if (!span.to) why = ', most of it after the ' + quote(span.from.text) + ' section, near the end';
+      else if (span.next) why = ', most of it just before the ' + quote(span.to.text) + ' section';
+      else why = ', most of it between the ' + quote(span.from.text) + ' and ' + quote(span.to.text) + ' sections';
+      at = [near(((span.from ? span.from.y : 0) + (span.to ? span.to.y : o.height)) / 2 - size.height / 2)];
+    }
     add('height', 'height:' + size.name, where + ' the page is ' + Math.abs(dh) + ' px ' + (dh > 0 ? 'longer' : 'shorter') + ' than the original' + why + '.',
       at.filter(function (k) { return k >= 0; }), { original: o.height, copy: c.height });
   }
@@ -470,6 +487,8 @@ function compareSize(orig, copy, size, opts) {
     var co = screenContent(so.rgb, mask, cells), cc = screenContent(sc.rgb, mask, cells);
     if (co.usable < TOL.usableShare) continue;
     if (co.share > TOL.contentDeviation && cc.share < TOL.blankDeviation) { blank.push(k); continue; }
+    /* a screen the original shows nearly empty (what comes in there has not come in yet) is not one the copy gets wrong */
+    if (co.share < TOL.blankDeviation * 3) continue;
     if (screenChange(so.rgb, sc.rgb, mask, cells) > TOL.changedShare) different.push(k);
   }
   numbers.blankStops = blank;
@@ -567,10 +586,19 @@ async function walk(page, ys, deadlineAt) {
   for (var k = 0; k < ys.length; k++) {
     if (deadlineAt && Date.now() > deadlineAt) break;
     await page.evaluate(glideTo, ys[k], 8, 45);
-    await sleep(650);
+    /* a page that eases its own scrolling (a smooth-scroll script) is waited for, up to a second and a half, until
+       it stands where it was sent */
+    var at = -1;
+    for (var w = 0; w < 6; w++) {
+      await sleep(w ? 250 : 400);
+      var now = await page.evaluate(function () { return Math.round(window.scrollY || 0); });
+      if (Math.abs(now - ys[k]) <= 2 || now === at) { at = now; break; }
+      at = now;
+    }
+    await sleep(800);   // what comes in as it is scrolled to has come in (most take half a second to a second)
     var rects = await page.evaluate(noiseRects);
     var shot = await page.screenshot({ type: 'jpeg', quality: 70, encoding: 'base64' });
-    stops.push({ y: ys[k], shot: 'data:image/jpeg;base64,' + shot, rects: rects });
+    stops.push({ y: ys[k], at: at, shot: 'data:image/jpeg;base64,' + shot, rects: rects });
   }
   return stops;
 }
@@ -671,5 +699,5 @@ module.exports = {
   hideNoise: hideNoise, pageFacts: pageFacts, noiseRects: noiseRects, readScreen: readScreen,
   /* pure (functions/lib/look-check.test.js) */
   norm: norm, matchHeadings: matchHeadings, placeMap: placeMap, stopsFor: stopsFor, maskCells: maskCells,
-  screenContent: screenContent, screenChange: screenChange, sectionAt: sectionAt, compareSize: compareSize, finish: finish
+  screenContent: screenContent, screenChange: screenChange, sectionAt: sectionAt, heightSpan: heightSpan, compareSize: compareSize, finish: finish
 };

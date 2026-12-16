@@ -51,6 +51,15 @@ ok(look.screenChange(withText(dark, 0.3, 3), withText(dark, 0.3, 3), null, CELLS
 
 ok(look.sectionAt(heads([['Intro', 0], ['Questions', 4000], ['Footer', 6000]]), 3800, 900) === 'Questions', 'the section seen at a place is the heading above the middle of the screen');
 
+/* where a difference of length comes from: one stretch, or several sections in a row */
+var oS = { height: 4000, headings: heads([['A', 1000], ['B', 2000], ['C', 3000]]) }, pS = [[0, 0], [1, 1], [2, 2]];
+var one = look.heightSpan(oS, { headings: heads([['A', 1000], ['B', 2600], ['C', 3600]]) }, pS, 600);
+ok(one && one.from.text === 'A' && one.to.text === 'B' && one.next, 'a section 600 px longer: just before the next heading', one);
+var spread = look.heightSpan(oS, { headings: heads([['A', 1000], ['B', 1500], ['C', 2000]]) }, pS, -1000);
+ok(spread && spread.from.text === 'A' && spread.to.text === 'C' && !spread.next, 'two sections each shorter: between the first and the last', spread);
+var end = look.heightSpan(oS, { headings: heads([['A', 1000], ['B', 2000], ['C', 3000]]) }, pS, 900);
+ok(end && end.from.text === 'C' && end.to === null, 'all of it after the last heading: near the end', end);
+
 /* ---------- a copy that looks the same ---------- */
 var H = heads([['The Great AI Power Shift', 400], ['Speakers', 2000], ['Questions', 4200]]);
 var screens = function (k) { return withText(dark, 0.06, k + 3); };
