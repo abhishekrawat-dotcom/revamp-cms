@@ -4,10 +4,14 @@
                                               another (lib/api.js processLovableImport, recordImportFailure):
      { importStatus: 'imported' | 'failed', importedAt | failedAt, sourceUrl, createdBy,
        page { title, description, shareImage, lang }   what the page said of itself (lib/import-page.js)
-       sectionHtmlPath, sectionsPath, sections, importRepairs, importRemoved, importMedia, importFailure }
+       sectionHtmlPath, sectionsPath, sections, importRepairs, importRemoved, importMedia, importFailure,
+       lookCheck }   the only field changed afterwards (update(), lib/api-look-check.js): does the copy look like the
+                     original — { status: 'running' | 'done' | 'failed', same, title, count, words, … }
    Storage    events/import-<importId>/       its files (the folder kept its old name: published pages name the copies)
      section.html     the page as one section — PRIVATE, read only through GET /api/imported-section
      sections.json    the page cut into its sections — private, read the same way (?all=1)
+     look-check.json  the look check's full answer with its small screen pairs — private, read through
+                      GET /api/import-lovable/check
      assets/…         its pictures, fonts and films — public: the editor and every published page show them
    The id is made here (newImportId), on the server; a request cannot choose it, so an import can never be written
    over another.

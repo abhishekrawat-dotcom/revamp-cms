@@ -169,6 +169,39 @@ Body:   {"url": "https://example.lovable.app/"}        (at most 4 KB)
 that path for itself, so from outside it is Google's 404.) The main backend words each code for the person
 importing (`functions/lib/import-check.js`).
 
+### POST /compare -- the look check
+
+After every import the main backend asks this service whether our copy looks like the Lovable original
+(`functions/lib/api-look-check.js` -> `look-check.js` here). Same secret header, same address guard, same
+one-render-at-a-time gate as `/scrape`.
+
+```
+POST /compare
+Header: X-Scraper-Secret: <SCRAPER_SECRET>
+Body:   {"original": "https://example.lovable.app/",
+         "copyAt":   "https://<app>/preview/<event>",      the address our copy is served at
+         "copyHtml": "<!doctype html>...",                  our copy's page, exactly as visitors get it
+         "hidden":   ["MENU", "LOG IN"]}                    labels the import took out on purpose (optional)
+         (body at most 10 MB)
+
+200  {"result": {same, title, differences: [{code, words, numbers, pairs: [{size, original, copy}]}], sizes, partial, ms}}
+400 / 401 / 413 / 429 / 503 / 504 / 500   as for /scrape
+```
+
+Two tabs open side by side, at a computer size (1440 x 900) and a phone size (390 x 844): the original
+from its own address, our copy from `copyHtml` served at `copyAt` by request interception (so its own
+pictures and fonts load from the real app, but nothing is saved anywhere and no page of ours is
+visited signed in). Any later attempt of either page to go to another address is stopped. Both are
+scrolled screen by screen; headings, buttons, pictures, fonts, page length, sideways scroll, blank
+screens and the screens themselves are compared, with tolerances so the "Edit with Lovable" badge,
+our ribbon, live canvases and a few pixels never count. Each difference comes back in plain words
+with a small pair of screens (JPEG data URLs) -- nothing else of the pages leaves the service.
+Takes about 45-65 s locally; the backend gives it 118 s.
+
+**`look-check.js` is new in the Dockerfile's COPY line, so the service has to be redeployed** (the
+usual `gcloud run deploy ... --source .` below, never `--set-env-vars`). Until then `/compare` answers
+404 and the backend marks the check "failed": nothing is shown to the person importing.
+
 ## Local development
 
 ```bash
