@@ -519,6 +519,42 @@ function motionRecorder() {
     }
   }
   function note(t, k, q, v) { (t[k] = t[k] || []).push([q, v]); }
+  /* how much of the words in the pinned element can be read now: in the window, not faded (opacity at least a
+     half, up through it), and not covered or cut away (what is drawn at its middle is it) */
+  function readable(root) {
+    var n = 0, vw = window.innerWidth, vh = window.innerHeight, op = new Map();
+    function opacity(e) {
+      if (!e || e === root.parentElement) return 1;
+      if (!op.has(e)) op.set(e, (+getComputedStyle(e).opacity || 0) * opacity(e.parentElement));
+      return op.get(e);
+    }
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length && i < MAX_PIN_ELEMENTS; i++) {
+      var e = all[i], words = e.children.length ? '' : (e.textContent || '').trim();
+      if (!words) continue;
+      var r = e.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (!r.width || !r.height || cx < 0 || cy < 0 || cx > vw || cy > vh || opacity(e) < 0.5) continue;
+      var hit = document.elementFromPoint(cx, cy);
+      if (hit && (hit === e || e.contains(hit) || hit.contains(e))) n += words.length;
+    }
+    return n;
+  }
+  /* The state the page is written in (M.pinWrite): what the editor, a search engine and a page without its
+     script show. Where the pin starts with little to read (panels still to come in), the first state that has
+     come in fully — the middle of the first stretch where the most of it can be read, before anything covers it
+     again; else the pin's start. In px past the start. */
+  function restingPlace(seen) {
+    var max = 0;
+    seen.forEach(function (s) { max = Math.max(max, s[1]); });
+    if (!seen.length || seen[0][1] >= max * 0.5) return 0;
+    var i = 0;
+    while (i < seen.length && seen[i][1] < max * 0.5) i++;
+    var j = i;
+    while (j + 1 < seen.length && seen[j + 1][1] >= seen[j][1]) j++;
+    var k = j;
+    while (k - 1 >= i && seen[k - 1][1] === seen[j][1]) k--;
+    return seen[Math.floor((k + j) / 2)][0];
+  }
   M.pinWalk = async function (until) {
     var vh = window.innerHeight, steps = 0;
     for (var n = 0; n < M.pins.length; n++) {
@@ -543,10 +579,12 @@ function motionRecorder() {
       /* fine steps through the pin, coarser ones in the window's height before it (where what is in it may
          start moving as it comes up) and half after it */
       var step = Math.max(24, x.d / MAX_PIN_STEPS), t0 = realNow(), n0 = steps;
+      x.seen = [];
       for (var yy = x.start - vh; yy <= x.start + x.d + vh * 0.5 && realNow() < until; yy += (yy < x.start || yy > x.start + x.d ? Math.max(step, vh / 8) : step)) {
         window.scrollTo({ top: Math.max(0, Math.round(yy)), behavior: 'instant' });
         await still(els);
         steps++;
+        if (window.pageYOffset - x.start >= 0 && window.pageYOffset - x.start <= x.d) x.seen.push([window.pageYOffset - x.start, readable(x.el)]);
         var q = window.pageYOffset - x.start;   // px: in thousandths of the window's height or width once known (pinUnit)
         els.forEach(function (e) {
           var t = x.tracks.get(e);
@@ -560,7 +598,8 @@ function motionRecorder() {
           if (e !== x.el) note(t, '#class', q, e.getAttribute('class') || '');
         });
       }
-      console.log('[rv-pin] ' + n + ': ' + (steps - n0) + ' steps in ' + (realNow() - t0) + ' ms, held ' + x.at + ' px down, for ' + x.d + ' px');
+      x.rest = restingPlace(x.seen);
+      console.log('[rv-pin] ' + n + ': ' + (steps - n0) + ' steps in ' + (realNow() - t0) + ' ms, held ' + x.at + ' px down, for ' + x.d + ' px, written as at ' + x.rest + ' px');
     }
     return steps;
   };
@@ -588,13 +627,14 @@ function motionRecorder() {
       if (x.u === 'w') cfg.u = 'w';
       if (x.w) cfg.w = x.w;
       sp.setAttribute('data-rv-pin', JSON.stringify(cfg));
+      var rest = Math.round((x.rest || 0) / pinUnit(x) * 1000);
       [el].concat(Array.prototype.slice.call(el.querySelectorAll('[data-rv-motion]'))).forEach(function (e) {
         var m;
         try { m = JSON.parse(e.getAttribute('data-rv-motion') || 'null'); } catch (err) { return; }
         if (!m) return;
-        Object.keys(m.p || {}).forEach(function (k) { e.style.setProperty(k, m.p[k][0][1]); });
-        if (m.pt && !e.children.length) e.textContent = m.pt[0][1];
-        if (m.pc) e.setAttribute('class', m.pc[0][1]);
+        Object.keys(m.p || {}).forEach(function (k) { e.style.setProperty(k, pinAt(m.p[k], rest)); });
+        if (m.pt && !e.children.length) e.textContent = pinAt(m.pt, rest);
+        if (m.pc) e.setAttribute('class', pinAt(m.pc, rest));
       });
       n++;
     });
@@ -603,6 +643,12 @@ function motionRecorder() {
   /* how long a pin holds goes with the window's height (panels taking turns: so many windows' worth of scroll),
      or with its width (a row of cards as wide as so many windows sliding past): recordPins tells them apart */
   function pinUnit(x) { return x.u === 'w' ? x.vw : x.vh; }
+  /* a recorded track's value at a place: the last one read there or before */
+  function pinAt(list, q) {
+    var v = list[0][1];
+    for (var i = 1; i < list.length && list[i][0] <= q; i++) v = list[i][1];
+    return v;
+  }
   function pinOf(el) {
     for (var i = 0; i < M.pins.length; i++) if (!M.pins[i].skip && M.pins[i].el.contains(el)) return M.pins[i];
     return null;
