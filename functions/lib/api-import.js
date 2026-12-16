@@ -525,7 +525,7 @@ function safeImportedFrame(open, close) {
   }
 }
 
-module.exports = { wire, handleImportLovable, handleImportedTemplate, handleImportedSection };
+module.exports = { wire, handleImportLovable, handleImportedTemplate, handleImportedSection, safeImportedMarkup, safeImportedFrame };
 /* how a stylesheet is asked for: tools/repair-import-fonts.js asks Google Fonts again the same way for the imports made before */
 module.exports.STYLESHEET_UA = STYLESHEET_UA;
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */

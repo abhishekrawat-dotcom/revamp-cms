@@ -9,6 +9,11 @@
 //
 // Endpoints:
 //   POST /scrape  body {url}  ->  200 {html}  |  4xx/5xx {error, code}      (codes: see ERRORS below)
+//   POST /compare body {original, copyHtml, copyAt, hidden?}  ->  200 {result}  |  4xx/5xx {error, code}
+//                 "does the copy look like the original?" (look-check.js): the original page (an address) and our copy
+//                 of it (its markup, shown as if it were at copyAt, the app's own public address) opened side by side
+//                 at a computer's and a phone's size and compared. Same secret, same address rules (both addresses
+//                 public), same guard, one Chrome at a time with the captures; a body of at most MAX_COMPARE_BYTES.
 //   GET  /health              ->  200 {ok: true}  (no secret; says nothing else. /healthz answers the same, but Cloud
 //                                 Run's front end keeps that path for itself, so use /health from outside)
 //
@@ -40,6 +45,7 @@ var net = require('net');
 var dns = require('dns');
 var crypto = require('crypto');
 var addressRules = require('./public-address');
+var lookCheck = require('./look-check');
 var isPublicAddress = addressRules.isPublicAddress;
 var isInternalHostname = addressRules.isInternalHostname;
 
@@ -53,6 +59,7 @@ var NAV_TIMEOUT_MS = 30000;
 var TOTAL_TIMEOUT_MS = 105000;   // the page is walked through before capture (carousels, accordions): see settlePage
 
 var MAX_BODY_BYTES = 4 * 1024;                  // a request is {url}: nothing bigger is one
+var MAX_COMPARE_BYTES = 10 * 1024 * 1024;       // a comparison carries our copy's whole page
 var MAX_HTML_BYTES = 6 * 1024 * 1024;           // the captured markup handed back
 var MAX_RENDER_BYTES = 80 * 1024 * 1024;        // everything one render may download, through the guard
 var REQUEST_BUDGET_MS = 110000;                 // a whole call, waiting included: under the caller's 115 s (api.js)
@@ -1377,17 +1384,18 @@ async function capturePage(page, url, opts) {
   return html;
 }
 
-// Launches headless Chrome behind the guard (startGuard), renders `url` and returns the captured markup.
+// Launches headless Chrome behind the guard (startGuard) and hands it to work(browser, deadlineAt, guard).
 // Closes the browser on every path — success, a refusal, launch failure, the time limit, the caller leaving — and
 // kills it if it will not close; the guard is closed with it. If the time limit fires before Chrome has even
 // finished launching, this waits for that launch attempt to settle before closing it, so a browser that finishes
 // launching just after the limit is still closed instead of orphaned.
-//   opts: { deadlineAt, aborted: a Promise that rejects when the caller has gone, lookup (tests) }
-async function scrapeUrl(url, opts) {
+//   opts: { deadlineAt, aborted: a Promise that rejects when the caller has gone, maxBytes, lookup (tests) };
+//   extraArgs: more Chrome switches; label: what the log calls the job
+async function inGuardedBrowser(opts, extraArgs, label, work) {
   opts = opts || {};
   var limitMs = Math.max(1000, Math.min(TOTAL_TIMEOUT_MS, opts.deadlineAt ? opts.deadlineAt - Date.now() : TOTAL_TIMEOUT_MS));
   var deadlineAt = Date.now() + limitMs;
-  var guard = await startGuard({ maxBytes: MAX_RENDER_BYTES, lookup: opts.lookup });
+  var guard = await startGuard({ maxBytes: opts.maxBytes || MAX_RENDER_BYTES, lookup: opts.lookup });
   var browser = null;
 
   async function closeBrowser() {
@@ -1402,7 +1410,7 @@ async function scrapeUrl(url, opts) {
     if (!closed && proc && !proc.killed) { try { proc.kill('SIGKILL'); } catch (e) { /* already gone */ } }
   }
 
-  var work = (async function () {
+  var job = (async function () {
     browser = await require('puppeteer').launch({
       headless: true,
       // --disable-dev-shm-usage: Cloud Run's default /dev/shm is tiny; without this, Chrome can crash
@@ -1413,29 +1421,50 @@ async function scrapeUrl(url, opts) {
       // guard. WebRTC may not use UDP outside the proxy.
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
         '--proxy-server=http://127.0.0.1:' + guard.port, '--proxy-bypass-list=<-loopback>',
-        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--no-first-run']
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--no-first-run'].concat(extraArgs || [])
     });
-    var page = await browser.newPage();
-    return capturePage(page, url, { deadlineAt: deadlineAt, refused: guard.refusedHost });
+    return work(browser, deadlineAt, guard);
   })();
 
   var timer;
   var timeoutPromise = new Promise(function (_resolve, reject) {
     timer = setTimeout(function () { reject(captureError('timeout')); }, limitMs);
   });
-  var racers = [work, timeoutPromise];
+  var racers = [job, timeoutPromise];
   if (opts.aborted) racers.push(opts.aborted);
 
   try {
     return await Promise.race(racers);
   } finally {
     clearTimeout(timer);
-    await Promise.race([work.catch(function () {}), sleep(CLOSE_TIMEOUT_MS)]); // let a still-in-flight launch settle so `browser` is set
+    await Promise.race([job.catch(function () {}), sleep(CLOSE_TIMEOUT_MS)]); // let a still-in-flight launch settle so `browser` is set
     await closeBrowser();
     var st = guard.stats();
-    if (st.refused.length) console.error('scrape: refused for "' + url + '": ' + st.refused.slice(0, 20).join(', '));
+    if (st.refused.length) console.error('scrape: refused for ' + label + ': ' + st.refused.slice(0, 20).join(', '));
     await guard.close();
   }
+}
+
+// Renders `url` (capturePage) in Chrome behind the guard and returns the captured markup.
+async function scrapeUrl(url, opts) {
+  return inGuardedBrowser(opts, [], '"' + url + '"', async function (browser, deadlineAt, guard) {
+    var page = await browser.newPage();
+    return capturePage(page, url, { deadlineAt: deadlineAt, refused: guard.refusedHost });
+  });
+}
+
+// Compares the original page with our copy (look-check.js runLookCheck): copy = { html, at }. The two pages are
+// walked at the same time, in two tabs, so Chrome is told not to slow the one it does not show. -> result
+//   opts: as inGuardedBrowser's, and hidden: link labels the import took out on purpose
+async function compareUrl(original, copy, opts) {
+  opts = opts || {};
+  /* two pages, with their pictures, fonts and films: twice a capture's allowance */
+  return inGuardedBrowser(Object.assign({}, opts, { maxBytes: 2 * MAX_RENDER_BYTES }),
+    ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--hide-scrollbars', '--mute-audio'],
+    'the comparison of "' + original + '"', function (browser, deadlineAt) {
+      return lookCheck.runLookCheck(browser, { original: original, copy: copy, deadlineAt: deadlineAt - 5000, hidden: opts.hidden,
+        log: function (t) { console.log('compare: ' + t); } });
+    });
 }
 
 // ---------- plain HTTP plumbing ----------
@@ -1482,6 +1511,7 @@ function createService(opts) {
   opts = opts || {};
   var secret = opts.secret != null ? opts.secret : (process.env.SCRAPER_SECRET || '');
   var render = opts.render || scrapeUrl;
+  var compare = opts.compare || compareUrl;
   var check = opts.check || checkUrl;
   var budgetMs = opts.requestBudgetMs || REQUEST_BUDGET_MS, minRenderMs = opts.minRenderMs || MIN_RENDER_MS;
   var gate = createGate(1, opts.maxWaiting != null ? opts.maxWaiting : MAX_WAITING);
@@ -1489,12 +1519,13 @@ function createService(opts) {
   var server = http.createServer(function (req, res) {
     var started = Date.now(), path = String(req.url || '').split('?')[0];
     if ((req.method === 'GET' || req.method === 'HEAD') && (path === '/health' || path === '/healthz')) return sendJson(res, 200, { ok: true });
-    if (req.method !== 'POST' || path !== '/scrape') return sendError(res, { code: 'not-found' });
+    if (req.method !== 'POST' || (path !== '/scrape' && path !== '/compare')) return sendError(res, { code: 'not-found' });
     if (!secret) {
       console.error('scrape: SCRAPER_SECRET is not set on this service -- refusing all requests until it is.');
       return sendError(res, { code: 'not-configured' });
     }
     if (!secretMatches(req.headers['x-scraper-secret'], secret)) { req.resume(); return sendError(res, { code: 'unauthorized' }); }
+    if (path === '/compare') return serveCompare(req, res, started);
 
     readBody(req, MAX_BODY_BYTES, function (raw) {
       if (raw === null) return sendError(res, { code: 'too-large' });
@@ -1525,6 +1556,42 @@ function createService(opts) {
       }).then(function () { if (release) release(); });
     });
   });
+  /* POST /compare {original, copyHtml, copyAt, hidden}: both addresses public (the same rules as a capture's), the
+     copy's markup a string within MAX_COMPARE_BYTES; then in turn with the captures (the gate) */
+  function serveCompare(req, res, started) {
+    readBody(req, MAX_COMPARE_BYTES, function (raw) {
+      if (raw === null) return sendError(res, { code: 'too-large' });
+      var body;
+      try { body = JSON.parse(raw || '{}'); } catch (e) { return sendError(res, { code: 'bad-request' }); }
+      var original = body && typeof body.original === 'string' ? body.original.trim() : '';
+      var at = body && typeof body.copyAt === 'string' ? body.copyAt.trim() : '';
+      var html = body && typeof body.copyHtml === 'string' ? body.copyHtml : '';
+      var hidden = Array.isArray(body && body.hidden) ? body.hidden.filter(function (t) { return typeof t === 'string'; }).slice(0, 100).map(function (t) { return t.slice(0, 120); }) : [];
+      if (!original || original.length > 2048 || !at || at.length > 2048 || !html) return sendError(res, { code: 'bad-request' });
+
+      var leave, aborted = new Promise(function (_r, reject) { leave = reject; });
+      aborted.catch(function () {});
+      res.on('close', function () { if (!res.writableFinished) leave(captureError('render-failed')); });
+
+      var release = null;
+      Promise.all([check(original), check(at)]).then(function (bad) {
+        var no = bad[0] || bad[1];
+        if (no) throw captureError(no.code || 'blocked-address');
+        return gate.enter(budgetMs - minRenderMs - (Date.now() - started));
+      }).then(function (rel) {
+        release = rel;
+        if (res.destroyed) throw captureError('render-failed');
+        return compare(original, { html: html, at: at }, { deadlineAt: started + budgetMs, aborted: aborted, hidden: hidden });
+      }).then(function (result) {
+        sendJson(res, 200, { result: result });
+      }).catch(function (err) {
+        if (!err || !err.code || !ERRORS[err.code] || err.code === 'render-failed') console.error('compare: failed for "' + original + '": ' + (err && (err.stack || err.message)));
+        else console.error('compare: "' + original + '" — ' + err.code);
+        sendError(res, err);
+      }).then(function () { if (release) release(); });
+    });
+  }
+
   server.gate = gate;
   return server;
 }
@@ -1539,8 +1606,9 @@ function serve() {
 
 module.exports = {
   capturePage: capturePage, settlePage: settlePage, finishPage: finishPage, motionRecorder: motionRecorder, validateUrl: validateUrl,
+  lookCheck: lookCheck,
   /* for the tests (functions/lib/scraper-service.test.js) */
   checkUrl: checkUrl, startGuard: startGuard, captureVerdict: captureVerdict, createGate: createGate, createService: createService,
-  secretMatches: secretMatches, ERRORS: ERRORS, LIMITS: { MAX_BODY_BYTES: MAX_BODY_BYTES, MAX_HTML_BYTES: MAX_HTML_BYTES, MAX_RENDER_BYTES: MAX_RENDER_BYTES }
+  secretMatches: secretMatches, ERRORS: ERRORS, LIMITS: { MAX_BODY_BYTES: MAX_BODY_BYTES, MAX_COMPARE_BYTES: MAX_COMPARE_BYTES, MAX_HTML_BYTES: MAX_HTML_BYTES, MAX_RENDER_BYTES: MAX_RENDER_BYTES }
 };
 if (require.main === module) serve();

@@ -8188,6 +8188,15 @@ function wiredRoute(moduleName, helpersOf, handler) {
 var generate = function (handler) { return wiredRoute('api-generate', generateHelpers, handler); };
 var aiChat = function (handler) { return wiredRoute('api-chat', aiChatHelpers, handler); };
 var lovableImport = function (handler) { return wiredRoute('api-import', importHelpers, handler); };
+/* lib/api-look-check.js ("does the copy look like the original?" after every Lovable import): what it needs of this
+   file, and of lib/api-import.js (an import's markup made safe as it is served) */
+function lookCheckHelpers() {
+  var imp = require('./api-import');
+  imp.wire(importHelpers());
+  return { publishTransform, deliverPage, readObject, sitePath, eventDocRef, siteVersionOf, publicFormsFor, withHeroVideo, sendFailure,
+    importedMarkup: imp.safeImportedMarkup, importedFrame: imp.safeImportedFrame };
+}
+var lookCheck = function (handler) { return wiredRoute('api-look-check', lookCheckHelpers, handler); };
 /* lib/api-brief-photos.js (Create Event following the owner's own presentation: its photos, checked once) */
 function briefPhotosHelpers() {
   return { withAdminBody, sendJson, sendFailure, BODY_LIMITS, isEventId, aiUsageRecorder, logActivity };
@@ -8231,7 +8240,7 @@ var CALLER_CHECKED = {
   'POST /api/suggest-design': 1, 'POST /api/extract-brief': 1, 'POST /api/ingest-source': 1, 'POST /api/plan-structure': 1,
   'POST /api/generate-content': 1, 'POST /api/redesign-section': 1,
   'GET /api/draft': 1, 'GET /api/generated-template': 1, 'GET /api/generated-section': 1,
-  'GET /api/imported-template': 1, 'GET /api/imported-section': 1,
+  'GET /api/imported-template': 1, 'GET /api/imported-section': 1, 'GET /api/import-lovable/check': 1,
   /* where a run of "Generate my site" is, and stopping it (BE-033): Create Event calls them with the cookie too */
   'GET /api/generate/status': 1, 'POST /api/generate/cancel': 1
 };
@@ -8267,6 +8276,9 @@ var ROUTES = {
   'POST /api/import-lovable': lovableImport('handleImportLovable'),
   'GET /api/imported-template': lovableImport('handleImportedTemplate'),
   'GET /api/imported-section': lovableImport('handleImportedSection'),
+  /* after every import, the original and our copy compared (lib/api-look-check.js) */
+  'POST /api/import-lovable/check': lookCheck('handleStart'),
+  'GET /api/import-lovable/check': lookCheck('handleGet'),
   /* the imports nobody took, listed (and, for an admin who asks, cleared away): lib/import-sweep.js */
   'POST /api/imports/sweep': inModule('import-sweep', 'handleSweep'),
 

@@ -60,7 +60,7 @@ COPY package.json package-lock.json* ./
 RUN npm install --omit=dev
 
 # public-address.js: the address rules, an identical copy of ../functions/lib/public-address.js (a test checks)
-COPY server.js public-address.js ./
+COPY server.js public-address.js look-check.js ./
 
 ENV PORT=8080
 EXPOSE 8080
