@@ -48,7 +48,7 @@ const importMedia = require('./import-media');
 /* where an import is kept, under an id the server makes (BE-049), and what its page says of itself (BE-053) */
 const importStore = require('./import-store');
 const importPage = require('./import-page');
-const { safeFetch, checkPublicUrl } = require('./safe-fetch');
+const { safeFetch, checkPublicUrl, siteCookieJar } = require('./safe-fetch');
 /* the one address of the published sites (UX-001) */
 const publicBase = require('./public-base');
 /* what would be wrong to put live, and the repairs every live page gets on its way out (site-checks.js) */
@@ -196,7 +196,8 @@ function processLovableImport(fb, importId, html, getCss, getAsset, findImageRef
     return importMedia.copyMedia({
       html: bodyHtml, sheets: fetched.filter(Boolean), pageUrl: pageUrl, kit: TOKEN_KIT,
       load: typeof getAsset === 'function' ? getAsset : function () { return Promise.resolve(null); },
-      store: storeAsset, folder: importStore.folderOf(importId) + 'assets/', ownPrefix: bucketPrefix
+      store: storeAsset, folder: importStore.folderOf(importId) + 'assets/', ownPrefix: bucketPrefix,
+      shrink: function (buffer) { return pictures.shrinkPicture(buffer); }
     });
   }).then(function (media) {
     bodyHtml = media.html;
@@ -321,7 +322,7 @@ function sendFailedImport(res, data) {
    by: who asked for it (their sign-in e-mail), kept on the record for the clear-up of imports nobody took */
 function runImportLovableFromUrl(fb, res, importId, url, by) {
   scrapeLovableUrl(url)
-    .then(function (rawHtml) { return importRenderedPage(fb, importId, url, rawHtml, by); })
+    .then(function (got) { return importRenderedPage(fb, importId, url, got.html, by, got.cookies); })
     .then(function (result) { sendJson(res, 200, { templateId: result.templateId, repairs: result.repairs || [] }); })
     .catch(function (err) {
       /* a capture that is not a site, or a service that could not make one: recorded as a failed import, with
@@ -338,7 +339,12 @@ function runImportLovableFromUrl(fb, res, importId, url, by) {
    is someone else's, so each address in it is too, and must not reach this server's own network (the cloud's
    metadata service at 169.254.169.254, say). safeFetch resolves each name once and connects to exactly the
    address it checked, checks each redirect the same way, and stops at a time limit and a size cap (per kind of
-   file for media: lib/import-media.js LIMITS). A refused or failed file is left out, never the whole import. */
+   file for media: lib/import-media.js LIMITS). A refused or failed file is left out, never the whole import.
+   cookies: the page's own cookies, as the browser that drew it was given them (the copier's siteCookies): each
+   stylesheet and file on the page's own site is asked for with the ones a browser would send it, so a host that
+   lets no file through until its own hop has set one (Google AI Studio's shared previews) gives the import what it
+   gave the browser. Nothing of ours is ever sent, and no address on another site gets them (safe-fetch.js
+   siteCookieJar). They are used for this import only, never kept. */
 /* A stylesheet is asked for as the browser that drew the page asks for it. A font service answers each browser
    with the files that browser can use: Google Fonts sends a plain fetcher fixed-weight .ttf files with none of a
    variable font's settings, so a page set in Fraunces lost its optical size and its large headings came out wider
@@ -346,14 +352,15 @@ function runImportLovableFromUrl(fb, res, importId, url, by) {
    original shows. Anything else is answered the same either way. */
 var STYLESHEET_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-function importRenderedPage(fb, importId, url, rawHtml, by) {
+function importRenderedPage(fb, importId, url, rawHtml, by, cookies) {
   return Promise.resolve().then(function () {
     var html = stripAllScriptTags(rawHtml);
+    var jar = siteCookieJar(cookies, url);
     var getCss = function (href) {
       /* The address is read out of markup, where "&" is written "&amp;": left like that, a fonts stylesheet
          asked for several families answers with the first one only, and the page's other fonts are lost. */
       var abs; try { abs = new URL(String(href).replace(/&amp;/g, '&'), url).href; } catch (e) { return Promise.resolve(null); }
-      return safeFetch(abs, { timeoutMs: 15000, maxBytes: 3 * 1024 * 1024, accept: /^text\/(?:css|plain)$/, headers: { Accept: 'text/css,*/*;q=0.1' }, userAgent: STYLESHEET_UA })
+      return safeFetch(abs, { timeoutMs: 15000, maxBytes: 3 * 1024 * 1024, accept: /^text\/(?:css|plain)$/, headers: { Accept: 'text/css,*/*;q=0.1' }, userAgent: STYLESHEET_UA, siteCookies: jar })
         .then(function (r) { return r.status >= 200 && r.status < 300 ? r.body.toString('utf8') : null; })
         .catch(function (err) {
           console.error('import-lovable: stylesheet "' + abs + '" not fetched — ' + ((err && err.code) || (err && err.message)));
@@ -362,7 +369,8 @@ function importRenderedPage(fb, importId, url, rawHtml, by) {
     };
     var getAsset = function (abs, kind) {
       var lim = importMedia.LIMITS[kind] || importMedia.LIMITS.image;
-      return safeFetch(abs, { timeoutMs: lim.timeoutMs, maxBytes: lim.maxBytes, accept: importMedia.ACCEPT[kind] || importMedia.ACCEPT.image })
+      /* fetchBytes: a picture heavier than a copy may be is fetched, then made smaller (import-media.js o.shrink) */
+      return safeFetch(abs, { timeoutMs: lim.timeoutMs, maxBytes: lim.fetchBytes || lim.maxBytes, accept: importMedia.ACCEPT[kind] || importMedia.ACCEPT.image, siteCookies: jar })
         .then(function (r) { return r.status >= 200 && r.status < 300 ? { body: r.body, contentType: r.headers['content-type'] } : null; });
     };
     return processLovableImport(fb, importId, html, getCss, getAsset, null, { sourceUrl: url, createdBy: by ? String(by).slice(0, 200) : null });

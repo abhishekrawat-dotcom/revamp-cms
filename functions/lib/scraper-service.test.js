@@ -131,7 +131,7 @@ async function withChrome(sitePort) {
   site.removeAllListeners('request');
   site.on('request', function (req, res) {
     hosts.push(req.headers.host + ' ' + req.url);
-    if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(HOSTILE.replace(/PORT/g, String(sitePort))); }
+    if (req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'rv_gate=open; Path=/' }); return res.end(HOSTILE.replace(/PORT/g, String(sitePort))); }
     if (req.url === '/ok.png') { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(PNG1); }
     if (req.url === '/blank') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><html><body><div id="root"></div></body></html>'); }
     if (req.url === '/missing') { res.writeHead(404, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><html><body><h1>404</h1><p>No Lovable project found at this address.</p></body></html>'); }
@@ -141,7 +141,10 @@ async function withChrome(sitePort) {
   var browser = await puppeteer.launch({ executablePath: CHROME, headless: true,
     args: ['--proxy-server=http://127.0.0.1:' + guard.port, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--no-first-run'] });
   try {
-    var html = await S.capturePage(await browser.newPage(), 'http://public.test/', { deadlineAt: Date.now() + 40000, refused: guard.refusedHost });
+    var first = await browser.newPage();
+    var html = await S.capturePage(first, 'http://public.test/', { deadlineAt: Date.now() + 40000, refused: guard.refusedHost });
+    var jar = await S.siteCookies(first);
+    ok(jar.some(function (c) { return c.name === 'rv_gate' && c.value === 'open' && c.domain === 'public.test' && c.path === '/'; }), 'the cookie the page\'s own address set comes back with the capture (siteCookies)', jar);
     var st = guard.stats();
     ok(/The Summit 2027/.test(html) && /Agenda/.test(html), 'Chrome renders the page through the guard', String(html).slice(0, 200));
     ok(st.refused.indexOf('169.254.169.254') !== -1 && st.refused.indexOf('10.0.0.5') !== -1 && st.refused.some(function (h) { return /^(127\.0\.0\.1|localhost):\d+$/.test(h); }),
@@ -234,6 +237,7 @@ async function withChrome(sitePort) {
       if (/blank/.test(url)) return Promise.reject(Object.assign(new Error('x'), { code: 'empty-page' }));
       if (/slow/.test(url)) return sleep(600).then(function () { return '<html>slow</html>'; });
       if (/crash/.test(url)) return Promise.reject(new Error('Chrome could not start: /tmp/chromium libnss3.so'));
+      if (/cookied/.test(url)) return Promise.resolve({ html: '<html><body>gated</body></html>', cookies: [{ name: 'tok', value: 'abc', domain: '.public.test', path: '/', secure: true }] });
       return Promise.resolve('<html><body>ok ' + (o && o.deadlineAt > Date.now() ? 'with time' : 'no time') + '</body></html>');
     } });
   await new Promise(function (r2) { service.listen(0, '127.0.0.1', r2); });
@@ -258,6 +262,9 @@ async function withChrome(sitePort) {
 
   var good = await postJson(port, '/scrape', { url: 'https://public.test/page' }, H);
   ok(good.status === 200 && /ok with time/.test(good.body.html), 'a page: 200 {html}, rendered with a deadline', good);
+  var gated = await postJson(port, '/scrape', { url: 'https://public.test/cookied' }, H);
+  ok(gated.status === 200 && gated.body.html === '<html><body>gated</body></html>' && Array.isArray(gated.body.cookies) && gated.body.cookies.length === 1 && gated.body.cookies[0].value === 'abc',
+    'a page whose own address set cookies: 200 {html, cookies}', gated);
 
   /* busy: one rendering, one waiting, the third told so at once */
   var trio = await Promise.all([postJson(port, '/scrape', { url: 'https://public.test/slow1' }, H), postJson(port, '/scrape', { url: 'https://public.test/slow2' }, H),

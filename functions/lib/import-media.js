@@ -17,6 +17,9 @@
                  safe-fetch.js (public addresses only, redirects checked, a time limit and a size cap per kind)
      o.store(path, buffer, type) -> Promise<url>: keeps one copy, answers the address the page should use
      o.folder    where the copies go: 'events/import-<id>/assets/'
+     o.shrink(buffer) -> Promise<Buffer | null>: a PNG or JPEG over SHRINK_ABOVE made smaller (pictures.js
+                 shrinkPicture: WebP, at most 2560 px wide); null keeps it as it came. Such a picture may be fetched
+                 up to LIMITS.image.fetchBytes, and is kept only when it is then within maxBytes
      o.limits    (tests) overrides of LIMITS / MAX_ASSETS / MAX_TOTAL_BYTES / POOL / BUDGET_MS
    What is looked at, in the markup: <img src|srcset>, <source src|srcset> (a film's when inside <video>, a
    picture's otherwise), <video src|poster>, SVG <image href|xlink:href>, and url() in every style attribute and
@@ -40,13 +43,16 @@ var crypto = require('crypto');
 
 var MB = 1024 * 1024;
 var LIMITS = {
-  image: { maxBytes: 10 * MB, timeoutMs: 20000 },
+  image: { maxBytes: 10 * MB, fetchBytes: 30 * MB, timeoutMs: 20000 },
   font: { maxBytes: 3 * MB, timeoutMs: 15000 },
   video: { maxBytes: 30 * MB, timeoutMs: 45000 }
 };
 var MAX_ASSETS = 150;
 var MAX_TOTAL_BYTES = 150 * MB;
 var POOL = 4;
+/* a PNG or JPEG heavier than this is made smaller when it is copied (o.shrink): no screen needs more, and a visitor
+   on a phone would otherwise download it whole */
+var SHRINK_ABOVE = 4 * MB;
 var BUDGET_MS = 60000;
 var ZIP_BASE = 'https://zip.import.invalid/';
 /* why a file was not copied, when the original may still serve it (see copyMedia's last step) */
@@ -213,7 +219,7 @@ function withTimeout(p, ms) {
 }
 
 function copyMedia(o) {
-  var lim = Object.assign({ LIMITS: LIMITS, MAX_ASSETS: MAX_ASSETS, MAX_TOTAL_BYTES: MAX_TOTAL_BYTES, POOL: POOL, BUDGET_MS: BUDGET_MS }, o.limits || {});
+  var lim = Object.assign({ LIMITS: LIMITS, MAX_ASSETS: MAX_ASSETS, MAX_TOTAL_BYTES: MAX_TOTAL_BYTES, POOL: POOL, BUDGET_MS: BUDGET_MS, SHRINK_ABOVE: SHRINK_ABOVE }, o.limits || {});
   var pageUrl = o.pageUrl || ZIP_BASE, zip = pageUrl === ZIP_BASE;
   var sheets = (o.sheets || []).map(function (r) {
     var base = resolve(r.href, pageUrl) || pageUrl;
@@ -252,21 +258,31 @@ function copyMedia(o) {
       if (!body || !body.length) return skip(item, 'not-found');
       var s = sniff(body);
       if (!s || s.kind !== item.kind) return skip(item, 'bad-type');
-      if (body.length > lim.LIMITS[s.kind].maxBytes) return skip(item, 'too-large');
-      if (s.ext === 'svg' && unsafeSvg(body)) return skip(item, 'unsafe-svg');
-      if (total + body.length > lim.MAX_TOTAL_BYTES) return skip(item, 'too-much');
-      total += body.length;
-      return Promise.resolve(o.store(o.folder + nameFor(item.abs, s.ext), body, s)).then(function (url) {
-        if (!url) return skip(item, 'store-failed');
-        done.set(item.abs, { url: url });
-        copied++;
-        byKind[s.kind]++;
-      }, function (err) {
-        console.error('import-lovable: a copy of "' + item.abs + '" could not be stored — ' + (err && err.message));
-        skip(item, 'store-failed');
+      var heavy = s.kind === 'image' && (s.ext === 'png' || s.ext === 'jpg') && body.length > (lim.SHRINK_ABOVE || SHRINK_ABOVE) && typeof o.shrink === 'function';
+      return (heavy ? Promise.resolve(o.shrink(body)).catch(function () { return null; }) : Promise.resolve(null)).then(function (small) {
+        if (small && Buffer.isBuffer(small) && small.length < body.length) {
+          var ss = sniff(small);
+          if (ss && ss.kind === 'image') { body = small; s = ss; }
+        }
+        return keep(item, body, s);
       });
     }, function (err) {
       skip(item, (err && typeof err.code === 'string' && /^[a-z-]{2,30}$/.test(err.code)) ? err.code : 'unreachable');
+    });
+  }
+  function keep(item, body, s) {
+    if (body.length > lim.LIMITS[s.kind].maxBytes) return skip(item, 'too-large');
+    if (s.ext === 'svg' && unsafeSvg(body)) return skip(item, 'unsafe-svg');
+    if (total + body.length > lim.MAX_TOTAL_BYTES) return skip(item, 'too-much');
+    total += body.length;
+    return Promise.resolve(o.store(o.folder + nameFor(item.abs, s.ext), body, s)).then(function (url) {
+      if (!url) return skip(item, 'store-failed');
+      done.set(item.abs, { url: url });
+      copied++;
+      byKind[s.kind]++;
+    }, function (err) {
+      console.error('import-lovable: a copy of "' + item.abs + '" could not be stored — ' + (err && err.message));
+      skip(item, 'store-failed');
     });
   }
   function worker() {
@@ -300,6 +316,6 @@ function copyMedia(o) {
   });
 }
 
-module.exports = { copyMedia: copyMedia, sniff: sniff, unsafeSvg: unsafeSvg, parseSrcset: parseSrcset, walkCss: walkCss, walkHtml: walkHtml,
+module.exports = { SHRINK_ABOVE: SHRINK_ABOVE, copyMedia: copyMedia, sniff: sniff, unsafeSvg: unsafeSvg, parseSrcset: parseSrcset, walkCss: walkCss, walkHtml: walkHtml,
   resolve: resolve, nameFor: nameFor, LIMITS: LIMITS, ACCEPT: ACCEPT, ZIP_BASE: ZIP_BASE, MAX_ASSETS: MAX_ASSETS,
   MAX_TOTAL_BYTES: MAX_TOTAL_BYTES, POOL: POOL, BUDGET_MS: BUDGET_MS };

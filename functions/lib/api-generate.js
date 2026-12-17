@@ -1266,8 +1266,8 @@ function sourceFetchError(err) {
   return httpError(502, 'That site could not be reached. Check the address, or skip it.', { code: 'unreachable-url' });
 }
 function renderSourcePage(url) {
-  return scrapeLovableUrl(url).then(function (rendered) {
-    return { html: stripAllScriptTags(rendered), rendered: true };
+  return scrapeLovableUrl(url).then(function (got) {
+    return { html: stripAllScriptTags(got && typeof got === 'object' ? got.html : got), rendered: true };
   }, function (err) {
     console.error('ingest-source: the rendering service could not read ' + url.split(/[?#]/)[0].slice(0, 200) + ' — ' + (err && err.message));
     throw httpError(502, 'That page could not be read. Check the address, or skip it.', { code: 'unreachable-url' });

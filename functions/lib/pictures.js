@@ -112,6 +112,25 @@ function serially(job) {
   return run;
 }
 
+/* A picture too heavy to keep as it is, made at most maxWidth wide as WebP (an import: Google AI Studio's hero
+   background came as a 4356 x 5776 PNG of 10.8 MB, past what a copy may weigh and far more than any screen shows).
+   Read a row at a time (sequentialRead), so even a large PNG is not held whole in memory, one picture at a time.
+   -> Promise<Buffer | null>: null when it cannot be read here (no sharp, not a picture, too many pixels) or the
+   result is not smaller. Never rejects. */
+var SHRINK_WIDTH = 2560;
+function shrinkPicture(buffer, maxWidth) {
+  var sharp = loadSharp();
+  if (!sharp || !Buffer.isBuffer(buffer)) return Promise.resolve(null);
+  return serially(function () {
+    return sharp(buffer, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true })
+      .rotate().resize({ width: maxWidth > 0 ? maxWidth : SHRINK_WIDTH, withoutEnlargement: true })
+      .webp({ quality: QUALITY }).toBuffer();
+  }).then(function (out) { return out && out.length && out.length < buffer.length ? out : null; }, function (err) {
+    console.error('pictures: a picture could not be made smaller — ' + (err && err.message));
+    return null;
+  });
+}
+
 function md5Hex8(buffer) { return crypto.createHash('md5').update(buffer).digest('hex').slice(0, 8); }
 function hex8OfMd5Base64(b64) {
   if (typeof b64 !== 'string' || !b64) return '';
@@ -487,7 +506,7 @@ function siteDataMap(index) {
 }
 
 module.exports = {
-  makeVariants: makeVariants, storeVariants: storeVariants, prepare: prepare, lookupUrls: lookupUrls, lookupPaths: lookupPaths,
+  makeVariants: makeVariants, storeVariants: storeVariants, shrinkPicture: shrinkPicture, SHRINK_WIDTH: SHRINK_WIDTH, prepare: prepare, lookupUrls: lookupUrls, lookupPaths: lookupPaths,
   rewriteHtml: rewriteHtml, fullCopyUrl: fullCopyUrl, gzipWorthIt: gzipWorthIt, siteDataMap: siteDataMap, indexFromListing: indexFromListing, urlsIn: urlsIn,
   variantName: variantName, parseVariant: parseVariant, isVariant: isVariant, widthsFor: widthsFor, pathOfUrl: pathOfUrl,
   publicUrl: publicUrl, wanted: wanted, isLogoPath: isLogoPath, hex8OfMd5Base64: hex8OfMd5Base64, md5Hex8: md5Hex8,

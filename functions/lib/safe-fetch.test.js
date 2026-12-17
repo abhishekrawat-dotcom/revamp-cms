@@ -4,7 +4,7 @@
    address, whose connection is then pointed at the helper). */
 
 const http = require('http');
-const { safeFetch, checkPublicUrl, isPublicAddress } = require('./safe-fetch');
+const { safeFetch, checkPublicUrl, isPublicAddress, siteCookieJar } = require('./safe-fetch');
 const { isInternalHostname } = require('./public-address');
 
 var failures = [], checks = 0;
@@ -37,6 +37,7 @@ var helper = http.createServer(function (req, res) {
   if (req.url === '/hang') return;                                    // never answers
   if (req.url === '/slow-body') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.write('start'); return; }   // never ends
   if (req.url === '/pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); return res.end('%PDF'); }
+  if (req.url === '/to-other-site') { res.writeHead(302, { Location: 'http://other.test/echo-headers' }); return res.end(); }
   if (req.url === '/echo-headers') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(req.headers)); }
   if (req.url === '/big-head') { res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': 50 * 1024 * 1024 }); return res.end(); }
   if (req.url === '/method') { res.writeHead(200, { 'Content-Type': 'text/plain', 'X-Method': req.method }); return res.end(req.method === 'HEAD' ? undefined : 'body'); }
@@ -195,6 +196,35 @@ async function run() {
   ok(err instanceof Error && err.code === 'blocked-address' && /private or internal/.test(err.message), 'the error says why in words fit to show', err && err.message);
 
   /* --- the real network: a CDN-hosted https site, connection pinned to the vetted address --- */
+  /* a site's own cookies (siteCookieJar): the page's own only, each sent only where a browser would send it */
+  var jar = siteCookieJar([
+    { name: 'tok', value: 'one_token', domain: '.app.example.test', path: '/', secure: true },
+    { name: 'GAESA', value: 'CqwB+/=', domain: 'app.example.test', path: '/', secure: false },
+    { name: 'deep', value: '1', domain: 'app.example.test', path: '/assets', secure: false },
+    { name: 'NID', value: 'theirs', domain: '.google.test', path: '/', secure: true },
+    { name: 'bad name', value: 'x', domain: 'app.example.test', path: '/' },
+    { name: 'inject', value: 'a;b=c', domain: 'app.example.test', path: '/' },
+    { name: 'crlf', value: 'a\r\nX-Evil: 1', domain: 'app.example.test', path: '/' }
+  ], 'https://app.example.test/');
+  ok(jar(new URL('https://app.example.test/assets/a.png')) === 'tok=one_token; GAESA=CqwB+/=; deep=1', 'the page\'s own cookies go back to its own files', jar(new URL('https://app.example.test/assets/a.png')));
+  ok(jar(new URL('https://app.example.test/assetsx/a.png')) === 'tok=one_token; GAESA=CqwB+/=', 'a cookie for /assets is not sent to /assetsx', jar(new URL('https://app.example.test/assetsx/a.png')));
+  ok(jar(new URL('http://app.example.test/a.css')) === 'GAESA=CqwB+/=', 'a secure cookie is never sent over http', jar(new URL('http://app.example.test/a.css')));
+  ok(jar(new URL('https://cdn.app.example.test/a.css')) === 'tok=one_token', 'a dot-domain cookie reaches a host under it; a host-only one does not', jar(new URL('https://cdn.app.example.test/a.css')));
+  ok(jar(new URL('https://fonts.example.test/a.css')) === '' && jar(new URL('https://www.google.test/')) === '' && jar(new URL('https://evilapp.example.test/')) === '',
+    'no other site is sent any of them (another site\'s cookie is not even kept)');
+  ok(siteCookieJar(null, 'https://a.test/')(new URL('https://a.test/')) === '' && siteCookieJar([{ name: 'a', value: 'b', domain: 'a.test' }], 'not a url')(new URL('https://a.test/')) === '',
+    'no cookies, or no page address: nothing is sent');
+  var many = []; for (var mi = 0; mi < 50; mi++) many.push({ name: 'c' + mi, value: 'v', domain: 'a.test', path: '/' });
+  ok(siteCookieJar(many, 'https://a.test/')(new URL('https://a.test/')).split('; ').length === 30, 'at most 30 cookies are kept');
+  /* sent with the request, and only to the hop on the same site: a redirect to another host gets none */
+  var withJar = siteCookieJar([{ name: 'tok', value: 'abc', domain: 'public.test', path: '/' }], 'http://public.test/');
+  var sent = JSON.parse((await viaHelper('/echo-headers', { siteCookies: withJar, headers: { Cookie: 'ours=1' } })).body.toString());
+  ok(sent.cookie === 'tok=abc', 'the site\'s own cookie is sent to it, and ours (a Cookie header passed in) still never is', JSON.stringify(sent.cookie));
+  var hopped = JSON.parse((await safeFetch('http://public.test/to-other-site', { lookup: publicLookup(['93.184.216.34']), _connectTo: toHelper, timeoutMs: 4000, siteCookies: withJar })).body.toString());
+  ok(hopped.host === 'other.test' && hopped.cookie === undefined, 'after a redirect to another site, no cookie is sent', JSON.stringify(hopped));
+  var plain = JSON.parse((await viaHelper('/echo-headers')).body.toString());
+  ok(plain.cookie === undefined, 'without siteCookies nothing changes: no Cookie header');
+
   if (process.env.SAFE_FETCH_OFFLINE === '1') {
     console.log('  (skipped the real-network check: SAFE_FETCH_OFFLINE=1)');
   } else {

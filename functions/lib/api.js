@@ -2331,8 +2331,9 @@ function stripAllScriptTags(html) {
    install whatever Chrome needs. scrapeLovableUrl() below is now just an HTTP client calling that
    service's one POST /scrape endpoint; see that directory's README.md for what it does, how to deploy it,
    and the env vars below. Everything else in this file — processLovableImport(), the SSRF guard just
-   below, runImportLovableFromUrl() — needed zero changes: scrapeLovableUrl(url) still resolves to the
-   same rendered-HTML string (or rejects with the same {status, message}-shaped error) it always did. */
+   below, runImportLovableFromUrl() — needed zero changes. scrapeLovableUrl(url) resolves to { html: the
+   rendered markup, cookies: the page's own cookies, as the copier's browser was given them (its siteCookies) }
+   or rejects with the same {status, message}-shaped error it always did. */
 
 // How long this backend will wait for the scraper service to respond before giving up and treating the
 // render as failed. Set above that service's own limit (it answers every call within 110 s, waiting for its
@@ -2381,7 +2382,7 @@ function scrapeLovableUrl(url) {
           console.error('import-lovable: the capture service answered 200 without markup');
           throw importCheck.failure('render-failed');
         }
-        return body.html;
+        return { html: body.html, cookies: Array.isArray(body.cookies) ? body.cookies.slice(0, 30) : [] };
       });
     }, function (err) {
       clearTimeout(timer);

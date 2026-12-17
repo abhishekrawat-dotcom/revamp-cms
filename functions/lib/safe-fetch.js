@@ -10,6 +10,9 @@
                  of it (a HEAD always does): the site check needs to know only how an address answers
          userAgent: the User-Agent to send instead of this fetcher's own (ingest-source reads a page as it always has:
                  some sites turn away a client that does not say "Mozilla")
+         siteCookies: (url: URL) -> string, the Cookie header for that one address: the cookies a site's OWN pages
+                 gave the browser that drew it (lib/api-import.js, from the copier), asked again for every redirect,
+                 so an address on another host gets none (siteCookieJar below builds one)
        rejects with an Error whose message can be shown to the user and whose .code is one of
        "bad-url" | "blocked-address" | "too-large" | "timeout" | "bad-type" | "unreachable"
        and, for a caller that words it (link-check.js): .url, the address refused, and .hops, how many redirects
@@ -26,7 +29,15 @@
      - redirects are never followed automatically;
      - one timer covers the whole exchange, and the body is counted as it arrives and cut off at maxBytes
        (counted after decompression);
-     - nothing of ours is sent along: no cookies, no credentials, a fixed User-Agent. */
+     - nothing of ours is sent along: no cookies, no credentials, a fixed User-Agent. A site's own cookies
+       (siteCookies) go only back to the addresses they were made for, as a browser sends them.
+
+     siteCookieJar(list, pageUrl) -> (url: URL) -> string
+       list: [{ name, value, domain, path, secure }] as Chrome keeps them (puppeteer page.cookies()). Only the ones
+       the page's own address is sent are kept (a cookie of another site, or one with a broken name or value, is
+       dropped), at most JAR_MAX of them; each address is then sent the ones a browser would send it: the same host
+       (or a host under the cookie's domain when it has a leading dot), a path under the cookie's, https for a
+       secure one. */
 
 const http = require('http');
 const https = require('https');
@@ -121,6 +132,8 @@ function requestOnce(target, opts, deadlineAt, connectTo) {
       'Host': url.host, 'User-Agent': opts.userAgent || USER_AGENT, 'Accept-Encoding': 'gzip, deflate, br', 'Connection': 'close'
     });
     delete headers.Cookie; delete headers.cookie; delete headers.Authorization; delete headers.authorization;
+    var own = typeof opts.siteCookies === 'function' ? String(opts.siteCookies(url) || '') : '';
+    if (own && !/[\r\n\0]/.test(own)) headers.Cookie = own.slice(0, JAR_MAX_CHARS);
 
     var settled = false, req = null;
     function finish(err, value) {
@@ -197,7 +210,8 @@ function safeFetch(raw, options) {
     maxBytes: options.maxBytes > 0 ? options.maxBytes : DEFAULT_MAX_BYTES,
     accept: options.accept || null,
     headers: options.headers || null,
-    userAgent: typeof options.userAgent === 'string' ? options.userAgent.replace(/[\r\n]+/g, ' ').slice(0, 200) : ''
+    userAgent: typeof options.userAgent === 'string' ? options.userAgent.replace(/[\r\n]+/g, ' ').slice(0, 200) : '',
+    siteCookies: typeof options.siteCookies === 'function' ? options.siteCookies : null
   };
   var maxRedirects = options.maxRedirects >= 0 ? options.maxRedirects : DEFAULT_MAX_REDIRECTS;
   var deadlineAt = Date.now() + (options.timeoutMs > 0 ? options.timeoutMs : DEFAULT_TIMEOUT_MS);
@@ -228,4 +242,39 @@ function safeFetch(raw, options) {
   return hop(raw, maxRedirects);
 }
 
-module.exports = { safeFetch, checkPublicUrl, isPublicAddress };
+/* ---------- a site's own cookies (siteCookieJar, see the top) ---------- */
+var JAR_MAX = 30, JAR_MAX_CHARS = 8192;
+var COOKIE_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/;
+function cookieHostMatch(host, domain) {
+  domain = String(domain || '').toLowerCase();
+  if (!domain) return false;
+  if (domain.charAt(0) !== '.') return host === domain;
+  return host === domain.slice(1) || (host.length > domain.length && host.slice(-domain.length) === domain);
+}
+function cookiePathMatch(pathname, cpath) {
+  cpath = cpath && cpath.charAt(0) === '/' ? cpath : '/';
+  if (cpath === '/' || pathname === cpath) return true;
+  return pathname.indexOf(cpath.slice(-1) === '/' ? cpath : cpath + '/') === 0;
+}
+function siteCookieJar(list, pageUrl) {
+  var page;
+  try { page = new URL(String(pageUrl || '')); } catch (e) { return function () { return ''; }; }
+  var pageHost = page.hostname.toLowerCase(), kept = [], chars = 0;
+  (Array.isArray(list) ? list : []).forEach(function (c) {
+    if (kept.length >= JAR_MAX || !c || typeof c.name !== 'string' || typeof c.value !== 'string') return;
+    if (!COOKIE_NAME.test(c.name) || c.value.length > 4096 || /[;,\s\0\\"]/.test(c.value.replace(/^"|"$/g, ''))) return;
+    if (!cookieHostMatch(pageHost, c.domain)) return;                               // the page's own cookies only
+    if (chars + c.name.length + c.value.length + 2 > JAR_MAX_CHARS) return;
+    chars += c.name.length + c.value.length + 2;
+    kept.push({ name: c.name, value: c.value, domain: String(c.domain).toLowerCase(), path: String(c.path || '/'), secure: c.secure === true });
+  });
+  return function (url) {
+    if (!url || !kept.length) return '';
+    var host = String(url.hostname || '').toLowerCase(), https = url.protocol === 'https:';
+    return kept.filter(function (c) {
+      return cookieHostMatch(host, c.domain) && cookiePathMatch(url.pathname || '/', c.path) && (https || !c.secure);
+    }).map(function (c) { return c.name + '=' + c.value; }).join('; ');
+  };
+}
+
+module.exports = { safeFetch, checkPublicUrl, isPublicAddress, siteCookieJar };

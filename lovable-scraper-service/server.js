@@ -8,7 +8,7 @@
 // launching Chrome itself. See README.md in this directory for the full picture and deploy instructions.
 //
 // Endpoints:
-//   POST /scrape  body {url}  ->  200 {html}  |  4xx/5xx {error, code}      (codes: see ERRORS below)
+//   POST /scrape  body {url}  ->  200 {html, cookies}  |  4xx/5xx {error, code}   (codes: see ERRORS below; cookies: siteCookies)
 //   POST /compare body {original, copyHtml, copyAt, hidden?}  ->  200 {result}  |  4xx/5xx {error, code}
 //                 "does the copy look like the original?" (look-check.js): the original page (an address) and our copy
 //                 of it (its markup, shown as if it were at copyAt, the app's own public address) opened side by side
@@ -1445,11 +1445,31 @@ async function inGuardedBrowser(opts, extraArgs, label, work) {
   }
 }
 
-// Renders `url` (capturePage) in Chrome behind the guard and returns the captured markup.
+// The cookies the page's own address gave this browser while it drew the page, handed back with the capture so
+// the import can fetch the page's stylesheets, pictures and fonts as this browser did. Some hosts let no file through
+// until their own hop has set one: Google AI Studio's shared previews (*.run.app "ais-pre-…") answer every file
+// with a redirect to a cookie check and a sign-in bridge, so the import got that page instead of the stylesheet and
+// the pictures, and the copy came out with no styling at all (B2B Marketing Unplugged, 17 Dec 2026). This browser is
+// a fresh one each time — nobody's sign-in is in it — so these are only what any visitor is given. page.cookies():
+// the ones the page's address is sent; at most MAX_SITE_COOKIES, and only well-formed ones (lib/safe-fetch.js
+// siteCookieJar checks them again and sends each only to the addresses it was made for).
+var MAX_SITE_COOKIES = 30;
+async function siteCookies(page) {
+  var list = [];
+  try { list = await page.cookies(); } catch (e) { return []; }
+  return (list || []).filter(function (c) {
+    return c && typeof c.name === 'string' && typeof c.value === 'string' && c.name.length <= 256 && c.value.length <= 4096;
+  }).slice(0, MAX_SITE_COOKIES).map(function (c) {
+    return { name: c.name, value: c.value, domain: String(c.domain || ''), path: String(c.path || '/'), secure: c.secure === true };
+  });
+}
+
+// Renders `url` (capturePage) in Chrome behind the guard -> { html: the captured markup, cookies: siteCookies }.
 async function scrapeUrl(url, opts) {
   return inGuardedBrowser(opts, [], '"' + url + '"', async function (browser, deadlineAt, guard) {
     var page = await browser.newPage();
-    return capturePage(page, url, { deadlineAt: deadlineAt, refused: guard.refusedHost });
+    var html = await capturePage(page, url, { deadlineAt: deadlineAt, refused: guard.refusedHost });
+    return { html: html, cookies: await siteCookies(page) };
   });
 }
 
@@ -1548,8 +1568,10 @@ function createService(opts) {
         release = rel;
         if (res.destroyed) throw captureError('render-failed');
         return render(url, { deadlineAt: started + budgetMs, aborted: aborted });
-      }).then(function (html) {
-        sendJson(res, 200, { html: html });
+      }).then(function (got) {
+        /* a render (tests) may answer the markup alone */
+        if (typeof got === 'string') return sendJson(res, 200, { html: got });
+        sendJson(res, 200, { html: got && got.html, cookies: got && Array.isArray(got.cookies) ? got.cookies : [] });
       }).catch(function (err) {
         if (!err || !err.code || !ERRORS[err.code] || err.code === 'render-failed') console.error('scrape: failed to render "' + url + '": ' + (err && (err.stack || err.message)));
         else console.error('scrape: "' + url + '" — ' + err.code + (err.httpStatus ? ' ' + err.httpStatus : ''));
@@ -1606,7 +1628,7 @@ function serve() {
 }
 
 module.exports = {
-  capturePage: capturePage, settlePage: settlePage, finishPage: finishPage, motionRecorder: motionRecorder, validateUrl: validateUrl,
+  capturePage: capturePage, siteCookies: siteCookies, settlePage: settlePage, finishPage: finishPage, motionRecorder: motionRecorder, validateUrl: validateUrl,
   lookCheck: lookCheck,
   /* for the tests (functions/lib/scraper-service.test.js) */
   checkUrl: checkUrl, startGuard: startGuard, captureVerdict: captureVerdict, createGate: createGate, createService: createService,

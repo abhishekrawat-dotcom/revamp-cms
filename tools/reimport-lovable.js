@@ -70,15 +70,20 @@ function driver() {
 const CHROME = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium']
   .filter(Boolean).filter(function (p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } })[0];
 
+/* -> { html, cookies } (the page's own cookies, as the copier hands them back: lib/api-import.js importRenderedPage) */
 async function capture(url) {
-  if (HTML_ARG) return fs.readFileSync(HTML_ARG, 'utf8');
+  if (HTML_ARG) return { html: fs.readFileSync(HTML_ARG, 'utf8'), cookies: [] };
   const puppeteer = driver();
   if (!puppeteer || !CHROME) throw new Error('no Chrome / puppeteer-core here (set CHROME_PATH and RV_PUPPETEER), or pass --html');
   const scraper = require('../lovable-scraper-service/server.js');
   const bad = await scraper.validateUrl(url);
   if (bad) throw new Error(bad);
   const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-first-run'] });
-  try { return await scraper.capturePage(await browser.newPage(), url); } finally { await browser.close(); }
+  try {
+    const page = await browser.newPage();
+    const html = await scraper.capturePage(page, url);
+    return { html: html, cookies: await scraper.siteCookies(page) };
+  } finally { await browser.close(); }
 }
 
 /* ---------- a saved site kept aside, and put back (--replace-saved, --restore-saved) ---------- */
@@ -171,7 +176,7 @@ async function main() {
   const url = URL_ARG || (oldImport.data && oldImport.data.sourceUrl) || '';
   if (!/^https?:\/\//.test(url)) throw new Error('no Lovable address: pass --url');
   console.log('capturing ' + url + (HTML_ARG ? ' (from ' + HTML_ARG + ')' : ' on this machine\'s Chrome') + '…');
-  const raw = await capture(url);
+  const got = await capture(url), raw = got.html;
   console.log('captured ' + raw.length + ' characters: ' + count(raw, /data-rv-tab="/g) + ' tabs, ' + count(raw, /data-rv-tabpanel="/g) + ' tab panels, ' +
     count(raw, /data-rv-scrolled-class=/g) + ' top-bar changes on scroll, ' + count(raw, /aria-expanded=/g) + ' rows that open, ' +
     count(raw, /data-rv-pin=/g) + ' pinned sections');
@@ -186,7 +191,7 @@ async function main() {
     };
     pictures.storeVariants = async function () {};
   }
-  const result = await H.importRenderedPage(target, newId, url, raw, 'tools/reimport-lovable.js');
+  const result = await H.importRenderedPage(target, newId, url, raw, 'tools/reimport-lovable.js', got.cookies);
   if (DRY) {
     const doc = JSON.parse(store['events/import-' + newId + '/sections.json'].toString('utf8'));
     console.log('would write imports/' + newId + ' and events/import-' + newId + '/ (' + Object.keys(store).length + ' files: section.html, sections.json and pictures) with ' +

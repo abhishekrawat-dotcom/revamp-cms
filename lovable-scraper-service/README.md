@@ -154,7 +154,11 @@ POST /scrape
 Header: X-Scraper-Secret: <SCRAPER_SECRET>
 Body:   {"url": "https://example.lovable.app/"}        (at most 4 KB)
 
-200  {"html": "<!doctype html>..."}
+200  {"html": "<!doctype html>...", "cookies": [{"name", "value", "domain", "path", "secure"}]}
+     cookies: the ones the page's own address gave this (fresh) browser while it drew the page, at most 30. The
+     import sends each back only to the addresses it was made for when it fetches the page's stylesheets and
+     pictures (functions/lib/safe-fetch.js siteCookieJar): a host such as Google AI Studio's shared previews lets
+     no file through until its own sign-in hop has set one. Never kept.
 400  {"error", "code": "bad-request" | "bad-url" | "blocked-address"}
 401  {"error", "code": "unauthorized"}         missing/wrong X-Scraper-Secret
 413  {"error", "code": "too-large"}            body over 4 KB

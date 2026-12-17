@@ -283,6 +283,28 @@ function shown(message) { sandbox.e = { said: message }; return vm.runInContext(
     load: function () { return new Promise(function () { /* never answers */ }); }, store: function (p) { return Promise.resolve('https://s/' + p); } });
   ok(slow.summary.copied === 0 && slow.summary.notCopied.some(function (n) { return n.why === 'timeout'; }) && slow.summary.notCopied.some(function (n) { return n.why === 'out-of-time'; }),
     'a file that takes too long is given up; nothing new starts after the time an import has', slow.summary);
+  /* a heavy PNG or JPEG is made smaller (o.shrink) — kept smaller when it can be, too large only when it cannot */
+  var WEBP_SMALL = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBP"), Buffer.alloc(8, 2)]);
+  var shrunk = [];
+  var heavy = await media.copyMedia({ html: '<img src="/big.png"><img src="/stuck.png"><img src="/anim.gif"><img src="/small.png">', sheets: [], pageUrl: PAGE_URL, kit: H.TOKEN_KIT, folder: 'f/',
+    limits: { SHRINK_ABOVE: 40, LIMITS: { image: { maxBytes: 60, fetchBytes: 1e6, timeoutMs: 2000 }, font: media.LIMITS.font, video: media.LIMITS.video } },
+    load: function (u) { return Promise.resolve(/anim\.gif/.test(u) ? Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(80, 3)]) : /small/.test(u) ? PNG.slice(0, 30) : PNG); },
+    shrink: function (b) { shrunk.push(b.length); return Promise.resolve(shrunk.length === 1 ? WEBP_SMALL : null); },
+    store: function (p) { return Promise.resolve('https://s/' + p); } });
+  var hw = {}; heavy.summary.notCopied.forEach(function (n) { hw[n.url.replace(PAGE_URL, '/')] = n.why; });
+  ok(/src="https:\/\/s\/f\/[0-9a-f]{16}\.webp"/.test(heavy.html) && hw['/stuck.png'] === 'too-large' && hw['/anim.gif'] === 'too-large' && !hw['/small.png'] && shrunk.length === 2,
+    'a heavy PNG is kept made smaller (as WebP); one that cannot be is too large; a GIF and a light picture are never made smaller', [heavy.summary, shrunk]);
+  ok(media.LIMITS.image.fetchBytes > media.LIMITS.image.maxBytes && media.SHRINK_ABOVE < media.LIMITS.image.maxBytes, 'a picture may be fetched heavier than a copy may be kept, to be made smaller');
+  var pics = require('./pictures');
+  var sharpHere = null; try { sharpHere = require('sharp'); } catch (e) { sharpHere = null; }
+  if (sharpHere) {
+    var bigPng = await sharpHere({ create: { width: 3000, height: 400, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } }).png().toBuffer();
+    var small = await pics.shrinkPicture(bigPng);
+    var meta = small && await sharpHere(small).metadata();
+    ok(small && meta.format === 'webp' && meta.width === pics.SHRINK_WIDTH && small.length < bigPng.length, 'shrinkPicture: a 3000 px PNG becomes a 2560 px WebP, smaller', meta && [meta.format, meta.width, small.length, bigPng.length]);
+    ok((await pics.shrinkPicture(Buffer.from('not a picture'))) === null, 'shrinkPicture: what is not a picture gives null, never an error');
+  } else console.log('lovable-import: the real shrinkPicture check skipped — no sharp here');
+
   /* a ZIP export (no address of its own): its own files by path, the rest left as written */
   var zipped = await media.copyMedia({ html: '<img src="images/a.png"><img src="images/missing.png">', sheets: [], pageUrl: '', kit: H.TOKEN_KIT, folder: 'f/', limits: { BUDGET_MS: 60000 },
     load: function (u) { return Promise.resolve(u === media.ZIP_BASE + 'images/a.png' ? PNG : null); }, store: function (p) { return Promise.resolve('https://s/' + p); } });
