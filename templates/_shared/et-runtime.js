@@ -204,20 +204,46 @@
   }
 
   /* The rules a site keeps for visitors who asked for no motion, where they undo a hidden starting state.
-     Rules that only stop an animation are left where they are: a ticker or a glow goes on running. */
-  function endStates(rules, inReduced, out) {
+     Rules that only stop an animation are left where they are: a ticker or a glow goes on running. So is a rule for
+     what the page keeps moving for ever (loopsOf): birds crossing a banner, set to stand still at 80% for those
+     visitors, stood still for everyone at the edge they start from (B2B Marketing Unplugged, 17 Dec 2026). */
+  function endStates(rules, inReduced, out, loops) {
     each(rules, function (r) {
       var reduced = inReduced || (!!r.conditionText && /prefers-reduced-motion/.test(r.conditionText) && /reduce/.test(r.conditionText));
-      if (r.cssRules && r.type !== 1) { endStates(r.cssRules, reduced, out); return; }
-      if (reduced && r.style && (r.style.opacity || r.style.visibility)) out.push(r.cssText);
+      if (r.cssRules && r.type !== 1) { endStates(r.cssRules, reduced, out, loops); return; }
+      if (reduced && r.style && (r.style.opacity || r.style.visibility) && !stopsALoop(r.selectorText, loops)) out.push(r.cssText);
     });
     return out;
   }
+  /* the selectors of the page's own rules (not its no-motion ones) that set an animation going for ever */
+  var LOOPING = /(?:^|[;\s])animation(?:-iteration-count)?\s*:[^;]*\binfinite\b/;
+  function loopsOf(rules, inReduced, out) {
+    each(rules, function (r) {
+      var reduced = inReduced || (!!r.conditionText && /prefers-reduced-motion/.test(r.conditionText) && /reduce/.test(r.conditionText));
+      if (r.cssRules && r.type !== 1) { loopsOf(r.cssRules, reduced, out); return; }
+      if (!reduced && r.selectorText && r.style && LOOPING.test(r.style.cssText)) out.push(r.selectorText);
+    });
+    return out;
+  }
+  /* an element of the page the rule is for that loops: by one of those rules, or by its own style */
+  function stopsALoop(selector, loops) {
+    if (!selector) return false;
+    var els;
+    try { els = document.querySelectorAll(selector); } catch (err) { return false; }
+    return Array.prototype.some.call(els, function (el) {
+      if (!el.closest || !el.closest('.rv-imported')) return false;
+      if (/\binfinite\b/.test(el.style.animationIterationCount || '') || /\binfinite\b/.test(el.style.animation || '')) return true;
+      return loops.some(function (sel) { try { return el.matches(sel); } catch (err) { return false; } });
+    });
+  }
 
   function settledCss() {
-    var out = [SHOWN_CSS];
+    var out = [SHOWN_CSS], loops = [];
     each(document.querySelectorAll('style[data-rv-imported-css]'), function (st) {
-      try { endStates(st.sheet.cssRules, false, out); } catch (err) { /* a sheet that cannot be read adds nothing */ }
+      try { loopsOf(st.sheet.cssRules, false, loops); } catch (err) { /* a sheet that cannot be read adds nothing */ }
+    });
+    each(document.querySelectorAll('style[data-rv-imported-css]'), function (st) {
+      try { endStates(st.sheet.cssRules, false, out, loops); } catch (err) { /* a sheet that cannot be read adds nothing */ }
     });
     out.push(pinEditorCss());
     return out.join('\n');

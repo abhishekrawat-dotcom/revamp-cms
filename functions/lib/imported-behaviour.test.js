@@ -368,6 +368,37 @@ var LIVE = '<!doctype html><html><head><style>' + CSS + '</style></head><body><d
       await page.close();
     }
 
+    /* ---------- 3b. a site's no-motion rules: one that shows what a script was to reveal is applied for everyone;
+       one that stands a for-ever animation still (birds crossing the banner) is not ---------- */
+    var loopCss = '@keyframes fly{from{transform:translateX(0)}to{transform:translateX(600px)}}' +
+      '.bird{width:20px;height:20px;background:#000;animation:4s linear infinite fly}.tick{animation:var(--d,3s) linear infinite fly}.reveal{opacity:0}' +
+      '@media (prefers-reduced-motion:reduce){.bird,.tick{opacity:.8!important;animation:none!important;transform:none!important}.reveal{opacity:1!important}}';
+    var loopPage = '<!doctype html><html><head><style data-rv-imported-css="page">' + loopCss + '</style><script>' + RUNTIME + '</script></head><body>' +
+      '<div class="rv-imported"><div class="bird" id="bird"></div><div class="tick" id="tick">news</div><p class="reveal" id="reveal">Shown</p>' +
+      '<div id="own" style="animation:4s linear infinite fly;width:10px;height:10px"></div></div></body></html>';
+    for (var lm of ['visitor', 'reduce']) {
+      page = await browser.newPage();
+      if (lm === 'reduce') await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+      await page.setContent(loopPage, { waitUntil: 'load' });
+      await sleep(400);
+      var lp = await page.evaluate(function () {
+        function x(id) { return Math.round(document.getElementById(id).getBoundingClientRect().left); }
+        var a = [x('bird'), x('tick')];
+        return new Promise(function (res) { setTimeout(function () {
+          res({ before: a, after: [x('bird'), x('tick')], reveal: getComputedStyle(document.getElementById('reveal')).opacity,
+            settled: (document.querySelector('style[data-rv-settled]') || {}).textContent || '' });
+        }, 500); });
+      });
+      if (lm === 'visitor') {
+        ok(lp.after[0] > lp.before[0] + 20 && lp.after[1] > lp.before[1] + 20 && !/\.bird|\.tick/.test(lp.settled),
+          'what the page keeps moving for ever goes on moving: its no-motion rule is not applied for everyone (a rule\'s loop, and one set with var())', lp);
+        ok(lp.reveal === '1' && /\.reveal/.test(lp.settled), 'a no-motion rule that shows what a script was to reveal is still applied for everyone', lp);
+      } else {
+        ok(lp.after[0] === lp.before[0] && lp.after[1] === lp.before[1] && lp.reveal === '1', 'a visitor who asked for no motion: the site\'s own rules stand the loops still', lp);
+      }
+      await page.close();
+    }
+
     /* ---------- 4. a banner picture sized by a layered class ---------- */
     page = await browser.newPage();
     await page.setContent('<!doctype html><html><head>' + P.SIZED_CSS + '<style>' + CSS + '</style></head><body>' +
