@@ -54,7 +54,7 @@ var WORDS_KEPT = 8;
    that has since been mended never keeps showing what it got wrong. 2: each page in a window of its own (16 Dec 2026:
    version 1 read the original in a hidden tab, where its own motion stood still). 3: the buttons are pressed too
    (18 Dec 2026: a copy whose buttons did nothing was "Looks the same") */
-var MIN_VERSION = 3;
+var MIN_VERSION = 4;   // a check from before the stretches between headings were compared (gap, 18 Dec 2026) is made again
 function current(lc) { return !!lc && lc.status === 'done' && (+lc.version || 1) >= MIN_VERSION; }
 
 function resultPath(importId) { return importStore.folderOf(importId) + RESULT_FILE; }

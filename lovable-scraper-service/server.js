@@ -394,8 +394,10 @@ function motionRecorder() {
   /* drawn: read from what the browser draws (an animation run by the scroll), not from the style attribute */
   function see(d, k, v, p, drawn) {
     if (!v || typeof p !== 'number' || !isFinite(p)) return;
-    (d.seen[k] = d.seen[k] || []).push({ p: p, v: String(v), drawn: !!drawn });
+    (d.seen[k] = d.seen[k] || []).push({ p: p, v: String(v), drawn: !!drawn, t: nowReal(), w: !!M.walk });
   }
+  /* the time it really is (the page's own clock is moved on in pinned sections: M.pinWalk) */
+  function nowReal() { return window.__rvNow ? window.__rvNow() : Date.now(); }
   function cssName(k) { return k.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }); }
 
   var animate = Element.prototype.animate;
@@ -453,6 +455,51 @@ function motionRecorder() {
       PROPS.forEach(function (k) { see(d, k, el.style.getPropertyValue(k), p); });
     });
   }).observe(document, { subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+
+  /* ---------- numbers that count up, and classes that bring a block in ----------
+     - a number the page's script counts up from nothing as it comes into view (58% rising 0, 3, 32 … 58 in under a
+       second): each number written in a short text is noted with the time (M.counts), and one that rose in a single
+       run of quick steps to where it stands is marked data-rv-count (M.write) for templates/_shared/et-runtime.js
+       to count again;
+     - a block the page shows by giving it a class once it comes into view (an IntersectionObserver adding
+       "is-visible" to a .reveal-block, its stylesheet fading it up): the classes given then (M.classIn), on an
+       element the page watched coming into view, marked data-rv-class-in when taking them away changes how it
+       looks — the runtime takes them away and gives them back as it comes into view, so the page's own transition
+       plays. Both only while the page is walked through (not as it opens, nor as its buttons are pressed). */
+  var MAX_COUNTS = 160, MAX_COUNT_STEPS = 80, MAX_CLASS_IN = 400;
+  var NUMBER = /\d[\d,]*(?:\.\d+)?/;
+  M.counts = new Map();
+  M.classIn = new Map();
+  function numberIn(text) {
+    var m = NUMBER.exec(text);
+    return m ? { n: parseFloat(m[0].replace(/,/g, '')), rest: text.slice(0, m.index) + '#' + text.slice(m.index + m[0].length) } : null;
+  }
+  function noteCount(el) {
+    if (!el || el.nodeType !== 1 || el.childElementCount > 3) return;
+    var text = el.textContent || '';
+    if (text.length > 40 || !/\d/.test(text)) return;
+    var x = numberIn(text.trim());
+    if (!x || !isFinite(x.n)) return;
+    var d = M.counts.get(el);
+    if (!d) { if (M.counts.size >= MAX_COUNTS) return; d = []; M.counts.set(el, d); }
+    if (d.length && d[d.length - 1].n === x.n && d[d.length - 1].rest === x.rest) return;
+    if (d.length >= MAX_COUNT_STEPS) d.splice(1, 1);
+    d.push({ n: x.n, rest: x.rest, t: nowReal() });
+  }
+  new MutationObserver(function (list) {
+    if (!M.on || !M.walk) return;
+    list.forEach(function (m) {
+      if (m.type === 'characterData') noteCount(m.target.parentElement);
+      else if (m.type === 'childList') noteCount(m.target);
+      else if (m.type === 'attributes' && m.target.nodeType === 1 && !M.classIn.has(m.target) && M.classIn.size < MAX_CLASS_IN) {
+        var d = M.data.get(m.target);
+        if (!d || !d.io) return;
+        var was = String(m.oldValue || '').split(/\s+/), now = String(m.target.getAttribute('class') || '').split(/\s+/);
+        var added = now.filter(function (c) { return c && was.indexOf(c) === -1; });
+        if (added.length) M.classIn.set(m.target, added);
+      }
+    });
+  }).observe(document, { subtree: true, characterData: true, childList: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
 
   /* an animation run by the scroll changes no style: its values are read from what is drawn, at each step of
      the walk and through each such element's own way across the window (M.tied, recordMotion) */
@@ -770,15 +817,31 @@ function motionRecorder() {
         if (words) m.pt = words;
         if (cls) m.pc = cls;
       }
+      var timed = [];
       if (!pin) Object.keys(d.seen).forEach(function (k) {
         var all = drawn[k] ? d.seen[k].filter(function (x) { return x.drawn; }) : d.seen[k], places = {}, pairs = {}, values = {};
         all.forEach(function (x) { var at = Math.round(x.p); places[at] = 1; pairs[at + ' ' + x.v] = 1; values[x.v] = 1; });
         var nPlaces = Object.keys(places).length;
-        if (moved[k] || nPlaces < 3 || Object.keys(values).length < 2 || Object.keys(pairs).length > nPlaces * 3) return;
+        if (moved[k]) return;
+        if (nPlaces < 3 || Object.keys(values).length < 2 || Object.keys(pairs).length > nPlaces * 3) {
+          var te = !drawn[k] && !once.length && timedEntrance(el, k, d.seen[k]);
+          if (te) timed.push(te);
+          return;
+        }
         scroll[k] = samples(all);
       });
+      /* an entrance the page's script wrote frame by frame (a bar growing as its section comes in): one, from what
+         it was before to where it stands, as long as it took — set off as the element (or the container the page
+         watched) came into view */
+      var watchedUp = null;
+      for (var wu = el, up0 = 0; wu && up0 <= 6 && !watchedUp; wu = wu.parentElement, up0++) {
+        var dw0 = M.data.get(wu);
+        if (dw0 && dw0.io) watchedUp = { m: dw0.io.m, t: dw0.io.t, u: up0 };
+      }
+      if (timed.length && watchedUp) timed.forEach(function (x) { enter.push(x); Object.keys(x.k[1]).forEach(function (k) { moved[cssName(k)] = 1; }); });
+      else timed = [];
       if (enter.length) {
-        m.on = once[0].scrolled ? 'view' : 'load';
+        m.on = once.length ? (once[0].scrolled ? 'view' : 'load') : 'view';
         /* set off by the element itself coming into view, or by the nearest container the page watched */
         if (m.on === 'view') {
           for (var w = el, up = 0; w && up <= 6; w = w.parentElement, up++) {
@@ -801,8 +864,112 @@ function motionRecorder() {
       el.setAttribute('data-rv-motion', json);
       written++;
     });
+    writeCounts();
+    writeClassIn();
     return written;
   };
+
+  /* a style written over and over in one short run (each write at most 0.4 s after the last, 0.15–4 s in all, four
+     values or more), standing where the run left it and written by nothing before or since: the run, as an
+     entrance from the value the style had before it (the style attribute as the page first wrote it) */
+  /* the transition the element's stylesheet gives a property: { d, w, e } (ms, ms, easing), or null */
+  function transitionOf(el, k) {
+    var cs = getComputedStyle(el), props = cs.transitionProperty.split(/\s*,\s*/);
+    var i = props.indexOf(k) !== -1 ? props.indexOf(k) : props.indexOf('all');
+    if (i === -1) return null;
+    function at(list) { var xs = list.split(/\s*,\s*(?![^(]*\))/); return xs[i % xs.length] || ''; }
+    function ms(v) { var n = parseFloat(v) || 0; return /ms$/.test(v) ? n : n * 1000; }
+    var d = ms(at(cs.transitionDuration));
+    return d > 0 ? { d: Math.round(d), w: Math.round(ms(at(cs.transitionDelay))), e: at(cs.transitionTimingFunction) || 'ease' } : null;
+  }
+  function timedEntrance(el, k, seen) {
+    var xs = seen.filter(function (x) { return !x.drawn && x.w && typeof x.t === 'number'; });
+    if (!xs.length) return null;
+    var values = {};
+    xs.forEach(function (x) { values[x.v] = 1; });
+    var last = xs[xs.length - 1].v, eased = null, span = 0;
+    if (el.style.getPropertyValue(k) !== last) return null;
+    if (Object.keys(values).length === 1) {
+      /* written once, the stylesheet's own transition carrying it there (a bar's width set as its section comes in) */
+      eased = transitionOf(el, k);
+      if (!eased) return null;
+    } else {
+      var i = xs.length - 1;
+      while (i > 0 && xs[i].t - xs[i - 1].t <= 400) i--;
+      span = xs[xs.length - 1].t - xs[0].t;
+      if (i > 0 || xs.length < 4 || Object.keys(values).length < 4 || span < 150 || span > 4000) return null;
+    }
+    var from = xs[0].v, old = M.firstStyle.get(el);
+    if (typeof old === 'string') {
+      var probe = document.createElement('div');
+      probe.setAttribute('style', old);
+      if (probe.style.getPropertyValue(k)) from = probe.style.getPropertyValue(k);
+    }
+    if (from === last) return null;
+    var name = k.replace(/-([a-z])/g, function (a, c) { return c.toUpperCase(); }), a = {}, b = {};
+    a[name] = from; b[name] = last;
+    if (eased) { var x = { k: [a, b], d: eased.d, e: eased.e }; if (eased.w > 0) x.w = Math.min(eased.w, 5000); return x; }
+    return { k: [a, b], d: Math.round(span), e: 'cubic-bezier(0.33, 1, 0.68, 1)' };
+  }
+
+  /* where the page watched an element come into view from: itself or a container up to `most` levels up */
+  function watchedFrom(el, most) {
+    for (var w = el, up = 0; w && up <= most; w = w.parentElement, up++) {
+      var dw = M.data.get(w);
+      if (dw && dw.io) { var v = { m: dw.io.m, t: dw.io.t }; if (up) v.u = up; return v; }
+    }
+    return null;
+  }
+
+  /* a number that came up from low (at most half of where it stands) to where it stands in one run of quick steps
+     (each at most 0.4 s after the last, four numbers or more, 0.15–6 s in all), its words around it unchanged:
+     data-rv-count = { d: how long it took, ms; f: where it began (0 when near it); v: where the page watched it
+     come into view from } */
+  function writeCounts() {
+    M.counts.forEach(function (d, el) {
+      if (!el.isConnected || pinOf(el) || el.closest('[data-rv-count]') || el.querySelector('[data-rv-count]')) return;
+      var now = numberIn((el.textContent || '').trim());
+      if (!now || !(now.n > 0) || !d.length) return;
+      var i = d.length - 1;
+      if (d[i].n !== now.n || d[i].rest !== now.rest) return;
+      while (i > 0 && d[i - 1].n <= d[i].n && d[i - 1].rest === now.rest && d[i].t - d[i - 1].t <= 400) i--;
+      var run = d.slice(i), span = run[run.length - 1].t - run[0].t;
+      if (run.length < 4 || run[0].n > now.n * 0.5 || span < 150 || span > 6000) return;
+      var spec = { d: Math.round(span), f: run[0].n <= now.n * 0.1 ? 0 : run[0].n }, v = watchedFrom(el, 8);
+      if (v) spec.v = v;
+      el.setAttribute('data-rv-count', JSON.stringify(spec));
+    });
+  }
+
+  /* the classes a watched element was given as it came into view, when taking them away changes how it, or what is
+     in it, looks (its opacity, its place, its clip, its blur) — read with every transition held */
+  function writeClassIn() {
+    if (!M.classIn.size) return;
+    var hold = document.createElement('style');
+    hold.textContent = '[data-rv-probe],[data-rv-probe] *{transition:none!important;animation-play-state:paused!important}';
+    document.head.appendChild(hold);
+    function looks(el) {
+      return [el].concat(Array.prototype.slice.call(el.querySelectorAll('*'), 0, 40)).map(function (e) {
+        var cs = getComputedStyle(e);
+        return [cs.opacity, cs.transform, cs.translate, cs.scale, cs.clipPath, cs.filter, cs.visibility].join(' ');
+      }).join('|');
+    }
+    M.classIn.forEach(function (added, el) {
+      if (!el.isConnected || pinOf(el) || el.hasAttribute('data-rv-motion') || el.closest('[data-rv-class-in]')) return;
+      if (!added.every(function (c) { return el.classList.contains(c); })) return;
+      el.setAttribute('data-rv-probe', '');
+      var shown = looks(el);
+      added.forEach(function (c) { el.classList.remove(c); });
+      var before = looks(el);
+      added.forEach(function (c) { el.classList.add(c); });
+      el.removeAttribute('data-rv-probe');
+      if (before === shown) return;
+      var spec = { c: added.join(' ') }, v = watchedFrom(el, 0);
+      if (v) spec.v = v;
+      el.setAttribute('data-rv-class-in', JSON.stringify(spec));
+    });
+    hold.remove();
+  }
 }
 
 /* The end of the walk (settlePage): what is late brought into view, the page put back at the top, the entrances
@@ -1086,7 +1253,7 @@ async function settlePage(page, opts) {
         if (!at[i]) return;
         at[i].insertAdjacentHTML('afterend', r.html);
         var p = at[i].nextElementSibling;
-        p.style.height = '0px'; p.style.opacity = '0'; p.style.overflow = 'hidden';
+        p.style.height = '0px'; p.style.opacity = '0'; p.style.overflow = 'hidden'; p.style.paddingTop = '0px'; p.style.paddingBottom = '0px';
       });
       return clones.map(function (c) { return c.outerHTML; });
     }
@@ -1227,7 +1394,7 @@ async function settlePage(page, opts) {
       if (!c.after.isConnected || panelOf(c.row) || c.row.getAttribute('aria-expanded') === 'true') return;
       c.after.insertAdjacentHTML('afterend', c.html);
       var p = c.after.nextElementSibling;
-      p.style.height = '0px'; p.style.opacity = '0'; p.style.overflow = 'hidden';
+      p.style.height = '0px'; p.style.opacity = '0'; p.style.overflow = 'hidden'; p.style.paddingTop = '0px'; p.style.paddingBottom = '0px';
       var els = subtree(c.row);
       if (els.length === c.look.length) c.look.forEach(function (x, k) {
         if (x[0] !== null) els[k].setAttribute('data-rv-open-class', x[0]);

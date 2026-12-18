@@ -528,6 +528,20 @@
     p.style.height = on ? 'auto' : '0px';
     p.style.opacity = on ? '1' : '0';
     p.style.overflow = 'hidden';
+    /* closed with its padding too: a text's own padding at no height still shows a line of it */
+    p.style.paddingTop = on ? '' : '0px';
+    p.style.paddingBottom = on ? '' : '0px';
+  }
+  /* rows the page came with closed at no height (lovable-scraper-service): their padding taken away as well, and a
+     "shown" mark a page saved before kept on their text dropped (FAQ of CIO Annual Conclave 2027, 18 Dec 2026) */
+  function closedRows(root) {
+    each(root.querySelectorAll('button[aria-expanded="false"]'), function (b) {
+      var p = panelOf(b);
+      if (!p || !p.style || p.style.height !== '0px') return;
+      p.style.paddingTop = '0px';
+      p.style.paddingBottom = '0px';
+      p.classList.remove('rv-shown');
+    });
   }
 
   /* The look of an open row, learned from the page as it came, when the capture recorded none (data-rv-open-class):
@@ -572,6 +586,7 @@
     if (pi === -1 || !(looks[pi].on.length || looks[pi].off.length)) return false;
     panel.removeAttribute('hidden');
     panel.style.gridTemplateRows = ''; panel.style.opacity = ''; panel.style.height = ''; panel.style.overflow = '';
+    panel.style.paddingTop = ''; panel.style.paddingBottom = '';
     panel.classList.remove('rv-shown');
     return true;
   }
@@ -830,6 +845,33 @@
 
   function stillWanted() { return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
 
+  /* A set the original switched as the pointer came onto a button (data-rv-tab-hover, lovable-scraper-service/
+     switches.js — the five challenge cards of CIO Annual Conclave 2027 opening the one pointed at): the same here,
+     on a device that points. ="back": the set goes back to how it opened as the pointer leaves its buttons. A
+     press still chooses, as on a phone. */
+  function hoverSets(root) {
+    if (!window.matchMedia || !window.matchMedia('(hover: hover)').matches) return;
+    var opened = {}, backs = {};
+    each(root.querySelectorAll('[data-rv-tab-hover]'), function (t) {
+      var g = tabKey(t.getAttribute('data-rv-tab')).g;
+      if (!(g in opened)) opened[g] = tabNow(root, g);
+      t.addEventListener('mouseenter', function () {
+        if (editing() || inHiddenPanel(t)) return;
+        clearTimeout(backs[g]);
+        if (tabNow(root, g) !== tabKey(t.getAttribute('data-rv-tab')).k) selectTab(root, t, false);
+      });
+      if (t.getAttribute('data-rv-tab-hover') !== 'back') return;
+      t.addEventListener('mouseleave', function () {
+        clearTimeout(backs[g]);
+        backs[g] = setTimeout(function () {
+          /* a set whose buttons are drawn again for each state: still on one of them is still on the set */
+          if (tabsOfSet(root, g).some(function (x) { return !inHiddenPanel(x) && x.matches(':hover'); })) return;
+          if (opened[g] >= 0 && tabNow(root, g) !== opened[g]) selectState(root, g, opened[g]);
+        }, 120);
+      });
+    });
+  }
+
   function tabSets(root) {
     if (editing() || root.__rvTabs) return;
     root.__rvTabs = true;
@@ -845,6 +887,7 @@
       if (sets[g]) selectTab(root, sets[g], false);
       else if (!plainSet(g)) selectTab(root, tabsOfSet(root, g)[0], false);
     });
+    hoverSets(root);
     root.addEventListener('click', function (e) {
       if (e.defaultPrevented || e.button || editing()) return;
       var t = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
@@ -1160,11 +1203,15 @@
       /* a row's text closed by its grid row (grid-rows-[0fr] opacity-0) is a closed panel, not content stuck unseen:
          left as it is, so it fades in as it opens (toggleRow) */
       if (/(^|\s)grid-rows-\[0fr\](\s|$)/.test(c.getAttribute('class') || '')) return;
+      /* what a button of a set shows in each of its states (a closed card's words faded out while another is
+         chosen: CIO Annual Conclave's five challenges, 18 Dec 2026) and a row's text closed at no height are the
+         page's own choice too */
+      if (c.matches('[data-rv-tab], [aria-pressed], [role="tab"]') || (c.style && c.style.height === '0px')) return;
       var cs = getComputedStyle(c);
       if (cs.display === 'none') return;
       var hidden = cs.visibility !== 'visible';
       /* held at the start of its own motion (playMotion), which ends where the markup has it */
-      if (c.hasAttribute('data-rv-motion')) { showStuck(c, hidden); return; }
+      if (c.hasAttribute('data-rv-motion') || c.hasAttribute('data-rv-class-in')) { showStuck(c, hidden); return; }
       if (cs.opacity === '0' || (hidden && !parentHidden)) {
         if (cs.position === 'absolute' || cs.position === 'fixed') {
           if (topBar(c, cs)) settle(c, 'rv-bar');
@@ -1268,6 +1315,95 @@
       }, { rootMargin: margin, threshold: share });
     } catch (err) { return how ? motionWatcher(null) : null; }   // a margin this browser cannot read
     return (motionWatchers[key] = io);
+  }
+
+  /* one watcher per margin and share, for what starts as it comes into view (m.v as the copier read it: the
+     container the page watched, up u levels) */
+  var viewWatchers = {};
+  function whenInView(el, how, go) {
+    var by = el;
+    if (how && how.u > 0) for (var up = 0; up < how.u && by.parentElement; up++) by = by.parentElement;
+    var margin = how && typeof how.m === 'string' && how.m ? how.m : '0px 0px -8% 0px';
+    var share = how && how.t > 0 && how.t <= 1 && by.offsetHeight * how.t <= window.innerHeight * 0.8 ? how.t : 0;
+    var key = margin + '|' + share, io = viewWatchers[key];
+    if (!io) {
+      try {
+        io = viewWatchers[key] = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (!en.isIntersecting || en.intersectionRatio < share) return;
+            io.unobserve(en.target);
+            (en.target.__rvInView || []).forEach(function (f) { f(); });
+            en.target.__rvInView = null;
+          });
+        }, { rootMargin: margin, threshold: share });
+      } catch (err) { if (how) return whenInView(el, null, go); go(); return; }
+    }
+    by.__rvInView = (by.__rvInView || []).concat([go]);
+    io.observe(by);
+  }
+
+  /* A number the original counted up as it came into view (data-rv-count, lovable-scraper-service: { d: ms, f: where
+     it began, v: where it was watched from }) — CIO Annual Conclave's "58%" rising from 0 — counted again, eased out
+     as it was; the page keeps the number as it ends (the editor, a search engine, a visitor who asked for less
+     motion). Its words around it, and the way it is written (1,200 / 1,20,000 / 4.5), stay as they are. */
+  var pendingCounts = [];
+  function countUps(root) {
+    each(root.querySelectorAll('[data-rv-count]'), function (el) {
+      var spec;
+      try { spec = JSON.parse(el.getAttribute('data-rv-count')); } catch (err) { return; }
+      if (!spec || typeof spec !== 'object') return;
+      var node = null, walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (!node && walker.nextNode()) if (/\d/.test(walker.currentNode.nodeValue)) node = walker.currentNode;
+      if (!node) return;
+      var text = node.nodeValue, m = /\d[\d,]*(?:\.\d+)?/.exec(text);
+      if (!m) return;
+      var raw = m[0], to = parseFloat(raw.replace(/,/g, '')), from = +spec.f || 0;
+      if (!(to > from)) return;
+      var dec = (raw.split('.')[1] || '').length, grouped = raw.indexOf(',') !== -1, local = /\d,\d\d,\d{3}/.test(raw) ? 'en-IN' : 'en-US';
+      var ms = Math.max(200, Math.min(+spec.d || 1200, 6000));
+      function show(v) {
+        var n = v.toFixed(dec);
+        if (grouped) { var parts = n.split('.'); n = Number(parts[0]).toLocaleString(local) + (parts[1] ? '.' + parts[1] : ''); }
+        node.nodeValue = text.slice(0, m.index) + n + text.slice(m.index + raw.length);
+      }
+      function done() { node.nodeValue = text; }
+      show(from);
+      pendingCounts.push(done);
+      whenInView(el, spec.v && typeof spec.v === 'object' ? spec.v : null, function () {
+        var t0 = null;
+        function step(now) {
+          if (t0 === null) t0 = now;
+          var p = Math.min(1, (now - t0) / ms);
+          if (p < 1) { show(from + (to - from) * (1 - Math.pow(1 - p, 3))); requestAnimationFrame(step); } else done();
+        }
+        requestAnimationFrame(step);
+      });
+    });
+  }
+
+  /* A block the original brought in by giving it a class as it came into view (data-rv-class-in = { c: the classes,
+     v: where it was watched from } — CIO Annual Conclave's .reveal-block given "is-visible", its stylesheet fading
+     it up): the classes taken away now, with no transition, and given back as it comes into view, so the page's
+     own transition plays. The markup keeps them (the editor, a search engine, no script). */
+  var pendingClasses = [];
+  function classReveals(root) {
+    var held = [];
+    each(root.querySelectorAll('[data-rv-class-in]'), function (el) {
+      var spec;
+      try { spec = JSON.parse(el.getAttribute('data-rv-class-in')); } catch (err) { return; }
+      var cls = spec && typeof spec.c === 'string' ? spec.c.split(/\s+/).filter(Boolean) : [];
+      if (!cls.length || !cls.every(function (c) { return el.classList.contains(c); })) return;
+      var tr = el.style.transition;
+      el.style.transition = 'none';
+      cls.forEach(function (c) { el.classList.remove(c); });
+      held.push([el, tr]);
+      function back() { cls.forEach(function (c) { el.classList.add(c); }); }
+      pendingClasses.push(back);
+      whenInView(el, spec.v && typeof spec.v === 'object' ? spec.v : null, back);
+    });
+    if (!held.length) return;
+    void root.offsetHeight;   // taken away as they are, before their transitions come back
+    held.forEach(function (h) { h[0].style.transition = h[1]; });
   }
 
   function playMotion(root, runs) {
@@ -1496,7 +1632,7 @@
      as its motion ends, and does not mark the page as started (that mark would be saved with it). A page of ours has
      one imported part; another website with sections copied from one has a part per section, and may put one in
      after the rest (editor-dev-export.js): each plays when it comes. */
-  var motionRuns = [];
+  var motionRuns = [], motionPrint = false;
   function startMotion() {
     if (editing()) return;
     var roots = Array.prototype.filter.call(document.querySelectorAll('.rv-imported'), function (r) {
@@ -1507,12 +1643,18 @@
     var still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var allowed = !!Element.prototype.animate && !still;
     var runs = [];
+    var watch = 'IntersectionObserver' in window;
     if (allowed) each(roots, function (root) { playMotion(root, runs); });
+    if (!still && watch) each(roots, function (root) { countUps(root); classReveals(root); });
     each(roots, function (root) { playPins(root, still); });
     /* a printed page shows everything as it ends */
-    if (runs.length && !motionRuns.length) window.addEventListener('beforeprint', function () {
-      motionRuns.forEach(function (a) { try { if (a.playState !== 'idle') a.finish(); } catch (err) { /* already done */ } });
-    });
+    if (!motionPrint && (runs.length || pendingCounts.length || pendingClasses.length)) {
+      motionPrint = true;
+      window.addEventListener('beforeprint', function () {
+        motionRuns.forEach(function (a) { try { if (a.playState !== 'idle') a.finish(); } catch (err) { /* already done */ } });
+        pendingCounts.concat(pendingClasses).forEach(function (f) { f(); });
+      });
+    }
     motionRuns.push.apply(motionRuns, runs);
     if (motionStarted) return;
     motionStarted = true;
@@ -1538,6 +1680,7 @@
         if (!root.isConnected) return;
         removeBadges(root);
         liftCurtains(root);
+        closedRows(root);
         showStuck(root, false);
         openCurtains(root);
         scrolledBars(root);

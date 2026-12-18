@@ -12,7 +12,10 @@
      5. every button pressed at capture (lovable-scraper-service/switches.js) and what it did played back by the
         runtime: rows of choices, arrows, strips, "Show all", photo pop-ups, a chat taken out, "Back to top",
         "Replay";
-     6. a menu button that scrolls the page smoothly past a section held in place: that section is not a pop-up.
+     6. a menu button that scrolls the page smoothly past a section held in place: that section is not a pop-up;
+     7. what a page does as it is looked at, kept (CIO Annual Conclave 2027, 18 Dec 2026): cards that open the one
+        pointed at, a number counting up and a bar growing as they come into view, blocks a class fades in, a
+        closed card's words staying hidden, and a closed answer showing nothing of itself.
    It needs Chrome and puppeteer-core (CHROME_PATH / RV_PUPPETEER, else the usual places); without them it
    says so and passes. No network, no Firebase. Exits 1 listing every failure. */
 var fs = require('fs'), path = require('path');
@@ -527,6 +530,102 @@ var LIVE = '<!doctype html><html><head><style>' + CSS + '</style></head><body><d
     ok(cap6.indexOf('data-rv-dialog') === -1 && /<div id="held"[^>]*>(?:(?!<\/div>)[\s\S])*The questions/.test(cap6) && !/data-rv-dialog[^>]*>[\s\S]{0,400}The questions/.test(cap6),
       'a section held in place while a menu button scrolls the page is not taken for a pop-up: it stays in the page', cap6.slice(cap6.indexOf('pin-spacer') - 50, cap6.indexOf('pin-spacer') + 300));
     ok(y6 === 0, 'the page is back at its top, standing still, once the buttons have been pressed', y6);
+
+    /* ---------- 7. what a page does as it is looked at (CIO Annual Conclave 2027, 18 Dec 2026: "the Five
+       Enterprise Challenges are expanding on mouse hover", "the numbers … increase from 0 to their desired
+       number", and gaps: a closed card's words and a line of each closed answer showing) ---------- */
+    var CSS7 = 'body{margin:0;font:16px sans-serif}section{min-height:900px}.card{display:block;width:300px;height:120px;position:relative}' +
+      '.opacity-0{opacity:0}.bar{height:8px;background:#c00;transform-origin:left;transition:transform 1s ease-out}' +
+      '.rv{opacity:0;transform:translateY(24px);transition:opacity .6s,transform .6s}.rv.is-visible{opacity:1;transform:none}.pb{padding-bottom:24px}';
+    var LIVE7 = '<!doctype html><html><head><style>' + CSS7 + '</style></head><body>' +
+      '<section id="cards"><div id="row">' + ['Alpha', 'Beta', 'Gamma'].map(function (t, i) {
+        return '<button type="button" aria-pressed="' + (i === 0) + '" class="card"><span>' + t + '</span><p class="txt' + (i ? ' opacity-0' : '') + '">' + t + ' in full</p></button>';
+      }).join('') + '</div></section>' +
+      '<section id="stats"><h2>Stats</h2><strong id="num">0%</strong><div id="bar" class="bar" style="transform: scaleX(0);"></div><span id="year">2027</span></section>' +
+      '<section id="more"><div id="block" class="rv"><h2>Faded in</h2><p>By its class</p></div><div id="decoy"><p>Watched, never changing</p></div></section>' +
+      '<section id="faq"><div class="row"><button type="button" aria-expanded="false" id="q1">Where is it?</button></div></section>' +
+      '<script>' +
+      'var bs=[].slice.call(document.querySelectorAll(".card"));' +
+      'function choose(i){bs.forEach(function(b,j){b.setAttribute("aria-pressed",String(i===j));b.querySelector(".txt").className="txt"+(i===j?"":" opacity-0");});}' +
+      'bs.forEach(function(b,j){b.addEventListener("mouseenter",function(){choose(j);});b.addEventListener("click",function(){choose(j);});});' +
+      'var num=document.getElementById("num"),bar=document.getElementById("bar");' +
+      'var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;io.disconnect();bar.style.transform="scaleX(0.58)";var t0=performance.now();' +
+      '(function f(t){var k=Math.min(1,(t-t0)/700);num.textContent=Math.round(58*(1-Math.pow(1-k,3)))+"%";if(k<1)requestAnimationFrame(f);})(t0);});},{threshold:0.2});' +
+      'io.observe(document.getElementById("stats"));' +
+      'var rv=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;rv.unobserve(e.target);e.target.classList.add(e.target.id==="block"?"is-visible":"seen");});},{threshold:0.1});' +
+      'rv.observe(document.getElementById("block"));rv.observe(document.getElementById("decoy"));' +
+      'document.getElementById("q1").onclick=function(){var o=this.getAttribute("aria-expanded")==="true";this.setAttribute("aria-expanded",String(!o));' +
+      'var a=document.getElementById("a1");if(o){a&&a.remove();}else{a=document.createElement("div");a.id="a1";a.className="pb";a.textContent="In Goa, in May.";this.parentElement.appendChild(a);}};' +
+      '</script></body></html>';
+    var server7 = require('http').createServer(function (req, res) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(LIVE7); });
+    await new Promise(function (r) { server7.listen(0, '127.0.0.1', r); });
+    page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 800 });
+    await page.evaluateOnNewDocument(scraper.motionRecorder);
+    await page.goto('http://127.0.0.1:' + server7.address().port + '/', { waitUntil: 'load' });
+    await sleep(600);
+    await scraper.settlePage(page);
+    var cap7 = (await page.evaluate(scraper.finishPage)).replace(/<script\b[\s\S]*?<\/script>/gi, '');
+    await page.close();
+    server7.close();
+    var attr7 = function (id, name) {
+      var m = new RegExp('<[^>]*id="' + id + '"[^>]*>').exec(cap7), a = m && new RegExp(name + '="([^"]*)"').exec(m[0]);
+      return a ? a[1].replace(/&quot;/g, '"') : null;
+    };
+    ok((cap7.match(/<button[^>]*data-rv-tab-hover="1"/g) || []).length === 3, 'cards the page opens as the pointer comes onto them are marked to do so', cap7.slice(cap7.indexOf('id="row"'), cap7.indexOf('id="row"') + 600));
+    var count7 = JSON.parse(attr7('num', 'data-rv-count') || 'null');
+    ok(count7 && count7.f === 0 && count7.d >= 300 && count7.d <= 1500 && /58%/.test(cap7) && attr7('year', 'data-rv-count') === null,
+      'a number counted up as it comes into view is marked (from 0, about as long as it took); a number that never moved is not', count7);
+    var bar7 = JSON.parse(attr7('bar', 'data-rv-motion') || 'null');
+    ok(bar7 && bar7.on === 'view' && bar7.a && bar7.a[0].d === 1000 && bar7.a[0].k[0].transform === 'scaleX(0)' && bar7.a[0].k[1].transform === 'scaleX(0.58)',
+      'a bar whose width is set once as it comes into view, its stylesheet easing it there, grows as an entrance', bar7);
+    ok(/"c":"is-visible"/.test(attr7('block', 'data-rv-class-in') || '') && attr7('decoy', 'data-rv-class-in') === null,
+      'a block a class fades in as it comes into view is marked; a class that changes nothing is not', [attr7('block', 'data-rv-class-in'), attr7('decoy', 'data-rv-class-in')]);
+    ok(/id="a1"[^>]*style="[^"]*height: 0px[^"]*padding-top: 0px; padding-bottom: 0px/.test(cap7), 'a closed answer is kept closed with no padding', /<div[^>]*id="a1"[^>]*>/.exec(cap7));
+
+    var body7 = /<body[^>]*>([\s\S]*)<\/body>/.exec(cap7)[1];
+    page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 800 });
+    await page.setContent('<!doctype html><html><head><style>' + CSS7 + '</style><script>' + RUNTIME + '</script></head><body><div class="rv-imported">' + body7 + '</div></body></html>', { waitUntil: 'load' });
+    await sleep(400);
+    var shown7 = function () {
+      return page.evaluate(function () {
+        var on = [].filter.call(document.querySelectorAll('.card'), function (b) { return b.offsetParent && !b.closest('[hidden]') && b.getAttribute('aria-pressed') === 'true'; });
+        var txt = [].filter.call(document.querySelectorAll('.card .txt'), function (t) { return t.offsetParent && !t.closest('[hidden]'); }).map(function (t) { return t.textContent.split(' ')[0] + ':' + getComputedStyle(t).opacity; });
+        return (on[0] ? on[0].querySelector('span').textContent : '') + '|' + txt.join(',');
+      });
+    };
+    var rest7 = await shown7();
+    var beta = await page.evaluate(function () { var b = [].filter.call(document.querySelectorAll('.card'), function (x) { return x.offsetParent && !x.closest('[hidden]'); })[1].getBoundingClientRect(); return { x: b.left + 40, y: b.top + 40 }; });
+    await page.mouse.move(beta.x, beta.y, { steps: 3 });
+    await sleep(300);
+    var hovered7 = await shown7();
+    var r7 = await page.evaluate(async function () {
+      function w(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+      var out = { blockBefore: getComputedStyle(document.getElementById('block')).opacity, numBefore: document.getElementById('num').textContent };
+      document.getElementById('stats').scrollIntoView(); await w(250);
+      out.numDuring = document.getElementById('num').textContent;
+      out.barDuring = new DOMMatrix(getComputedStyle(document.getElementById('bar')).transform).a;
+      await w(1300);
+      out.numAfter = document.getElementById('num').textContent;
+      out.barAfter = Math.round(new DOMMatrix(getComputedStyle(document.getElementById('bar')).transform).a * 100) / 100;
+      document.getElementById('more').scrollIntoView(); await w(900);
+      out.blockAfter = getComputedStyle(document.getElementById('block')).opacity;
+      var a = document.getElementById('a1');
+      out.closed = a.getBoundingClientRect().height;
+      document.getElementById('q1').click(); await w(400);
+      out.open = Math.round(a.getBoundingClientRect().height) + ':' + getComputedStyle(a).paddingBottom;
+      document.getElementById('q1').click(); await w(400);
+      out.closedAgain = a.getBoundingClientRect().height;
+      return out;
+    });
+    await page.close();
+    ok(rest7 === 'Alpha|Alpha:1,Beta:0,Gamma:0', 'a closed card\'s words stay hidden as the page had them', rest7);
+    ok(hovered7.indexOf('Beta|') === 0 && /Beta:1/.test(hovered7) && /Alpha:0/.test(hovered7), 'the pointer on a card opens it, as on the original', hovered7);
+    ok(r7.numBefore === '0%' && parseInt(r7.numDuring, 10) > 0 && parseInt(r7.numDuring, 10) < 58 && r7.numAfter === '58%', 'the number counts up from 0 to 58% as it comes into view', r7);
+    ok(r7.barDuring < 0.58 && r7.barAfter === 0.58, 'the bar grows to where it stands as it comes into view', r7);
+    ok(r7.blockBefore === '0' && r7.blockAfter === '1', 'the block is faded in by its class as it comes into view', r7);
+    ok(r7.closed === 0 && r7.open === '42:24px' && r7.closedAgain === 0, 'a closed answer shows nothing of itself; it opens with its padding and closes again', r7);
 
     /* ---------- 4. a banner picture sized by a layered class ---------- */
     page = await browser.newPage();

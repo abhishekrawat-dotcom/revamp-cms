@@ -166,6 +166,28 @@ async function switchRecorder(o) {
     el.click();
     return settle(scope, w);
   }
+  /* the pointer brought onto el (as a mouse does: over, then enter — React's onMouseEnter is read from mouseover),
+     and taken off it again */
+  function pointerEvents(el, on) {
+    var r = el.getBoundingClientRect(), at = { bubbles: true, cancelable: true, clientX: r.left + Math.min(r.width / 2, 24), clientY: r.top + Math.min(r.height / 2, 24), relatedTarget: null };
+    var P = window.PointerEvent || MouseEvent;
+    if (on) {
+      el.dispatchEvent(new P('pointerover', Object.assign({ pointerType: 'mouse', isPrimary: true }, at)));
+      el.dispatchEvent(new P('pointerenter', Object.assign({ pointerType: 'mouse', isPrimary: true }, at, { bubbles: false })));
+      el.dispatchEvent(new MouseEvent('mouseover', at));
+      el.dispatchEvent(new MouseEvent('mouseenter', Object.assign({}, at, { bubbles: false })));
+    } else {
+      el.dispatchEvent(new P('pointerout', Object.assign({ pointerType: 'mouse', isPrimary: true }, at)));
+      el.dispatchEvent(new P('pointerleave', Object.assign({ pointerType: 'mouse', isPrimary: true }, at, { bubbles: false })));
+      el.dispatchEvent(new MouseEvent('mouseout', at));
+      el.dispatchEvent(new MouseEvent('mouseleave', Object.assign({}, at, { bubbles: false })));
+    }
+  }
+  async function pointIn(el, scope, on) {
+    var w = watch();
+    pointerEvents(el, on);
+    return settle(scope, w);
+  }
   function watch() {
     var w = { t0: performance.now(), any: false, touched: [], from: document.timeline ? document.timeline.currentTime - 20 : 0 };
     w.last = w.t0;
@@ -535,7 +557,10 @@ async function switchRecorder(o) {
   function markIn(root, s) {
     if (!root || !root.querySelectorAll) return;
     s.members.forEach(function (j, kk) {
-      arr(root.querySelectorAll('[data-rv-sw-i="' + j + '"]')).forEach(function (e) { e.setAttribute('data-rv-tab', s.g + ':' + kk); });
+      arr(root.querySelectorAll('[data-rv-sw-i="' + j + '"]')).forEach(function (e) {
+        e.setAttribute('data-rv-tab', s.g + ':' + kk);
+        if (s.hover) e.setAttribute('data-rv-tab-hover', String(s.hover));
+      });
     });
     Object.keys(s.twins || {}).forEach(function (j) {
       arr(root.querySelectorAll('[data-rv-sw-i="' + j + '"]')).forEach(function (e) { e.setAttribute('data-rv-tab', s.g + ':' + s.twins[j]); });
@@ -550,7 +575,7 @@ async function switchRecorder(o) {
       var own = root.getAttribute('data-rv-sw-i');
       if (own !== null) {
         var kk = s.members.indexOf(+own);
-        if (kk !== -1) root.setAttribute('data-rv-tab', s.g + ':' + kk);
+        if (kk !== -1) { root.setAttribute('data-rv-tab', s.g + ':' + kk); if (s.hover) root.setAttribute('data-rv-tab-hover', String(s.hover)); }
         if (s.twins && s.twins[own] != null) root.setAttribute('data-rv-tab', s.g + ':' + s.twins[own]);
         if ((s.steps || []).indexOf(+own) !== -1) root.setAttribute('data-rv-tab-step', s.g + ':' + dirOf(s, +own));
       }
@@ -682,6 +707,23 @@ async function switchRecorder(o) {
     if (!s3.ok || s3.arrows) continue;
     if (s3.startK >= 0 && liveKey(s3) !== s3.keys[s3.startK]) await press(s3.members[s3.startK]);
   }
+  /* a set the page also switches as the pointer comes onto a button (a row of cards that opens the one pointed at):
+     a button not chosen pointed at — does the set land on it? Then the pointer taken off: does it go back to
+     where it was (s.hover = 'back') or stay (1)? Put back to how it opened after */
+  for (var h = 0; h < sets.length && !late(); h++) {
+    var sh = sets[h];
+    if (!sh.ok || sh.arrows || sh.members.length < 2) continue;
+    var was = closest(sh.keys, liveKey(sh)), to = was === 0 ? 1 : 0, hb = live(sh.members[to]);
+    if (!hb || info[sh.members[to]].bar) continue;
+    if (bringIntoView(hb)) await settle(null);
+    await pointIn(hb, sh.rec.scope, true);
+    var landed = closest(sh.keys, liveKey(sh)) === to;
+    hb = live(sh.members[to]) || hb;
+    await pointIn(hb, sh.rec.scope, false);
+    if (landed) sh.hover = was >= 0 && closest(sh.keys, liveKey(sh)) === was ? 'back' : 1;
+    if (sh.startK >= 0 && liveKey(sh) !== sh.keys[sh.startK]) await press(sh.members[sh.startK]);
+  }
+
   window.scrollTo({ top: 0, behavior: 'instant' });
   await backTo(0);
 

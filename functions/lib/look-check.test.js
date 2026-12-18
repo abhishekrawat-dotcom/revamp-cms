@@ -69,6 +69,20 @@ ok(same.differences.length === 0, 'the same page (100 px longer, the badge gone,
 var fin = look.finish([same]);
 ok(fin.same === true && fin.title === 'Looks the same as the original', 'its verdict says so', fin);
 
+/* ---------- a stretch between headings longer or shorter, too little for the page's length (CIO Annual Conclave
+   2027, 18 Dec 2026: each closed answer showing a line of itself, 144 px on a page of 15,000) ---------- */
+var Hg = heads([['The Great AI Power Shift', 400], ['Speakers', 2000], ['Questions', 4800]]);
+var gapO = { facts: facts({ headings: Hg }), errors: [], stops: stops(8, screens) };
+var faqGap = look.compareSize(gapO, { facts: facts({ height: 6144, headings: Hg }), errors: [], stops: stops(8, screens) }, COMPUTER, {});
+ok(codes(faqGap) === 'gap' && /144 px more after the “Questions” section \(to the end\)/.test(faqGap.differences[0].words) && /keeps hidden/.test(faqGap.differences[0].words),
+  '144 px more after the last heading is a difference, said where, though the page is only 2% longer', faqGap.differences);
+var shortGap = look.compareSize(gapO, { facts: facts({ height: 5800, headings: heads([['The Great AI Power Shift', 400], ['Speakers', 1800], ['Questions', 4600]]) }), errors: [], stops: stops(8, screens) }, COMPUTER, {});
+ok(codes(shortGap) === 'gap' && /200 px less between the “The Great AI Power Shift” and “Speakers” sections/.test(shortGap.differences[0].words) && /missing/.test(shortGap.differences[0].words),
+  'a stretch 200 px shorter is said as something missing there', shortGap.differences);
+var longPage = look.compareSize(gapO, { facts: facts({ height: 6600, headings: Hg }), errors: [], stops: stops(8, screens) }, COMPUTER, {});
+ok(codes(longPage) === 'height', 'a page longer by enough for its length to tell is said once, by its length', codes(longPage));
+ok(look.finish([faqGap]).differences[0].code === 'gap', 'its verdict lists it');
+
 /* ---------- a copy with the problems a person found by hand ---------- */
 var Hc = heads([['The Great AI Power Shift', 400, 40, 'Fraunces', 440], ['Speakers', 2600, 40, 'Fraunces', 440]]);
 var Ho = heads([['The Great AI Power Shift', 400, 40, 'Fraunces', 400], ['Speakers', 2000, 40, 'Fraunces', 400], ['Questions', 4200]]);

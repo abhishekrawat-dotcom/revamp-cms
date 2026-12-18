@@ -28,7 +28,7 @@
    The pure parts (compareSize, finish, words…) are exported for the tests (functions/lib/look-check.test.js). */
 'use strict';
 
-var VERSION = 3;   // 2: each page in a window of its own (shownPage), 16 Dec 2026; 3: buttons pressed (pressButtons), 18 Dec 2026
+var VERSION = 4;   // 2: each page in a window of its own (shownPage), 16 Dec 2026; 3: buttons pressed (pressButtons), 18 Dec 2026; 4: stretches between headings (gap), 18 Dec 2026
 var SIZES = [
   { name: 'computer', width: 1440, height: 900, mobile: false, maxStops: 14 },
   { name: 'phone', width: 390, height: 844, mobile: true, maxStops: 16 }
@@ -42,6 +42,7 @@ var PRESS_MS = 10000, PRESS_MAX = 30, PRESS_PER_SECTION = 3;   // the buttons pr
 /* The tolerances: below each, a difference is not one */
 var TOL = {
   heightPx: 220, heightShare: 0.05,               // a page longer or shorter by more than both
+  gapPx: 90, gapShare: 0.08,                      // the stretch between two headings (or the last and the end): longer or shorter by more than both
   widthPx: 6,                                     // wider than the screen by more: it scrolls sideways
   headingWidth: 0.035,                            // large headings wider (or narrower) by more than 3.5% (median)
   largeHeadingPx: 28,                             // what a "large" heading is
@@ -530,6 +531,30 @@ function compareSize(orig, copy, size, opts) {
     }
     add('height', 'height:' + size.name, where + ' the page is ' + screensOf(Math.abs(dh), size.height) + ' ' + (dh > 0 ? 'longer' : 'shorter') + ' than the original' + why + '.',
       at.filter(function (k) { return k >= 0; }), { original: o.height, copy: c.height });
+  } else {
+    /* a stretch between two headings both pages have (or from the last to the end) that grew or shrank: a closed
+       answer showing a line of itself, words left showing, a block missing — too little for the page's length to
+       tell (CIO Annual Conclave 2027's answers, 18 Dec 2026: 144 px on a page of 15,000) */
+    var marks = m.pairs.filter(function (p) { return o.headings[p[0]].y >= 0 && c.headings[p[1]].y >= 0; })
+      .map(function (p) { return { o: o.headings[p[0]].y, c: c.headings[p[1]].y, text: o.headings[p[0]].text }; });
+    marks.push({ o: o.height, c: c.height, text: null });
+    var gaps = [];
+    for (var gi = 1; gi < marks.length; gi++) {
+      var a0 = marks[gi - 1], b0 = marks[gi], lenO = b0.o - a0.o, lenC = b0.c - a0.c;
+      if (lenO <= 0 || lenC <= 0) continue;
+      var dd = lenC - lenO;
+      if (Math.abs(dd) > TOL.gapPx && Math.abs(dd) > lenO * TOL.gapShare) gaps.push({ from: a0, to: b0, dd: dd });
+    }
+    gaps.sort(function (x, y) { return Math.abs(y.dd) - Math.abs(x.dd); });
+    if (gaps.length) {
+      var g0 = gaps[0], stopAt = -1;
+      (orig.stops || []).forEach(function (st, k) { if (stopAt === -1 || Math.abs(st.y - g0.from.o) < Math.abs(orig.stops[stopAt].y - g0.from.o)) stopAt = k; });
+      var place = function (g) { return g.to.text ? 'between the ' + quote(g.from.text) + ' and ' + quote(g.to.text) + ' sections' : 'after the ' + quote(g.from.text) + ' section (to the end)'; };
+      add('gap', 'gap:' + size.name, where + ', the copy has ' + gaps.slice(0, 3).map(function (g) {
+        return Math.abs(Math.round(g.dd)) + ' px ' + (g.dd > 0 ? 'more' : 'less') + ' ' + place(g);
+      }).join('; ') + ' than the original' + (g0.dd > 0 ? ' (something shows that the original keeps hidden, or space it does not have)' : ' (something of the original is missing there)') + '.',
+        stopAt >= 0 ? [stopAt] : [], { gaps: gaps.slice(0, 3).map(function (g) { return [g.from.text, g.to.text, Math.round(g.dd)]; }) });
+    }
   }
 
   /* the fonts: a font the original shows that does not load here; large headings drawn wider or narrower */
@@ -662,7 +687,7 @@ function finish(perSize) {
     if (e.sizes.length > 1) e.words = e.words.replace(/^On a (computer|phone)[ ,]+/, function () { return ''; }).replace(/^./, function (ch) { return ch.toUpperCase(); });
   });
   /* the most telling first */
-  var ORDER = ['blank', 'buttons', 'sideways', 'headings-missing', 'font-missing', 'font-other', 'font-wider', 'height', 'pictures-broken', 'pictures-missing', 'links-missing', 'headings-order', 'looks', 'errors'];
+  var ORDER = ['blank', 'buttons', 'sideways', 'headings-missing', 'font-missing', 'font-other', 'font-wider', 'height', 'gap', 'pictures-broken', 'pictures-missing', 'links-missing', 'headings-order', 'looks', 'errors'];
   list.sort(function (a, b) { return ORDER.indexOf(a.code) - ORDER.indexOf(b.code); });
   return { same: !list.length, title: list.length ? plural(list.length, 'difference', 'differences') + ' found' : 'Looks the same as the original', differences: list };
 }
