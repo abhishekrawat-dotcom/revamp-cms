@@ -143,18 +143,29 @@ function buttonWords(v) {
   if (s.length <= BUTTON_CHARS) return s;
   var cut = s.slice(0, BUTTON_CHARS + 1), at = cut.lastIndexOf(' ');
   var out = at > 8 ? cut.slice(0, at) : s.slice(0, BUTTON_CHARS), was;
-  /* never ending on a small word the cut left hanging ("… briefing with") */
-  do { was = out; out = out.replace(/[\s,;:&–—-]+(?:and|or|with|to|for|of|the|a|an|our|your|in|on|at|by|from|&)?$/i, '').trim(); } while (out !== was);
+  /* never ending on a small word the cut left hanging ("… briefing with", "… or play as") */
+  do { was = out; out = out.replace(/[\s,;:&–—-]+(?:and|or|with|to|for|of|the|a|an|our|your|its|their|this|that|in|on|at|by|from|as|into|onto|about|via|like|than|per|&)?$/i, '').trim(); } while (out !== was);
   return out;
+}
+/* Two choices in one line that is too long for one button ("Own a franchise, or play as a CISO"): each choice is a
+   button of its own, never one cut in the middle of the second (owner, 17 Dec 2026: Cyber Premier League 2027's
+   buttons read "Own a franchise, or play as"). -> [first, second] or [] */
+function buttonChoices(v) {
+  var s = String(v || '').replace(/\s+/g, ' ').trim().replace(/\s*[(\[][^)\]]*[)\]]?\s*$/, '').replace(/[.!,;:–—-]+$/, '').trim();
+  if (s.length <= BUTTON_CHARS) return [];
+  var parts = s.split(/\s*,?\s+or\s+|\s+\/\s+|\s*;\s*/i).map(buttonWords).filter(function (p) { return p.length >= 3; });
+  return parts.length === 2 ? parts : [];
 }
 function readActions(v) {
   var k = kindsIn(v, ACTIONS);
   if (k.length >= 4) return [];                                   // the option list itself, not a choice
   var out = k.slice(0, 2).map(function (kind) { return { kind: kind, label: ACTIONS.filter(function (a) { return a.kind === kind; })[0].label }; });
   if (!out.length && v) {
-    /* the owner's own words for it ("Book a meeting"): the button says that */
-    var label = buttonWords(v);
-    if (label) out.push({ kind: 'custom', label: label.charAt(0).toUpperCase() + label.slice(1) });
+    /* the owner's own words for it ("Book a meeting"): the button says that — two choices, two buttons */
+    var choices = buttonChoices(v);
+    (choices.length ? choices : [buttonWords(v)]).forEach(function (label) {
+      if (label) out.push({ kind: 'custom', label: label.charAt(0).toUpperCase() + label.slice(1) });
+    });
   }
   return out;
 }

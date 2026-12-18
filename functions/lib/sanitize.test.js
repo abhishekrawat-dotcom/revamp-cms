@@ -163,7 +163,7 @@ BENIGN.forEach(function (row) {
 /* profile differences and the report of what was removed */
 (function () {
   var g = sanitizeHtml('<form action="/x"><label>Email</label><input name="e"></form><iframe src="https://www.youtube.com/embed/x"></iframe>', { profile: 'generated' });
-  ok(g.html === '<label>Email</label>', 'generated: forms, inputs and every iframe go, their text stays', g.html);
+  ok(g.html === '<a href="#register" data-register-cta>Register</a>', 'generated: a form becomes the register button, its fields and every iframe go', g.html);
   ok(g.removed.some(function (x) { return x.what === '<iframe>' && x.count === 1; }), 'generated: the removed iframe is reported', JSON.stringify(g.removed));
   var r = sanitizeHtml('<p onclick="a()" onmouseover="b()">x</p><script>1</script><script>2</script>', { profile: 'imported' });
   ok(r.removed.some(function (x) { return x.what === 'event handler attribute' && x.count === 2; }) && r.removed.some(function (x) { return x.what === '<script>' && x.count === 2; }),
@@ -251,6 +251,36 @@ BENIGN.forEach(function (row) {
   var sec = require('./sanitize').sanitizeSection('<section><style>.t{color:red}</style><svg><style>.u{content:"<img src=x onerror=alert(1)>"}</style></svg><h2>x</h2></section>', '.r{padding:1rem}', { profile: 'generated' });
   ok(!/<style/.test(sec.html) && /<h2>x<\/h2>/.test(sec.html), 'sanitizeSection: no <style> left in the markup', sec.html);
   ok(/\.r\{padding:1rem\}[\s\S]*\.t\{color:red\}[\s\S]*\.u\{content:"\\3c img/.test(sec.css) && !/<img/.test(sec.css), 'sanitizeSection: the CSS given first, then the markup\'s own rules, each made safe', sec.css);
+})();
+
+/* generated: a form the model wrote becomes the register button the forms runtime opens the event's form from */
+(function () {
+  function gen(h) { return sanitizeHtml(h, { profile: 'generated' }); }
+  /* Cyber Premier League 2027's closing box: before, "I want to", six bare labels and a dead "Own a franchise" */
+  var cpl = gen('<div class="closing-cta-right"><form class="closing-cta-form" action="#"><fieldset><legend>I want to</legend>' +
+    '<label class="closing-cta-opt"><input type="radio" name="side" value="franchise" checked><span>Own a franchise</span></label>' +
+    '<label class="closing-cta-opt"><input type="radio" name="side" value="play"><span>Play as a CISO</span></label></fieldset>' +
+    '<label class="closing-cta-field"><span>Full name</span><input type="text" required></label>' +
+    '<label class="closing-cta-field"><span>Work email</span><input type="email" required></label>' +
+    '<button type="submit" class="closing-cta-btn">Own a franchise</button></form></div>');
+  ok(cpl.html === '<div class="closing-cta-right"><a class="closing-cta-btn" href="#register" data-register-cta>Own a franchise</a></div>',
+    'generated form: one register button in the submit button\'s words and classes, no bare labels left', cpl.html);
+  ok(cpl.removed.some(function (x) { return x.what === 'form (made a register button)' && x.count === 1; }), 'generated form: reported as made a register button', JSON.stringify(cpl.removed));
+  var kept = gen('<section><p>Before</p><form><h3>Reserve your seat</h3><p>Seats are limited.</p><p><label>Name <input></label></p><div><p>Inside</p></div>' +
+    '<button>Count me in</button><button type="reset">Clear</button></form><p>After</p><form><input type="submit" value="Send it" class="b"></form></section>');
+  ok(kept.html === '<section><p>Before</p><h3>Reserve your seat</h3><p>Seats are limited.</p><p>Inside</p><a href="#register" data-register-cta>Count me in</a><p>After</p>' +
+    '<a class="b" href="#register" data-register-cta>Send it</a></section>',
+    'generated form: its headings and plain paragraphs stay, a paragraph holding a field does not; the first submit button names it; input[type=submit] too', kept.html);
+  var embed = gen('<div class="rv-block-form" data-rv-form-embed="f1"><form><label>Name</label><input></form><p data-rv-form-fallback>Open the form</p></div>');
+  ok(!/data-register-cta/.test(embed.html) && /data-rv-form-embed="f1"/.test(embed.html), 'generated form: one inside a form the site draws in place is left to the usual rules', embed.html);
+  var open = gen('<div><form><label>Name</label><input><button>Go</button></div><p>Next</p>');
+  ok(!/data-register-cta/.test(open.html) && /<p>Next<\/p>/.test(open.html), 'generated form: one never closed is left to the usual rules and swallows nothing', open.html);
+  var quoted = gen('<form><button class=\'a" onclick="x()\'>Go <b>now</b></button></form>');
+  var qa = parseDocument(quoted.html).children[0];
+  ok(qa && qa.name === 'a' && Object.keys(qa.attribs).join() === 'class,href,data-register-cta' && /data-register-cta>Go now<\/a>$/.test(quoted.html),
+    'generated form: a hostile class stays one harmless attribute', quoted.html);
+  var imp = sanitizeHtml('<form><label>Name</label><input><button>Go</button></form>', { profile: 'imported' });
+  ok(!/data-register-cta/.test(imp.html) && /data-rv-was-form/.test(imp.html), 'imported: a form stays a plain block as before', imp.html);
 })();
 
 if (failures.length) {

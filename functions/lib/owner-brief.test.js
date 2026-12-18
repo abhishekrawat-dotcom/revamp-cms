@@ -96,4 +96,14 @@ if (failed) { console.error('owner-brief: ' + failed + ' of ' + (passed + failed
 });
 var act = ob.normalise({ mainAction: "Let's Discuss (partner and engagement)" });
 check('the brief\'s own main action becomes that button', act && act.action && act.action.kind === 'custom' && act.action.label === "Let's Discuss", act && act.action);
+/* owner, 17 Dec 2026: Cyber Premier League 2027's buttons read "Own a franchise, or play as" */
+var two = ob.normalise({ mainAction: 'Own a franchise, or play as a CISO' });
+check('two choices too long for one button become two buttons', two && two.action && two.action.label === 'Own a franchise' && two.secondAction && two.secondAction.label === 'Play as a CISO', two && JSON.stringify([two.action, two.secondAction]));
+var tb = ob.buttons(two, { register: 'register' });
+check('both choices lead to the register form', tb.primary.label === 'Own a franchise' && tb.secondary.label === 'Play as a CISO' && tb.primary.href === '#register' && tb.secondary.href === '#register', JSON.stringify(tb));
+var short = ob.normalise({ mainAction: 'Book a meeting or call us' });
+check('two short choices that fit stay one button', short && short.action.label === 'Book a meeting or call us' && !short.secondAction, short && JSON.stringify([short.action, short.secondAction]));
+var cutAs = ob.buttonWords('Come along to the league and play as a guest of honour');
+check('a cut never ends on "as"', !/\bas$/.test(cutAs) && cutAs.length <= 32, cutAs);
+if (failed) { console.error('owner-brief: ' + failed + ' of ' + (passed + failed) + ' checks FAILED'); process.exit(1); }
 console.log('owner-brief: all ' + passed + ' checks passed');

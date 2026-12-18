@@ -299,11 +299,84 @@ function sanitizeStyleAttribute(value) { return filterStyleAttribute(value).styl
 
 /* ---------- HTML ---------- */
 
+/* A form the model wrote cannot work on the site: the generated profile keeps no form, field or list, so all that
+   was left of one was a box of bare labels and a submit button that did nothing (Cyber Premier League 2027's
+   "I want to" box, 17 Dec 2026). Each such form becomes what the site does have: its headings and plain
+   paragraphs, then the one button the forms runtime opens the event's own form from (a[data-register-cta],
+   templates/_shared/rv-forms.js), in the words and with the classes of the form's own submit button.
+   A form inside one the site draws in place (data-rv-form-embed), or one never closed, is left to the usual
+   rules. -> { html, count } */
+var FORM_PART_TAGS = ['label', 'input', 'select', 'textarea', 'button', 'option', 'optgroup', 'fieldset', 'legend', 'datalist', 'output'];
+function formsToRegisterButtons(html) {
+  var src = String(html == null ? '' : html);
+  if (!/<form\b/i.test(src)) return { html: src, count: 0 };
+  var cuts = [], stack = [], form = null, embeds = 0, parser;
+  function insidePart() {
+    for (var i = form.depth; i < stack.length; i++) if (FORM_PART_TAGS.indexOf(stack[i].name) !== -1) return true;
+    return false;
+  }
+  try {
+    parser = new htmlparser2.Parser({
+      onopentag: function (name, a) {
+        a = a || {};
+        var embed = has(a, 'data-rv-form-embed');
+        if (form && form.block && FORM_PART_TAGS.indexOf(name) !== -1) form.block.dirty = true;
+        stack.push({ name: name, embed: embed });
+        if (embed) embeds++;
+        if (name === 'form' && !form && !embeds) {
+          form = { start: parser.startIndex, depth: stack.length, keep: [], block: null, found: false, reading: 0, label: '', cls: '' };
+          return;
+        }
+        if (!form) return;
+        if (/^(h[1-6]|p)$/.test(name) && !form.block && !insidePart()) form.block = { start: parser.startIndex, depth: stack.length, dirty: false };
+        var type = String(a.type || '').toLowerCase();
+        if (!form.found && ((name === 'button' && (!type || type === 'submit')) || (name === 'input' && (type === 'submit' || type === 'image')))) {
+          form.found = true;
+          form.cls = String(a.class || '');
+          if (name === 'input') form.label = String(a.value || a.alt || '');
+          else form.reading = stack.length;
+        }
+      },
+      ontext: function (t) { if (form && form.reading) form.label += t; },
+      onclosetag: function (name, implied) {
+        var depth = stack.length, top = stack.pop();
+        if (top && top.embed) embeds--;
+        if (!form) return;
+        if (form.reading === depth) form.reading = 0;
+        if (form.block && form.block.depth === depth) {
+          if (!form.block.dirty && !implied) form.keep.push(src.slice(form.block.start, parser.endIndex + 1));
+          form.block = null;
+        }
+        if (form.depth === depth) {
+          if (name === 'form' && !implied) cuts.push({ start: form.start, end: parser.endIndex + 1, keep: form.keep, label: form.label, cls: form.cls });
+          form = null;
+        }
+      }
+    }, { decodeEntities: false, lowerCaseTags: true, lowerCaseAttributeNames: true });
+    parser.write(src);
+    parser.end();
+  } catch (e) { return { html: src, count: 0 }; }
+  if (!cuts.length) return { html: src, count: 0 };
+  var out = '', at = 0;
+  cuts.forEach(function (c) {
+    var words = c.label.replace(/\s+/g, ' ').trim() || 'Register';
+    var cls = c.cls.replace(/\s+/g, ' ').trim().replace(/"/g, '&quot;');
+    out += src.slice(at, c.start) + c.keep.join('') +
+      '<a' + (cls ? ' class="' + cls + '"' : '') + ' href="#register" data-register-cta="">' + words + '</a>';
+    at = c.end;
+  });
+  return { html: out + src.slice(at), count: cuts.length };
+}
+
 function sanitizeHtml(html, opts) {
   var profile = (opts && opts.profile) === 'imported' ? 'imported' : 'generated';
   var allowedTags = PROFILE_TAGS[profile];
   var counts = {};
   function removed(what) { counts[what] = (counts[what] || 0) + 1; }
+  if (profile === 'generated') {
+    var forms = formsToRegisterButtons(html);
+    if (forms.count) { html = forms.html; counts['form (made a register button)'] = forms.count; }
+  }
 
   function clean(tagName, attribs) {
     var tag = tagName, drop = false;

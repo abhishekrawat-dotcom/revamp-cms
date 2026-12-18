@@ -3331,7 +3331,7 @@ function buildSectionCodePrompt(payload) {
     lines.push.apply(lines, ownerCopy);
   }
   /* the site's forms runtime opens the registration form from such a button (templates/_shared/rv-forms.js) */
-  lines.push('', 'Every button whose action is to register gets data-register-cta and href="#register".');
+  lines.push('', 'Every button whose action is to register gets data-register-cta and href="#register". Never write a <form>, <input>, <select> or <textarea>: the site takes sign-ups in its own form, which opens from such a button — a sign-up or enquiry box is a heading, a line and one or two of these buttons ("Register now", "Request an invitation").');
   /* payment is not part of this release (the owner's standing rule): no button may promise a sale */
   lines.push('', 'NO TICKETS OR PAYMENT: this site takes no payment, so no button or line offers tickets, passes for sale, prices or checkout ("Get Tickets", "Buy Passes", "Pay now"). A seat is registered for or requested ("Register Now", "Request an invitation").');
 
@@ -4207,7 +4207,7 @@ function buildRedesignPrompt(payload) {
         ? 'Write what the brief asks for. Facts come only from the brief: never invent a name, company, number, date, address, e-mail or phone number — where the brief gives no detail, write honest general copy.'
         : 'KEEP THE CONTENT. Every fact, name, number, date, link and e-mail address in the section stays, with the same meaning; wording may be tightened, and headings sharpened. Do not invent a fact, person, company, number, address, e-mail or phone number. Keep every link\'s href.',
     payload.mode === 'create' ? '' : 'KEEP THESE ATTRIBUTES exactly as they are on the elements that carry them: data-rv-repeat-template, data-rv-field, data-rv-bind, data-rv-bound, data-rv-auto, data-rv-logo, data-rv-logo-unit, data-rv-logo-note, data-register-cta, data-rv-form, data-rv-form-embed, data-rv-form-title, data-rv-carousel, data-rv-carousel-track. The logo unit (the element with data-rv-logo-unit) stays exactly as it is, with every picture in it — its second picture with the class rv-lu-dark is its copy for a dark background, never remove it. An element with data-rv-repeat-template stays the single template item it is — never write more copies of it, and never remove it unless the owner asked for the list to go. An element with data-rv-form-embed stays exactly as it is, with its contents (it is a form the site draws in place); keep it in the section.',
-    'Every button whose action is to register gets data-register-cta and href="#register".',
+    'Every button whose action is to register gets data-register-cta and href="#register". Never write a <form>, <input>, <select> or <textarea>: the site takes sign-ups in its own form, which opens from such a button — a sign-up or enquiry box is a heading, a line and one or two of these buttons ("Register now", "Request an invitation").',
     (payload.supplied || []).length
       ? 'PICTURES THE OWNER ATTACHED for this change — use them exactly as the request says, by these addresses: ' + payload.supplied.map(function (p) {
         /* a picture made for a frame this change adds: the frame takes the picture's exact shape (owner, 16 Nov 2026) */
