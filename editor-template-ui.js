@@ -2165,6 +2165,7 @@
     if (!canvas || remounting) return false;
     keepFormSectionsShown(canvas.doc);
     settlePlaceholders();
+    if (!automatic) followSectionsInBar(undoStack[undoPtr]);
     var replacing = typing && typingPtr === undoPtr && undoPtr > 0;
     if (!typing) typingPtr = -1;
     var snap = canvas.snapshot(undoStack[undoPtr]);
@@ -2193,6 +2194,44 @@
     pageChanged();
     logoUnitNotice();      // hidden, shown, deleted, taken back, rewritten: the notice follows the page
     return true;
+  }
+  /* The top bar follows the sections (templates/_shared/rv-nav-follow.js): as a change of the person's is recorded,
+     a section added, deleted or renamed (its name or its heading) since the step before adds, drops or renames its
+     link in the ETB2B bar, in the same step, so one Undo takes both back. A link the owner renamed by hand, a link
+     to another page or site and a form's link are left as they are. Not for the editor's own updates as the page
+     opens. */
+  function followSectionsInBar(prev) {
+    var F = window.RevampNavFollow;
+    if (!F || !canvas || !canvas.doc || !prev || !Array.isArray(prev.nodes)) return;
+    var list = canvas.doc.querySelector('[data-rv-etnav] .rv-etnav-list');
+    if (!list) return;
+    try {
+      var after = canvas.sections().filter(function (el) { return !(el.parentElement && el.parentElement.closest('[data-rv-section]')); }).map(function (el) {
+        var h = el.querySelector('h1, h2, h3');
+        return F.sectionInfo({ 'data-rv-section': el.getAttribute('data-rv-section'), 'data-rv-key': el.getAttribute('data-rv-key'), id: el.id,
+          'data-sec-name': el.getAttribute('data-sec-name'), 'data-rv-page': el.getAttribute('data-rv-page') }, h ? h.textContent : '');
+      });
+      var lis = Array.prototype.slice.call(list.children);
+      var links = lis.map(function (li) {
+        var a = li.querySelector('a');
+        return { href: a ? a.getAttribute('href') || '' : '', text: a ? a.textContent : '', form: !!(a && a.hasAttribute('data-rv-form')) };
+      });
+      var p = F.plan(F.readSections(prev.nodes.join('')), after, links);
+      if (!p.drop.length && !p.rename.length && !p.add.length) return;
+      p.rename.forEach(function (r) { var a = lis[r.i].querySelector('a'); if (a) a.textContent = r.text; });
+      var sectionLis = lis.filter(function (li, i) { return !links[i].form && /^#./.test(links[i].href); });
+      var tail = sectionLis[sectionLis.length - 1];
+      p.add.forEach(function (x) {
+        var li = sectionLis[0].cloneNode(true), a = li.querySelector('a');
+        a.setAttribute('href', '#' + x.anchor);
+        a.textContent = x.label;
+        a.removeAttribute('data-text-original'); a.removeAttribute('aria-current'); a.classList.remove('is-current');
+        li.removeAttribute('style'); li.classList.remove('is-over');
+        if (x.before >= 0) list.insertBefore(li, lis[x.before]);
+        else { list.insertBefore(li, tail ? tail.nextSibling : null); tail = li; }
+      });
+      p.drop.forEach(function (i) { if (lis[i].parentNode) lis[i].parentNode.removeChild(lis[i]); });
+    } catch (err) { if (window.console) console.error(err); }
   }
   function commitNow() { return record(false); }
   function commitTyping() { return record(true); }
