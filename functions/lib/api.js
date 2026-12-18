@@ -120,6 +120,8 @@
 //     lib/api-import.js    the Lovable import pipeline (a live site's own URL -> a third template kind, 'imported-<id>'):
 //                          POST /api/import-lovable, GET /api/imported-template, GET /api/imported-section — see
 //                          importHelpers(). The imports nobody took: POST /api/imports/sweep, lib/import-sweep.js.
+//                          The console's "Import the design again": GET/POST /api/import-lovable/reimport and POST
+//                          /api/import-lovable/put-back (the keeping and replacing: lib/import-replace.js).
 const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
@@ -3670,7 +3672,7 @@ function suggestFreeEventId(fb, wanted) {
    removes all of it and keeps only what the AI steps prepared for this very creation (designPlan,
    theme, structurePlan, …), which the wizard runs BEFORE it creates the event. */
 var SHELL_STATE_FIELDS = ['published', 'publishedAt', 'publishedBy', 'publishedVersion', 'publishedPath', 'publishedUrl',
-  'unpublishedAt', 'unpublishedBy', 'stagingUrl', 'site', 'siteLock', 'deletedAt', 'deletedBy', 'counters', 'settings',
+  'unpublishedAt', 'unpublishedBy', 'stagingUrl', 'site', 'siteLock', 'siteVersionFloor', 'deletedAt', 'deletedBy', 'counters', 'settings',
   'sections', 'nav', 'checklist', 'paletteTheme', 'cloningFrom', 'clonedFrom', 'publishedSeo', 'publishedAfter'];
 
 /* POST /api/event. 200 { ok, eventId, createdAt, updatedAt }; 409 { error, code: 'slug-taken', suggestion }
@@ -4219,7 +4221,9 @@ function handleSitePut(req, res) {
         current: { version: current, updatedAt: site.updatedAt || null, updatedBy: site.updatedBy || null }
       });
     }).then(function (data) {
-      var previous = data.site || {}, current = siteVersionOf(data), version = current + 1;
+      /* after the design was imported again (lib/import-replace.js) the numbers go on from the highest the site had,
+         so a new version never takes the number of an earlier one, or of the live site (siteVersionFloor) */
+      var previous = data.site || {}, current = siteVersionOf(data), version = Math.max(current, +data.siteVersionFloor || 0) + 1;
       var templateId = body.templateId || previous.templateId || data.templateId || null;
       var beforeHtml = null, beforeSnapshot = null;
       var stateKept = false;     // this version's editor state was kept beside its page (keepVersionState)
@@ -8202,7 +8206,9 @@ function aiChatHelpers() {
   };
 }
 function importHelpers() {
-  return { BODY_LIMITS, TOKEN_KIT, extractStylesheetLinks, has, scrapeLovableUrl, sendFailure, stripAllScriptTags };
+  return { BODY_LIMITS, TOKEN_KIT, extractStylesheetLinks, has, scrapeLovableUrl, sendFailure, stripAllScriptTags,
+    /* "Import the design again" changes the site while nobody else writes it, as a save does */
+    siteLock: { acquire: acquireSiteLock, commit: commitSiteLock, release: releaseSiteLock } };
 }
 function wiredRoute(moduleName, helpersOf, handler) {
   var run = inModule(moduleName, handler);
@@ -8312,6 +8318,10 @@ var ROUTES = {
   /* after every import, the original and our copy compared (lib/api-look-check.js) */
   'POST /api/import-lovable/check': lookCheck('handleStart'),
   'GET /api/import-lovable/check': lookCheck('handleGet'),
+  /* the event console's "Import the design again" and "Put back the page from before" (lib/api-import.js, lib/import-replace.js) */
+  'GET /api/import-lovable/reimport': lovableImport('handleReimportInfo'),
+  'POST /api/import-lovable/reimport': lovableImport('handleReimport'),
+  'POST /api/import-lovable/put-back': lovableImport('handlePutBack'),
   /* the imports nobody took, listed (and, for an admin who asks, cleared away): lib/import-sweep.js */
   'POST /api/imports/sweep': inModule('import-sweep', 'handleSweep'),
 
@@ -8698,8 +8708,8 @@ module.exports._testHooks.langModule = langModule;
   ]],
   ['api-chat', aiChatHelpers, ['buildChatPrompt', 'chatView', 'chatLastPicture', 'chatHistoryText', 'chatResponseSchema']],
   ['api-import', importHelpers, [
-    'processLovableImport', 'runImportLovableFromUrl', 'importRenderedPage', 'recordImportFailure',
-    'safeImportedMarkup', 'safeImportedFrame', 'handleImportedSection'
+    'processLovableImport', 'runImportLovableFromUrl', 'importFromUrl', 'importRenderedPage', 'recordImportFailure',
+    'safeImportedMarkup', 'safeImportedFrame', 'handleImportedSection', 'importPageOf'
   ]]
 ].forEach(function (m) {
   m[2].forEach(function (name) {
