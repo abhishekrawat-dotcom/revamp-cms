@@ -236,6 +236,7 @@ async function runSmoke() {
       check(/no-store/.test(r.headers.get('cache-control') || ''), 'the QR redirect is never cached, so every scan is counted', r.headers.get('cache-control'));
       r = await ask(base + '/preview/' + event);
       check(r.status !== 200 || !/id="rv-site-config"/.test(r.text), 'the team preview is not shown signed out', r.status);
+      await registerOpens(base, event);
     }
   }
 
@@ -245,6 +246,45 @@ async function runSmoke() {
     r = await ask(scraper + '/scrape', { method: 'POST', body: JSON.stringify({ url: 'https://example.com/' }), headers: { 'Content-Type': 'application/json' } });
     check(r.status === 401 || r.status === 403, 'scraper POST /scrape without the secret is refused', r.status + ' ' + r.text.slice(0, 80));
   }
+}
+
+/* The live page's register button opens a form (CPL, 18 Dec 2026: nobody could confirm it outside the signed-in
+   preview). In this machine's headless Chrome (puppeteer-core: RV_PUPPETEER, else the usual places; skipped with a
+   note when there is none): the first shown button that opens the registration form is pressed, and a form with
+   fields must come up. Nothing is sent, and the visit counter is not asked (/api/track is blocked), so nothing is
+   written. */
+async function registerOpens(base, event) {
+  const path = require('path'), fs = require('fs');
+  let puppeteer = null;
+  for (const p of [process.env.RV_PUPPETEER, 'puppeteer-core', path.join(process.env.HOME || '', '.revamp-cms-qa', 'node_modules', 'puppeteer-core')].filter(Boolean)) {
+    try { puppeteer = require(p); break; } catch (e) { /* next */ }
+  }
+  const chrome = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium']
+    .filter(Boolean).filter(function (p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } })[0];
+  if (!puppeteer || !chrome) { console.log('  - skipped: the register button (no Chrome / puppeteer-core here)'); return; }
+  const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-first-run'] });
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.setRequestInterception(true);
+    page.on('request', function (q) { if (/\/api\/(?:track|register)\b/.test(q.url())) q.abort(); else q.continue(); });
+    await page.goto(base + '/e/' + event, { waitUntil: 'networkidle2', timeout: 60000 });
+    const pressed = await page.evaluate(function () {
+      const all = Array.prototype.slice.call(document.querySelectorAll('[data-register-cta], [data-rv-form], a[href="#register"], a[href^="#rv-form-"]'));
+      const b = all.filter(function (x) { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !x.closest('[data-rv-form-root]'); })[0];
+      if (!b) return '';
+      b.scrollIntoView({ block: 'center' });
+      b.click();
+      return (b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    });
+    if (!pressed) { fail('the live page has a register button', 'none shown'); return; }
+    await page.waitForFunction(function () {
+      return Array.prototype.some.call(document.querySelectorAll('.rv-form-modal.rv-open input, .rv-form-modal.rv-open select, [data-rv-form-root] input'), function (x) { return x.getBoundingClientRect().height > 0; });
+    }, { timeout: 15000 }).then(function () { pass('pressing “' + pressed + '” on the live page opens a form with fields'); },
+      function () { fail('pressing “' + pressed + '” on the live page opens a form with fields', 'no form came up in 15 s'); });
+  } catch (e) {
+    fail('the live page\'s register button could be tried', e && e.message);
+  } finally { await browser.close(); }
 }
 
 /* ---------- run ---------- */

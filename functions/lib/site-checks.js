@@ -287,6 +287,36 @@ function buttonish(t, kit) {
     kit.classListOf(t).some(function (c) { return /btn|button|cta/i.test(c); });
 }
 
+/* A form's own button left with no form around it, which does nothing when pressed: no type (or "submit"), and
+   nothing that gives it a job — no data-* (the runtimes' buttons: tabs, sliders, menus all carry one), no aria-
+   controls / -expanded / -pressed / -haspopup, no popover or form target. What an AI-written sign-up box left
+   behind once the safety filter took its fields out (Cyber Premier League 2027's red button, ETBE x Wingify's
+   "Reserve your seat", 17–18 Dec 2026). Not for an imported page, whose buttons the copier marks itself. */
+var BUTTON_JOB = /^(?:data-|aria-(?:controls|expanded|pressed|haspopup)$|popovertarget$|commandfor$|command$|form$|formaction$|onclick$)/;
+/* the names a sign-up box's fields go by; a section showing two of them as plain words, with no field to type in, is
+   a form that lost its fields */
+var FIELD_WORDS = /^(?:(?:full|first|last|your)\s+name|name|(?:work|business|official|your)?\s*e-?mail(?:\s+(?:address|id))?|company(?:\s+name)?|organi[sz]ation|designation|job\s+title|title|(?:mobile|phone)(?:\s+(?:number|no\.?))?|contact\s+number|city|i\s+want\s+to|message|linkedin(?:\s+profile)?)\s*\*?\s*:?$/i;
+function strippedForms(s) {
+  var by = {};
+  for (var i = 0; i < s.tokens.length; i++) {
+    var t = s.tokens[i], c = s.ctx[i], k = c && (c.key || c.section);
+    if (!k || c.skip || c.hidden) continue;
+    var st = by[k] || (by[k] = { words: 0, fields: 0 });
+    if (t.t === 'open' && /^(?:input|select|textarea|form)$/.test(t.name)) st.fields++;
+    else if (t.t === 'text' && FIELD_WORDS.test(clean(s.html.slice(t.s, t.e)))) st.words++;
+  }
+  var out = {};
+  Object.keys(by).forEach(function (k) { if (by[k].words >= 2 && !by[k].fields) out[k] = true; });
+  return out;
+}
+function deadSubmit(t, kit) {
+  if (t.name !== 'button') return false;
+  var type = String(kit.attrValue(t, 'type') || '').trim().toLowerCase();
+  if (type && type !== 'submit') return false;
+  if (kit.attrValue(t, 'role') === 'tab') return false;
+  return !t.attrs.some(function (a) { return BUTTON_JOB.test(String(a.name || '').toLowerCase()); });
+}
+
 /* where a link leads: 'form' (opens a form), 'ok', 'missing' / 'hidden' (an in-page target that is not there or
    not shown), 'empty' ("#", "", javascript:), 'path' (an address on this host that is no page of the site) */
 var OWN_PATHS = /^\/(?:e|preview|templates|assets|api\/public)\//;
@@ -1067,7 +1097,7 @@ function repair(html, kit, opts) {
     return '';
   }
 
-  var links = linksOf(s, kit);
+  var links = linksOf(s, kit), stripped = imported ? {} : strippedForms(s);
   links.forEach(function (link) {
     var t = s.tokens[link.i];
     var formish = link.state === 'form';
@@ -1087,6 +1117,14 @@ function repair(html, kit, opts) {
     if (external) return;
     var path = link.state === 'path';
 
+    /* 1. a form's button with no form left, whatever it says ("Send", "Get on the team sheet"): it opens the
+       registration form, so the press is never lost */
+    if (!imported && !link.chrome && link.kind !== 'register' && link.kind !== 'nominate' && link.kind !== 'partner' && link.label &&
+        stripped[link.key || link.section] && deadSubmit(t, kit)) {
+      opensForm(link, null);
+      note('register', link, 'opens the registration form: it was a sign-up box\u2019s button with no form left to send');
+      return;
+    }
     /* 1. Register */
     if (link.kind === 'register' && (link.tag === 'button' || link.state !== 'ok' || link.href.charAt(0) === '#')) {
       /* a button that already leads to a form drawn in the page is right as it is */

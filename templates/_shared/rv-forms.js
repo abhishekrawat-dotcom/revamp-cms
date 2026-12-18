@@ -2881,12 +2881,21 @@
   function deadRegisterLink(target) {
     var t = target && (target.nodeType === 1 ? target : target.parentElement);
     var a = t && t.closest ? t.closest('a[href^="#"]') : null;
-    if (!a || a.closest('[data-rv-form-root]') || !REGISTER_WORDS.test(str(a.textContent))) return null;
+    if (!a || a.closest('[data-rv-form-root]')) return null;
     var name = str(a.getAttribute('href')).slice(1);
     try { name = decodeURIComponent(name); } catch (err) { /* as written */ }
-    if (!name || hashForm('#' + name)) return null;          // "#" alone, #register, #rv-form-…: answered elsewhere
+    /* #register, #rv-form-…: a part of the page that took that name but holds no form (an AI-written block called
+       "register", ETBE x Wingify 18 Dec 2026) is not where the form is: the form opens, whatever the link says */
+    if (name && hashForm('#' + name)) { var named = doc.getElementById(name); return named && !holdsForm(named) ? a : null; }
+    if (!REGISTER_WORDS.test(str(a.textContent))) return null;
+    if (!name) return null;                                  // "#" alone: answered elsewhere
     var el = doc.getElementById(name);
     return !el || !el.getClientRects().length ? a : null;
+  }
+  /* a part of the page where a form really is: drawn in place, or a form of its own */
+  function holdsForm(el) {
+    try { return !!(el.matches('[data-rv-form-embed], [data-rv-form-root], form') || el.querySelector('[data-rv-form-embed], [data-rv-form-root], form, input:not([type="hidden"]), select, textarea')); }
+    catch (e) { return true; }
   }
   function onClick(e) {
     if (!page.started || editing() || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -2895,7 +2904,8 @@
     e.preventDefault();
     /* a page saved long ago may still hold its own register pop-up (the retired section library's footer): only one opens */
     if (doc.getElementById('revamp-register-modal')) e.stopPropagation();
-    var id = formIdOf(el);
+    var hf = el.tagName === 'A' && !el.hasAttribute('data-rv-form') ? hashForm(str(el.getAttribute('href'))) : null;
+    var id = hf && hf.id ? hf.id : formIdOf(el);
     if (!id && !page.payload) {
       // the definitions are still on their way: open the default form once they are here
       openModal('', el, true);
@@ -2932,8 +2942,10 @@
     if (!page.started || editing() || page.mode === 'ai-view') return;
     var h = hashForm(location.hash);
     if (!h) return;
-    // a part of the page by that name: the browser (or the site's own runtime) goes there
-    if (doc.getElementById(h.name)) return;
+    // a part of the page by that name that holds the form: the browser (or the site's own runtime) goes there; one
+    // that took the name but holds no form (deadRegisterLink) is not where the form is, so the form opens
+    var named = doc.getElementById(h.name);
+    if (named && holdsForm(named)) return;
     try {
       if (window.RevampSections && window.RevampSections.resolveHash && window.RevampSections.resolveHash('#' + h.name)) return;
     } catch (e) { /* theirs */ }

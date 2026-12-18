@@ -116,6 +116,16 @@ ok(count(whats.join(','), 'register') === 4 && whats.indexOf('partner') !== -1 &
 ok(fixed.changes.filter(function (c) { return c.what === 'partner'; })[0].section === 'Banner' && /opens a “Partner with us” enquiry/.test(fixed.changes.filter(function (c) { return c.what === 'partner'; })[0].how), 'in words: where and what');
 ok(SC.repair(F, kit, { eventId: 'agentic-summit-2027', homeHref: '/e/agentic-summit-2027' }).html === F && SC.repair(F, kit, {}).changes.length === 0, 'repairing again changes nothing');
 ok(SC.repair(page('<p>x</p>'), kit, {}).html === page('<p>x</p>'), 'a page with nothing to put right comes out byte for byte');
+/* a sign-up box the safety filter took the fields out of (Cyber Premier League 2027, ETBE x Wingify, 17-18 Dec 2026) */
+var BOX = page('<section id="last-over"><h2>Pad up. Log in.</h2><div class="card"><span>I want to</span><span>Full name</span><span>Company</span><span>Work email</span>' +
+  '<button class="btn btn-red">Get on the team sheet</button><button class="arrow" data-rv-carousel-next>Next</button></div></section>' +
+  '<section id="faq"><h2>FAQ</h2><button class="faq-q">What is the format?</button><p>Ten overs a side.</p></section>');
+var boxFixed = SC.repair(BOX, kit, {});
+ok(/<button class="btn btn-red" data-register-cta="">Get on the team sheet/.test(boxFixed.html) && boxFixed.changes.some(function (c) { return c.what === 'register' && /no form left/.test(c.how); }),
+  'a sign-up box\'s button with no form left opens the registration form', boxFixed);
+ok(/<button class="arrow" data-rv-carousel-next>/.test(boxFixed.html) && /<button class="faq-q">What is the format/.test(boxFixed.html),
+  'a button with a job (a slider\'s), and one in a section with no stripped form, are left alone', boxFixed.html);
+ok(SC.repair(boxFixed.html, kit, {}).html === boxFixed.html, 'repairing the box again changes nothing');
 
 /* ---------- 4. an imported (Lovable) page: test-event-5, cio-awards ---------- */
 var LOVABLE = page(
