@@ -4948,14 +4948,19 @@ function publishTransform(html, opts) {
      idempotent), so a page saved before the scale was calmed is calm in the preview and when it is published.
      Only the sections' own stylesheets; the hero banner keeps its own type. Every section, the hero too, is held
      to a phone's width (mobileSafeCss — idempotent): a page saved before that is put right the same way; the top bar
-     and the footer are left as the server built them for phones. */
+     and the footer are left as the server built them for phones. The cap is the once-only kind (rv-type.js capsPage):
+     a page saved since the scale shipped was calmed in the editor, and what is over the scale on it now is the
+     owner's; a section from the owner's own design (rv-big, data-rv-own-sizes) keeps its sizes on any page. */
   var bodyTag = bodyOpen !== -1 ? tokens[bodyOpen] : null;
   if (/^gen-/.test(String(opts.templateId || '')) || (bodyTag && (/^gen-/.test(attrValue(bodyTag, 'data-rv-template-id') || '') || classListOf(bodyTag).indexOf('rv-generated') !== -1))) {
-    var headingMap = null;
+    var headingMap = null, ownSized = null;
+    var capDue = !/^imported-/.test(String(opts.templateId || '')) && genDesign.capsPage({ templateId: 'gen-', savedAt: event.site && event.site.updatedAt });
     for (i = 0; i < tokens.length - 1; i++) {
       var sheet = tokens[i], sheetId = sheet.t === 'open' && sheet.name === 'style' ? attrValue(sheet, 'data-rv-style') : null;
       if (sheetId == null || out[i] === '' || tokens[i + 1].t !== 'raw') continue;
-      if (sheetId !== 'hero') {
+      var capIt = sheetId !== 'hero' && capDue && attrValue(sheet, 'data-rv-own-sizes') == null && !genDesign.keepsOwnSizes(out[i + 1]);
+      if (capIt && !ownSized) ownSized = genDesign.ownSizedSections(html);
+      if (capIt && !ownSized[sheetId]) {
         if (!headingMap) headingMap = genDesign.headingClasses(html);
         out[i + 1] = genDesign.capHeadingSizes(out[i + 1], headingMap);
       }

@@ -7781,17 +7781,26 @@
   /* An AI-designed site saved before its section headings were calmed keeps their old sizes in the page it
      saved: they are brought to the site's type scale (templates/_shared/rv-type.js — the same rule the server
      applies to a section when it is made and when it is served), in every section but the hero, which keeps
-     its own type. Stat numerals, eyebrows and body text are left as they are. -> true when anything changed */
+     its own type. Stat numerals, eyebrows and body text are left as they are. Done once: a page saved since the scale
+     shipped was calmed when it was opened for that save, so a size over the scale on it is the owner's and stays; a
+     section from the owner's own design (rv-big, data-rv-own-sizes) keeps its sizes; an imported design is never
+     touched (rv-type.js capsPage, keepsOwnSizes). -> true when anything changed */
   function calmHeadings() {
     if (!canvas || !canvas.doc || !window.RevampType || !/^gen-/.test(String(templateId || ''))) return false;
+    var T = window.RevampType;
+    if (T.capsPage && !T.capsPage({ templateId: templateId, savedAt: currentEvent && currentEvent.site && currentEvent.site.updatedAt })) return false;
     var headings = {}, changed = false;
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('h1[class], h2[class], h3[class], h4[class], h5[class], h6[class]'), function (h) {
       var level = +h.tagName.charAt(1);
       Array.prototype.forEach.call(h.classList, function (c) { if (!headings[c] || level < headings[c]) headings[c] = level; });
     });
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('style[data-rv-style]'), function (st) {
-      if (st.getAttribute('data-rv-style') === 'hero') return;
-      var css = window.RevampType.capHeadingSizes(st.textContent, headings);
+      var id = st.getAttribute('data-rv-style');
+      if (id === 'hero') return;
+      if (T.keepsOwnSizes && (st.hasAttribute('data-rv-own-sizes') || T.keepsOwnSizes(st.textContent))) return;
+      var sec = id ? canvas.doc.querySelector('[data-rv-section="' + id.replace(/["\\]/g, '') + '"]') : null;
+      if (T.keepsOwnSizes && sec && T.keepsOwnSizes(sec.outerHTML)) return;
+      var css = T.capHeadingSizes(st.textContent, headings);
       if (css !== st.textContent) { st.textContent = css; changed = true; }
     });
     return changed;
