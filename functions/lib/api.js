@@ -4242,7 +4242,8 @@ function handleSitePut(req, res) {
         var same = beforeHtml != null && pageHtml === beforeHtml && (automatic || snapshotText === beforeSnapshot);
         if (!same && automatic && beforeHtml != null) {
           var seen = [];
-          try { seen = diffPages(beforeHtml, pageHtml); } catch (e) { seen = [{ type: 'unknown' }]; }
+          /* the editor's own put-rights to the style (heading sizes, a phone's text sizes) are no version by themselves */
+          try { seen = diffPages(beforeHtml, pageHtml, { styles: false }); } catch (e) { seen = [{ type: 'unknown' }]; }
           same = !seen.length;
         }
         /* The editor's own updates on a page staging already shows (the records Content drew into it since the

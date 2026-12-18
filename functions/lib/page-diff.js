@@ -4,6 +4,10 @@
        opts.names (optional): { section id or key: name } — the names the site editor lists the site's sections by
        (lib/api.js sectionNamesFor). With it, each section is named as the editor and the site check name it (see
        sectionTitle); without it, by its key in words.
+       opts.styles (optional): false to leave the page's stylesheets out, as the editor's own updates are compared
+       (only a section's sheet written right after it counts then); by default a section's own sheet
+       (<style data-rv-style>, wherever it stands) and the site's other stylesheets count, so a change of style
+       alone is a change ("look" for a section, "design" named "Site styling" for the whole site)
        item: { section, name, type, before, after, note }
          type "added" | "removed"      a section that is new, or gone            (after | before: its text)
               "text"                   wording changed in a section               (before / after: the lines that differ)
@@ -200,11 +204,28 @@ function recordsIn(node, sectionKey, place) {
   return out;
 }
 
+/* a stylesheet as it is compared: its comments and the spacing that changes nothing taken out */
+function cssText(css) {
+  return String(css || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').replace(/\s*([{};:,>])\s*/g, '$1').replace(/;}/g, '}').trim();
+}
 /* opts.names: as diffPages takes it */
 function readPage(html, opts) {
   var names = opts && opts.names && typeof opts.names === 'object' ? opts.names : null;
   var doc = parseDocument(String(html || ''), { decodeEntities: true });
   var sections = [], seen = {}, records = [];
+  /* the page's stylesheets: a section's own (<style data-rv-style="its id">, in the head or beside it) and the rest of
+     the site's (any other <style> outside a section — the design state's rules are read from its state below). A
+     change of style alone is a change a visitor sees, and is kept as a version (19 Dec 2026); opts.styles false
+     reads them as before (only a section's sheet written right after it) */
+  var withStyles = !(opts && opts.styles === false), sheets = {}, siteCss = [];
+  if (withStyles) {
+    domutils.findAll(function (e) { return e.name === 'style'; }, doc.children).forEach(function (st) {
+      for (var p = st.parent; p; p = p.parent) if (p.attribs && p.attribs['data-rv-section']) return;   // part of the section's markup
+      var text = cssText(domutils.textContent(st)), id = attr(st, 'data-rv-style');
+      if (id) sheets[id] = (sheets[id] ? sheets[id] + ' ' : '') + text;
+      else if (!('data-rv-design' in st.attribs) && text) siteCss.push(text);
+    });
+  }
   domutils.findAll(function (e) { return !!attr(e, 'data-rv-section'); }, doc.children).forEach(function (el) {
     // a section inside a section is part of it
     for (var p = el.parent; p; p = p.parent) if (p.attribs && p.attribs['data-rv-section']) return;
@@ -213,7 +234,8 @@ function readPage(html, opts) {
     seen[key] = true;
     var next = el.next;
     while (next && next.type !== 'tag') next = next.next;
-    var css = next && next.name === 'style' && attr(next, 'data-rv-style') ? domutils.textContent(next).replace(/\s+/g, ' ').trim() : '';
+    var css = withStyles ? sheets[attr(el, 'data-rv-section')] || ''
+      : next && next.name === 'style' && attr(next, 'data-rv-style') ? domutils.textContent(next).replace(/\s+/g, ' ').trim() : '';
     var name = sectionTitle(el, attr(el, 'data-rv-key'), attr(el, 'data-rv-section'), names);
     records = records.concat(recordsIn(el, key, name));
     var lines = linesOf(el), pictures = picturesOf(el);
@@ -251,7 +273,7 @@ function readPage(html, opts) {
     var listed = domutils.findOne(function (e) { return e.name === 'script' && attr(e, 'id') === 'rv-pages'; }, doc.children, true);
     if (listed) pages = RP.parsePages(domutils.textContent(listed));
   }
-  return { sections: sections, design: design, records: records, pages: pages };
+  return { sections: sections, design: design, records: records, pages: pages, css: siteCss.join(' ') };
 }
 
 var DESIGN_NAMES = {
@@ -308,6 +330,8 @@ function diffPages(beforeHtml, afterHtml, opts) {
     return [A.design[k], B.design[k]].every(function (v) { return !v || COLOUR.test(String(v).trim()); });
   });
   if (was.length) items.push({ section: '', name: colours ? 'Site colours' : 'Site design', type: 'design', before: was.join('\n'), after: now.join('\n'), note: '' });
+  /* the site's own stylesheets (not a section's): colours, sizes, backgrounds set for the whole page */
+  if ((A.css || '') !== (B.css || '')) items.push({ section: '', name: 'Site styling', type: 'design', before: '', after: '', note: 'styling (CSS) changed' });
 
   /* ---- sections ---- */
   B.sections.forEach(function (s) {
