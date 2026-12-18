@@ -52,8 +52,9 @@ var MAX_COPY_BYTES = 9 * 1024 * 1024;    // the page handed over (the service ta
 var WORDS_KEPT = 8;
 /* a kept check made by an older engine (lovable-scraper-service/look-check.js VERSION) is made again, so a check
    that has since been mended never keeps showing what it got wrong. 2: each page in a window of its own (16 Dec 2026:
-   version 1 read the original in a hidden tab, where its own motion stood still) */
-var MIN_VERSION = 2;
+   version 1 read the original in a hidden tab, where its own motion stood still). 3: the buttons are pressed too
+   (18 Dec 2026: a copy whose buttons did nothing was "Looks the same") */
+var MIN_VERSION = 3;
 function current(lc) { return !!lc && lc.status === 'done' && (+lc.version || 1) >= MIN_VERSION; }
 
 function resultPath(importId) { return importStore.folderOf(importId) + RESULT_FILE; }
@@ -262,7 +263,7 @@ function siteCheckItem(lookCheck, importId) {
   }
   var n = +lc.count || (lc.words || []).length;
   return { code: 'look', level: 'warn', title: n === 1 ? '1 difference from the original Lovable site' : n + ' differences from the original Lovable site',
-    lines: (lc.words || []).slice(), hint: 'Found by comparing the original and this copy on a computer and a phone, screen by screen. ' +
+    lines: (lc.words || []).slice(), hint: 'Found by comparing the original and this copy on a computer and a phone, screen by screen, and by pressing their buttons. ' +
       'What the import could not carry over is listed here, with the two screens side by side.', look: { importId: importId } };
 }
 

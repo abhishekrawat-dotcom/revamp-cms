@@ -8,7 +8,11 @@
         link lands on its section;
      3. the page's own motion recorded at capture and played again by the runtime (and still in the editor);
      4. a banner picture sized by a class inside a cascade layer (Tailwind v4) keeps that size beside the
-        sized-picture rule lib/pictures.js writes.
+        sized-picture rule lib/pictures.js writes;
+     5. every button pressed at capture (lovable-scraper-service/switches.js) and what it did played back by the
+        runtime: rows of choices, arrows, strips, "Show all", photo pop-ups, a chat taken out, "Back to top",
+        "Replay";
+     6. a menu button that scrolls the page smoothly past a section held in place: that section is not a pop-up.
    It needs Chrome and puppeteer-core (CHROME_PATH / RV_PUPPETEER, else the usual places); without them it
    says so and passes. No network, no Firebase. Exits 1 listing every failure. */
 var fs = require('fs'), path = require('path');
@@ -398,6 +402,131 @@ var LIVE = '<!doctype html><html><head><style>' + CSS + '</style></head><body><d
       }
       await page.close();
     }
+
+    /* ---------- 5. buttons that are not tabs (lovable-scraper-service switches.js) ----------
+       ETCIO Annual Conclave 2027 (Google AI Studio, 18 Dec 2026): a row of years whose story shows in another
+       column, a row of pillars with arrows beside it, a strip that arrows slide, "Show all", photos that open
+       large, a chat, a "Back to top" that comes only once scrolled, a "Replay" — all of it the page's script,
+       none of it marked as tabs. Each is pressed at capture and done again by the runtime. */
+    var CSS5 = 'body{margin:0;font:16px sans-serif}section{min-height:500px}.on{font-weight:700}.pop{display:inline-block;animation:pop .6s forwards}' +
+      '@keyframes pop{from{opacity:0}to{opacity:1}}.ov{position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center}';
+    var LIVE5 = '<!doctype html><html><head><style>' + CSS5 + '</style></head><body><main>' +
+      '<section id="journey"><div class="cols"><div id="story"></div><div id="years"></div></div></section>' +
+      '<section id="pillars"><div><button type="button" aria-label="Previous pillar" id="pp">‹</button><button type="button" aria-label="Next pillar" id="pn">›</button></div><div id="pil"></div><p id="pilbody"></p></section>' +
+      '<section id="slides"><div style="overflow:hidden;width:300px"><div id="track" style="display:flex;transform:translateX(0px)"><div style="flex:0 0 300px">S1</div><div style="flex:0 0 300px">S2</div><div style="flex:0 0 300px">S3</div></div></div>' +
+      '<button type="button" aria-label="Previous slide">‹</button><button type="button" aria-label="Next slide">›</button></section>' +
+      '<section id="more"><ul id="list"><li>One</li><li>Two</li></ul><button type="button" id="all">Show all</button></section>' +
+      '<section id="gal"><button type="button" aria-label="View photo 1">P1</button><button type="button" aria-label="View photo 2">P2</button></section>' +
+      '<section id="redo"><div id="draw"><span class="pop">A</span><span class="pop">B</span></div><button type="button" id="replay">Replay</button></section>' +
+      '</main><button type="button" id="chat" aria-label="Ask the assistant" style="position:fixed;right:10px;bottom:10px">Ask</button><script>' +
+      'var Y=[["2019","Story of 2019"],["2020","Story of 2020"],["2021","Story of 2021"]],y=2;' +
+      'function years(){var r=document.getElementById("years");r.innerHTML="";Y.forEach(function(t,i){var b=document.createElement("button");b.type="button";' +
+      'b.setAttribute("aria-pressed",i===y?"true":"false");b.className=i===y?"on":"off";b.textContent=t[0];b.onclick=function(){y=i;years();};r.appendChild(b);});' +
+      'document.getElementById("story").innerHTML="<h3>"+Y[y][0]+"</h3><p>"+Y[y][1]+"</p>";}years();' +
+      'var PI=["Alpha","Beta","Gamma","Delta"],pc=0;function pil(){var r=document.getElementById("pil");r.innerHTML="";PI.forEach(function(t,i){var b=document.createElement("button");' +
+      'b.type="button";b.className=i===pc?"on":"off";b.textContent=t;b.onclick=function(){pc=i;pil();};r.appendChild(b);});document.getElementById("pilbody").textContent="Pillar "+PI[pc];}pil();' +
+      'document.getElementById("pp").onclick=function(){pc=(pc+3)%4;pil();};document.getElementById("pn").onclick=function(){pc=(pc+1)%4;pil();};' +
+      'var si=0,tr=document.getElementById("track");Array.prototype.forEach.call(document.querySelectorAll("#slides > button"),function(b,i){b.onclick=function(){si=(si+(i?1:2))%3;tr.style.transform="translateX("+(-300*si)+"px)";};});' +
+      'var on=false;document.getElementById("all").onclick=function(){on=!on;document.getElementById("list").innerHTML=on?"<li>One</li><li>Two</li><li>Three</li><li>Four</li>":"<li>One</li><li>Two</li>";this.textContent=on?"Show less":"Show all";};' +
+      'function shut(){var o=document.querySelector(".ov");if(o)o.remove();}document.addEventListener("keydown",function(e){if(e.key==="Escape")shut();});' +
+      'function photo(n){shut();var o=document.createElement("div");o.className="ov";o.innerHTML="<div role=dialog aria-label=Photo><p>Photo "+(n+1)+"</p><button type=button aria-label=Close>×</button>' +
+      '<button type=button aria-label=\'Previous photo\'>‹</button><button type=button aria-label=\'Next photo\'>›</button></div>";' +
+      'o.querySelector("[aria-label=Close]").onclick=shut;document.body.appendChild(o);}' +
+      'Array.prototype.forEach.call(document.querySelectorAll("#gal button"),function(b,i){b.onclick=function(){photo(i);};});' +
+      'document.getElementById("chat").onclick=function(){var o=document.createElement("div");o.className="ov";o.innerHTML="<div role=dialog><input type=text placeholder=Ask></div>";document.body.appendChild(o);};' +
+      'document.getElementById("replay").onclick=function(){var d=document.getElementById("draw");d.innerHTML=d.innerHTML;};' +
+      'window.addEventListener("scroll",function(){var b=document.getElementById("totop");if(scrollY>400&&!b){b=document.createElement("button");b.type="button";b.id="totop";b.textContent="Back to top";' +
+      'b.style.cssText="position:fixed;left:10px;bottom:10px";b.onclick=function(){scrollTo(0,0);};document.body.appendChild(b);}else if(scrollY<=400&&b)b.remove();});' +
+      '</script></body></html>';
+    page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 800 });
+    await page.setContent(LIVE5);
+    await scraper.settlePage(page);
+    var cap5 = (await page.evaluate(scraper.finishPage)).replace(/<script\b[\s\S]*?<\/script>/gi, '');
+    await page.close();
+    var c5 = function (re) { return (cap5.match(re) || []).length; };
+    ok(c5(/<button[^>]*data-rv-tab="sw\d+:[0-2]"[^>]*>20(19|20|21)</g) === 3 && cap5.indexOf('Story of 2019') !== -1 && cap5.indexOf('Story of 2020') !== -1,
+      'a row of years (aria-pressed) is a set, each year\'s story kept, though it stands in another column', c5(/data-rv-tab="/g));
+    ok(c5(/data-rv-tab-step="sw\d+:-?1"/g) >= 6, 'the arrows beside a row, beside a strip, and "Show all" step', c5(/data-rv-tab-step=/g));
+    ok(/id="track"[^>]*data-rv-tab-attrs=/.test(cap5) && cap5.indexOf('translateX(-600px)') !== -1, 'a strip the arrows slide carries its place per state', /<div id="track"[^>]*>/.exec(cap5));
+    ok(c5(/data-rv-dialog-open="/g) === 2 && c5(/data-rv-dialog="/g) === 2 && c5(/data-rv-dialog-close/g) === 2 && c5(/data-rv-dialog-step="1"/g) === 2, 'each photo\'s pop-up is copied, its close button and arrows marked');
+    ok(/id="chat"[^>]*data-rv-dead="popup"|data-rv-dead="popup"[^>]*id="chat"/.test(cap5) && cap5.indexOf('placeholder="Ask"') === -1, 'a chat pop-up (a box to type in) is not copied; its button is marked for the import to take away');
+    ok(/data-rv-float=""[\s\S]{0,200}data-rv-scroll="top"|data-rv-scroll="top"[^>]*>Back to top/.test(cap5) && c5(/data-rv-float/g) === 1, '"Back to top", there only once scrolled, is kept to show once scrolled', cap5.slice(cap5.lastIndexOf('Back to top') - 300, cap5.lastIndexOf('Back to top') + 20));
+    ok(/id="replay"[^>]*data-rv-replay|data-rv-replay[^>]*id="replay"/.test(cap5), '"Replay" is marked to play its section\'s animations again');
+    ok(cap5.indexOf('data-rv-sw-') === -1, 'the capture\'s own working marks are gone');
+
+    var body5 = /<body[^>]*>([\s\S]*)<\/body>/.exec(cap5)[1];
+    page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 800 });
+    await page.setContent('<!doctype html><html><head><style>' + CSS5 + '</style><script>' + RUNTIME + '</script></head><body><div class="rv-imported">' + body5 + '</div></body></html>', { waitUntil: 'load' });
+    await sleep(400);
+    var r5 = await page.evaluate(async function () {
+      function w(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+      function seen(sel) { return Array.prototype.filter.call(document.querySelectorAll(sel), function (e) { return e.getClientRects().length && !e.closest('[hidden]'); }); }
+      function txt(sel) { return seen(sel).map(function (e) { return e.textContent.trim(); }).join('|'); }
+      function btn(t) { return seen('button').filter(function (b) { return (b.getAttribute('aria-label') || b.textContent).trim() === t; })[0]; }
+      var out = {};
+      out.story0 = txt('#journey p');
+      btn('2019').click(); await w(50);
+      out.story1 = txt('#journey p');
+      out.pressed = btn('2019').getAttribute('aria-pressed') + btn('2021').getAttribute('aria-pressed');
+      out.pil0 = txt('#pilbody');
+      btn('Next pillar').click(); await w(50); out.pil1 = txt('#pilbody');
+      btn('Previous pillar').click(); btn('Previous pillar').click(); await w(50); out.pil2 = txt('#pilbody');
+      btn('Next slide').click(); await w(50); out.slide = document.getElementById('track').style.transform;
+      btn('Show all').click(); await w(50); out.all = seen('#list li').length + ':' + (btn('Show less') ? 'less' : '-');
+      btn('Show less').click(); await w(50); out.less = seen('#list li').length;
+      btn('View photo 2').click(); await w(50); out.photo = txt('[data-rv-dialog] p');
+      btn('Next photo').click(); await w(50); out.photoNext = txt('[data-rv-dialog] p');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await w(50);
+      out.closed = seen('[data-rv-dialog]').length + ':' + document.documentElement.hasAttribute('data-rv-modal');
+      out.chat = seen('#chat').length;
+      window.scrollTo(0, 0); await w(100);
+      out.floatTop = seen('[data-rv-float]').length;
+      window.scrollTo(0, 1500); await w(100);
+      out.floatScrolled = seen('[data-rv-float]').length;
+      var top = btn('Back to top');
+      if (top) { top.click(); await w(1200); }
+      out.y = Math.round(window.scrollY);
+      var anim = document.querySelector('#draw .pop').getAnimations()[0];
+      await w(700);
+      btn('Replay').click(); await w(30);
+      var again = document.querySelector('#draw .pop').getAnimations()[0];
+      out.replayed = !!(anim && again && again.currentTime < 400);
+      return out;
+    });
+    await page.close();
+    ok(r5.story0 === 'Story of 2021' && r5.story1 === 'Story of 2019' && r5.pressed === 'truefalse', 'a year shows its own story (the page opened on its last), and is the one pressed', r5);
+    ok(r5.pil0 === 'Pillar Alpha' && r5.pil1 === 'Pillar Beta' && r5.pil2 === 'Pillar Delta', 'the arrows step through the row beside them, round the ends', r5);
+    ok(r5.slide === 'translateX(-300px)', 'the strip\'s arrow slides it', r5);
+    ok(r5.all === '4:less' && r5.less === 2, '"Show all" shows all and becomes "Show less", which puts it back', r5);
+    ok(r5.photo === 'Photo 2' && r5.photoNext === 'Photo 1' && r5.closed === '0:false', 'a photo opens large, its arrow goes to the next photo of the row (round the end), Escape shuts it', r5);
+    ok(r5.chat === 0, 'the chat that needs the original site is not shown', r5);
+    ok(r5.floatTop === 0 && r5.floatScrolled === 1 && r5.y === 0, '"Back to top" comes once scrolled and goes to the top', r5);
+    ok(r5.replayed, '"Replay" plays the drawing again', r5);
+
+    /* ---------- 6. a menu button that scrolls the page smoothly past a section held in place (18 Dec 2026:
+       making-ai-work's "THE PEOPLE" scrolled with Lenis; its held "questions" section, fixed on the way, was taken
+       for a pop-up and hidden: the copy was 4 screens shorter) ---------- */
+    page = await browser.newPage();
+    await page.setViewport({ width: 1200, height: 800 });
+    await page.setContent('<!doctype html><html><head><style>body{margin:0}section{height:900px}.pin-spacer{height:1700px}#held{height:800px;background:#123}</style></head><body>' +
+      '<header style="position:fixed;top:0;left:0;right:0;z-index:5"><nav><button type="button" id="go">THE PEOPLE</button></nav></header><main>' +
+      '<section id="intro"><h2>Intro</h2></section><div class="pin-spacer"><div id="held"><h2>The questions</h2><p>Held while scrolled</p></div></div>' +
+      '<section id="people"><h2>The people</h2></section><section><h2>End</h2></section></main><script>' +
+      'var held=document.getElementById("held"),sp=held.parentElement;' +
+      'function pin(){var t=sp.offsetTop,y=scrollY;held.style.cssText=y>=t&&y<t+900?"position:fixed;top:0;left:0;width:1200px;height:800px":"";}' +
+      'window.addEventListener("scroll",pin);' +
+      'document.getElementById("go").onclick=function(){var from=scrollY,to=document.getElementById("people").offsetTop,t0=performance.now();' +
+      '(function f(t){var k=Math.min(1,(t-t0)/700);scrollTo(0,from+(to-from)*k);if(k<1)requestAnimationFrame(f);})(t0);};' +
+      '</script></body></html>');
+    await scraper.settlePage(page);
+    var y6 = await page.evaluate(function () { return window.scrollY; });
+    var cap6 = (await page.evaluate(scraper.finishPage)).replace(/<script\b[\s\S]*?<\/script>/gi, '');
+    await page.close();
+    ok(cap6.indexOf('data-rv-dialog') === -1 && /<div id="held"[^>]*>(?:(?!<\/div>)[\s\S])*The questions/.test(cap6) && !/data-rv-dialog[^>]*>[\s\S]{0,400}The questions/.test(cap6),
+      'a section held in place while a menu button scrolls the page is not taken for a pop-up: it stays in the page', cap6.slice(cap6.indexOf('pin-spacer') - 50, cap6.indexOf('pin-spacer') + 300));
+    ok(y6 === 0, 'the page is back at its top, standing still, once the buttons have been pressed', y6);
 
     /* ---------- 4. a banner picture sized by a layered class ---------- */
     page = await browser.newPage();

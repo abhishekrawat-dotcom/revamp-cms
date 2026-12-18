@@ -46,6 +46,8 @@ var dns = require('dns');
 var crypto = require('crypto');
 var addressRules = require('./public-address');
 var lookCheck = require('./look-check');
+/* what the page's other buttons do: pressed one by one, and written on the markup (switches.js) */
+var switches = require('./switches');
 var isPublicAddress = addressRules.isPublicAddress;
 var isInternalHostname = addressRules.isInternalHostname;
 
@@ -320,17 +322,24 @@ function createGate(maxActive, maxWaiting) {
 //     classes change with the tab (the tab's own underline, a background picture faded in, a progress bar)
 //     carries its classes for each tab (data-rv-tab-classes), and a set that moves on by itself (a progress
 //     bar's animation) gets data-rv-tab-auto="<ms>". The page is put back on the tab it opened on;
+//   - every other button (switches.js): pressed once, and what it did written on the markup — a part of its
+//     section it changes (a year's story, an audience's offer), with the buttons that do so beside it read as a
+//     set; arrows stepping through such a set or through cards; a pop-up it opens; a scroll; a replay;
 //   - rows that open on a click (button[aria-expanded]) whose panel only exists while open: each closed row
 //     is opened once, its panel (the one it names with aria-controls, else the one after it) copied, and the
 //     copies put back closed (height 0) where the page had put them, so the imported page has every panel to
 //     open (templates/_shared/et-runtime.js does the opening).
 // Bounded: at most SETTLE_MAX_ROWS rows, SETTLE_MAX_SCROLL_STEPS scroll steps, SETTLE_MAX_TABLISTS tab lists
-// of SETTLE_MAX_TABS tabs, and all of it within SETTLE_BUDGET_MS (what is left undone is captured as it is).
+// of SETTLE_MAX_TABS tabs, SWITCH_MAX_BUTTONS other buttons, and all of it within SETTLE_BUDGET_MS (what is
+// left undone is captured as it is).
 var SETTLE_MAX_ROWS = 40;
 var SETTLE_MAX_SCROLL_STEPS = 80;
 var SETTLE_MAX_TABLISTS = 8;
 var SETTLE_MAX_TABS = 8;
-var SETTLE_BUDGET_MS = 60000;
+var SETTLE_BUDGET_MS = 80000;
+var SWITCH_MAX_BUTTONS = 120;
+var SWITCH_MAX_STEPS = 12;
+var SWITCH_BUDGET_MS = 45000;      // what comes after it (carousels, rows) keeps the rest
 /* what has not moved in by the end of the walk is brought into view one at a time, at most this many */
 var SETTLE_MAX_LATE_REVEALS = 40;
 
@@ -1126,6 +1135,14 @@ async function settlePage(page, opts) {
     window.scrollTo(0, 0);
   }, { deadline: deadline, maxLists: SETTLE_MAX_TABLISTS, maxTabs: SETTLE_MAX_TABS });
 
+  try {
+    var sw = await page.evaluate(switches.switchRecorder, { deadline: deadline - 6000, budgetMs: SWITCH_BUDGET_MS, maxButtons: SWITCH_MAX_BUTTONS, maxSteps: SWITCH_MAX_STEPS, debug: !!process.env.RV_SWITCH_DEBUG });
+    if (sw) console.log('scrape: buttons ' + JSON.stringify(sw));
+  } catch (err) {
+    console.error('scrape: what the page\'s buttons do could not be recorded (' + err.message + ').');
+    await page.evaluate(function () { window.__rvApplySwitches = null; window.scrollTo({ top: 0, behavior: 'instant' }); });
+  }
+
   /* Carousels that keep only the cards on show in the page: a previous and a next button near a region
      holding one row (in the same box, or a few boxes up: the buttons can sit in the section's heading). Next
      is pressed until no new card turns up, and the row is rebuilt with every card in it, as a strip that
@@ -1134,9 +1151,11 @@ async function settlePage(page, opts) {
   await page.evaluate(async function (o) {
     function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
     var found = [];
+    var claimed = window.__rvSwitchScopes || [];     // read whole by switches.js
     var nexts = Array.prototype.slice.call(document.querySelectorAll('button[aria-label]')).filter(function (b) {
       var bar = b.closest('header, nav');      // the site's bar, not a section's own heading
-      return /^next\b/i.test(b.getAttribute('aria-label')) && !(bar && !bar.closest('section, article'));
+      return /^next\b/i.test(b.getAttribute('aria-label')) && !(bar && !bar.closest('section, article')) &&
+        !claimed.some(function (s) { return s.contains(b); });
     }).slice(0, 12);
     for (var n = 0; n < nexts.length && (window.__rvNow || Date.now)() < o.deadline; n++) {
       var next = nexts[n], box = next.parentElement, holder = null;
@@ -1174,7 +1193,8 @@ async function settlePage(page, opts) {
   await page.evaluate(async function (o) {
     function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
     /* the tabs' panels were read with their rows open, tab by tab (above) */
-    var tabbed = (window.__rvTabs || []).map(function (g) { return g.list.closest('section, article, [aria-roledescription="carousel"]') || g.list.parentElement; });
+    var tabbed = (window.__rvTabs || []).map(function (g) { return g.list.closest('section, article, [aria-roledescription="carousel"]') || g.list.parentElement; })
+      .concat(window.__rvSwitchScopes || []);       // switches.js read their rows with each state
     var rows = Array.prototype.slice.call(document.querySelectorAll('button[aria-expanded]')).filter(function (b) {
       return !b.closest('header, nav, [role="tabpanel"]') && !b.hasAttribute('aria-haspopup') &&
         !tabbed.some(function (s) { return s.contains(b); });
@@ -1223,6 +1243,7 @@ async function settlePage(page, opts) {
    no moment in between for the page's own script to redraw anything. */
 function finishPage() {
   try { if (window.__rvMotion && window.__rvMotion.pinWrite) window.__rvMotion.pinWrite(); } catch (e) { /* the pins are read as they stand */ }
+  try { if (window.__rvApplySwitches) window.__rvApplySwitches(); } catch (e) { /* the buttons are read as they stand */ }
   try {
     (window.__rvCarousels || []).forEach(function (c) {
       if (!c.holder.isConnected) return;

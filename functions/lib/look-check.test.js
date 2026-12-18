@@ -119,6 +119,23 @@ var standIn = look.compareSize({ facts: facts({ headings: H, fonts: [{ family: '
     fonts: [{ family: 'Fraunces', faces: 2, loaded: 0, variable: false }] }), errors: [], stops: [] }, COMPUTER, {});
 ok(codes(standIn) === 'font-missing', 'a stand-in font\'s width is not called "a heavier, wider version of the font"', standIn.differences);
 
+/* ---------- buttons pressed on both pages (18 Dec 2026: CIO Annual Conclave was "Looks the same" with dead buttons) ---------- */
+function pressedSide(list) { return { facts: facts({ headings: H, links: ['Register'] }), errors: [], stops: stops(8, screens), pressed: list }; }
+var pO = pressedSide([{ l: '2018: Invent the Future', did: 'changed' }, { l: '2019: Age of Disruption', did: 'changed' }, { l: 'Next pillar', did: 'changed' },
+  { l: 'Open photo', did: 'popup' }, { l: 'Ask Concierge', did: 'popup' }, { l: 'CIOs', did: '' }, { l: 'Back to top', did: 'scroll' }]);
+var deadCopy = look.compareSize(pO, pressedSide([{ l: '2018: Invent the Future', did: '' }, { l: '2019: Age of Disruption', did: 'changed' }, { l: 'Next pillar', did: '' },
+  { l: 'Open photo', did: '' }, { l: 'CIOs', did: '' }, { l: 'Back to top', did: 'scroll' }]), COMPUTER, {});
+var bd = deadCopy.differences.filter(function (d) { return d.code === 'buttons'; })[0];
+ok(codes(deadCopy) === 'buttons' && /^On a computer, 3 of 5 buttons do nothing in the copy/.test(bd.words) && /2018: Invent the Future/.test(bd.words) && !/Concierge|CIOs|Back to top/.test(bd.words),
+  'buttons that do something on the original and nothing in the copy are named; one the copy does not have (taken out) and one that does nothing on either are not', bd);
+ok(deadCopy.numbers.buttons.dead === 3 && deadCopy.numbers.buttons.work === 2, 'the numbers say how many were pressed, work and do nothing', deadCopy.numbers.buttons);
+var oneDead = look.compareSize(pO, pressedSide([{ l: 'Open photo', did: '' }]), PHONE, {});
+ok(/^On a phone, a button does nothing in the copy that does something on the original: .Open photo.\.$/.test(oneDead.differences[0].words), 'one button: said as one', oneDead.differences[0].words);
+var worksAll = look.compareSize(pO, pressedSide(pO.pressed.filter(function (p) { return !/Concierge/.test(p.l); })), COMPUTER, {});
+ok(worksAll.differences.length === 0 && look.finish([worksAll]).same, 'every button that works on the original works in the copy: still the same', worksAll.differences);
+ok(look.compareSize(pO, pressedSide(null), COMPUTER, {}).differences.length === 0, 'a page whose buttons could not be pressed is not compared on them');
+ok(look.finish([deadCopy, look.compareSize(orig, copy, PHONE, {})]).differences[1].code === 'buttons', 'dead buttons come right after blank screens', look.finish([deadCopy]).differences.map(function (d) { return d.code; }));
+
 /* ---------- both sizes as one list ---------- */
 var both = look.finish([look.compareSize(orig, copy, COMPUTER, {}), bad]);
 var missing = both.differences.filter(function (d) { return d.code === 'headings-missing'; });
@@ -127,11 +144,11 @@ ok(both.differences.filter(function (d) { return d.code === 'height'; }).length 
 ok(both.differences[0].code === 'blank' && /differences found$/.test(both.title) && !both.same, 'the most telling first, and the count in the title', both.title);
 
 /* ---------- what the app keeps and shows ---------- */
-var sum = lookApi.summaryOf({ version: 2, same: false, title: '3 differences found', differences: [{ words: 'a' }, { words: 'b' }, { words: 'c' }], ms: 50000 }, { from: 'import', eventId: '', version: 0 });
+var sum = lookApi.summaryOf({ version: look.VERSION, same: false, title: '3 differences found', differences: [{ words: 'a' }, { words: 'b' }, { words: 'c' }], ms: 50000 }, { from: 'import', eventId: '', version: 0 });
 ok(sum.status === 'done' && sum.count === 3 && sum.words.join() === 'a,b,c' && sum.from === 'import', 'the summary kept on the import', sum);
 var item = lookApi.siteCheckItem(sum, 'imp-abc');
-ok(item.code === 'look' && item.level === 'warn' && item.title === '3 differences from the original Lovable site' && item.lines.length === 3 && item.look.importId === 'imp-abc', 'the console\'s site check lists them', item);
-var well = lookApi.siteCheckItem({ status: 'done', version: 2, same: true, checkedAt: '2026-12-16T10:00:00Z' }, 'imp-abc');
+ok(item && item.code === 'look' && item.level === 'warn' && item.title === '3 differences from the original Lovable site' && item.lines.length === 3 && item.look.importId === 'imp-abc', 'the console\'s site check lists them', item);
+var well = lookApi.siteCheckItem({ status: 'done', version: look.VERSION, same: true, checkedAt: '2026-12-16T10:00:00Z' }, 'imp-abc');
 ok(well.level === 'info' && /Looks the same/.test(well.title), 'all well: one line that holds nothing back', well);
 ok(lookApi.siteCheckItem(Object.assign({}, sum, { version: 1 }), 'imp-abc') === null && !lookApi.current({ status: 'done' }) && lookApi.current({ status: 'done', version: lookApi.MIN_VERSION }) &&
   look.VERSION >= lookApi.MIN_VERSION, 'a check made by an older engine is not listed, and is made again (the engine\'s version is at least the one asked for)', sum);

@@ -167,6 +167,12 @@ var body = LOVABLE.replace(/^[\s\S]*<body[^>]*>/, '').replace(/<\/body>[\s\S]*$/
 var atImport = SC.repair(body, kit, { imported: true, homeHref: false });
 ok(/<a href="\/">Enterprise Tech Excellence Awards<\/a>/.test(atImport.html) && /data-rv-form-title="Start a nomination"/.test(atImport.html) && atImport.html.indexOf('aria-label="Menu"') === -1, 'at import: the same repairs on the body, the home link left for the live page');
 ok(SC.repair(body, kit, { homeHref: false }).html.indexOf('aria-label="Menu"') !== -1, 'a body not said to be imported keeps its widgets');
+/* a button the copier found opening a chat or a form only the original site's server answers (switches.js) */
+var deadBody = '<section id="hero"><h1>Conclave</h1><button type="button" class="rounded-full" data-rv-dead="popup">Ask Conclave Concierge</button>' +
+  '<button type="button" data-rv-dialog-open="rv-d0">View photo</button></section>';
+var dead = SC.repair(deadBody, kit, { imported: true, homeHref: false });
+ok(dead.html.indexOf('Ask Conclave Concierge') === -1 && dead.html.indexOf('View photo') !== -1, 'a button whose pop-up needs the original site is taken out; one whose pop-up was copied stays', dead.html);
+ok(dead.changes.some(function (c) { return c.what === 'widget' && c.label === 'Ask Conclave Concierge' && /only works on the original site/.test(c.how); }), 'and it is listed for the owner', dead.changes);
 
 /* The film as test-event-5 and cio-awards keep it (their saved page, 3 Nov 2026): its film and poster at the original
    builder's own paths (/__l5e/…), which the import did not bring over and the live page drops (lib/delivery.js step 6).

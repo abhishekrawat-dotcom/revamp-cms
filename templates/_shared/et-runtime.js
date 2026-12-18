@@ -184,7 +184,10 @@
     /* the panels of a tab set not chosen (lovable-scraper-service) stay out of sight whatever their classes say */
     /* a row's panel shut by height (et-runtime.js toggleRow, lovable-scraper-service's copies) takes no room at all */
     '.rv-imported [style*="height: 0px"][style*="opacity: 0"]{padding-top:0!important;padding-bottom:0!important;margin-top:0!important;margin-bottom:0!important;border-top-width:0!important;border-bottom-width:0!important}',
-    '.rv-imported [data-rv-tabpanel][hidden],.rv-imported [data-rv-tab-only][hidden]{display:none!important}',
+    '.rv-imported [data-rv-tabpanel][hidden],.rv-imported [data-rv-tab-only][hidden],.rv-imported [data-rv-dialog][hidden],.rv-imported [data-rv-float][hidden]{display:none!important}',
+    /* a button whose pop-up needed the original site's server (a chat, a form): the import takes it away; never shown */
+    '.rv-imported [data-rv-dead]{display:none!important}',
+    '.rv-imported [data-rv-dialog]:not([hidden]){position:fixed;inset:0;z-index:2147483000}',
     '.rv-imported .rv-menu{position:absolute;left:0;right:0;top:100%;display:flex;flex-direction:column;align-items:flex-start;gap:20px;padding:20px 24px 28px;background:var(--rv-bar-bg,#fff);max-height:calc(100vh - 100%);max-height:calc(100dvh - 100%);overflow:auto;box-shadow:0 14px 24px rgba(0,0,0,.14)}',
     '.rv-imported .rv-menu > *{text-align:left}'
   ].join('\n');
@@ -681,7 +684,13 @@
 
   /* ----- tab sets captured with every tab's panel (lovable-scraper-service): data-rv-tab="<set>:<k>" on each
      tab, data-rv-tabpanel="<set>:<k>" on what tab k shows, data-rv-tab-classes='{"g":"<set>","c":[…]}' on an
-     element whose classes change with the tab, data-rv-tab-auto="<ms>" on a set that moves on by itself ----- */
+     element whose classes change with the tab, data-rv-tab-auto="<ms>" on a set that moves on by itself.
+     The other buttons of an imported page read the same way (lovable-scraper-service switches.js: a row of years,
+     of audiences, the portraits beside a quote — any buttons, whatever they are marked with) add:
+     data-rv-tab-attrs='{"g":"<set>","a":{"<name>":[…]}}' on an element whose other attributes change with the
+     button (null: none), data-rv-tab-step="<set>:<±1>" on an arrow that steps through the set (data-rv-tab-stop:
+     it stops at the ends), and a set whose page opened with no button chosen has one more panel than buttons,
+     shown until one is pressed. The same button can stand once in each panel copy: every copy is kept alike. */
   function tabKey(v) {
     v = String(v || '');
     var i = v.lastIndexOf(':');
@@ -699,39 +708,124 @@
     each(root.querySelectorAll('[data-rv-tab]'), function (t) { if (tabKey(t.getAttribute('data-rv-tab')).g === g) out.push(t); });
     return out;
   }
-
-  function selectTab(root, tab, focus) {
-    var key = tabKey(tab.getAttribute('data-rv-tab')), g = key.g, k = key.k, idHolder = null, shown = [];
+  function inHiddenPanel(el) { var p = el.closest('[data-rv-tabpanel][hidden]'); return !!p; }
+  /* the set's tabs as the visitor has them: one per button, the copy in a panel on show */
+  function shownTabs(root, g) {
+    var by = {};
     tabsOfSet(root, g).forEach(function (t) {
-      var on = t === tab;
-      t.setAttribute('aria-selected', on ? 'true' : 'false');
-      t.setAttribute('tabindex', on ? '0' : '-1');
+      var k = tabKey(t.getAttribute('data-rv-tab')).k;
+      if (!by[k] || (inHiddenPanel(by[k]) && !inHiddenPanel(t))) by[k] = t;
     });
-    each(root.querySelectorAll('[data-rv-tabpanel]'), function (p) {
+    return Object.keys(by).map(Number).sort(function (a, b) { return a - b; }).map(function (k) { return by[k]; });
+  }
+  function specOf(el, attr) {
+    try { return JSON.parse(el.getAttribute(attr)); } catch (err) { return null; }   // not ours
+  }
+
+  /* how many states a set has, and which is on show (-1: none yet known) */
+  function setSize(root, g) {
+    var n = 0;
+    each(root.querySelectorAll('[data-rv-tab],[data-rv-tabpanel]'), function (el) {
+      var v = el.getAttribute(el.hasAttribute('data-rv-tab') ? 'data-rv-tab' : 'data-rv-tabpanel'), key = tabKey(v);
+      if (key.g === g) n = Math.max(n, key.k + 1);
+    });
+    /* a set whose states differ only in looks (a strip the arrows slide: its place) */
+    each(root.querySelectorAll('[data-rv-tab-classes],[data-rv-tab-attrs]'), function (el) {
+      var c = specOf(el, 'data-rv-tab-classes'), a = specOf(el, 'data-rv-tab-attrs');
+      if (c && String(c.g) === g && c.c) n = Math.max(n, c.c.length);
+      if (a && String(a.g) === g && a.a) Object.keys(a.a).forEach(function (name) { if (a.a[name]) n = Math.max(n, a.a[name].length); });
+    });
+    return n;
+  }
+  function tabNow(root, g) {
+    root.__rvTabNow = root.__rvTabNow || {};
+    if (root.__rvTabNow[g] != null) return root.__rvTabNow[g];
+    var k = -1;
+    tabsOfSet(root, g).forEach(function (t) { if (k < 0 && t.getAttribute('aria-selected') === 'true' && !inHiddenPanel(t)) k = tabKey(t.getAttribute('data-rv-tab')).k; });
+    if (k < 0) each(root.querySelectorAll('[data-rv-tabpanel]'), function (p) {
       var pk = tabKey(p.getAttribute('data-rv-tabpanel'));
-      if (pk.g !== g) return;
-      if (pk.k === k) { p.removeAttribute('hidden'); shown.push(p); }
-      else { p.setAttribute('hidden', ''); if (p.id && !idHolder) idHolder = p; }
+      if (k < 0 && pk.g === g && !p.hasAttribute('hidden')) k = pk.k;
+    });
+    /* a set only arrows move opens on its first state */
+    if (k < 0 && !tabsOfSet(root, g).length) k = 0;
+    return k;
+  }
+
+  /* a set of an imported page's own buttons (switches.js), as against tabs */
+  function plainSet(g) { return /^sw\d+$/.test(g); }
+
+  function selectState(root, g, k) {
+    var idHolder = null, shown = [], chosen = null;
+    root.__rvTabNow = root.__rvTabNow || {};
+    root.__rvTabNow[g] = k;
+    var panels = [];
+    each(root.querySelectorAll('[data-rv-tabpanel]'), function (p) { if (tabKey(p.getAttribute('data-rv-tabpanel')).g === g) panels.push(p); });
+    panels.forEach(function (p) {
+      if (tabKey(p.getAttribute('data-rv-tabpanel')).k === k) return;
+      p.setAttribute('hidden', '');
+      if (p.id && !idHolder) idHolder = p;
+      /* a copy put away keeps its ids aside (switches.js), for the copy on show */
+      if (plainSet(g)) each([p].concat(Array.prototype.slice.call(p.querySelectorAll('[id]'))), function (e) { if (e.id) { e.setAttribute('data-rv-id', e.id); e.removeAttribute('id'); } });
+    });
+    panels.forEach(function (p) {
+      if (tabKey(p.getAttribute('data-rv-tabpanel')).k !== k) return;
+      p.removeAttribute('hidden');
+      shown.push(p);
+      each([p].concat(Array.prototype.slice.call(p.querySelectorAll('[data-rv-id]'))), function (e) { if (e.hasAttribute('data-rv-id')) { e.id = e.getAttribute('data-rv-id'); e.removeAttribute('data-rv-id'); } });
+    });
+    var plain = plainSet(g);
+    tabsOfSet(root, g).forEach(function (t) {
+      var on = tabKey(t.getAttribute('data-rv-tab')).k === k, tab = !plain || t.getAttribute('role') === 'tab';
+      if (on && !inHiddenPanel(t)) chosen = t;
+      /* a tab is chosen with aria-selected and reached by the arrow keys; a plain button of an imported page keeps
+         the attributes its page gave it (data-rv-tab-attrs, below) and its place in the Tab order */
+      if (tab || t.hasAttribute('aria-selected')) t.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (tab) t.setAttribute('tabindex', on ? '0' : '-1');
     });
     /* the panel the tabs name by id (aria-controls) is the one on show */
-    if (idHolder && shown.length === 1 && !shown[0].id && idHolder.id === tab.getAttribute('aria-controls')) {
+    if (chosen && idHolder && shown.length === 1 && !shown[0].id && idHolder.id === chosen.getAttribute('aria-controls')) {
       shown[0].id = idHolder.id;
       idHolder.removeAttribute('id');
     }
     each(root.querySelectorAll('[data-rv-tab-classes]'), function (el) {
-      var spec = null;
-      try { spec = JSON.parse(el.getAttribute('data-rv-tab-classes')); } catch (err) { /* not ours */ }
+      var spec = specOf(el, 'data-rv-tab-classes');
       if (!spec || String(spec.g) !== g || !spec.c || typeof spec.c[k] !== 'string') return;
       swapClass(el, spec.c[k]);
     });
+    each(root.querySelectorAll('[data-rv-tab-attrs]'), function (el) {
+      var spec = specOf(el, 'data-rv-tab-attrs');
+      if (!spec || String(spec.g) !== g || !spec.a) return;
+      Object.keys(spec.a).forEach(function (name) {
+        var v = spec.a[name];
+        if (!v || !(k < v.length) || /^on/i.test(name) || /^(src|href|srcset|action|formaction)$/i.test(name) && v[k] && /^\s*javascript:/i.test(v[k])) return;
+        if (v[k] === null) el.removeAttribute(name); else el.setAttribute(name, v[k]);
+      });
+    });
     /* what only some tabs have (the chosen tab's progress bar) */
     each(root.querySelectorAll('[data-rv-tab-only]'), function (el) {
-      var spec = null;
-      try { spec = JSON.parse(el.getAttribute('data-rv-tab-only')); } catch (err) { /* not ours */ }
+      var spec = specOf(el, 'data-rv-tab-only');
       if (!spec || String(spec.g) !== g || !spec.k || !spec.k.indexOf) return;
       if (spec.k.indexOf(k) !== -1) el.removeAttribute('hidden'); else el.setAttribute('hidden', '');
     });
-    if (focus) tab.focus();
+    return chosen;
+  }
+  function selectTab(root, tab, focus) {
+    var key = tabKey(tab.getAttribute('data-rv-tab'));
+    var chosen = selectState(root, key.g, key.k);
+    if (focus) (chosen || tab).focus();
+  }
+  /* an arrow: the next (or previous) state, round the ends unless the set stops there */
+  function stepSet(root, arrow) {
+    var key = tabKey(arrow.getAttribute('data-rv-tab-step')), g = key.g, by = key.k > 0 ? 1 : -1;
+    var n = setSize(root, g), tabs = shownTabs(root, g).length, now = tabNow(root, g);
+    /* the set's own states: its buttons' (one more panel than buttons is how the page opened, never stepped back to) */
+    var count = tabs || n;
+    if (count < 2) return;
+    var to;
+    if (now < 0 || now >= count) to = by > 0 ? 0 : count - 1;
+    else if (arrow.hasAttribute('data-rv-tab-stop')) to = Math.max(0, Math.min(count - 1, now + by));
+    else to = (now + by + count) % count;
+    if (to !== now) selectState(root, g, to);
   }
 
   function stillWanted() { return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
@@ -740,15 +834,26 @@
     if (editing() || root.__rvTabs) return;
     root.__rvTabs = true;
     each(root.querySelectorAll('[data-rv-tab]'), function (t) { t.__rvTabbed = true; });   // init() wires only tabs no set has
+    /* a set with a tab chosen opens on it; one with none opens as its page was captured */
     var sets = {};
     each(root.querySelectorAll('[data-rv-tab]'), function (t) {
       var g = tabKey(t.getAttribute('data-rv-tab')).g;
-      if (!sets[g] || t.getAttribute('aria-selected') === 'true') sets[g] = t;
+      if (!(g in sets)) sets[g] = null;
+      if (!sets[g] && t.getAttribute('aria-selected') === 'true' && !inHiddenPanel(t)) sets[g] = t;
     });
-    Object.keys(sets).forEach(function (g) { selectTab(root, sets[g], false); });
+    Object.keys(sets).forEach(function (g) {
+      if (sets[g]) selectTab(root, sets[g], false);
+      else if (!plainSet(g)) selectTab(root, tabsOfSet(root, g)[0], false);
+    });
     root.addEventListener('click', function (e) {
       if (e.defaultPrevented || e.button || editing()) return;
       var t = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
+      var arrow = t && t.closest ? t.closest('[data-rv-tab-step]') : null;
+      if (arrow && root.contains(arrow)) {
+        e.preventDefault();
+        stepSet(root, arrow);
+        return;
+      }
       var tab = t && t.closest ? t.closest('[data-rv-tab]') : null;
       if (!tab || !root.contains(tab)) return;
       e.preventDefault();
@@ -757,8 +862,8 @@
     });
     root.addEventListener('keydown', function (e) {
       var tab = e.target && e.target.closest ? e.target.closest('[data-rv-tab]') : null;
-      if (!tab || editing()) return;
-      var all = tabsOfSet(root, tabKey(tab.getAttribute('data-rv-tab')).g), i = all.indexOf(tab), to = -1;
+      if (!tab || editing() || (plainSet(tabKey(tab.getAttribute('data-rv-tab')).g) && tab.getAttribute('role') !== 'tab')) return;
+      var all = shownTabs(root, tabKey(tab.getAttribute('data-rv-tab')).g), i = all.indexOf(tab), to = -1;
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') to = (i + 1) % all.length;
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') to = (i - 1 + all.length) % all.length;
       else if (e.key === 'Home') to = 0;
@@ -781,7 +886,7 @@
       area.addEventListener('mouseleave', function () { held = false; });
       function step() {
         if (held || document.hidden || area.contains(document.activeElement) || document.documentElement.hasAttribute('data-rv-modal') || editing()) return;
-        var all = tabsOfSet(root, g), i = -1;
+        var all = shownTabs(root, g), i = -1;
         all.forEach(function (t, j) { if (t.getAttribute('aria-selected') === 'true') i = j; });
         if (all.length > 1) selectTab(root, all[(i + 1) % all.length], false);
       }
@@ -789,6 +894,92 @@
       tabsOfSet(root, g).forEach(function (t) { t.__rvRestart = restart; });
       restart();
     });
+  }
+
+  /* ----- the other things an imported page's buttons did (lovable-scraper-service switches.js) -----
+     data-rv-dialog-open="<id>" opens the pop-up copied beside it (data-rv-dialog="<id>", hidden): it is put at
+     the end of the page while open (a box around it that moves would carry it away), its close button
+     (data-rv-dialog-close), Escape and a click beside it shut it, and its arrows (data-rv-dialog-step) go to the
+     pop-up of the next or previous button of the same row; data-rv-scroll="top|#id" scrolls there;
+     data-rv-replay plays its section's animations again; data-rv-float (a floating "Back to top") shows once the
+     page is scrolled. */
+  var openPop = null;
+  function popRow(opener) {
+    var box = opener.closest('section, article, [data-rv-wrap]') || opener.parentElement;
+    return Array.prototype.filter.call(box.querySelectorAll('[data-rv-dialog-open]'), function (b) { return !inHiddenPanel(b); });
+  }
+  function closePop() {
+    if (!openPop) return;
+    var p = openPop;
+    openPop = null;
+    p.pop.setAttribute('hidden', '');
+    document.documentElement.removeAttribute('data-rv-modal');
+    if (p.opener && p.opener.isConnected && p.opener.focus) p.opener.focus({ preventScroll: true });
+  }
+  function showPop(root, opener) {
+    var id = opener.getAttribute('data-rv-dialog-open'), pop = null;
+    each(root.querySelectorAll('[data-rv-dialog]'), function (d) { if (!pop && d.getAttribute('data-rv-dialog') === id) pop = d; });
+    if (!pop) return false;
+    closePop();
+    if (pop.parentNode !== root) root.appendChild(pop);
+    pop.removeAttribute('hidden');
+    document.documentElement.setAttribute('data-rv-modal', '');
+    openPop = { pop: pop, opener: opener, root: root };
+    var first = pop.querySelector('[data-rv-dialog-close], button, [href], [tabindex]:not([tabindex="-1"])');
+    if (first && first.focus) first.focus({ preventScroll: true });
+    return true;
+  }
+  function replay(btn) {
+    var box = btn.closest('section, article, [data-rv-wrap]') || btn.parentElement;
+    if (!box || !box.getAnimations) return;
+    box.getAnimations({ subtree: true }).forEach(function (a) {
+      var t = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming() : null;
+      if (!t || !(t.endTime < Infinity)) return;
+      try { a.cancel(); a.play(); } catch (err) { /* an animation the browser will not restart */ }
+    });
+  }
+  function pressedButtons(root) {
+    if (editing() || root.__rvPressed) return;
+    root.__rvPressed = true;
+    root.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button || editing()) return;
+      var t = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
+      if (!t || !t.closest) return;
+      if (openPop && openPop.pop.contains(t)) {
+        var x = t.closest('[data-rv-dialog-close]'), step = t.closest('[data-rv-dialog-step]');
+        if (x) { e.preventDefault(); closePop(); return; }
+        if (step) {
+          e.preventDefault();
+          var row = popRow(openPop.opener), i = row.indexOf(openPop.opener), by = +step.getAttribute('data-rv-dialog-step') > 0 ? 1 : -1;
+          if (i >= 0 && row.length > 1) showPop(root, row[(i + by + row.length) % row.length]);
+          return;
+        }
+        /* a click beside the pop-up: on its backdrop, not on what is in it */
+        var inner = openPop.pop.firstElementChild;
+        if (t === openPop.pop || (t === inner && inner && inner.children.length)) { e.preventDefault(); closePop(); }
+        return;
+      }
+      var opener = t.closest('[data-rv-dialog-open]');
+      if (opener && root.contains(opener)) { if (showPop(root, opener)) e.preventDefault(); return; }
+      var to = t.closest('[data-rv-scroll]');
+      if (to && root.contains(to)) {
+        var v = to.getAttribute('data-rv-scroll'), target = v === 'top' ? root : (/^#[\w-]+$/.test(v) ? document.getElementById(v.slice(1)) : null);
+        if (target) { e.preventDefault(); if (v === 'top') window.scrollTo({ top: 0, behavior: stillWanted() ? 'smooth' : 'auto' }); else scrollToBlock(root, target); }
+        return;
+      }
+      var again = t.closest('[data-rv-replay]');
+      if (again && root.contains(again)) { e.preventDefault(); replay(again); }
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && openPop && openPop.root === root) closePop(); });
+    /* a floating button its page showed once scrolled ("Back to top"): the same here, past most of a window */
+    var floats = root.querySelectorAll('[data-rv-float]');
+    if (!floats.length) return;
+    function place() {
+      var on = window.pageYOffset > window.innerHeight * 0.6;
+      each(floats, function (f) { if (on) f.removeAttribute('hidden'); else f.setAttribute('hidden', ''); });
+    }
+    window.addEventListener('scroll', place, { passive: true });
+    place();
   }
 
   /* A summary whose height the page's script measured and wrote on it (style="height:25px", for its text at
@@ -825,11 +1016,26 @@
     });
   }
 
+  /* what the phone menu lists: the bar's buttons that lead to sections, else its own links (a page whose menu
+     is plain links, hidden on a phone behind the menu button) */
+  function menuItems(root, bar) {
+    var items = menuButtons(root);
+    if (items.length) return items;
+    var out = [], seen = {};
+    each(bar.querySelectorAll('nav a[href]'), function (a) {
+      var text = (a.textContent || '').replace(/\s+/g, ' ').trim(), key = a.getAttribute('href') + '|' + text;
+      if (!text || a.closest('.rv-menu') || seen[key]) return;
+      seen[key] = true;
+      out.push(a);
+    });
+    return out;
+  }
+
   function toggleMenu(root, btn) {
     var bar = btn.closest('header, nav');
     if (!bar) return false;
     if (bar.querySelector('.rv-menu')) { closeMenu(root); return true; }
-    var items = menuButtons(root);
+    var items = menuItems(root, bar.closest('header') || bar);
     if (!items.length) return false;
     var menu = document.createElement('div');
     menu.className = 'rv-menu';
@@ -914,10 +1120,19 @@
     root.addEventListener('click', function (e) {
       if (e.defaultPrevented || e.button || editing()) return;
       var t = e.target && (e.target.nodeType === 1 ? e.target : e.target.parentElement);
+      /* a link of the bar's own, from the menu opened on a phone: it goes where it goes, and the menu shuts */
+      if (t && t.closest && t.closest('.rv-menu a[href]')) { setTimeout(function () { closeMenu(root); }, 0); return; }
       var btn = t && t.closest ? t.closest('button, [role="button"], [role="link"], a:not([href])') : null;
       if (!btn || !root.contains(btn)) return;
+      /* the bar's menu button, unless the menu it names came with the page (then it opens like any row) */
+      if (inBar(btn) && /menu/i.test(btn.getAttribute('aria-label') || btn.textContent || '') && !(btn.getAttribute('aria-controls') && panelOf(btn))) {
+        if (toggleMenu(root, btn)) {
+          e.preventDefault();
+          if (btn.hasAttribute('aria-expanded')) btn.setAttribute('aria-expanded', btn.closest('header, nav').querySelector('.rv-menu') ? 'true' : 'false');
+        }
+        return;
+      }
       if (btn.hasAttribute('aria-expanded')) { if (toggleRow(root, btn)) e.preventDefault(); return; }
-      if (inBar(btn) && /menu/i.test(btn.getAttribute('aria-label') || '')) { if (toggleMenu(root, btn)) e.preventDefault(); return; }
       if (!inBar(btn)) return;
       var to = targetFor(root, btn);
       if (!to) return;
@@ -1329,6 +1544,7 @@
         clearBars(root);
         watchBars(root);
         tabSets(root);
+        pressedButtons(root);
         freeMeasured(root);
         signUpButtons(root);
         behave(root);

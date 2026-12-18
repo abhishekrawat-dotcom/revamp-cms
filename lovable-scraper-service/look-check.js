@@ -5,8 +5,9 @@
    page is, its headings (the same words, in the same order, at the same places, drawn as wide), its buttons and
    links, its pictures (and the ones that do not load), its fonts, the errors the page reports, and screens of it
    taken while scrolling down both pages the way a visitor does — where the original shows something and the copy
-   an empty screen (a section held while the page scrolls that did not play), or where the two plainly differ.
-   Every difference is said in words a non-technical person reads at a glance, with the matching pair of screens.
+   an empty screen (a section held while the page scrolls that did not play), or where the two plainly differ —
+   and what its buttons do, pressed on both pages (a button that does something on the original and nothing in the
+   copy). Every difference is said in words a non-technical person reads at a glance, with the matching pair of screens.
 
    Used in two places, with the same code:
      - lovable-scraper-service/server.js  POST /compare (headless Chrome on Cloud Run, behind the address guard);
@@ -27,7 +28,7 @@
    The pure parts (compareSize, finish, words…) are exported for the tests (functions/lib/look-check.test.js). */
 'use strict';
 
-var VERSION = 2;   // 2: each page in a window of its own (shownPage), 16 Dec 2026
+var VERSION = 3;   // 2: each page in a window of its own (shownPage), 16 Dec 2026; 3: buttons pressed (pressButtons), 18 Dec 2026
 var SIZES = [
   { name: 'computer', width: 1440, height: 900, mobile: false, maxStops: 14 },
   { name: 'phone', width: 390, height: 844, mobile: true, maxStops: 16 }
@@ -36,6 +37,7 @@ var PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebK
 var GRID = { cols: 72, rows: 45 };                // a screen, read as 72 × 45 cells (20 px on a computer)
 var THUMB_W = { computer: 360, phone: 150 };      // the small pictures of a difference
 var MAX_SHOT_PAIRS = 10;                          // pictures kept for the whole result
+var PRESS_MS = 10000, PRESS_MAX = 30, PRESS_PER_SECTION = 3;   // the buttons pressed: time a size, how many, per section
 
 /* The tolerances: below each, a difference is not one */
 var TOL = {
@@ -219,6 +221,96 @@ function readScreen(dataUrl, cols, rows, thumbW) {
     img.onerror = function () { reject(new Error('the screen could not be read')); };
     img.src = dataUrl;
   });
+}
+
+/* Presses the page's buttons, a few in each section, and says for each whether pressing it did something a visitor
+   sees: the words, the parts shown or chosen, or where things stand changed in its section, a pop-up opened, or the
+   page scrolled (18 Dec 2026: CIO Annual Conclave's copy was "Looks the same" while its year buttons, arrows,
+   quote buttons and photo pop-ups did nothing — still screens never press anything). Buttons that send a form, or
+   whose words say they buy, book, sign up or send, are left alone; a pop-up opened is closed again, a menu opened is
+   closed again. Within budgetMs. Runs in the page. -> { pressed: [{ l: label, did: '' | 'changed' | 'popup' |
+   'scroll' }], more: true when buttons were left unpressed } */
+function pressButtons(maxButtons, perSection, budgetMs) {
+  var until = Date.now() + budgetMs;
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function shown(el) {
+    if (!el || !el.isConnected) return false;
+    var r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('[hidden],[data-rv-look-noise]');
+  }
+  function label(el) { return (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80); }
+  function popups() {
+    return Array.prototype.filter.call(document.querySelectorAll('[role=dialog],[role=alertdialog],[aria-modal=true],dialog[open],[data-rv-dialog]:not([hidden])'), shown);
+  }
+  function boxOf(el) { return el.closest('section,article,footer,aside,header,nav,[role=region]') || document.body; }
+  /* what a visitor sees of a section: its words, which of its parts are shown, chosen or styled, where they stand */
+  function look(box) {
+    var parts = [box.innerText], all = box.querySelectorAll('*'), b = box.getBoundingClientRect(), placed = 0;
+    for (var i = 0; i < all.length && i < 3000; i++) {
+      var e = all[i];
+      parts.push((e.getAttribute('class') || '') + (e.hidden ? '#' : '') + (e.getAttribute('aria-selected') || '') + (e.getAttribute('aria-pressed') || '') + (e.getAttribute('aria-expanded') || '') + (e.getAttribute('data-state') || ''));
+      if (placed < 80 && /^(IMG|H[1-6]|P|LI|FIGURE|BLOCKQUOTE)$/.test(e.tagName)) {
+        var r = e.getBoundingClientRect();
+        if (r.width && r.height) { placed++; parts.push(Math.round((r.left - b.left) / 24) + ',' + Math.round((r.top - b.top) / 24) + (getComputedStyle(e).opacity < 0.2 ? 'o' : '')); }
+      }
+    }
+    return parts.join('|');
+  }
+  function quiet(minMs, capMs) {
+    return new Promise(function (resolve) {
+      var start = Date.now(), last = start, mo = new MutationObserver(function () { last = Date.now(); });
+      mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      (function tick() {
+        var t = Date.now();
+        if ((t - start >= minMs && t - last >= 150) || t - start >= capMs) { mo.disconnect(); return resolve(); }
+        setTimeout(tick, 50);
+      })();
+    });
+  }
+  var RISKY = /\b(submit|send|register|sign ?up|subscribe|buy|pay|book|checkout|log ?in|sign ?in|apply|download|delete|remove)\b/i;
+  var all = Array.prototype.filter.call(document.querySelectorAll('button'), function (el) {
+    return shown(el) && !el.disabled && !el.closest('form') && (el.getAttribute('type') || '').toLowerCase() !== 'submit' && label(el) && !RISKY.test(label(el));
+  });
+  var seen = {}, perBox = new Map(), picked = [];
+  all.forEach(function (el) {
+    var l = label(el), box = boxOf(el), n = perBox.get(box) || 0;
+    if (seen[l] || n >= perSection) return;
+    seen[l] = 1; perBox.set(box, n + 1); picked.push(l);
+  });
+  var more = picked.length > maxButtons;
+  picked = picked.slice(0, maxButtons);
+  var out = [];
+  return (async function () {
+    for (var i = 0; i < picked.length; i++) {
+      if (Date.now() > until - 1200) { more = true; break; }
+      var l = picked[i], el = Array.prototype.filter.call(document.querySelectorAll('button'), function (b) { return shown(b) && label(b) === l; })[0];
+      if (!el) continue;
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await wait(120);
+      var box = boxOf(el), before = look(box), open0 = popups().length, y0 = window.scrollY;
+      try { el.click(); } catch (e) { continue; }
+      await quiet(250, 1000);
+      var opened = popups().length > open0, moved = Math.abs(window.scrollY - y0) > 60;
+      var did = opened ? 'popup' : moved ? 'scroll' : (box.isConnected && look(box) !== before) || !box.isConnected ? 'changed' : '';
+      out.push({ l: l, did: did });
+      /* put back: a pop-up closed, a menu shut */
+      if (opened) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        document.activeElement && document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        await quiet(150, 600);
+        popups().forEach(function (p) {
+          var x = Array.prototype.filter.call(p.querySelectorAll('button'), function (b) { return shown(b) && (/^(close|dismiss|×|✕|x)$/i.test(label(b)) || /close/i.test(b.getAttribute('aria-label') || '')); })[0];
+          if (x) x.click();
+        });
+        await quiet(150, 600);
+      } else if (did && (el.getAttribute('aria-expanded') === 'true' || /menu|navigation/i.test(l))) {
+        try { el.click(); } catch (e) { /* as it is */ }
+        await quiet(150, 600);
+      }
+    }
+    window.scrollTo(0, 0);
+    return { pressed: out, more: more };
+  })();
 }
 
 /* ---------------------------------------------------------------- pure parts ----------------------------------- */
@@ -488,6 +580,24 @@ function compareSize(orig, copy, size, opts) {
       (lost.length === 1 ? 'A button or link of the original is missing: ' : lost.length + ' buttons or links of the original are missing: ') + listWords(lost) + '.', []);
   }
 
+  /* buttons pressed on both pages (pressButtons): one that does something on the original and nothing in the copy.
+     A button the copy does not have is not one of these (links-missing says it, or the import took it out on
+     purpose and its report says so). */
+  if (orig.pressed && copy.pressed) {
+    var inCopy = {}, works = 0, dead = [];
+    copy.pressed.forEach(function (p) { inCopy[norm(p.l)] = p.did; });
+    orig.pressed.forEach(function (p) {
+      var k = norm(p.l);
+      if (!p.did || !(k in inCopy)) return;
+      if (inCopy[k]) works++; else dead.push(p.l);
+    });
+    numbers.buttons = { pressed: orig.pressed.length, work: works, dead: dead.length };
+    if (dead.length) {
+      add('buttons', 'buttons:' + size.name, where + ', ' + (dead.length === 1 ? 'a button does nothing in the copy that does something on the original: ' :
+        dead.length + ' of ' + (works + dead.length) + ' buttons do nothing in the copy that do something on the original: ') + listWords(dead) + '.', []);
+    }
+  }
+
   /* pictures */
   if (c.broken.length > o.broken.length) {
     var nb = c.broken.length - o.broken.length;
@@ -552,7 +662,7 @@ function finish(perSize) {
     if (e.sizes.length > 1) e.words = e.words.replace(/^On a (computer|phone)[ ,]+/, function () { return ''; }).replace(/^./, function (ch) { return ch.toUpperCase(); });
   });
   /* the most telling first */
-  var ORDER = ['blank', 'sideways', 'headings-missing', 'font-missing', 'font-other', 'font-wider', 'height', 'pictures-broken', 'pictures-missing', 'links-missing', 'headings-order', 'looks', 'errors'];
+  var ORDER = ['blank', 'buttons', 'sideways', 'headings-missing', 'font-missing', 'font-other', 'font-wider', 'height', 'pictures-broken', 'pictures-missing', 'links-missing', 'headings-order', 'looks', 'errors'];
   list.sort(function (a, b) { return ORDER.indexOf(a.code) - ORDER.indexOf(b.code); });
   return { same: !list.length, title: list.length ? plural(list.length, 'difference', 'differences') + ' found' : 'Looks the same as the original', differences: list };
 }
@@ -639,6 +749,22 @@ async function walk(page, ys, deadlineAt) {
    sees it, and framer-motion's entrances stood where they start, so the original's cards were caught still sliding
    in, or not yet there, on screens of cio-awards and trendies-award (16 Dec 2026). The two pages are walked at the
    same time, so both must be shown at once: a window each. A puppeteer that cannot open a window gives a tab. */
+/* pressButtons in a page, at most until untilMs; null when the page could not be pressed (it is then not compared) */
+async function pressAll(page, untilMs, log) {
+  var budget = untilMs - Date.now();
+  if (budget < 2000) return null;
+  try {
+    await page.evaluate(function () { window.scrollTo(0, 0); });
+    return await Promise.race([
+      page.evaluate(pressButtons, PRESS_MAX, PRESS_PER_SECTION, budget - 500),
+      sleep(budget + 1500).then(function () { return null; })
+    ]);
+  } catch (e) {
+    if (log) log('the buttons could not be pressed (' + String((e && e.message) || e).slice(0, 120) + ')');
+    return null;
+  }
+}
+
 async function shownPage(browser) {
   try { return await browser.newPage({ type: 'window' }); } catch (e) { return browser.newPage(); }
 }
@@ -679,6 +805,9 @@ async function runLookCheck(browser, opts) {
         var walkUntil = deadlineAt - (s < sizes.length - 1 ? 30000 : 6000);
         var walked = await Promise.all([walk(po, ysO, walkUntil), walk(pc, ysC, walkUntil)]);
         if (walked[0].length < ysO.length) partial = true;
+        /* the buttons, pressed on both pages at once: about ten seconds a size, the walk of the next size kept first */
+        var pressUntil = Math.min(Date.now() + PRESS_MS, deadlineAt - (s < sizes.length - 1 ? 50000 : 3000));
+        var pressed = pressUntil - Date.now() > 3000 ? await Promise.all([pressAll(po, pressUntil, log), pressAll(pc, pressUntil, log)]) : [null, null];
         for (var side = 0; side < 2; side++) {
           for (var k = 0; k < walked[side].length; k++) {
             var st = walked[side][k];
@@ -686,10 +815,12 @@ async function runLookCheck(browser, opts) {
             st.rgb = read.rgb;
           }
         }
-        var o = { facts: facts[0], errors: errs[0], stops: walked[0] }, c = { facts: facts[1], errors: errs[1], stops: walked[1] };
+        var o = { facts: facts[0], errors: errs[0], stops: walked[0], pressed: pressed[0] && pressed[0].pressed },
+          c = { facts: facts[1], errors: errs[1], stops: walked[1], pressed: pressed[1] && pressed[1].pressed };
         var res = compareSize(o, c, size, { hidden: opts.hidden });
         perSize.push(res);
         if (shown[0] !== 'visible' || shown[1] !== 'visible') res.numbers.notShown = shown;
+        if (pressed[0] && pressed[0].more) res.numbers.buttonsLeft = true;
         numbers[size.name] = res.numbers;
         shots[size.name] = { original: walked[0], copy: walked[1] };
         log(size.name + ': ' + res.differences.length + ' differences, ' + res.numbers.stops + ' screens, ' + Math.round((Date.now() - started) / 1000) + ' s');
@@ -756,7 +887,7 @@ module.exports = {
   VERSION: VERSION, SIZES: SIZES, GRID: GRID, TOL: TOL, PHONE_UA: PHONE_UA,
   runLookCheck: runLookCheck,
   /* in the page */
-  hideNoise: hideNoise, pageFacts: pageFacts, noiseRects: noiseRects, readScreen: readScreen,
+  hideNoise: hideNoise, pageFacts: pageFacts, noiseRects: noiseRects, readScreen: readScreen, pressButtons: pressButtons,
   /* pure (functions/lib/look-check.test.js) */
   norm: norm, matchHeadings: matchHeadings, placeMap: placeMap, stopsFor: stopsFor, maskCells: maskCells,
   screenContent: screenContent, screenChange: screenChange, sectionAt: sectionAt, heightSpan: heightSpan, compareSize: compareSize, finish: finish

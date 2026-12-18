@@ -1251,7 +1251,8 @@ function setNewTab(t, kit) {
   kit.setAttr(t, 'rel', 'noopener');
 }
 
-/* A menu button whose menu was not captured, a film with nothing to play (and its play button), a chat launcher:
+/* A menu button whose menu was not captured, a film with nothing to play (and its play button), a chat launcher, a
+   button the copier found opening what only the original site's server can answer (data-rv-dead):
    taken out of an imported page. A menu button stays when the page has the menu it opens (aria-controls names an
    element on the page). A section that showed nothing but the film under its title goes with it ("Gallery" of the
    imported award sites: its title over an empty grey box). -> the page without them, or null when nothing went */
@@ -1286,8 +1287,15 @@ function widgets(s, kit, changes) {
       i = s.ends[box];
       continue;
     }
-    if (t.name !== 'button') continue;
+    if (t.name !== 'button' && !A(t, 'data-rv-dead')) continue;
     var label = labelOf(s, i, kit);
+    /* a button the copier pressed and found opening a pop-up with a box to type in (a chat with the original
+       site's assistant, a form posting to its server: lovable-scraper-service switches.js) */
+    if (A(t, 'data-rv-dead')) {
+      remove(i);
+      changes.push({ what: 'widget', label: label.length > 60 ? label.slice(0, 57) + '…' : (label || 'A button'), section: c.name || sectionName(c.section), how: 'taken out: it opened a chat or a form that only works on the original site' });
+      continue;
+    }
     var cls = kit.classListOf(t), style = decode(A(t, 'style') || '');
     var fixed = cls.indexOf('fixed') !== -1 || /position\s*:\s*fixed/i.test(style);
     if (/^(?:menu|open menu|toggle (?:menu|navigation)|navigation)$/i.test(label)) {

@@ -37,7 +37,7 @@
     var c = state.check, n = (c.differences || []).length;
     if (!n) return '<p class="lk-line lk-ok"><span class="lk-tick" aria-hidden="true">✓</span>Looks the same as the original Lovable site, on a computer and a phone.</p>';
     return '<div class="lk-box" role="status"><p class="lk-title">' + (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site</p>' +
-      listHtml(c) + '<p class="lk-note">Found by comparing the two pages screen by screen. The list stays in the event console’s site check.</p></div>';
+      listHtml(c) + '<p class="lk-note">Found by comparing the two pages screen by screen and pressing their buttons. The list stays in the event console’s site check.</p></div>';
   }
 
   function styles() {
