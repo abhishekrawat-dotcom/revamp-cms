@@ -2165,6 +2165,7 @@
     if (!canvas || remounting) return false;
     keepFormSectionsShown(canvas.doc);
     settlePlaceholders();
+    if (!automatic) followSectionsInBar(undoStack[undoPtr]);
     var replacing = typing && typingPtr === undoPtr && undoPtr > 0;
     if (!typing) typingPtr = -1;
     var snap = canvas.snapshot(undoStack[undoPtr]);
@@ -2193,6 +2194,44 @@
     pageChanged();
     logoUnitNotice();      // hidden, shown, deleted, taken back, rewritten: the notice follows the page
     return true;
+  }
+  /* The top bar follows the sections (templates/_shared/rv-nav-follow.js): as a change of the person's is recorded,
+     a section added, deleted or renamed (its name or its heading) since the step before adds, drops or renames its
+     link in the ETB2B bar, in the same step, so one Undo takes both back. A link the owner renamed by hand, a link
+     to another page or site and a form's link are left as they are. Not for the editor's own updates as the page
+     opens. */
+  function followSectionsInBar(prev) {
+    var F = window.RevampNavFollow;
+    if (!F || !canvas || !canvas.doc || !prev || !Array.isArray(prev.nodes)) return;
+    var list = canvas.doc.querySelector('[data-rv-etnav] .rv-etnav-list');
+    if (!list) return;
+    try {
+      var after = canvas.sections().filter(function (el) { return !(el.parentElement && el.parentElement.closest('[data-rv-section]')); }).map(function (el) {
+        var h = el.querySelector('h1, h2, h3');
+        return F.sectionInfo({ 'data-rv-section': el.getAttribute('data-rv-section'), 'data-rv-key': el.getAttribute('data-rv-key'), id: el.id,
+          'data-sec-name': el.getAttribute('data-sec-name'), 'data-rv-page': el.getAttribute('data-rv-page') }, h ? h.textContent : '');
+      });
+      var lis = Array.prototype.slice.call(list.children);
+      var links = lis.map(function (li) {
+        var a = li.querySelector('a');
+        return { href: a ? a.getAttribute('href') || '' : '', text: a ? a.textContent : '', form: !!(a && a.hasAttribute('data-rv-form')) };
+      });
+      var p = F.plan(F.readSections(prev.nodes.join('')), after, links);
+      if (!p.drop.length && !p.rename.length && !p.add.length) return;
+      p.rename.forEach(function (r) { var a = lis[r.i].querySelector('a'); if (a) a.textContent = r.text; });
+      var sectionLis = lis.filter(function (li, i) { return !links[i].form && /^#./.test(links[i].href); });
+      var tail = sectionLis[sectionLis.length - 1];
+      p.add.forEach(function (x) {
+        var li = sectionLis[0].cloneNode(true), a = li.querySelector('a');
+        a.setAttribute('href', '#' + x.anchor);
+        a.textContent = x.label;
+        a.removeAttribute('data-text-original'); a.removeAttribute('aria-current'); a.classList.remove('is-current');
+        li.removeAttribute('style'); li.classList.remove('is-over');
+        if (x.before >= 0) list.insertBefore(li, lis[x.before]);
+        else { list.insertBefore(li, tail ? tail.nextSibling : null); tail = li; }
+      });
+      p.drop.forEach(function (i) { if (lis[i].parentNode) lis[i].parentNode.removeChild(lis[i]); });
+    } catch (err) { if (window.console) console.error(err); }
   }
   function commitNow() { return record(false); }
   function commitTyping() { return record(true); }
@@ -7781,17 +7820,26 @@
   /* An AI-designed site saved before its section headings were calmed keeps their old sizes in the page it
      saved: they are brought to the site's type scale (templates/_shared/rv-type.js — the same rule the server
      applies to a section when it is made and when it is served), in every section but the hero, which keeps
-     its own type. Stat numerals, eyebrows and body text are left as they are. -> true when anything changed */
+     its own type. Stat numerals, eyebrows and body text are left as they are. Done once: a page saved since the scale
+     shipped was calmed when it was opened for that save, so a size over the scale on it is the owner's and stays; a
+     section from the owner's own design (rv-big, data-rv-own-sizes) keeps its sizes; an imported design is never
+     touched (rv-type.js capsPage, keepsOwnSizes). -> true when anything changed */
   function calmHeadings() {
     if (!canvas || !canvas.doc || !window.RevampType || !/^gen-/.test(String(templateId || ''))) return false;
+    var T = window.RevampType;
+    if (T.capsPage && !T.capsPage({ templateId: templateId, savedAt: currentEvent && currentEvent.site && currentEvent.site.updatedAt })) return false;
     var headings = {}, changed = false;
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('h1[class], h2[class], h3[class], h4[class], h5[class], h6[class]'), function (h) {
       var level = +h.tagName.charAt(1);
       Array.prototype.forEach.call(h.classList, function (c) { if (!headings[c] || level < headings[c]) headings[c] = level; });
     });
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('style[data-rv-style]'), function (st) {
-      if (st.getAttribute('data-rv-style') === 'hero') return;
-      var css = window.RevampType.capHeadingSizes(st.textContent, headings);
+      var id = st.getAttribute('data-rv-style');
+      if (id === 'hero') return;
+      if (T.keepsOwnSizes && (st.hasAttribute('data-rv-own-sizes') || T.keepsOwnSizes(st.textContent))) return;
+      var sec = id ? canvas.doc.querySelector('[data-rv-section="' + id.replace(/["\\]/g, '') + '"]') : null;
+      if (T.keepsOwnSizes && sec && T.keepsOwnSizes(sec.outerHTML)) return;
+      var css = T.capHeadingSizes(st.textContent, headings);
       if (css !== st.textContent) { st.textContent = css; changed = true; }
     });
     return changed;

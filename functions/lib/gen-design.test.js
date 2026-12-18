@@ -85,6 +85,12 @@ ok(calm.indexOf(S + '.overview-title{font-size:2rem}') !== -1, 'a heading within
 ['.overview-kicker{font-size:0.875rem}', '.overview-lede{font-size:1.125rem}', '.overview-quote{font-size:3rem}', '.overview-title::before{font-size:6rem}', '.overview-title span{font-size:3rem}']
   .forEach(function (r) { ok(calm.indexOf(r) !== -1, 'not a heading, left alone: ' + r, calm); });
 ok(g.capHeadingSizes(calm, html) === calm, 'idempotent: capping again changes nothing');
+/* sizes that are someone's choice: where the cap is never applied */
+ok(g.keepsOwnSizes('<h2 class="why rv-big">') && g.keepsOwnSizes('<style data-rv-own-sizes>') && !g.keepsOwnSizes('<h2 class="rv-bigger">') && !g.keepsOwnSizes('.big-num{}'), 'keepsOwnSizes reads rv-big and data-rv-own-sizes only');
+ok(g.capsPage({ templateId: 'gen-x' }) && g.capsPage({ templateId: 'gen-x', savedAt: '2026-10-01T00:00:00Z' }), 'an AI-designed page never saved, or saved before the scale, is brought to it');
+ok(!g.capsPage({ templateId: 'gen-x', savedAt: '2026-12-18T00:00:00Z' }) && !g.capsPage({ templateId: 'imported-x' }) && !g.capsPage({ templateId: 'tech500' }), 'a page saved since, an imported design and a template are never capped');
+var own = g.ownSizedSections('<style data-rv-style="a">.a-title{font-size:60px}</style><section data-rv-section="a"><h2 class="a-title">A</h2></section><style data-rv-style="b">.rv-big{font-size:80px}</style><section data-rv-section="b"><h2 class="rv-big">B</h2></section>');
+ok(!own.a && own.b, 'ownSizedSections: only the section that holds the mark, not the one before its stylesheet', JSON.stringify(own));
 var bare = g.capHeadingSizes(loud);
 ok(bare === g.capHeadingSizes(loud, {}) && bare.indexOf('.overview-title{font-family:var(--heading-font-family);font-size:clamp(1.75rem, 3.069vw, 2.375rem)') !== -1 && bare.indexOf('.overview-sub{font-size:clamp(1.6rem, 3vw, 2.25rem)}') !== -1,
   'without the markup, tags and heading-like names are what count (a plain "-sub" class is then not a heading)', bare);

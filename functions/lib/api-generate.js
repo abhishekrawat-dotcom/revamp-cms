@@ -4329,8 +4329,12 @@ function handleRedesignSection(req, res) {
         var newHtml = genDesign.restorePictures(tidyGeneratedSectionHtml(String(r.parsed.html || '')).trim(), pictures, found[0] || '');
         if (!/^<[a-zA-Z]/.test(newHtml)) return sendJson(res, 502, unusable);
         var newCss = genDesign.clampFontSizes(tidyGeneratedSectionCss(String(r.parsed.css || '')));
-        /* no heading above the site's type scale, as when the site was made (the hero keeps its own type) */
-        if (sectionId !== 'hero' && payload.generated !== false) newCss = genDesign.capHeadingSizes(newCss, newHtml);
+        /* no heading above the site's type scale, as when the site was made (the hero keeps its own type) — but a size
+           is the owner's when they asked for one ("make the heading bigger"), or when the section came from their own
+           design (rv-big, data-rv-own-sizes: rv-type.js keepsOwnSizes) */
+        var ownSize = genDesign.keepsOwnSizes(origHtml + '\n' + css + '\n' + newHtml) ||
+          (mode !== 'redesign' && /\b(bigger|larger|smaller|size|sizes|sized|enlarge|huge|giant|\d+\s*px)\b/i.test(String(payload.instruction || '')));
+        if (sectionId !== 'hero' && payload.generated !== false && !ownSize) newCss = genDesign.capHeadingSizes(newCss, newHtml);
         newCss = cssUrlQuotes(genDesign.restorePictures(newCss, pictures, found[0] || ''));
         /* a change that was not about the background keeps the section's own background picture */
         if (mode === 'edit') newHtml = keepRootBackground(origHtml, newHtml, newCss, String(payload.instruction || ''));
@@ -4819,8 +4823,9 @@ function servedSection(data, sectionId, found) {
   html = sanitize.sanitizeHtml(html, { profile: 'generated' }).html;
   css = genDesign.clampFontSizes(scopeSectionCss(css, sectionId, sectionRootInfo(html)));
   /* no heading louder than the site's type scale — a section stored before the scale was calmed is served
-     calm too (idempotent); the hero banner keeps its own type */
-  if (sectionId !== 'hero') css = genDesign.capHeadingSizes(css, html);
+     calm too (idempotent); the hero banner keeps its own type, and so does a section taken over from the owner's
+     own design (rv-big, data-rv-own-sizes: rv-type.js keepsOwnSizes) */
+  if (sectionId !== 'hero' && !genDesign.keepsOwnSizes(html + '\n' + css)) css = genDesign.capHeadingSizes(css, html);
   /* a colour of the design's palette written as a fixed value becomes its variable, so every theme reaches
      it (templates/_shared/rv-theme.js); the hero banner keeps its own tone */
   if (sectionId !== 'hero' && data.designPlan && data.designPlan.design) css = rvTheme.themableCss(css, data.designPlan.design);

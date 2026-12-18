@@ -176,6 +176,28 @@ var API = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
 ok(/items = diffPages\(before, after, \{ names: sectionNamesFor\(data\) \}\)/.test(API), 'NEW-5 the approver\'s list (live against proposed) is named the same way');
 ok((API.match(/return recordSave\([^\n]*event: /g) || []).length === 2 && /recordOpts = \{[^\n]*event: /.test(API) && /return recordSave\([^\n]*, recordOpts\)/.test(API), 'NEW-5 every save hands its event to recordSave (a save, Content, the site check\'s repair)');
 
+/* ---------- a change of style alone is kept as a version (19 Dec 2026); the same page again is not ---------- */
+var S1 = '<!DOCTYPE html><html><head><title>x</title><style data-rv-style="why-attend">[data-rv-section="why-attend"] h2{color:#222}</style><style>body{background:#fff}</style></head>' +
+  '<body data-rv-template-id="gen-qa-s"><section data-rv-section="why-attend" data-rv-key="why-attend" id="why-attend"><h2>Why attend</h2><p>Meet the people who run HR.</p></section></body></html>';
+var S2 = S1.replace('h2{color:#222}', 'h2{color:#c00;font-size:44px}');
+var S3 = S2.replace('body{background:#fff}', 'body{background:#0b1d3a}');
+var fbS = fakeFb({ 'events/qa-s': { name: 'QA Style Summit', createdAt: NOW, templateId: 'gen-qa-s', site: { version: 2, templateId: 'gen-qa-s' } } }, { 'events/qa-s/site/page.html': S1 });
+run = run.then(function () { return stage(fbS, 'qa-s', S2, ''); }).then(function (out) {
+  ok(out.staged === true && out.version === 3, 'a section\'s style alone (its colour and size, in its sheet in the head) is version 3', out);
+  var ch = changes(fbS, 'qa-s');
+  ok(ch.length === 1 && ch[0].items.map(function (i) { return i.type + ':' + i.note; }).join('|') === 'look:styling (CSS) changed', 'the version says the section\'s styling changed', ch.length && ch[0].items);
+  return stage(fbS, 'qa-s', S3, '');
+}).then(function (out) {
+  ok(out.staged === true && out.version === 4, 'the site\'s own stylesheet alone (its background) is version 4', out);
+  var ch = changes(fbS, 'qa-s');
+  ok(ch.length === 2 && ch[1].items.map(function (i) { return i.name + ':' + i.note; }).join('|') === 'Site styling:styling (CSS) changed', 'named "Site styling"', ch.length && ch[ch.length - 1].items);
+  return stage(fbS, 'qa-s', S3.replace('{background:#0b1d3a}', '{ background:#0b1d3a }'), '');
+}).then(function (out) {
+  ok(out.staged === false && out.version === 4, 'the same styles again (only spacing differs): no new version', out);
+  var d = require('./page-diff').diffPages(S1, S2, { styles: false });
+  ok(d.length === 0, 'the editor\'s own put-rights are compared without the stylesheets, as before', d);
+});
+
 run.then(function () {
   if (failures.length) {
     console.log(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - '));

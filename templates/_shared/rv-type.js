@@ -19,6 +19,7 @@
          such as "-title", "-heading", "-h2" are what tell a heading)
      headingClasses(html)            -> { className: 1-6 }
      SECTION_HEADING, SUB_HEADING     the sizes the prompts ask for (CSS values)
+     keepsOwnSizes, capsPage, ownSizedSections   where the cap is never applied (sizes that are someone's choice)
 
    Only sizes over the cap change, and they come down to the cap exactly, so the cap is idempotent. A clamp() is
    scaled as a whole (its preferred value too, so it reaches the cap at the same width); its minimum is kept at
@@ -158,7 +159,43 @@
     return m ? +m[1] : 0;
   }
 
+  /* ---------- sizes that are someone's choice (19 Dec 2026) ----------
+     The cap is for what the AI writes: a section as it is made or reworked, and a page saved before the scale was
+     calmed (15 Oct 2026), brought to it once. A size the owner or the owner's own design chose is never brought down
+     (Cyber Premier League 2027, 18 Dec: a page ported from the owner's own HTML file had its display headings shrunk):
+       - an imported design ("imported-…") or a ready-made template: never capped, only an AI-designed site ("gen-")
+       - a section that holds the class rv-big or the attribute data-rv-own-sizes (a section taken over from a design
+         file or the owner's HTML) keeps its sizes
+       - a page saved since the scale shipped was calmed by the editor when it was opened for that save: a size over
+         the scale on it is one the owner put there since, and it stays
+     keepsOwnSizes(text)                    -> true when a section's HTML or CSS holds the mark
+     capsPage({ templateId, savedAt })      -> true when a saved page is still to be brought to the scale (once)
+     ownSizedSections(pageHtml)             -> { sectionId: true } for the sections of a page that hold the mark */
+  var CALMED_SINCE = Date.parse('2026-10-16T00:00:00Z');
+  var OWN_SIZES = /\brv-big\b|\bdata-rv-own-sizes\b/;
+  function keepsOwnSizes(text) { return OWN_SIZES.test(String(text || '')); }
+  function capsPage(info) {
+    info = info || {};
+    if (!/^gen-/.test(String(info.templateId || ''))) return false;
+    var at = typeof info.savedAt === 'number' ? info.savedAt : Date.parse(info.savedAt || '');
+    return !(at >= CALMED_SINCE);
+  }
+  function ownSizedSections(html) {
+    var out = Object.create(null), re = /\sdata-rv-section\s*=\s*["']([^"']+)["']/g, marks = [], m;
+    html = String(html || '');
+    if (!OWN_SIZES.test(html)) return out;
+    while ((m = re.exec(html))) marks.push({ id: m[1], at: m.index });
+    marks.forEach(function (x, i) {
+      /* a section's part of the page runs from its opening tag to the next section's; the next one's stylesheet,
+         written before it, is not this section's (a sheet is read by the caller as the sheet of its own id) */
+      var from = html.lastIndexOf('<', x.at), to = i + 1 < marks.length ? html.lastIndexOf('<', marks[i + 1].at) : html.length;
+      if (OWN_SIZES.test(html.slice(from, to).replace(/<style\b[\s\S]*?<\/style>/gi, ''))) out[x.id] = true;
+    });
+    return out;
+  }
+
   return {
+    keepsOwnSizes: keepsOwnSizes, capsPage: capsPage, ownSizedSections: ownSizedSections, CALMED_SINCE: CALMED_SINCE,
     phoneSafeSize: phoneSafeSize, ownSizePx: ownSizePx, PHONE_SIZE_TAIL: PHONE_SIZE_TAIL, PHONE_SIZE_FLOOR_PX: PHONE_SIZE_FLOOR_PX,
     capHeadingSizes: capHeadingSizes, headingClasses: headingClasses,
     SECTION_HEADING: SECTION_HEADING, SUB_HEADING: SUB_HEADING,

@@ -16,6 +16,7 @@
                                          plan: designPlan.sections, which names the sections when it is given
      orderNavLinks(navHtml, ids)      -> the top bar's links to sections of the page, in the order of ids
                                          (the page's section ids, top to bottom)
+     followPlan, readSections         -> the bar's links following sections added, deleted, renamed (rv-nav-follow.js)
 
    All return new arrays / strings and never drop or add a section. */
 
@@ -132,4 +133,10 @@ function orderNavLinks(html, ids) {
   return out;
 }
 
-module.exports = { sponsorsId: sponsorsId, previousSponsorsId: previousSponsorsId, sponsorsFirst: sponsorsFirst, sponsorsAfterHero: sponsorsAfterHero, orderNavLinks: orderNavLinks };
+/* The top bar follows the sections: a section added, deleted or renamed in the editor adds, drops or renames its
+   link (templates/_shared/rv-nav-follow.js, shared with the site editor, which applies it as each change is
+   recorded). followPlan(before, after, links) and readSections(html) as that file has them. */
+var navFollow = require('../../templates/_shared/rv-nav-follow.js');
+
+module.exports = { sponsorsId: sponsorsId, previousSponsorsId: previousSponsorsId, sponsorsFirst: sponsorsFirst, sponsorsAfterHero: sponsorsAfterHero, orderNavLinks: orderNavLinks,
+  followPlan: navFollow.plan, readSections: navFollow.readSections };

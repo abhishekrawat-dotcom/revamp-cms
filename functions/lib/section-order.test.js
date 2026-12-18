@@ -87,6 +87,28 @@ var big = new Array(4000).join('<li><a href="#x">x ') + '<a href="#a">a</a><a hr
 var t0 = Date.now(); so.orderNavLinks(big, ['b', 'a']);
 check('nav: an unclosed 100 KB bar is read in well under a second', Date.now() - t0 < 1000, (Date.now() - t0) + ' ms');
 
+/* ---- the top bar follows the sections: added, deleted, renamed (rv-nav-follow.js) ---- */
+function sec(id, name, heading, extra) { return '<section data-rv-section="' + id + '" data-rv-key="' + id + '" id="' + id + '"' + (name ? ' data-sec-name="' + name + '"' : '') + (extra || '') + '><div><h2>' + (heading || name || id) + '</h2><p>x</p></div></section>'; }
+var PAGE0 = '<header data-rv-section="nav" data-rv-key="nav"><ul class="rv-etnav-list"><li><a href="#overview">Overview</a></li><li><a href="#agenda">Agenda</a></li></ul></header>' +
+  sec('hero', 'Hero') + sec('overview', 'Overview') + sec('agenda', 'Agenda') + '<style data-rv-style="x">h2{}</style>' + sec('footer', 'Footer');
+var before = so.readSections(PAGE0);
+check('readSections: the top-level sections in order, with their names and headings', before.map(function (x) { return x.key + ':' + x.heading; }).join(',') === 'nav:,hero:Hero,overview:Overview,agenda:Agenda,footer:Footer', JSON.stringify(before));
+var LINKS = [{ href: '#overview', text: 'Overview' }, { href: '#agenda', text: 'Agenda' }, { href: 'https://example.com/past', text: 'Past' }, { href: '#register', text: 'Register', form: true }];
+var p1 = so.followPlan(before, so.readSections(PAGE0.replace(sec('agenda', 'Agenda'), sec('speakers', 'Speakers') + sec('agenda', 'Agenda'))), LINKS);
+check('a section added: a link to it, in front of the next section\'s link', JSON.stringify(p1) === JSON.stringify({ drop: [], rename: [], add: [{ anchor: 'speakers', label: 'Speakers', before: 1 }] }), JSON.stringify(p1));
+var p2 = so.followPlan(before, so.readSections(PAGE0.replace(sec('agenda', 'Agenda'), '')), LINKS);
+check('a section deleted: its link goes; the owner\'s link elsewhere and the form link stay', JSON.stringify(p2) === JSON.stringify({ drop: [1], rename: [], add: [] }), JSON.stringify(p2));
+var p3 = so.followPlan(before, so.readSections(PAGE0.replace(sec('agenda', 'Agenda'), sec('agenda', 'Agenda', 'Programme &amp; timings'))), LINKS);
+check('a heading changed: the link that read it reads the new words', JSON.stringify(p3.rename) === JSON.stringify([{ i: 1, text: 'Programme & timings' }]), JSON.stringify(p3));
+var p4 = so.followPlan(before, so.readSections(PAGE0.replace(sec('agenda', 'Agenda'), sec('agenda', 'Schedule'))), [{ href: '#overview', text: 'Overview' }, { href: '#agenda', text: 'Our day' }]);
+check('a link the owner renamed by hand keeps its words', p4.rename.length === 0 && p4.drop.length === 0, JSON.stringify(p4));
+var p5 = so.followPlan(before, so.readSections(PAGE0.replace(sec('footer', 'Footer'), sec('travel', 'Travel', '', ' data-rv-page="travel"') + sec('award-band', 'Band') + sec('footer', 'Footer'))), LINKS);
+check('no link for a section on another page, nor for a kind that has none', p5.add.length === 0, JSON.stringify(p5));
+var p6 = so.followPlan(before, so.readSections(PAGE0.replace(sec('agenda', 'Agenda'), sec('agenda', 'Agenda') + sec('agenda-g1x2', 'Agenda'))), LINKS);
+check('a copy of a section, whose words the bar has already, gets no second link', p6.add.length === 0, JSON.stringify(p6));
+check('a bar with no section links gets none added', so.followPlan(before, so.readSections(PAGE0 + sec('speakers', 'Speakers')), [{ href: 'https://example.com', text: 'Home' }]).add.length === 0);
+check('nothing changed: nothing to do', JSON.stringify(so.followPlan(before, so.readSections(PAGE0), LINKS)) === JSON.stringify({ drop: [], rename: [], add: [] }));
+
 /* ---- as the server reads a stored site (api.js) ---- */
 var hooks = require('./api')._testHooks;
 var stored = page.map(function (s) { return { id: s.id, kind: s.kind }; });

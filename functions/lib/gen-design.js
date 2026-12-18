@@ -715,6 +715,7 @@ function imagePrompt(subject, design, opts) {
 module.exports = {
   pageColoursFrom: pageColoursFrom, contrastOf: function (a, b) { return pcContrast(pcFromHex(a), pcFromHex(b)); },
   MIN_LABEL_PX, BASE_TEXT_PX, ART_DIRECTIONS, MODE_DEFAULTS,
-  markupSkeleton, fontFamilies, pageTone, artDirectionFor, normaliseMode, palette, clampFontSizes, capHeadingSizes, headingClasses: rvType.headingClasses, HEADING_SCALE, MOBILE_RULES,
+  markupSkeleton, fontFamilies, pageTone, artDirectionFor, normaliseMode, palette, clampFontSizes, capHeadingSizes, headingClasses: rvType.headingClasses,
+  keepsOwnSizes: rvType.keepsOwnSizes, capsPage: rvType.capsPage, ownSizedSections: rvType.ownSizedSections, HEADING_SCALE, MOBILE_RULES,
   ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
 };

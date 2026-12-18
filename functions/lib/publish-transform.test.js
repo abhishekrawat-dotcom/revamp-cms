@@ -129,6 +129,17 @@ ok(genOut.indexOf(HERO_CSS) !== -1, 'the hero keeps its own type');
 ok(genOut.indexOf('.overview-num{font-size:4rem}') !== -1, 'stat numerals are left alone');
 ok(publishTransform(GEN_PAGE, { eventId: 'qa-fixture', event: { name: 'G' }, mode: 'preview', templateId: null }).indexOf('.overview-title{font-size:clamp(1.75rem, 3.069vw, 2.375rem)') !== -1, 'known as AI-designed by its own body when no template id is given');
 ok(publishTransform(genOut, { eventId: 'qa-fixture', event: { name: 'G' }, mode: 'preview', templateId: 'gen-qa-fixture' }) === genOut, 'running it again changes nothing');
+/* ---- heading sizes someone chose are never brought down (19 Dec 2026) ---- */
+var LOUD = '.overview-title{font-size:clamp(2rem,4.2vw,3.25rem);line-height:1.1}';
+ok(publishTransform(GEN_PAGE, { eventId: 'qa-fixture', event: { name: 'G', site: { updatedAt: '2026-12-01T10:00:00.000Z' } }, mode: 'preview', templateId: 'gen-qa-fixture' }).indexOf(LOUD) !== -1,
+  'a page saved since the scale shipped keeps a size over it (the owner put it there)');
+ok(publishTransform(GEN_PAGE, { eventId: 'qa-fixture', event: { name: 'G', site: { updatedAt: '2026-10-01T10:00:00.000Z' } }, mode: 'preview', templateId: 'gen-qa-fixture' }).indexOf(LOUD) === -1,
+  'a page saved before the scale shipped is still brought to it');
+var BIG_PAGE = GEN_PAGE.replace('<h2 class="overview-title">', '<h2 class="overview-title rv-big">');
+ok(publishTransform(BIG_PAGE, { eventId: 'qa-fixture', event: { name: 'G' }, mode: 'preview', templateId: 'gen-qa-fixture' }).indexOf(LOUD) !== -1, 'a section marked rv-big keeps its sizes');
+var OWN_PAGE = GEN_PAGE.replace('<style data-rv-style="overview">', '<style data-rv-style="overview" data-rv-own-sizes>');
+ok(publishTransform(OWN_PAGE, { eventId: 'qa-fixture', event: { name: 'G' }, mode: 'preview', templateId: 'gen-qa-fixture' }).indexOf(LOUD) !== -1, 'a section from the owner\'s design file (data-rv-own-sizes) keeps its sizes');
+ok(publishTransform(GEN_PAGE, { eventId: 'qa-fixture', event: { name: 'G' }, mode: 'preview', templateId: 'imported-qa' }).indexOf(LOUD) !== -1, 'an imported design is never capped');
 /* ---- an AI-designed site held to a phone's width: a grid's cells may shrink, no fixed width wider than its place ---- */
 var WIDE_CSS = '[data-rv-section="about"] .about-wrap{display:grid;grid-template-columns:2fr 1fr}[data-rv-section="about"] .about-card{width:480px}';
 var WIDE_PAGE = GEN_PAGE.replace('<style data-rv-design>', '<style data-rv-style="about">' + WIDE_CSS + '</style><style data-rv-design>');
