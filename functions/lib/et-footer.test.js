@@ -66,7 +66,7 @@ var built = ef.build({
 });
 var H = built.html, C = built.css;
 check('one footer root, id footer (the hero\'s "#footer" lands on it)', /^<footer id="footer" class="etf" data-rv-et-footer="brandequity">/.test(H) && /<\/footer>$/.test(H) && (H.match(/<footer\b/g) || []).length === 1);
-check('the event band: name, date · place, the register button', /<p class="etf-event-name">Brand World Summit 2026<\/p>/.test(H) && /5 Dec 2026 – 7 Dec 2026 <span aria-hidden="true">·<\/span> Taj Wellington Mews, Chennai/.test(H) &&
+check('the event band: name, date · place, the register button', /<p class="etf-event-name">Brand World Summit 2026<\/p>/.test(H) && /<span data-rv-bind="event.date" data-rv-bind-style="long-time">5 Dec 2026 – 7 Dec 2026<\/span> <span aria-hidden="true">·<\/span> <span data-rv-bind="event.venue">Taj Wellington Mews, Chennai<\/span>/.test(H) &&
   /<a class="etf-event-btn" data-register-cta href="#contact-us">Register Now<\/a>/.test(H));
 check('the portal logo, both inks named for the page and the editor', /<img class="etf-logo" data-rv-portal-logo data-rv-on-light="\/templates\/_shared\/img\/portals\/brandequity\.png" data-rv-on-dark="\/templates\/_shared\/img\/portals\/brandequity-light\.png" src="\/templates\/_shared\/img\/portals\/brandequity\.png" alt="ETBrandEquity\.com">/.test(H));
 check('social links open outside, named', /<a href="https:\/\/twitter\.com\/ETBrandEquity" target="_blank" rel="noopener nofollow" aria-label="ETBrandEquity\.com on X"><svg/.test(H) && (H.match(/aria-label="ETBrandEquity\.com on /g) || []).length === 3);

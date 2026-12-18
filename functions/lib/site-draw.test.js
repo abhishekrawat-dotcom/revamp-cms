@@ -330,6 +330,21 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
     /write\.previousNames = \[oldName\]\.concat\(Array\.isArray\(stored\.previousNames\) \? stored\.previousNames : \[\]\)/.test(siteRec) && /\.slice\(0, 10\);/.test(siteRec) &&
     /names = \[factOf\(ev, 'event\.name'\)\]\.concat\(Array\.isArray\(ev\.previousNames\)/.test(read('templates/_shared/rv-draw.js')));
 
+  /* the footer's event line follows Basics (Cyber Premier League 2027, 18 Dec 2026: it kept the old date and time) */
+  var etFooter = require('./et-footer');
+  var foot = etFooter.build({ portal: '', mode: 'light', year: 2027, event: { name: 'CPL 2027', date: '30 Jan 2027', place: 'Mumbai' } }).html;
+  var fd = docOf('<html><body><footer data-rv-section="footer">' + foot + '</footer></body></html>');
+  RD.drawFacts(fd, { name: 'Cyber Premier League 2027', start: '2027-02-20T11:00', city: 'Mumbai', venue: 'Jio World Centre' });
+  var meta = fd.querySelector('.etf-event-meta'), nm = fd.querySelector('.etf-event-name');
+  check('8.1 a new footer\'s event line is redrawn from Basics, with the start time (its name kept as written)', meta && /20 February 2027, 11:00am/.test(meta.textContent) && /Jio World Centre/.test(meta.textContent) && /CPL 2027/.test(nm.textContent), meta && meta.textContent);
+  var old = docOf('<html><body><footer data-rv-section="footer"><div class="etf-event"><p class="etf-event-name">CPL 2027</p><p class="etf-event-meta">30 Jan 2027, 9:00am <span aria-hidden="true">·</span> Mumbai</p></div></footer></body></html>');
+  RD.drawFacts(old, { name: 'CPL 2027', start: '2027-01-30T11:00', city: 'Mumbai' });
+  var om = old.querySelector('.etf-event-meta');
+  check('8.2 a footer made before is given the same bindings, so its old date and time go', om && /^30 January 2027, 11:00am · Mumbai$/.test(om.textContent.replace(/\s+/g, ' ').trim()), om && om.textContent);
+  var placeOnly = docOf('<html><body><footer data-rv-section="footer"><p class="etf-event-meta">Mumbai</p></footer></body></html>');
+  RD.drawFacts(placeOnly, { name: 'X', city: 'Delhi' });
+  check('8.3 a line of the place alone stays the place', /Delhi/.test(placeOnly.querySelector('.etf-event-meta').textContent), placeOnly.querySelector('.etf-event-meta').textContent);
+
   if (failures.length) { console.error('site-draw: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - ')); process.exit(1); }
   console.log('site-draw: all ' + checks + ' checks passed');
 })().catch(function (e) { console.error(e); process.exit(1); });

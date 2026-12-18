@@ -195,7 +195,10 @@ function build(data) {
   /* this event: its name, date and place, and its main button */
   var ev = data.event || null, band = '';
   if (ev && ev.name) {
-    var meta = [ev.date, ev.place].filter(Boolean).map(esc).join(' <span aria-hidden="true">·</span> ');
+    /* the date and place follow Basics as the hero's do (rv-draw.js drawFacts): written now, redrawn on every page
+       load, so a date changed in Basics is never left behind here (Cyber Premier League 2027, 18 Dec 2026) */
+    var meta = [ev.date ? '<span data-rv-bind="event.date" data-rv-bind-style="long-time">' + esc(ev.date) + '</span>' : '',
+      ev.place ? '<span data-rv-bind="event.venue">' + esc(ev.place) + '</span>' : ''].filter(Boolean).join(' <span aria-hidden="true">·</span> ');
     var b = ev.button || {}, bHref = hrefOf(b.href);
     band = '<div class="' + c + '-event"><div class="' + c + '-in ' + c + '-event-in">' +
       '<div class="' + c + '-event-text"><p class="' + c + '-event-name">' + esc(ev.name) + '</p>' +

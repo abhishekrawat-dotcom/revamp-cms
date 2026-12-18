@@ -118,11 +118,21 @@
     if (ev.dateMode === 'tbd') return str(p.note) || 'Date to be announced';
     return '';
   }
+  /* "2027-01-30T11:00" -> "11:00am"; '' with no time */
+  function timeOf(v) {
+    var m = /T(\d{2}):(\d{2})/.exec(String(v || ''));
+    if (!m) return '';
+    var h = +m[1], mm = m[2];
+    if (h > 23) return '';
+    return (h % 12 || 12) + ':' + mm + (h < 12 ? 'am' : 'pm');
+  }
   function dateText(ev, style) {
     ev = ev || {};
     var a = ymd(ev.start), b = ymd(ev.end);
     if (!a) return looseDate(ev);
     if (style === 'long') return longDate(a, b);
+    /* the footer's event line: the long date, and the start time when Basics hold one ("30 January 2027, 11:00am") */
+    if (style === 'long-time') { var at = timeOf(ev.start); return longDate(a, b) + (at ? ', ' + at : ''); }
     if (style === 'short') return shortDate(a, b);
     return etDate(a, b, style === 'day');
   }
@@ -237,6 +247,30 @@
     };
   }
 
+  /* A footer made before its event line followed Basics (et-footer.js build, 19 Dec 2026): its date and place, written
+     as one line of plain words, take the same bindings, so a date changed in Basics shows there too (its name, which
+     someone may have shortened, is left as it is) */
+  function markFooter(doc) {
+    qsa(doc, '.etf-event-meta').forEach(function (el) {
+      if (el.querySelector('[data-rv-bind]')) return;
+      var parts = String(el.textContent || '').split('\u00b7').map(function (t) { return t.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+      if (!parts.length || parts.length > 2) return;
+      /* only words that are a date are redrawn as one: a line someone wrote of their own ("Season 2") is kept */
+      var dated = /\b(?:19|20)\d{2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(parts[0]);
+      if (parts.length === 2 && !dated) return;
+      /* a line of the place alone (no date was known) */
+      if (parts.length === 1 && !/\d/.test(parts[0])) { el.textContent = ''; var only = el.ownerDocument.createElement('span'); only.setAttribute('data-rv-bind', 'event.venue'); only.textContent = parts[0]; el.appendChild(only); return; }
+      var d = el.ownerDocument;
+      while (el.firstChild) el.removeChild(el.firstChild);
+      var date = d.createElement('span'); date.setAttribute('data-rv-bind', 'event.date'); date.setAttribute('data-rv-bind-style', 'long-time'); date.textContent = parts[0];
+      el.appendChild(date);
+      if (parts[1]) {
+        var dot = d.createElement('span'); dot.setAttribute('aria-hidden', 'true'); dot.textContent = '\u00b7';
+        var place = d.createElement('span'); place.setAttribute('data-rv-bind', 'event.venue'); place.textContent = parts[1];
+        el.appendChild(d.createTextNode(' ')); el.appendChild(dot); el.appendChild(d.createTextNode(' ')); el.appendChild(place);
+      }
+    });
+  }
   function drawFacts(doc, ev, opts) {
     opts = opts || {};
     var report = { written: 0, sections: [] };
@@ -248,6 +282,7 @@
       if (b && b.section) qsa(doc, '[data-rv-section="' + attrSel(b.section) + '"]').forEach(w.watch);
     });
     markBinds(doc, opts.binds);
+    markFooter(doc);
     if (opts.generated) markGenerated(doc, ev);
     var cityApart = !!doc.querySelector('[data-rv-bind="event.city"]');
     qsa(doc, '[data-rv-bind]').forEach(function (el) {
