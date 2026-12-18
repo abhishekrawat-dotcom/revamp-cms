@@ -21,6 +21,11 @@
           events/<id>/site-replaced/<stamp>/ with the event's site record (event-site.json); then the event uses the
           new import and has no saved site, so the editor builds the page from the import — the owner presses Save.
    --template imported-<id>  use an import made already instead of capturing (with --replace-saved).
+   --owner-yes <saved time>  (with --replace-saved) for a site the owner saved after Create Event, still one version
+          and never published, when the owner has said yes to replacing it: give the site's saved time exactly as
+          the refusal prints it. Only the "saved later" check is lifted, and only for that save: if the site is
+          saved again, the time no longer matches and it is refused (the owner, 18 Dec 2026, on CIO Annual Conclave
+          2027: the save held no edits — "yes, re-import CIO"). Kept aside first, the same as above.
    node tools/reimport-lovable.js --event <id> --restore-saved <stamp>               (put a replaced site back)
           what the event has now is kept the same way first, so nothing is lost either way.
    Credentials: the main checkout's tools/.env.local (FIREBASE_* as for tools/serve.js), never printed. */
@@ -47,9 +52,11 @@ const SET_TEMPLATE = arg('--set-template');
 const REPLACE = args.indexOf('--replace-saved') !== -1;
 const USE_TEMPLATE = arg('--template');
 const RESTORE = arg('--restore-saved');
+const OWNER_YES = arg('--owner-yes');
 if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(EVENT) || (SET_TEMPLATE && !/^imported-[a-z0-9][a-z0-9-]{0,59}$/.test(SET_TEMPLATE)) ||
-    (USE_TEMPLATE && (!REPLACE || !/^imported-[a-z0-9][a-z0-9-]{0,59}$/.test(USE_TEMPLATE))) || (RESTORE && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]{8,16}Z$/.test(RESTORE))) {
-  console.error('usage: node tools/reimport-lovable.js --event <id> [--url <lovable url>] [--html <captured.html>] [--replace-saved [--template imported-<id>]] [--dry]\n' +
+    (USE_TEMPLATE && (!REPLACE || !/^imported-[a-z0-9][a-z0-9-]{0,59}$/.test(USE_TEMPLATE))) || (RESTORE && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9-]{8,16}Z$/.test(RESTORE)) ||
+    (OWNER_YES && (!REPLACE || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,16}Z$/.test(OWNER_YES)))) {
+  console.error('usage: node tools/reimport-lovable.js --event <id> [--url <lovable url>] [--html <captured.html>] [--replace-saved [--owner-yes <saved time>] [--template imported-<id>]] [--dry]\n' +
     '       node tools/reimport-lovable.js --event <id> --set-template imported-<import id>\n' +
     '       node tools/reimport-lovable.js --event <id> --restore-saved <stamp>');
   process.exit(2);
@@ -97,7 +104,11 @@ function notUntouched(ev) {
   var site = ev.site || {}, version = +site.version || 0;
   if (version !== 1) return 'it has ' + version + ' saved versions';
   var made = Date.parse(ev.createdAt || ''), saved = Date.parse(site.updatedAt || '');
-  if (!(saved - made >= 0 && saved - made <= FIRST_SAVE_MS)) return 'it was saved at ' + site.updatedAt + ', later than when the event was made (' + ev.createdAt + ')';
+  if (!(saved - made >= 0 && saved - made <= FIRST_SAVE_MS)) {
+    if (OWNER_YES && OWNER_YES === site.updatedAt) { console.log('saved at ' + site.updatedAt + ', after the event was made: the owner said yes to replacing that save'); return ''; }
+    return 'it was saved at ' + site.updatedAt + ', later than when the event was made (' + ev.createdAt + ')' +
+      (OWNER_YES ? ' (the owner\'s yes was for the save at ' + OWNER_YES + ': saved again since)' : '');
+  }
   return '';
 }
 /* copies every file of the event's saved site, and its site record, under site-replaced/<stamp>/; each copy is
@@ -164,7 +175,7 @@ async function main() {
     if (!REPLACE) throw new Error('"' + EVENT + '" has a saved or published site: its page is the owner\'s work, not the import — refusing (--replace-saved for a site nobody has worked on)');
     const why = notUntouched(ev);
     if (why) throw new Error('"' + EVENT + '": ' + why + ' — its page is someone\'s work, not the import: refusing even with --replace-saved');
-    console.log('its saved site is still the one Create Event saved: it is kept aside, then replaced');
+    console.log(OWNER_YES ? 'its saved site is kept aside, then replaced' : 'its saved site is still the one Create Event saved: it is kept aside, then replaced');
   }
   if (USE_TEMPLATE) {
     const got = await importStore.readRecord(fb, USE_TEMPLATE.slice(9));
