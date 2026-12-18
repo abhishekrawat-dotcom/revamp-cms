@@ -533,6 +533,8 @@ window.EditEventDashboard = (function(){
         '</div>' +
         '<div>' +
           ctx.panel('Jump back in', '', '<div class="check-list">' + quickActions(ctx, s) + '</div>') +
+          /* an event made from an imported design: "Import the design again" (edit-event-reimport.js) */
+          (window.EditEventReimport ? window.EditEventReimport.panel(ctx) : '') +
           ctx.panel('Ready to publish', ready.sub, ready.html) +
         '</div>' +
       '</div>' +
@@ -569,6 +571,7 @@ window.EditEventDashboard = (function(){
       if (FOCUS_RANGE === n){ FOCUS_RANGE = 0; b.focus(); }
     });
     wireCharts(ctx);
+    if (window.EditEventReimport) window.EditEventReimport.wire(ctx);
   }
 
   return { view: view, wire: wire, _test: { reset: function(){ D = null; SEQ++; }, lastDays: lastDays, niceStep: niceStep,

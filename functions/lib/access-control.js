@@ -387,6 +387,8 @@ var WRITE_SECTIONS = {
   '/api/event/hero-video/check': ['design', 'content'],
   '/api/event/site/repair': ['design', 'dashboard'],
   '/api/event/site/file': ['design'],
+  /* an imported design brought in again, and the page from before it put back (lib/api-import.js) */
+  '/api/import-lovable/reimport': ['design'], '/api/import-lovable/put-back': ['design'],
   /* a site's languages (lib/api-lang.js; the routes exist only while SITE_LANGUAGES is on): the Site editor's own.
      Deciding a language's approval belongs to no section, as deciding the site's does not */
   '/api/event/site/language': ['design'], '/api/event/site/language/translate': ['design'],

@@ -63,12 +63,17 @@ var NEEDS = [
   'BODY_LIMITS', 'TOKEN_KIT', 'extractStylesheetLinks', 'has', 'scrapeLovableUrl', 'sendFailure', 'stripAllScriptTags'
 ];
 var BODY_LIMITS, TOKEN_KIT, extractStylesheetLinks, has, scrapeLovableUrl, sendFailure, stripAllScriptTags;
+/* "Import the design again" (below) also takes the site's one-writer-at-a-time lease (lib/api.js acquireSiteLock,
+   commitSiteLock, releaseSiteLock, as { acquire, commit, release }): optional, so a wiring made for the import alone
+   (import-fonts.test.js) still works; without it those routes answer 503 */
+var siteLock = null;
 function wire(helpers) {
   var missing = NEEDS.filter(function (k) { return !helpers || helpers[k] == null; });
   if (missing.length) throw new Error('lib/api-import.js needs ' + missing.join(', ') + ' from lib/api.js');
   ({
     BODY_LIMITS, TOKEN_KIT, extractStylesheetLinks, has, scrapeLovableUrl, sendFailure, stripAllScriptTags
   } = helpers);
+  siteLock = helpers.siteLock || null;
 }
 
 var IMPORT_NOT_FOUND = 'This imported design could not be found. Import it again.';
@@ -324,15 +329,32 @@ function sendFailedImport(res, data) {
    by: who asked for it (their sign-in e-mail), kept on the record for the clear-up of imports nobody took */
 /* extra: what the answer says beside the import (a design file's missing pictures: handleImportDesign) */
 function runImportLovableFromUrl(fb, res, importId, url, by, extra) {
-  scrapeLovableUrl(url)
+  return importFromUrl(fb, importId, url, by)
+    .then(function (result) { sendJson(res, 200, Object.assign({}, extra || {}, { templateId: result.templateId, repairs: result.repairs || [] })); }, function (err) { sendImportFailure(res, err); });
+}
+/* The capture and the import, answering nobody: -> Promise<processLovableImport's result>, rejected with the error
+   once a failure that says why has been recorded on the import (POST /api/import-lovable, and "Import the design
+   again" below) */
+function importFromUrl(fb, importId, url, by) {
+  return scrapeLovableUrl(url)
     .then(function (got) { return importRenderedPage(fb, importId, url, got.html, by, got.cookies); })
-    .then(function (result) { sendJson(res, 200, Object.assign({}, extra || {}, { templateId: result.templateId, repairs: result.repairs || [] })); })
     .catch(function (err) {
       /* a capture that is not a site, or a service that could not make one: recorded as a failed import, with
          why, and the person told in one sentence (BE-048) */
       var failure = err && err.code && importCheck.WORDS[err.code] ? err : null;
-      return (failure ? recordImportFailure(fb, importId, { url: url, by: by }, failure) : Promise.resolve()).then(function () { sendImportFailure(res, err); });
+      return (failure ? recordImportFailure(fb, importId, { url: url, by: by }, failure) : Promise.resolve()).then(function () { throw err; });
     });
+}
+/* Why an address is not one to import (this product's own; one that is not public), as importCheck.failure() makes
+   it, or null -> Promise */
+function urlRefusal(req, url) {
+  if (importCheck.ownHost(url, [req.headers && req.headers.host, publicBase.publicSiteBase(), publicBase.HOSTED_ORIGIN])) {
+    return Promise.resolve(importCheck.failure('own-address'));
+  }
+  return checkPublicUrl(url).then(function (r) {
+    if (r.ok) return null;
+    return importCheck.failure(r.code === 'blocked-address' ? 'blocked-address' : r.code === 'unreachable' ? 'unreachable' : 'bad-url');
+  });
 }
 
 /* A page rendered and captured (lovable-scraper-service's capturePage) made into an import: its CSS and media
@@ -394,16 +416,10 @@ function handleImportLovable(req, res) {
       var importId = importStore.newImportId();
       var by = decoded && (decoded.email || (decoded.access && decoded.access.email)) || null;
 
-      /* this product's own address is not a site to import (its pages would come back as the sign-in page) */
-      if (importCheck.ownHost(url, [req.headers && req.headers.host, publicBase.publicSiteBase(), publicBase.HOSTED_ORIGIN])) {
-        var own = importCheck.failure('own-address');
-        return sendJson(res, own.status, { error: own.message, code: own.code });
-      }
-      checkPublicUrl(url).then(function (r) {
-        if (!r.ok) {
-          var refused = importCheck.failure(r.code === 'blocked-address' ? 'blocked-address' : r.code === 'unreachable' ? 'unreachable' : 'bad-url');
-          return sendJson(res, refused.status, { error: refused.message, code: refused.code });
-        }
+      /* this product's own address is not a site to import (its pages would come back as the sign-in page), nor
+         one that is not public */
+      urlRefusal(req, url).then(function (refused) {
+        if (refused) return sendJson(res, refused.status, { error: refused.message, code: refused.code });
         runImportLovableFromUrl(fb, res, importId, url, by);
       });
     }, BODY_LIMITS.small);
@@ -557,8 +573,166 @@ function safeImportedFrame(open, close) {
   }
 }
 
-module.exports = { wire, handleImportLovable, handleImportDesign, handleImportedTemplate, handleImportedSection, safeImportedMarkup, safeImportedFrame };
+/* =====================================================================================================
+   "IMPORT THE DESIGN AGAIN" — from the event console (edit-event-reimport.js), for an event made from an imported
+   design: the latest version of the design brought in from the address it was imported from, through the same
+   capture and import as above (a new import, under a new id), and the event moved onto it by lib/import-replace.js
+   (one implementation with tools/reimport-lovable.js): the page as it was is kept first and can be put back.
+     GET  /api/import-lovable/reimport?eventId=          -> { imported, sourceUrl, kept: [{ stamp, keptAt, version }] }
+     POST /api/import-lovable/reimport { eventId }        -> { templateId, importId, was, kept, sourceUrl, repairs }
+          takes as long as an import (45–65 s); the console then asks for the look check of the new import
+     POST /api/import-lovable/put-back { eventId, stamp }  -> { templateId, version, kept }
+   Who: the people who may save the event's site (an Editor with the Site editor, in the event's portal:
+   lib/access-control.js WRITE_SECTIONS, lib/http.js requireAdmin). Only the draft side changes — the saved site, the
+   editor previews and the staged page; the live site changes when the site is published again.
+   ===================================================================================================== */
+var importReplace = require('./import-replace');
+var EVENT_ID_RE = /^[a-z0-9][a-z0-9-]{0,99}$/;
+var FROM_FILE_RE = /^https:\/\/storage\.googleapis\.com\/[^/]+\/imports-src\//;
+function refusal(status, message, code) { return Object.assign(new Error(message), { status: status, code: code }); }
+function liveEventOf(fb, eventId) {
+  return fb.db.collection('events').doc(eventId).get().then(function (snap) {
+    var d = snap.exists ? (snap.data() || {}) : null;
+    if (!d || !d.createdAt || d.deletedAt) throw refusal(404, 'This event could not be found.', 'event-not-found');
+    return d;
+  });
+}
+/* the event's import and the address it came from -> { templateId, sourceUrl }; refused when there is none */
+function importOfEvent(fb, ev) {
+  var tpl = String(ev.templateId || '');
+  if (!importReplace.isImported(tpl)) return Promise.reject(refusal(400, 'This site was not made from an imported design, so there is nothing to import again.', 'not-imported'));
+  return importStore.readRecord(fb, tpl.slice(9)).then(function (rec) {
+    var url = rec.data && typeof rec.data.sourceUrl === 'string' ? rec.data.sourceUrl : '';
+    if (!/^https?:\/\//i.test(url)) throw refusal(400, 'The address this design was imported from is not known, so it cannot be imported again.', 'no-link');
+    /* a design brought in as a file (POST /api/import-design) has no link of its own to bring a newer version from */
+    if (FROM_FILE_RE.test(url)) throw refusal(400, 'This design was imported from a file, so there is no link to bring a newer version from. Import the changed file from Create Event (Import a design).', 'from-file');
+    return { templateId: tpl, sourceUrl: url };
+  });
+}
+function hostOf(url) { try { return new URL(url).host; } catch (e) { return 'its address'; } }
+/* The import's page as the site editor builds it before anyone changes it (the markup made safe as GET
+   /api/imported-section serves it; the page around it as api-look-check.js importDocument writes it, which reads it
+   the same way) -> Promise<html | null> */
+function importPageOf(fb, importId) {
+  return importStore.readRecord(fb, importId).then(function (rec) {
+    var data = rec.data;
+    if (!data) return null;
+    var parts;
+    if (data.sectionsPath && Array.isArray(data.sections) && data.sections.length >= 2) {
+      parts = fb.bucket.file(data.sectionsPath).download().then(function (c) {
+        var doc = JSON.parse(c[0].toString('utf8')), byId = {};
+        (doc.sections || []).forEach(function (x) { if (x && typeof x.id === 'string') byId[x.id] = safeImportedMarkup(x.html); });
+        return { sections: data.sections.map(function (x) { return { id: x.id, html: byId[x.id] || '<div></div>' }; }), frame: safeImportedFrame(doc.frameOpen, doc.frameClose) };
+      });
+    } else if (data.sectionHtmlPath) {
+      parts = fb.bucket.file(data.sectionHtmlPath).download().then(function (c) { return { sections: [{ id: 'imported', html: safeImportedMarkup(c[0].toString('utf8')) }], frame: null }; });
+    } else return null;
+    return parts.then(function (p) { return require('./api-look-check').importDocument(importId, (data.page && data.page.title) || '', p.sections, p.frame); });
+  });
+}
+/* a refusal as written; the site lease's own answer (httpError: status and body); else the import's sentence */
+function sendReplaceFailure(res, err, what, friendly) {
+  if (err && err.status && err.body) return sendJson(res, err.status, err.body);
+  if (err && err.status && err.status < 500 && err.message) return sendJson(res, err.status, { error: err.message, code: err.code || 'refused' });
+  if (err && err.code && importCheck.WORDS[err.code]) return sendImportFailure(res, err);
+  return sendFailure(res, what, err, friendly);
+}
+function emailOf(decoded) { return decoded && (decoded.email || (decoded.access && decoded.access.email)) || null; }
+function noLease(res) { return sendJson(res, 503, { error: 'This part of the service is not available right now. Please try again shortly.', code: 'module-unavailable' }); }
+
+function handleReimportInfo(req, res) {
+  requireAdmin(req, res, function (fb) {
+    var eventId = String(new URLSearchParams(String(req.url || '').split('?')[1] || '').get('eventId') || '').trim();
+    if (!EVENT_ID_RE.test(eventId)) return sendJson(res, 400, { error: 'Invalid eventId.', code: 'event-id' });
+    liveEventOf(fb, eventId).then(function (ev) {
+      var imported = importReplace.isImported(ev.templateId);
+      var link = imported ? importOfEvent(fb, ev).then(function (f) { return { url: f.sourceUrl }; }, function (err) { return { url: '', fromFile: !!(err && err.code === 'from-file') }; }) : Promise.resolve({ url: '' });
+      return Promise.all([link, importReplace.listKept(fb, eventId, 5)]).then(function (got) {
+        sendJson(res, 200, { imported: imported, sourceUrl: got[0].url, fromFile: !!got[0].fromFile, kept: got[1].map(function (k) { return { stamp: k.stamp, keptAt: k.keptAt, version: k.version }; }) });
+      });
+    }).catch(function (err) { sendReplaceFailure(res, err, 'reimport info', 'This could not be read just now. Please try again.'); });
+  });
+}
+
+function handleReimport(req, res) {
+  requireAdmin(req, res, function (fb, decoded) {
+    parseJsonBody(req, res, function (body) {
+      var eventId = String(body.eventId || '').trim();
+      if (!EVENT_ID_RE.test(eventId)) return sendJson(res, 400, { error: 'Invalid eventId.', code: 'event-id' });
+      if (!siteLock) return noLease(res);
+      var found = null, importId = '', result = null, page = null, locked = false;
+      var token = crypto.randomBytes(12).toString('hex');
+      liveEventOf(fb, eventId).then(function (ev) { return importOfEvent(fb, ev); }).then(function (f) {
+        found = f;
+        return urlRefusal(req, f.sourceUrl);
+      }).then(function (refused) {
+        if (refused) throw refused;
+        importId = importStore.newImportId();
+        return importFromUrl(fb, importId, found.sourceUrl, emailOf(decoded));
+      }).then(function (r) {
+        result = r;
+        /* the preview shows the new import at once (the staged page); without it, it shows what Save makes */
+        return importPageOf(fb, importId).then(null, function (err) {
+          console.error('import-lovable: the page of import-' + importId + ' could not be built for the preview of ' + eventId + ' — ' + (err && err.message));
+          return null;
+        });
+      }).then(function (p) {
+        page = p;
+        /* the event is changed only while nobody else writes its site, and only if it is still on the import that was
+           brought in again (another re-import, or a design changed meanwhile, is not written over) */
+        return siteLock.acquire(fb, eventId, token, function (data) {
+          return String(data.templateId || '') === found.templateId ? null
+            : refusal(409, 'The design of this site was changed while it was being imported. Nothing was replaced: please try again.', 'design-changed');
+        });
+      }).then(function (data) {
+        locked = true;
+        return importReplace.useImport(fb, eventId, data, result.templateId, {
+          who: decoded, page: page,
+          words: 'The design was imported again from ' + hostOf(found.sourceUrl) + ' (the page from before is kept)',
+          commit: function (changes) { return siteLock.commit(fb, eventId, token, changes); }
+        });
+      }).then(function (out) {
+        sendJson(res, 200, { templateId: out.templateId, importId: importId, was: out.was, kept: out.kept, sourceUrl: found.sourceUrl, repairs: result.repairs || [] });
+      }).catch(function (err) {
+        var release = locked ? Promise.resolve(siteLock.release(fb, eventId, token)).then(null, function () {}) : Promise.resolve();
+        return release.then(function () { sendReplaceFailure(res, err, 'reimport', 'The design could not be imported again. Please try again in a minute.'); });
+      });
+    }, BODY_LIMITS.small);
+  });
+}
+
+function handlePutBack(req, res) {
+  requireAdmin(req, res, function (fb, decoded) {
+    parseJsonBody(req, res, function (body) {
+      var eventId = String(body.eventId || '').trim(), stamp = String(body.stamp || '').trim();
+      if (!EVENT_ID_RE.test(eventId)) return sendJson(res, 400, { error: 'Invalid eventId.', code: 'event-id' });
+      if (!importReplace.isStamp(stamp)) return sendJson(res, 400, { error: 'Choose the page to put back.', code: 'stamp' });
+      if (!siteLock) return noLease(res);
+      var token = crypto.randomBytes(12).toString('hex'), locked = false;
+      liveEventOf(fb, eventId).then(function () {
+        return importReplace.readKept(fb, eventId, stamp);
+      }).then(function (kept) {
+        if (!kept || !importReplace.isImported(kept.templateId)) throw refusal(404, 'That earlier page could not be found.', 'nothing-kept');
+        return siteLock.acquire(fb, eventId, token, null);
+      }).then(function (data) {
+        locked = true;
+        return importReplace.restoreSite(fb, eventId, data, stamp, {
+          who: decoded, commit: function (changes) { return siteLock.commit(fb, eventId, token, changes); }
+        });
+      }).then(function (out) {
+        sendJson(res, 200, { templateId: out.templateId, version: out.version, kept: out.kept });
+      }).catch(function (err) {
+        var release = locked ? Promise.resolve(siteLock.release(fb, eventId, token)).then(null, function () {}) : Promise.resolve();
+        return release.then(function () { sendReplaceFailure(res, err, 'put back', 'The page from before could not be put back. Please try again.'); });
+      });
+    }, BODY_LIMITS.small);
+  });
+}
+
+module.exports = { wire, handleImportLovable, handleImportDesign, handleImportedTemplate, handleImportedSection, safeImportedMarkup, safeImportedFrame,
+  handleReimportInfo, handleReimport, handlePutBack };
 /* how a stylesheet is asked for: tools/repair-import-fonts.js asks Google Fonts again the same way for the imports made before */
 module.exports.STYLESHEET_UA = STYLESHEET_UA;
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
-module.exports._testHooks = { processLovableImport, runImportLovableFromUrl, importRenderedPage, recordImportFailure, safeImportedMarkup, safeImportedFrame, handleImportedSection };
+module.exports._testHooks = { processLovableImport, runImportLovableFromUrl, importFromUrl, importRenderedPage, recordImportFailure, safeImportedMarkup, safeImportedFrame, handleImportedSection,
+  importPageOf };
