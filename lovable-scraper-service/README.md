@@ -2,7 +2,7 @@
 
 ## What this is, and why it's a separate service
 
-One piece of Revamp CMS's "Import from Lovable" feature (`create-event.html` -> `POST /api/import-lovable`
+One piece of Revamp CMS's "Import a design" feature (`create-event.html` -> `POST /api/import-lovable`
 with `{importId, url}`) needs to render a live Lovable.app site with a real browser, because those sites
 are client-rendered React SPAs -- a plain server-side `fetch()` only returns the empty pre-render shell.
 

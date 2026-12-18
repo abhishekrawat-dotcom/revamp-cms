@@ -65,7 +65,7 @@ check('G.4 every bold name is written in the app\'s own pages and scripts (a ren
 /* the ones a newcomer cannot do without, pinned to the screen they are on */
 function onPage(file, text) { return fs.readFileSync(path.join(ROOT, file), 'utf8').indexOf(text) !== -1; }
 check('G.4 Create Event is the dashboard\'s button', onPage('Event_Listing.html', 'Create Event\n        </a>') || onPage('Event_Listing.html', '>Create Event</a>'));
-check('G.4 Create Event\'s four ways in are its buttons', ['>Generate from brief<', '>Choose a previous edition<', '>Import from Lovable<', '>Use this template<'].every(function (t) { return onPage('create-event.html', t); }));
+check('G.4 Create Event\'s four ways in are its buttons', ['>Generate from brief<', '>Choose a previous edition<', '>Import a design<', '>Use this template<'].every(function (t) { return onPage('create-event.html', t); }));
 /* one editor (12 Dec 2026): its tools are buttons above the page, ETB2B AI opens beside it; no modes to name */
 check('G.4 the site editor\'s tools (Add section, Add element, Design, Pages, Sections, Forms), Ask ETB2B AI and Save',
   ['Add section', 'Add element', 'Design', 'Pages', 'Sections', 'Forms'].every(function (t) { return onPage('custom_editor.html', '<span class="rail-word">' + t + '</span></button>'); }) &&

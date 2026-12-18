@@ -1,6 +1,6 @@
 /* Lovable imports nobody took, cleared away (BE-049).
 
-   Every import is stored the moment it is made (Create Event's "Import from Lovable"), before anyone decides to keep
+   Every import is stored the moment it is made (Create Event's "Import a design"), before anyone decides to keep
    it. One that no event ever took — the person pressed Back, imported again, or closed the tab — stays for good
    otherwise: its record, its page and every picture, font and film copied from the site.
 

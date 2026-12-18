@@ -38,7 +38,7 @@
     { id: 'create', title: 'Create the event', where: 'Events dashboard',
       text: 'Press **Create Event** at the top right of the events dashboard. Choose the portal the event belongs to, then its microsite type.' },
     { id: 'build', title: 'Choose how to build the site', where: 'Create Event',
-      text: 'Pick **Generate from brief** (ETB2B AI writes the site from your overview document and links), **Choose a previous edition**, **Import from Lovable**, or a design from the templates with **Use this template**. Fill in the event details and press **Review and create**, check the summary, then **Create event** (**Generate my site** for a brief). The event is saved and the site editor opens.' },
+      text: 'Pick **Generate from brief** (ETB2B AI writes the site from your overview document and links), **Choose a previous edition**, **Import a design** (a link to your published design, or its file), or a design from the templates with **Use this template**. Fill in the event details and press **Review and create**, check the summary, then **Create event** (**Generate my site** for a brief). The event is saved and the site editor opens.' },
     { id: 'design', title: 'Design the site', where: 'Site editor',
       text: 'Click any text, picture or section on the page to change it. The buttons above the page do the rest: **Add section**, **Add element**, **Design** (colors and fonts), **Pages**. Prefer to ask? Press **Ask ETB2B AI** and say what to change: it opens beside the page. Press **Save** to keep your changes: nothing goes live yet. To come back later, press the pencil (**Edit site**) on the event’s row on the dashboard.' },
     { id: 'content', title: 'Add speakers, agenda and sponsors', where: 'Event console',
@@ -70,7 +70,7 @@
       steps: [
         'Press **Create Event** at the top right of the events dashboard.',
         'Choose the portal the event belongs to, then its microsite type.',
-        'Pick how to build it: **Generate from brief** (ETB2B AI writes it from your overview document and links), **Choose a previous edition**, **Import from Lovable**, or a template with **Use this template**.',
+        'Pick how to build it: **Generate from brief** (ETB2B AI writes it from your overview document and links), **Choose a previous edition**, **Import a design**, or a template with **Use this template**.',
         'Fill in the event details and press **Review and create**, check the summary, then **Create event** (**Generate my site** for a brief). The event is saved and the site editor opens.',
         'A Create Event you leave halfway waits under **Drafts** on the dashboard, with **Resume**.'
       ] },

@@ -179,7 +179,7 @@ require('../../look-check-ui.js');
 var ui = global.RevampLookCheck;
 var html = ui.html({ status: 'done', check: { differences: [{ words: '<b>x</b>', shots: [{ size: 'phone', original: 'data:image/jpeg;base64,AAAA', copy: 'javascript:alert(1)' }] }] } });
 ok(/&lt;b&gt;x&lt;\/b&gt;/.test(html) && /src="data:image\/jpeg;base64,AAAA"/.test(html) && !/javascript:/.test(html), 'words escaped; only the check\'s JPEGs become pictures', html);
-ok(/Looks the same as the original/.test(ui.html({ status: 'done', check: { differences: [] } })) && /Comparing/.test(ui.html({ status: 'running' })) && ui.html({ status: 'failed' }) === '',
+ok(/Looks the same as your original design/.test(ui.html({ status: 'done', check: { differences: [] } })) && /Comparing/.test(ui.html({ status: 'running' })) && ui.html({ status: 'failed' }) === '',
   'one line when all is well, one while it runs, nothing when it could not be made');
 
 /* ---------- the capture service: POST /compare refuses what it must ---------- */

@@ -67,9 +67,10 @@ function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
     check('1.5 the four brief routes (postJson) go through it with the run\'s signal',
       /function postJson\(url, body\)\{[\s\S]*?return apiFetch\(url, \{ method: 'POST', body: JSON\.stringify\(body\), signal: runSignal\(run\) \}\)/.test(code) &&
       ['/api/extract-brief', '/api/ingest-source', '/api/plan-structure', '/api/generate-content'].every(function (u) { return code.indexOf("postJson('" + u + "'") !== -1; }));
-    check('1.6 /api/draft and import-lovable too',
+    check('1.6 /api/draft and import-lovable too (and a design file\'s import-design)',
       /return apiFetch\('\/api\/draft\?eventId=' \+ encodeURIComponent\(eventId\), \{ signal: runSignal\(run\) \}\)/.test(code) &&
-      /apiFetch\('\/api\/import-lovable', \{\s*method: 'POST',\s*(?:\/\*[^*]*\*\/\s*)?body: JSON\.stringify\(\{ url: url \}\),\s*signal: runSignal\(run\)\s*\}\)\.then\(readJson\)/.test(code));
+      /apiFetch\('\/api\/import-lovable', \{\s*method: 'POST',\s*(?:\/\*[^*]*\*\/\s*)?body: JSON\.stringify\(\{ url: url \}\),\s*signal: runSignal\(run\)\s*\}\)\s*\)?\.then\(readJson\)/.test(code) &&
+      /apiFetch\('\/api\/import-design', \{ method: 'POST', body: JSON\.stringify\(\{ files: list \}\), signal: runSignal\(run\) \}\)/.test(code));
     check('1.7 a lapsed session is said as "sign in again", not "in another tab" (the signed-out box signs in in place)',
       code.indexOf("'Your sign-in has expired. Sign in again, then try again.'") !== -1 && code.indexOf('in another tab, then try again') === -1);
   })();
