@@ -105,5 +105,23 @@ var short = ob.normalise({ mainAction: 'Book a meeting or call us' });
 check('two short choices that fit stay one button', short && short.action.label === 'Book a meeting or call us' && !short.secondAction, short && JSON.stringify([short.action, short.secondAction]));
 var cutAs = ob.buttonWords('Come along to the league and play as a guest of honour');
 check('a cut never ends on "as"', !/\bas$/.test(cutAs) && cutAs.length <= 32, cutAs);
+/* owner, 18 Dec 2026: Cyber Premier League's record at ETB2B held another event's words, which picking the previous
+   edition filled in and which then won over the PDF. A line still as filled in is ETB2B's, and comes after the document. */
+var prevFill = TEMPLATE
+  .replace('Tagline / theme: ', 'Tagline / theme: Big Ideas. Bold Conversations. One Unmissable Night.')
+  .replace('Audience: ', 'Audience: CHROs, CTOs, policymakers')
+  .replace('Industry: ', 'Industry: Cybersecurity');
+var typed = prevFill.replace('Industry: Cybersecurity', 'Industry: Cybersecurity and cricket') + '\n\nA cricket league for CISOs.';
+var sp = ob.splitFilled(typed, prevFill);
+check('splitFilled: lines left as filled in are ETB2B\'s', sp.filled.tagline === 'Big Ideas. Bold Conversations. One Unmissable Night.' && sp.filled.audience === 'CHROs, CTOs, policymakers' && !sp.own.tagline, JSON.stringify(sp.filled));
+check('splitFilled: a line the owner changed is theirs', sp.own.industry === 'Cybersecurity and cricket' && !sp.filled.industry, JSON.stringify(sp.own));
+check('splitFilled: the texts split the same way, free text with the owner', /Industry: Cybersecurity and cricket/.test(sp.ownText) && /cricket league for CISOs/.test(sp.ownText) && !/Big Ideas/.test(sp.ownText) && /Big Ideas/.test(sp.filledText) && /CHROs/.test(sp.filledText) && !/cricket/.test(sp.filledText), sp.ownText + ' || ' + sp.filledText);
+var m3 = ob.merge(sp.own, { tagline: 'Off the panel. Onto the pitch.', audience: 'CISOs and security leaders', industry: 'Cyber' }, sp.filled);
+check('merge: the document wins over ETB2B\'s filled-in lines', m3.tagline === 'Off the panel. Onto the pitch.' && m3.audience === 'CISOs and security leaders' && m3.from.tagline === 'document', JSON.stringify(m3));
+check('merge: the owner\'s own line still wins over the document', m3.industry === 'Cybersecurity and cricket' && m3.from.industry === 'description', m3.industry);
+var m4 = ob.merge({}, { tagline: 'Deck line' }, { audience: 'From the record' });
+check('merge: a filled-in line is used where the document says nothing', m4.audience === 'From the record' && m4.from.audience === 'previous-edition' && m4.from.tagline === 'document', JSON.stringify(m4));
+var none = ob.splitFilled(typed, '');
+check('splitFilled: with nothing filled in, every line is the owner\'s', !Object.keys(none.filled).length && none.own.tagline && !none.filledText, JSON.stringify(none.filled));
 if (failed) { console.error('owner-brief: ' + failed + ' of ' + (passed + failed) + ' checks FAILED'); process.exit(1); }
 console.log('owner-brief: all ' + passed + ' checks passed');

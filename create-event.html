@@ -7134,6 +7134,10 @@
         : Promise.resolve({ fileName: 'description.txt', mimeType: 'text/plain', docBase64: btoa(unescape(encodeURIComponent(text))) });
       return doc.then(function(body){
         if (text) body.briefText = text;
+        /* what picking the previous edition filled in, from ETB2B's records: a line of the description still the
+           same as this is not the owner's, and never wins over the document (lib/owner-brief.js splitFilled) */
+        var filled = S.prevFill && S.prevFill.brief ? briefAnswers(S.prevFill.brief) : '';
+        if (text && filled) body.briefPrevious = filled;
         /* the owner's instructions are read with the document, and the switch says whether it is followed */
         var notes = String(S.brief.instructions || '').trim();
         if (notes) body.designNotes = notes;

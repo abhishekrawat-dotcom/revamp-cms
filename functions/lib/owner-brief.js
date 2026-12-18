@@ -11,7 +11,9 @@
      fromText(text)                 -> { tagline: '…', mainAction: '…', … }   the filled-in headings, raw
      withoutHeadings(text)          -> text   the description with the headings taken out (its free text)
      normalise(raw)                 -> owner | null   the points, cleaned and read (see OWNER below)
-     merge(fromOwner, fromDeck)     -> owner | null   the owner's lines first, the deck's for the rest
+     merge(fromOwner, fromDeck, fromRecords) -> owner | null   the owner's lines first, the deck's, then ETB2B's records
+     splitFilled(text, filledText)  -> { own, filled, ownText, filledText }   the lines the owner wrote, apart from the
+                                       ones still as picking the previous edition filled them in from ETB2B's records
      buttons(owner, targets)        -> { primary, secondary }   the hero's two buttons
      planLines(owner) / copyLines(owner)  -> [string]   the rules the plan and the writing are given
 
@@ -21,7 +23,7 @@
              action: { kind: 'register'|'request-invite'|'apply'|'nominate'|'sponsor'|'custom', label },
              secondAction: same | absent,
              pictures: 'photos'|'graphics', tone: 'boardroom'|'energetic'|'editorial', lookText,
-             from: { <point>: 'description'|'document' } }
+             from: { <point>: 'description'|'document'|'previous-edition' } }
    No network, no Firebase: see owner-brief.test.js. */
 
 var HEADINGS = [
@@ -217,21 +219,44 @@ function normalise(raw) {
 }
 
 /* The owner's points over the deck's: each point is taken from the description when it is there, else from
-   the document. -> OWNER with `from` naming where each point came from, or null */
-function merge(fromOwner, fromDeck) {
-  var a = normalise(fromOwner), b = normalise(fromDeck);
-  if (!a && !b) return null;
+   the document, else from the lines Create Event filled in from ETB2B's records of the previous edition and the
+   owner left as they were (fromRecords: splitFilled). -> OWNER with `from` naming where each point came from, or null */
+function merge(fromOwner, fromDeck, fromRecords) {
+  var a = normalise(fromOwner), b = normalise(fromDeck), c = normalise(fromRecords);
+  if (!a && !b && !c) return null;
   var out = {}, from = {};
   var groups = { level: ['level', 'levelText'], format: ['format', 'formatText'], mainAction: ['action', 'secondAction'], look: ['pictures', 'tone', 'lookText'] };
+  function has(x, fields) { return !!x && fields.some(function (f) { return x[f] != null; }); }
   KEYS.forEach(function (k) {
     var fields = groups[k] || [k];
-    var src = a && fields.some(function (f) { return a[f] != null; }) ? a : b && fields.some(function (f) { return b[f] != null; }) ? b : null;
+    var src = has(a, fields) ? a : has(b, fields) ? b : has(c, fields) ? c : null;
     if (!src) return;
     fields.forEach(function (f) { if (src[f] != null) out[f] = src[f]; });
-    from[k] = src === a ? 'description' : 'document';
+    from[k] = src === a ? 'description' : src === b ? 'document' : 'previous-edition';
   });
   out.from = from;
   return out;
+}
+
+/* Who wrote each filled-in heading of the description (owner, 18 Dec 2026: Cyber Premier League's record at
+   ETB2B held another event's words — "Big Ideas. Bold Conversations.", CHROs — which picking the previous edition
+   filled in, and which then won over the PDF the owner attached). filledText is what that pick filled in
+   (Create Event's S.prevFill.brief): a heading whose value is still word for word the same is ETB2B's record, not
+   the owner's; one the owner changed or added is theirs.
+   -> { own: {key: value}, filled: {key: value}, ownText, filledText } — the texts are the description's lines,
+   split the same way (the free text, never filled in, stays with the owner's). */
+function splitFilled(text, filledText) {
+  var all = fromText(text), was = fromText(filledText), own = {}, filled = {};
+  Object.keys(all).forEach(function (k) { (was[k] != null && was[k] === all[k] ? filled : own)[k] = all[k]; });
+  var ownLines = [], filledLines = [], inFilled = false;
+  String(text || '').split(/\r?\n/).forEach(function (line) {
+    var h = headingOf(line);
+    if (h) inFilled = Object.prototype.hasOwnProperty.call(filled, h.key);
+    else if (!line.trim()) inFilled = false;
+    (inFilled ? filledLines : ownLines).push(line);
+  });
+  function tidy(lines) { return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(); }
+  return { own: own, filled: filled, ownText: tidy(ownLines), filledText: tidy(filledLines) };
 }
 
 /* ---------- what the site does with it ---------- */
@@ -306,4 +331,4 @@ function copyLines(o) {
   return l;
 }
 
-module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, buttons, planLines, copyLines, buttonWords };
+module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords };

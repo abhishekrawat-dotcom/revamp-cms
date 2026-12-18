@@ -419,7 +419,7 @@ function deckColour(look, role) {
 function buildExtractBriefPrompt(eventMeta, ownerText, o) {
   o = o || {};
   var meta = Object.assign({}, eventMeta || {});
-  if (ownerText) delete meta.description;                         // given below, as material
+  if (ownerText || o.filledText) delete meta.description;         // given below, as material
   return [
     'You are extracting a structured brief from an event overview document, for ETB2B EventSphere\'s event microsite builder.',
     '',
@@ -427,6 +427,7 @@ function buildExtractBriefPrompt(eventMeta, ownerText, o) {
     JSON.stringify(meta, null, 2),
     '',
     ownerText ? 'THE OWNER\'S OWN DESCRIPTION, typed beside the attached document — it is part of the material, and where it and the document differ, the owner\'s description is right:\n---\n' + ownerText + '\n---\n' : null,
+    o.filledText ? 'LINES FILLED IN FROM ETB2B\'S RECORDS OF THE PREVIOUS EDITION — the owner did not write or change them, and they can be out of date or even another event\'s words. Use one ONLY where the attached document says nothing about it; where the document says something else, or is about a different kind of event, the document is right and the line is left out:\n---\n' + o.filledText + '\n---\n' : null,
     o.designNotes ? 'THE OWNER\'S INSTRUCTIONS FOR THE SITE: “' + String(o.designNotes).replace(/\s+/g, ' ').trim().slice(0, 1500) + '”\n' : null,
     o.followDeck ? 'The owner wants the website to follow THIS presentation\'s look, structure and photos: read it as a design reference, page by page.\n' : null,
     'The document is attached. Read it and extract ONLY what it actually says or clearly implies. Never invent a',
@@ -507,6 +508,10 @@ function handleExtractBrief(req, res) {
     /* what the owner typed in "Describe the event": the document itself when there is no other, else sent
        beside it (briefText). Its filled-in headings are the owner's brief (owner-brief.js). */
     var ownerText = String(payload.briefText || (mimeType === 'text/plain' ? buffer.toString('utf8') : '') || eventMeta.description || '').slice(0, 8000);
+    /* beside a document, the lines of it still as picking the previous edition filled them in from ETB2B's records
+       (briefPrevious) are not the owner's: they come after the document, never before it (owner-brief.js splitFilled) */
+    var split = mimeType === 'application/pdf' && payload.briefPrevious ? ownerBrief.splitFilled(ownerText, String(payload.briefPrevious).slice(0, 8000)) : null;
+    if (split && !split.filledText) split = null;
     /* the owner's Instructions for the AI, and the switch "Follow this presentation's look and photos" (Create Event;
        it starts unticked, and only a tick follows the deck: CREATE-FROM-DECK.md, owner decision 16 Nov 2026) */
     var designNotes = String(payload.designNotes || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
@@ -517,7 +522,7 @@ function handleExtractBrief(req, res) {
     watchEvent(fb, eventId)
       .then(function (w) {
         watch = w;
-        return llm.callJson(buildExtractBriefPrompt(eventMeta, mimeType === 'application/pdf' ? ownerText : '', { designNotes: designNotes, followDeck: followDeck === true }), BRIEF_SCHEMA, { inlineFile: { mimeType: mimeType, data: docBase64 }, route: 'extract-brief', eventId: eventId, onUsage: aiUsageRecorder(fb, eventId, 'extract-brief'), maxOutputTokens: AI_OUTPUT_TOKENS.small });
+        return llm.callJson(buildExtractBriefPrompt(eventMeta, mimeType === 'application/pdf' ? (split ? split.ownText : ownerText) : '', { designNotes: designNotes, followDeck: followDeck === true, filledText: split ? split.filledText : '' }), BRIEF_SCHEMA, { inlineFile: { mimeType: mimeType, data: docBase64 }, route: 'extract-brief', eventId: eventId, onUsage: aiUsageRecorder(fb, eventId, 'extract-brief'), maxOutputTokens: AI_OUTPUT_TOKENS.small });
       })
       .then(function (r) {
         /* nothing is stored for a brief that could not be read */
@@ -533,7 +538,7 @@ function handleExtractBrief(req, res) {
           inferredCategory: String(r.parsed.inferredCategory || '').trim().slice(0, 60)
         };
         /* the owner's brief: their own headings first, then what the material states */
-        var owner = ownerBrief.merge(ownerBrief.fromText(ownerText), r.parsed.ownerPoints);
+        var owner = split ? ownerBrief.merge(split.own, r.parsed.ownerPoints, split.filled) : ownerBrief.merge(ownerBrief.fromText(ownerText), r.parsed.ownerPoints);
         if (owner) {
           if (mimeType === 'text/plain') Object.keys(owner.from).forEach(function (k) { owner.from[k] = 'description'; });
           extracted.owner = owner;
