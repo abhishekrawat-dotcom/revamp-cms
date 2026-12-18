@@ -294,6 +294,7 @@ var KB = 1024, MB = 1024 * 1024;
 var BODY_LIMITS = {
   ai: 2 * MB,             // suggest-design / chat-edit / generate-content: the page's section texts as JSON
   small: 256 * KB,        // ingest-source, plan-structure: ids and a URL
+  design: 28 * MB,        // import-design: a design's files, up to 20 MB, base64-encoded (x 4/3) (lib/import-design.js)
   brief: 22 * MB,         // extract-brief: a 15 MB document, base64-encoded (x 4/3), plus the event basics
   event: 512 * KB,        // POST / PATCH /api/event: an event document is itself capped at 1 MiB by Firestore
   record: 256 * KB,       // one speaker / session / sponsor / FAQ record; images are uploaded, never inline
@@ -8307,6 +8308,7 @@ var ROUTES = {
   'GET /api/generated-template': generate('handleGeneratedTemplate'),
   'GET /api/generated-section': generate('handleGeneratedSection'),
   'POST /api/import-lovable': lovableImport('handleImportLovable'),
+  'POST /api/import-design': lovableImport('handleImportDesign'),
   'GET /api/imported-template': lovableImport('handleImportedTemplate'),
   'GET /api/imported-section': lovableImport('handleImportedSection'),
   /* after every import, the original and our copy compared (lib/api-look-check.js) */

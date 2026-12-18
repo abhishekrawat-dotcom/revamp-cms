@@ -48,6 +48,8 @@ const importMedia = require('./import-media');
 /* where an import is kept, under an id the server makes (BE-049), and what its page says of itself (BE-053) */
 const importStore = require('./import-store');
 const importPage = require('./import-page');
+/* a design brought as a file: put where the copier can open it, then imported like a link */
+const importDesign = require('./import-design');
 const { safeFetch, checkPublicUrl, siteCookieJar } = require('./safe-fetch');
 /* the one address of the published sites (UX-001) */
 const publicBase = require('./public-base');
@@ -320,10 +322,11 @@ function sendFailedImport(res, data) {
 
 /* ---------- live-URL adapter — the processLovableImport() core ----------
    by: who asked for it (their sign-in e-mail), kept on the record for the clear-up of imports nobody took */
-function runImportLovableFromUrl(fb, res, importId, url, by) {
+/* extra: what the answer says beside the import (a design file's missing pictures: handleImportDesign) */
+function runImportLovableFromUrl(fb, res, importId, url, by, extra) {
   scrapeLovableUrl(url)
     .then(function (got) { return importRenderedPage(fb, importId, url, got.html, by, got.cookies); })
-    .then(function (result) { sendJson(res, 200, { templateId: result.templateId, repairs: result.repairs || [] }); })
+    .then(function (result) { sendJson(res, 200, Object.assign({}, extra || {}, { templateId: result.templateId, repairs: result.repairs || [] })); })
     .catch(function (err) {
       /* a capture that is not a site, or a service that could not make one: recorded as a failed import, with
          why, and the person told in one sentence (BE-048) */
@@ -404,6 +407,27 @@ function handleImportLovable(req, res) {
         runImportLovableFromUrl(fb, res, importId, url, by);
       });
     }, BODY_LIMITS.small);
+  });
+}
+
+/* POST /api/import-design { files: [{ name, data (base64) }] } — the design as a file: its .html page and pictures,
+   or a .zip of its folder (lib/import-design.js). Who may, and how often, as for a link. The answer is the link
+   import's, with the pictures the page names that were not given (missing). */
+function handleImportDesign(req, res) {
+  requireAdmin(req, res, function (fb, decoded) {
+    parseJsonBody(req, res, function (body) {
+      importDesign.readUpload(body.files).then(function (up) {
+        if (up.code) return sendJson(res, 400, { error: up.error, code: up.code });
+        var importId = importStore.newImportId();
+        var by = decoded && (decoded.email || (decoded.access && decoded.access.email)) || null;
+        return importDesign.store(fb, importId, up).then(function (url) {
+          runImportLovableFromUrl(fb, res, importId, url, by, { missing: up.missing, fileName: String(up.name || '').slice(0, 200) });
+        });
+      }).catch(function (err) {
+        console.error('import-design: not imported — ' + (err && (err.stack || err.message)));
+        if (!res.headersSent) sendJson(res, 500, { error: 'The design file could not be imported. Please try again.', code: 'upload-failed' });
+      });
+    }, BODY_LIMITS.design);
   });
 }
 
@@ -533,7 +557,7 @@ function safeImportedFrame(open, close) {
   }
 }
 
-module.exports = { wire, handleImportLovable, handleImportedTemplate, handleImportedSection, safeImportedMarkup, safeImportedFrame };
+module.exports = { wire, handleImportLovable, handleImportDesign, handleImportedTemplate, handleImportedSection, safeImportedMarkup, safeImportedFrame };
 /* how a stylesheet is asked for: tools/repair-import-fonts.js asks Google Fonts again the same way for the imports made before */
 module.exports.STYLESHEET_UA = STYLESHEET_UA;
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */

@@ -217,6 +217,26 @@ var CAPTURE = '<!DOCTYPE html><html lang="en-IN" class="dark scroll-smooth" data
   ok(JSON.stringify(FB.docs['imports/imp-victim']) === victimBefore && !FB.files['events/import-imp-victim/section.html'], 'BE-049 …so no request can write over another import', FB.docs['imports/imp-victim']);
   ok(madeId && (FB.docs['imports/' + madeId[1]] || {}).createdBy === 'owner@timesinternet.in', 'the record says who imported it', madeId && FB.docs['imports/' + madeId[1]]);
 
+  /* ================= POST /api/import-design (a design brought as a file, 18 Dec 2026) ================= */
+  var askedD = [];
+  var serviceD = http.createServer(function (req, res) {
+    var body = '';
+    req.on('data', function (d) { body += d; });
+    req.on('end', function () { askedD.push(JSON.parse(body).url); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ html: CAPTURE })); });
+  });
+  await new Promise(function (r) { serviceD.listen(0, '127.0.0.1', r); });
+  process.env.LOVABLE_SCRAPER_URL = 'http://127.0.0.1:' + serviceD.address().port;
+  var b64 = function (t) { return Buffer.from(t).toString('base64'); };
+  var dm = await call('POST', '/api/import-design', 'owner', { files: [{ name: 'cpl.html', data: b64('<img src="img/pitch.jpg"><img src="img/save.jpg">') }, { name: 'pitch.jpg', data: b64('P') }] });
+  var noPage = await call('POST', '/api/import-design', 'owner', { files: [{ name: 'pitch.jpg', data: b64('P') }] });
+  await new Promise(function (r) { serviceD.close(r); });
+  delete process.env.LOVABLE_SCRAPER_URL;
+  var dmId = dm.body && /^imported-(.+)$/.exec(String(dm.body.templateId || ''));
+  ok(dm.status === 200 && dmId && askedD.length === 1 && askedD[0] === 'https://storage.googleapis.com/' + FB.bucket.name + '/imports-src/' + dmId[1] + '/cpl.html', 'import-design: the file is put under the import\'s own id and imported like a link', { dm: dm, asked: askedD });
+  ok(dmId && FB.files['imports-src/' + dmId[1] + '/img/pitch.jpg'] && FB.files['imports-src/' + dmId[1] + '/cpl.html'], 'import-design: a loose picture is stored where the page asks for it', Object.keys(FB.files).filter(function (k) { return /imports-src/.test(k); }));
+  ok(dm.body && JSON.stringify(dm.body.missing) === '["save.jpg"]' && dm.body.fileName === 'cpl.html', 'import-design: the picture not given is said', dm.body);
+  ok(noPage.status === 400 && noPage.body.code === 'no-page' && askedD.length === 1, 'import-design: no page: 400, nothing captured', noPage);
+
   /* ================= the sweep (BE-049) ================= */
   var S = fakeFb(), now = Date.parse('2026-11-13T12:00:00Z'), old = new Date(now - 30 * DAY).toISOString(), young = new Date(now - 2 * DAY).toISOString();
   function importFiles(fid, at) { ['section.html', 'sections.json', 'assets/aa.png', 'assets/bb.woff2'].forEach(function (n) { S.files['events/import-' + fid + '/' + n] = Buffer.from('x'.repeat(10)); S.times['file:events/import-' + fid + '/' + n] = at; }); }

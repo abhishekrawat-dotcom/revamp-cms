@@ -31,12 +31,12 @@
   function html(state) {
     state = state || {};
     if (state.status === 'running' || state.status === 'none' || state.status === 'starting') {
-      return '<p class="lk-line lk-wait"><span class="lk-spin" aria-hidden="true"></span>Comparing your imported page with the original Lovable site, on a computer and a phone…</p>';
+      return '<p class="lk-line lk-wait"><span class="lk-spin" aria-hidden="true"></span>Comparing your imported page with your original design, on a computer and a phone…</p>';
     }
     if (state.status !== 'done' || !state.check) return '';
     var c = state.check, n = (c.differences || []).length;
-    if (!n) return '<p class="lk-line lk-ok"><span class="lk-tick" aria-hidden="true">✓</span>Looks the same as the original Lovable site, on a computer and a phone.</p>';
-    return '<div class="lk-box" role="status"><p class="lk-title">' + (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site</p>' +
+    if (!n) return '<p class="lk-line lk-ok"><span class="lk-tick" aria-hidden="true">✓</span>Looks the same as your original design, on a computer and a phone.</p>';
+    return '<div class="lk-box" role="status"><p class="lk-title">' + (n === 1 ? '1 difference' : n + ' differences') + ' from your original design</p>' +
       listHtml(c) + '<p class="lk-note">Found by comparing the two pages screen by screen and pressing their buttons. The list stays in the event console’s site check.</p></div>';
   }
 

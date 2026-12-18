@@ -397,7 +397,7 @@ var WRITE_SECTIONS = {
   '/api/event/registrations': ['audience'], '/api/event/registrations/status': ['audience'], '/api/event/registrations/export': ['audience'],
   '/api/extract-brief': ['create'], '/api/ingest-source': ['create'], '/api/plan-structure': ['create'],
   '/api/generate-content': ['create'], '/api/generate/cancel': ['create'], '/api/brief-photos': ['create'],
-  '/api/me/create-draft': ['create'], '/api/me/create-draft/file': ['create'], '/api/import-lovable': ['create'],
+  '/api/me/create-draft': ['create'], '/api/me/create-draft/file': ['create'], '/api/import-lovable': ['create'], '/api/import-design': ['create'],
   '/api/event/clone': ['create'], '/api/event/ai-hero': ['create'],
   /* the event's Speakers and Sponsors read the ETB2B library (edit-event.html) */
   '/api/library/build': ['speakers', 'sponsors'],

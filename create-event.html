@@ -2108,7 +2108,7 @@
           <div class="step-head">
             <span class="eyebrow">Step 2 of 4 &middot; How would you like to build it?</span>
             <h1>Choose how to build your site</h1>
-            <p class="desc">Generate it from a brief, reuse the design of an event you built here before, bring in a design you made in Lovable, or pick one of the templates below and fill it in yourself.</p>
+            <p class="desc">Generate it from a brief, reuse the design of an event you built here before, bring in a design you made elsewhere (a link or a file), or pick one of the templates below and fill it in yourself.</p>
           </div>
 
           <div class="design-choice-top">
@@ -2136,8 +2136,8 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 21h14"/></svg>
               </span>
               <h3>Bring your own design</h3>
-              <p>Already built it in Lovable? Paste the link to your published site and we bring the design in to edit here.</p>
-              <button class="btn btn-secondary" type="button" id="link-convert-url-landing">Import from Lovable</button>
+              <p>Already made it in Lovable, Google AI Studio or elsewhere? Paste its link, or choose its file, and we bring the whole design in to edit here.</p>
+              <button class="btn btn-secondary" type="button" id="link-convert-url-landing">Import a design</button>
             </div>
           </div>
 
@@ -6934,7 +6934,7 @@
         ? 'The AI design service is busy. Nothing was changed — try again in a minute.'
         : 'The design proposals could not be created. Nothing was changed — try again.';
     }
-    return serverSentence(err) || 'We could not open that address. Check it is the public link to your Lovable site and try again.';
+    return serverSentence(err) || 'We could not open that design. Check the link opens for anyone (or choose the file again) and try again.';
   }
   /* The failure view of a job that owns the screen (an import, a design request): it stays until the
      owner tries again with the same input or goes back. */
@@ -7925,29 +7925,55 @@
      rest of the wizard/editor hand-off needs no special-casing beyond applyImportedTemplate() below and
      buildEditorPayload() sending none of the wizard's sections for it (TEMPLATES[] has no entry for it). */
   var lastImportAddress = '';   // what was last typed into the import dialog, so a failed import does not have to be typed again
+  /* A design comes as a link to where it is published (Lovable, Google AI Studio…) or as its file: the .html page and
+     its pictures, or a .zip of its folder (owner, 18 Dec 2026: Cyber Premier League's design was a downloaded file).
+     Both go through the same import (POST /api/import-lovable, POST /api/import-design: lib/import-design.js). */
+  var DESIGN_MAX_BYTES = 20 * 1024 * 1024;
   function openImportLovableModal(){
     openModal({
-      title: 'Import from Lovable',
-      sub: 'Paste the link to your published Lovable site — we bring its design in to edit here.',
-      body: '<div class="field"><label class="flabel" for="import-lovable-url">Lovable site URL</label>' +
-          '<input class="inp" id="import-lovable-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://your-site.lovable.app" value="' + esc(lastImportAddress) + '"></div>',
+      title: 'Import a design',
+      sub: 'Paste the link to your published design, or choose its file. The whole page comes across, with its pictures, buttons and animations.',
+      body: '<div class="field"><label class="flabel" for="import-lovable-url">Link to the design</label>' +
+          '<input class="inp" id="import-lovable-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://your-site.lovable.app" value="' + esc(lastImportAddress) + '"></div>' +
+        '<div class="field"><label class="flabel" for="import-design-file">Or the design file</label>' +
+          '<input class="inp" id="import-design-file" type="file" multiple accept=".html,.htm,.zip,.css,.js,.svg,.png,.jpg,.jpeg,.gif,.webp,.avif,.woff,.woff2,.ttf,.otf,.mp4,.webm">' +
+          '<p class="field-note" id="import-design-note">Choose the .html file and its pictures together, or one .zip of its folder.</p></div>',
       confirm: 'Import',
       cancelLabel: 'Cancel',
       onConfirm: function(){
+        var files = Array.prototype.slice.call($('import-design-file').files || []);
+        if (files.length) return runLovableImport({ files: files });
         var url = normalUrl($('import-lovable-url').value);
         if (url) runLovableImport(url);
       }
     });
-    var input = $('import-lovable-url'), ok = $('modal-ok');
-    /* Import is available as soon as what is typed is an address — with or without https:// — and the box says what it wants until then */
+    var input = $('import-lovable-url'), pick = $('import-design-file'), ok = $('modal-ok');
+    /* Import is available as soon as what is typed is an address — with or without https:// — or files are chosen
+       (not over the size an import takes); the boxes say what they want until then */
     function check(){
       var typed = input.value.trim(), valid = !!normalUrl(typed);
+      var files = Array.prototype.slice.call(pick.files || []), bytes = files.reduce(function(n, f){ return n + f.size; }, 0);
+      var tooBig = bytes > DESIGN_MAX_BYTES, page = files.some(function(f){ return /\.(html?|zip)$/i.test(f.name); });
       lastImportAddress = typed;
-      ok.disabled = !valid;
-      setFieldNote('import-lovable-url', 'error', typed && !valid ? 'Enter the site address, e.g. https://your-site.lovable.app' : '');
+      ok.disabled = files.length ? (tooBig || !page) : !valid;
+      setFieldNote('import-lovable-url', 'error', !files.length && typed && !valid ? 'Enter the site address, e.g. https://your-site.lovable.app' : '');
+      $('import-design-note').textContent = !files.length ? 'Choose the .html file and its pictures together, or one .zip of its folder.'
+        : tooBig ? 'These files come to ' + Math.ceil(bytes / 1048576) + ' MB; an import takes up to 20 MB. Make the pictures smaller, or leave the largest out.'
+        : !page ? 'Add the design\u2019s .html file (or a .zip of its folder) to the pictures.'
+        : files.length + (files.length === 1 ? ' file' : ' files') + ' chosen (' + Math.max(1, Math.round(bytes / 1048576)) + ' MB).';
+      $('import-design-note').classList.toggle('field-error', !!files.length && (tooBig || !page));
     }
     input.addEventListener('input', check);
+    pick.addEventListener('change', check);
     check();
+  }
+  function fileAsBase64(f){
+    return new Promise(function(resolve, reject){
+      var reader = new FileReader();
+      reader.onload = function(){ resolve(String(reader.result).split(',')[1] || ''); };
+      reader.onerror = function(){ reject(new Error('Could not read ' + f.name + '.')); };
+      reader.readAsDataURL(f);
+    });
   }
 
   /* An imported design is one finished page: it becomes the draft's design as it is, and none of the
@@ -7967,7 +7993,9 @@
   // noticeably longer than unzipping an uploaded file did — observed ~45–65s end-to-end against a real
   // Lovable site in testing (page render + settle wait, then fetching/re-hosting every discovered
   // stylesheet and image) — so the loading copy says so rather than implying a near-instant operation.
-  function runLovableImport(url){
+  /* source: the link, or { files } chosen in the dialog */
+  function runLovableImport(source){
+    var files = source && source.files, url = files ? '' : source;
     var run = beginBusy('import');
     if (!run) return;
     var failed = false;
@@ -7991,12 +8019,16 @@
       $('btn-import-cancel').onclick = requestCancelBusy;
       renderFoot();
 
-      apiFetch('/api/import-lovable', {
-        method: 'POST',
-        /* the import's id is the server's to make (BE-049): only the address is sent */
-        body: JSON.stringify({ url: url }),
-        signal: runSignal(run)
-      }).then(readJson).then(function(body){
+      (files
+        ? Promise.all(files.map(function(f){ return fileAsBase64(f).then(function(data){ return { name: f.name, data: data }; }); }))
+            .then(function(list){ return apiFetch('/api/import-design', { method: 'POST', body: JSON.stringify({ files: list }), signal: runSignal(run) }); })
+        : apiFetch('/api/import-lovable', {
+            method: 'POST',
+            /* the import's id is the server's to make (BE-049): only the address is sent */
+            body: JSON.stringify({ url: url }),
+            signal: runSignal(run)
+          })
+      ).then(readJson).then(function(body){
         if (!isCurrent(run)) return;      // cancelled, or the owner has moved on: a late answer changes nothing
         if (!/^imported-[a-z0-9][a-z0-9-]*$/.test(String(body.templateId || ''))) throw new Error('no design came back');
         endBusy(run);
@@ -8004,7 +8036,9 @@
         applyImportedTemplate(body.templateId);
         showStep2View('landing');
         advanceToDetails('imported');
-        toast(importReport(body.repairs), { type: 'success', sticky: !!(body.repairs && body.repairs.length) });
+        var missing = Array.isArray(body.missing) ? body.missing : [];
+        toast(importReport(body.repairs) + (missing.length ? ' ' + (missing.length === 1 ? '1 picture the design uses was not in the files: ' : missing.length + ' pictures the design uses were not in the files: ') +
+          missing.slice(0, 6).join(', ') + (missing.length > 6 ? '…' : '') + '. Add them in the editor.' : ''), { type: 'success', sticky: !!((body.repairs && body.repairs.length) || missing.length) });
         /* the copy compared with the original, while the details are filled in: nothing to wait for or press */
         startLookCheck(body.templateId.slice(9), true);
       }).catch(function(err){
@@ -8014,7 +8048,7 @@
         renderBusyFailure(host, {
           eyebrow: 'Importing',
           title: 'The design was not imported',
-          strong: urlHost(url),
+          strong: files ? files.map(function(f){ return f.name; }).filter(function(n){ return /\.(html?|zip)$/i.test(n); })[0] || 'your design file' : urlHost(url),
           message: userMessage('import', err),
           retry: function(){ if (isCurrent(run)) send(); },
           back: function(){ if (isCurrent(run)) cancelBusy(); }
@@ -8061,8 +8095,8 @@
     // no toast while the review is open: the list is in front of the person already, and a toast would cover Create
     if (!announce || box || !st || st.status !== 'done' || !st.check || S.template !== 'imported-' + lookId) return;
     var n = (st.check.differences || []).length;
-    lookToast = toast(n ? (n === 1 ? '1 difference' : n + ' differences') + ' from the original Lovable site were found. They are listed, with pictures, before you create the event.'
-      : 'Checked against the original Lovable site on a computer and a phone: it looks the same.', { type: n ? 'info' : 'success' });
+    lookToast = toast(n ? (n === 1 ? '1 difference' : n + ' differences') + ' from your original design were found. They are listed, with pictures, before you create the event.'
+      : 'Checked against your original design on a computer and a phone: it looks the same.', { type: n ? 'info' : 'success' });
   }
   /* starts the check of an import (or picks up the one under way or made already), then follows it until it is done */
   function startLookCheck(lookId, announce){

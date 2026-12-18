@@ -95,12 +95,14 @@ function readDrafts(fb, taken) {
   });
 }
 
-/* every file under events/import-…/, by import: { id: { files: [{ name, size }], bytes, newest } } */
+/* every file under events/import-…/, and a design file's own under imports-src/…/ (lib/import-design.js), by import:
+   { id: { files: [{ name, size }], bytes, newest } } */
+var SOURCE_RE = /^imports-src\/([a-z0-9][a-z0-9-]{0,59})\//;
 function readFolders(fb) {
-  return fb.bucket.getFiles({ prefix: 'events/import-' }).then(function (r) {
+  return Promise.all([fb.bucket.getFiles({ prefix: 'events/import-' }), fb.bucket.getFiles({ prefix: 'imports-src/' }).then(null, function () { return [[]]; })]).then(function (both) {
     var folders = {};
-    (r[0] || []).forEach(function (f) {
-      var m = FOLDER_RE.exec(f.name || '');
+    (both[0][0] || []).concat(both[1][0] || []).forEach(function (f) {
+      var m = FOLDER_RE.exec(f.name || '') || SOURCE_RE.exec(f.name || '');
       if (!m) return;
       var meta = f.metadata || {}, size = +meta.size || 0, at = millis(meta.timeCreated || meta.updated);
       var folder = folders[m[1]] || (folders[m[1]] = { files: [], bytes: 0, newest: null });
