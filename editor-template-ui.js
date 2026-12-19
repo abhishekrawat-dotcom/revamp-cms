@@ -2290,16 +2290,26 @@
     if (stepToast) stepToast.dismiss();
     stepToast = showToast(msg) || null;
   }
+  var saveFailToast = null;         // the "Could not save" message on the screen, if any (saveToStaging)
   function undo() { step(-1); }
   function redo() { step(1); }
 
+  /* A button's keys as this computer writes them: "Undo (⌘Z)" on a Mac, where the page's own words said "Ctrl+Z"
+     (user test, 5 Dec 2026), and one way of writing Save's keys, not both ("Ctrl/⌘ + S"). */
+  function keysHere(text, mac) {
+    text = String(text == null ? '' : text);
+    text = text.replace('Ctrl/⌘ + S', mac ? '⌘S' : 'Ctrl+S');
+    return mac ? text.replace('Ctrl+Shift+Z', '⇧⌘Z').replace('Ctrl+Z', '⌘Z') : text;
+  }
   function updateHistoryButtons() {
     var u = document.getElementById('btn-tpl-undo'), r = document.getElementById('btn-tpl-redo');
+    var sv = document.getElementById('btn-save');
+    if (sv && !sv.hasAttribute('data-keys')) { sv.setAttribute('data-keys', '1'); sv.title = keysHere(sv.title, ON_MAC); }
     var busy = aiWorking ? workSafety.busyLine('working') : '';
     [[u, undoPtr <= 0], [r, undoPtr >= undoStack.length - 1]].forEach(function (pair) {
       var b = pair[0];
       if (!b) return;
-      if (!b.hasAttribute('data-title')) b.setAttribute('data-title', b.title || '');
+      if (!b.hasAttribute('data-title')) b.setAttribute('data-title', keysHere(b.title, ON_MAC));
       b.disabled = !!busy || pair[1];
       b.title = busy || b.getAttribute('data-title');
     });
@@ -4277,6 +4287,15 @@
     if (!urlBox) return;
     urlBox.value = /^https?:/i.test(current || '') ? current : '';
     var busy = false;
+    /* "Use this picture" while a picture is on its way up or an address is being checked: the button did nothing
+       and looked ready (user test, 5 Dec 2026). It is greyed and says why; Cancel stays. */
+    var useBtn = handle && handle.el && handle.el.querySelector ? handle.el.querySelector('.btn-primary') : null;
+    function setBusy(on, why) {
+      busy = !!on;
+      if (!useBtn) return;
+      useBtn.disabled = busy;
+      if (busy && why) useBtn.title = why; else useBtn.removeAttribute('title');
+    }
     function fail(text) { problem.textContent = text; problem.hidden = false; }
     /* picked: the event's picture that was chosen ({ url, name, alt }), when it was one of them */
     function done(url, picked) {
@@ -4310,9 +4329,9 @@
     function useAddress() {
       if (busy) return;
       problem.hidden = true;
-      busy = true;
+      setBusy(true, 'Checking the picture…');
       checkImageUrl(urlBox.value).then(function (res) {
-        busy = false;
+        setBusy(false);
         if (!document.contains(urlBox)) return;                 // closed meanwhile
         if (res.error) { fail(res.error); urlBox.focus(); return; }
         done(res.url);
@@ -4327,14 +4346,14 @@
         fileBox.value = '';
         if (!file || busy) return;
         problem.hidden = true;
-        busy = true; uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading…';
+        setBusy(true, 'The picture is being uploaded: it is used as soon as it is there.'); uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading…';
         RevampCore.uploadImage(eventId, 'media', file).then(function (up) {
-          busy = false;
+          setBusy(false);
           if (pictureTools()) pictureTools().forget(eventId);     // it is one of the event's pictures from now on
           if (!document.contains(urlBox)) return;
           done(up.url);
         }, function (err) {
-          busy = false;
+          setBusy(false);
           if (!document.contains(urlBox)) return;
           uploadBtn.disabled = false; uploadBtn.textContent = 'Upload from your computer';
           fail((err && err.message) || 'The picture could not be uploaded. Please try again.');
@@ -7003,6 +7022,9 @@
     var words = editorWords.placeholderAsk(n.words, n.pictures, sample, pub ? pub.textContent.replace(/…$/, '') : '', n.photos);
     ask({ title: words.title, text: words.text, actions: [
       { key: 'anyway', label: words.anyway, kind: 'secondary', aside: true },
+      /* a way out that is on the screen: the question had only its two answers, and Escape or a click outside were
+         the only ways to answer neither (user test, 5 Dec 2026) */
+      { key: 'cancel', label: 'Cancel', kind: 'secondary' },
       { key: 'show', label: words.show, kind: 'primary', autofocus: true }
     ] }).then(function (key) {
       if (key === 'show') showPlaceholders();
@@ -12621,6 +12643,9 @@
       return send(false).then(null, conflict);
     }).then(function (out) {
       saving = false; savingNow = null;
+      /* the red "Could not save" of an earlier try stays until dismissed: once a save has gone through it is no
+         longer true, and it was read as "still not saved" beside the green line (user test, 5 Dec 2026) */
+      if (saveFailToast) { saveFailToast.dismiss(); saveFailToast = null; }
       writeMark({ version: out.version, hash: hash });
       baseVersion = out.version;
       // what was saved is this browser's copy; an edit made while the save was on its way is still unsaved
@@ -12652,7 +12677,10 @@
       return out;
     }, function (err) {
       saving = false; savingNow = null; renderSiteState();
-      if (!(err && err.cancelled)) showToast('Could not save — ' + whyNot(err), { kind: 'error' });
+      if (!(err && err.cancelled)) {
+        if (saveFailToast) saveFailToast.dismiss();          // one line about it, the newest
+        saveFailToast = showToast('Could not save — ' + whyNot(err), { kind: 'error' }) || null;
+      }
       throw err;
     });
     return savingNow;
