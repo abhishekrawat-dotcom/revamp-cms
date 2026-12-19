@@ -87,6 +87,15 @@ function page() {
   P.cards[0].item = true;
   ok(C.rowOf(heading) === P.grid, 'A a text inside a list item: the row of that list');
   ok(C.now(P.grid) === 3, 'A three stand in its first line now', C.now(P.grid));
+  /* a card that lifts under the pointer (drawn 4px higher, its place in the layout unchanged) is still in its line */
+  (function () {
+    var H = page();
+    H.cards.forEach(function (c) { c.offsetTop = c.box.top; });
+    H.cards[1].box = { top: -4, left: 300, width: 280, height: 200 };
+    ok(C.now(H.grid) === 3, 'A a card lifted under the pointer is still counted in its line', C.now(H.grid));
+    H.cards[0].box = { top: -6, left: 0, width: 280, height: 200 }; H.cards[1].box = { top: 0, left: 300, width: 280, height: 200 };
+    ok(C.now(H.grid) === 3, 'A the first card lifted: the line is still three', C.now(H.grid));
+  })();
   var html = C.buttons(P.grid);
   ok((html.match(/data-action="columns-\d"/g) || []).join() === 'data-action="columns-1",data-action="columns-2",data-action="columns-3",data-action="columns-4"', 'A the choices are 1 2 3 4', html);
   ok(/data-action="columns-3" aria-pressed="true"/.test(html) && (html.match(/aria-pressed="true"/g) || []).length === 1, 'A the one that is so now is marked');
