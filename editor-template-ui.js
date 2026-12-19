@@ -5441,6 +5441,19 @@
      now on: it stops following Basics (data-rv-unbound), as RevampData.detach has it, and the hint that said where to
      add it goes. Neither this editor nor the server writes Basics over it again. */
   function detachFact(el) {
+    /* the event's date inside a line of text (rv-draw.js bindDates: "Join us on Sat 30 Jan 2027") typed over as the
+       line was edited is the owner's too: only a detail that no longer says what Basics hold stops following them */
+    if (currentEvent && window.RevampDraw && el.querySelectorAll) {
+      var cityApart = !!(el.ownerDocument && el.ownerDocument.querySelector('[data-rv-bind="event.city"]'));
+      Array.prototype.forEach.call(el.querySelectorAll('[data-rv-bind]'), function (b) {
+        var key = b.getAttribute('data-rv-bind');
+        if (key === 'event.logo' || b.hasAttribute('data-rv-bind-empty')) return;
+        var want = RevampDraw.factOf(currentEvent, key, b.getAttribute('data-rv-bind-style') || '', cityApart);
+        if (!want || String(b.textContent || '').replace(/\s+/g, ' ').trim() === want) return;
+        b.setAttribute('data-rv-unbound', key);
+        b.removeAttribute('data-rv-bind');
+      });
+    }
     var bound = el.closest ? el.closest('[data-rv-bind]') : null;
     if (!bound || bound.getAttribute('data-rv-bind') === 'event.logo') return;
     Array.prototype.forEach.call(bound.querySelectorAll('[data-rv-bind-hint]'), function (n) { n.remove(); });

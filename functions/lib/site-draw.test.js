@@ -89,7 +89,7 @@ var EV = { name: 'QA Summit 2027', start: '2027-03-14T09:00', end: '2027-03-15T1
     RD.dateText({ dateMode: 'tbd' }) === 'Date to be announced' && RD.dateText({ dateMode: 'none' }) === '' && RD.dateText({}) === '' &&
     RD.dateText({ start: '2027-03-14', dateLabel: 'Q2 2027' }, '') === '14th March, 2027');
   check('2.4 the place: venue and city, the city once; only the venue when the page shows the city apart', RD.placeText({ venue: 'Grand Hyatt', city: 'Mumbai' }) === 'Grand Hyatt, Mumbai' &&
-    RD.placeText({ venue: 'Taj Mumbai', city: 'Mumbai' }) === 'Taj Mumbai' && RD.placeText({ city: 'Pune' }) === 'Pune' && RD.placeText({ venue: 'X', city: 'Y' }, true) === 'X' && RD.placeText({}) === '');
+    RD.placeText({ venue: 'Taj Mumbai', city: 'Mumbai' }) === 'Taj Mumbai' && RD.placeText({ city: 'Pune' }) === 'Venue to be announced, Pune' && RD.placeText({ venue: 'X', city: 'Y' }, true) === 'X' && RD.placeText({}) === '');
 })();
 
 /* ===================== 3. the real templates' record lists, by the server ===================== */
@@ -340,10 +340,33 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
   var old = docOf('<html><body><footer data-rv-section="footer"><div class="etf-event"><p class="etf-event-name">CPL 2027</p><p class="etf-event-meta">30 Jan 2027, 9:00am <span aria-hidden="true">·</span> Mumbai</p></div></footer></body></html>');
   RD.drawFacts(old, { name: 'CPL 2027', start: '2027-01-30T11:00', city: 'Mumbai' });
   var om = old.querySelector('.etf-event-meta');
-  check('8.2 a footer made before is given the same bindings, so its old date and time go', om && /^30 January 2027, 11:00am · Mumbai$/.test(om.textContent.replace(/\s+/g, ' ').trim()), om && om.textContent);
+  check('8.2 a footer made before is given the same bindings, so its old date and time go', om && /^30 January 2027, 11:00am · Venue to be announced, Mumbai$/.test(om.textContent.replace(/\s+/g, ' ').trim()), om && om.textContent);
   var placeOnly = docOf('<html><body><footer data-rv-section="footer"><p class="etf-event-meta">Mumbai</p></footer></body></html>');
   RD.drawFacts(placeOnly, { name: 'X', city: 'Delhi' });
   check('8.3 a line of the place alone stays the place', /Delhi/.test(placeOnly.querySelector('.etf-event-meta').textContent), placeOnly.querySelector('.etf-event-meta').textContent);
+
+  /* point 8 of 18 Dec 2026: a date with the day of the week; "venue to be announced"; the event's date in a page's own
+     words follows Basics */
+  var ev9 = { name: 'CPL 2027', start: '2027-01-30T11:00', city: 'Mumbai' };
+  check('9.1 the weekday style', RD.dateText(ev9, 'weekday') === 'Sat 30 Jan 2027' &&
+    RD.dateText({ start: '2027-01-30', end: '2027-01-31' }, 'weekday') === 'Sat 30 – Sun 31 Jan 2027' &&
+    RD.dateText({ start: '2027-01-30', end: '2027-02-01' }, 'weekday') === 'Sat 30 Jan – Mon 1 Feb 2027', RD.dateText({ start: '2027-01-30', end: '2027-02-01' }, 'weekday'));
+  check('9.2 a city and no venue says the venue is to be announced', RD.placeText({ city: 'Mumbai' }) === 'Venue to be announced, Mumbai' &&
+    RD.placeText({ city: 'Mumbai', venue: 'TBA' }) === 'Venue to be announced, Mumbai' && RD.placeText({ city: 'Mumbai' }, true) === 'Venue to be announced' &&
+    RD.placeText({ city: 'Mumbai', venue: 'Jio World Centre' }) === 'Jio World Centre, Mumbai' && RD.placeText({}) === '' && RD.placeText({ venue: 'Online' }) === 'Online', RD.placeText({ city: 'Mumbai' }));
+  var page9 = docOf('<html><body><section data-rv-section="about"><p>Join us on Sat 30 Jan 2027 in Mumbai. Doors open on 30 January 2027 at nine.</p>' +
+    '<p>Saturday, 30 January 2027 is the day.</p><p>From 30 Jan 2027 – 2 Feb 2027 we play.</p><p>130 January 2027</p>' +
+    '<ul data-rv-repeat="agenda"><li>30 January 2027</li></ul><p data-rv-unbound>30 January 2027</p></section></body></html>');
+  var r9 = RD.drawFacts(page9, ev9);
+  var b9 = page9.querySelectorAll('[data-rv-bind="event.date"]');
+  check('9.3 the event\'s date in a page\'s own words is marked in the style it was written in; a day name it cannot redraw, a range, a longer number, Content\'s lists and the owner\'s own words are left',
+    b9.length === 2 && b9[0].getAttribute('data-rv-bind-style') === 'weekday' && b9[1].getAttribute('data-rv-bind-style') === 'long' && r9.sections.length === 1,
+    Array.prototype.map.call(b9, function (b) { return b.getAttribute('data-rv-bind-style') + ':' + b.textContent; }));
+  RD.drawFacts(page9, { name: 'CPL 2027', start: '2027-02-06', city: 'Mumbai' });
+  var p9 = page9.querySelector('p').textContent;
+  check('9.4 a date changed in Basics then changes there too, with its day', p9 === 'Join us on Sat 6 Feb 2027 in Mumbai. Doors open on 6 February 2027 at nine.', p9);
+  var again = docOf(page9.documentElement.outerHTML);
+  check('9.5 drawing again marks nothing twice', RD.drawFacts(again, { name: 'CPL 2027', start: '2027-02-06', city: 'Mumbai' }).sections.length === 0 && again.querySelectorAll('[data-rv-bind="event.date"]').length === 2);
 
   if (failures.length) { console.error('site-draw: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - ')); process.exit(1); }
   console.log('site-draw: all ' + checks + ' checks passed');

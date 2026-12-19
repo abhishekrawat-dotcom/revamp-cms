@@ -11,11 +11,17 @@
                                           'day'   "27 November, 2026"     (tech500's second line of the date)
                                           'long'  "27 November 2026"      an AI-designed site's banner
                                           'short' "27 Nov 2026"           an AI-designed site's top bar
+                                          'weekday' "Fri 27 Nov 2026"     a design that names the day
+                                          'long-time' "27 November 2026, 9:30am"  the footer's event line
                     a range in the same style ("27th – 29th November, 2026"); without a start, the words Create Event
                     or Basics keep for a date that is not fixed yet (dateLabel: "March 2027", "Q2 2027", "Date to be
                     announced") — never a date nobody gave
        event.venue  the venue and the city ("Grand Hyatt, Mumbai"; the city once when the venue names it; only the
-                    venue when the page shows the city on its own line, event.city)
+                    venue when the page shows the city on its own line, event.city). With a city and no venue yet (or
+                    one written as "TBA", "to be announced"): "Venue to be announced, Mumbai" (owner, 18 Dec 2026)
+       The event's date written in a page's own words ("Sat 30 Jan 2027", "30 January 2027" in a line an AI or a
+       design wrote) is marked to follow Basics too, in the style it was written in (bindDates), while it is still
+       the date Basics hold
      drawFacts(doc, event, opts) -> { written, sections: [element whose markup changed] }
        (also: a countdown block's start and a venue map block's place, rv-blocks.js drawBasics)
        opts.fill       RevampFill (editor-fill.js): its showSlot
@@ -60,6 +66,7 @@
   'use strict';
 
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var HINTS = {
     'event.name': 'Add the event name in Basics',
@@ -108,6 +115,17 @@
     if (b.y === a.y) return one(a, false) + ' – ' + one(b, true);
     return one(a, true) + ' – ' + one(b, true);
   }
+  /* a design that names the day: "Sat 30 Jan 2027", "Sat 30 – Sun 31 Jan 2027", "Sat 30 Jan – Mon 1 Feb 2027" (the
+     day of the week of the calendar date that was typed, never moved by a time zone) */
+  function weekdayDate(a, b) {
+    var one = function (p, month, year) {
+      return SHORT_DAYS[new Date(Date.UTC(p.y, p.m, p.d)).getUTCDay()] + ' ' + p.d + (month ? ' ' + SHORT_MONTHS[p.m] : '') + (year ? ' ' + p.y : '');
+    };
+    if (!b || sameDay(a, b) || before(b, a)) return one(a, true, true);
+    if (b.y === a.y && b.m === a.m) return one(a, false, false) + ' – ' + one(b, true, true);
+    if (b.y === a.y) return one(a, true, false) + ' – ' + one(b, true, true);
+    return one(a, true, true) + ' – ' + one(b, true, true);
+  }
   /* a date that is not fixed yet: the words kept for it, else the ones its parts make (as Create Event writes them) */
   function looseDate(ev) {
     var label = str(ev.dateLabel);
@@ -134,11 +152,17 @@
     /* the footer's event line: the long date, and the start time when Basics hold one ("30 January 2027, 11:00am") */
     if (style === 'long-time') { var at = timeOf(ev.start); return longDate(a, b) + (at ? ', ' + at : ''); }
     if (style === 'short') return shortDate(a, b);
+    if (style === 'weekday') return weekdayDate(a, b);
     return etDate(a, b, style === 'day');
   }
+  /* a venue written as not known yet: the words a page says for it are the platform's own */
+  var VENUE_LATER = /^(?:tba|tbc|tbd|to be (?:announced|decided|confirmed)|venue (?:to be |tba|tbc|tbd)[a-z ]*|-+|—)$/i;
   function placeText(ev, cityApart) {
     ev = ev || {};
     var venue = str(ev.venue), city = str(ev.city);
+    if (VENUE_LATER.test(venue)) venue = '';
+    /* a city and no venue yet: the page says so, never the city as if it were the place (owner, 18 Dec 2026) */
+    if (!venue && city) return cityApart ? 'Venue to be announced' : 'Venue to be announced, ' + city;
     if (cityApart) return venue;
     if (venue && city && venue.toLowerCase().indexOf(city.toLowerCase()) !== -1) return venue;
     return [venue, city].filter(Boolean).join(', ');
@@ -247,6 +271,70 @@
     };
   }
 
+  /* The event's date as a line of the page writes it ("Join us on Sat 30 Jan 2027", a design's "30 January 2027"):
+     marked to follow Basics, in the style it is written in, while it is still the date Basics hold — so a date changed
+     in Basics later changes there too. Only a fixed date (a start); never inside what already follows something
+     (Basics, Content's lists), what the owner rewrote by hand, the editor's own parts, scripts or styles; never a
+     date with a day of the week this cannot redraw ("Saturday, 30 January 2027" — it would keep a wrong day), nor one
+     end of a range that is not the event's. -> the number marked */
+  var NOT_IN = 'script, style, textarea, noscript, template, [data-rv-bind], [data-rv-unbound], [data-rv-editor], [data-rv-field], [data-rv-repeat-template], [data-rv-repeat], [data-rv-bound], [data-rv-auto], [data-rv-form-root]';
+  var DATE_STYLES = ['long-time', 'weekday', '', 'day', 'long', 'short'];
+  var DAY_BEFORE = /(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|urday|rsday)?\.?,?\s*$/i;
+  function bindDates(doc, ev, w) {
+    var a = ymd(ev && ev.start);
+    if (!a) return 0;
+    var seen = {}, forms = [];
+    DATE_STYLES.forEach(function (style) {
+      var t = dateText(ev, style);
+      if (style === 'long-time' && t === dateText(ev, 'long')) return;     // no time: the same words as 'long'
+      if (t && !seen[t]) { seen[t] = 1; forms.push({ style: style, text: t }); }
+    });
+    forms.sort(function (x, y) { return y.text.length - x.text.length; });
+    var nodes = [];
+    function walk(n) {
+      for (var c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) { if (/\d/.test(c.nodeValue)) nodes.push(c); }
+        else if (c.nodeType === 1 && !(c.matches && c.matches(NOT_IN))) walk(c);
+      }
+    }
+    qsa(doc, '[data-rv-section]').forEach(function (sec) { if (!(sec.matches && sec.matches(NOT_IN)) && !(sec.closest && sec.closest(NOT_IN))) walk(sec); });
+    var count = 0;
+    /* (a line with the date twice: what follows the first is looked at again) */
+    for (var j = 0; j < nodes.length && j < 2000; j++) {
+      var node = nodes[j], text = node.nodeValue, at = -1, hit = null;
+      for (var i = 0; i < forms.length; i++) {
+        var from = 0, k;
+        while ((k = text.indexOf(forms[i].text, from)) !== -1) {
+          var pre = text.slice(0, k), post = text.slice(k + forms[i].text.length);
+          var edges = !/[0-9A-Za-z]$/.test(pre) && !/^[0-9A-Za-z]/.test(post);
+          var range = /[–—-]\s*$/.test(pre) || /^\s*(?:[–—-]|to\b|until\b|till\b)/i.test(post);
+          var day = forms[i].style !== 'weekday' && DAY_BEFORE.test(pre);
+          if (edges && !range && !day) break;
+          from = k + 1;
+        }
+        if (k !== -1 && (at === -1 || k < at)) { at = k; hit = forms[i]; }
+      }
+      if (!hit) continue;
+      if (w) w.watch(node.parentNode);
+      var d = node.ownerDocument, parent = node.parentNode;
+      var span = d.createElement('span');
+      span.setAttribute('data-rv-bind', 'event.date');
+      if (hit.style) span.setAttribute('data-rv-bind-style', hit.style);
+      span.textContent = hit.text;
+      var after = text.slice(at + hit.text.length);
+      node.nodeValue = text.slice(0, at);
+      var next = node.nextSibling;
+      if (next) parent.insertBefore(span, next); else parent.appendChild(span);
+      if (after) {
+        var tail = d.createTextNode(after);
+        if (span.nextSibling) parent.insertBefore(tail, span.nextSibling); else parent.appendChild(tail);
+        nodes.push(tail);
+      }
+      count++;
+    }
+    return count;
+  }
+
   /* A footer made before its event line followed Basics (et-footer.js build, 19 Dec 2026): its date and place, written
      as one line of plain words, take the same bindings, so a date changed in Basics shows there too (its name, which
      someone may have shortened, is left as it is) */
@@ -284,6 +372,7 @@
     markBinds(doc, opts.binds);
     markFooter(doc);
     if (opts.generated) markGenerated(doc, ev);
+    bindDates(doc, ev, w);
     var cityApart = !!doc.querySelector('[data-rv-bind="event.city"]');
     qsa(doc, '[data-rv-bind]').forEach(function (el) {
       var key = el.getAttribute('data-rv-bind'), value = factOf(ev, key, el.getAttribute('data-rv-bind-style') || '', cityApart);
@@ -456,7 +545,7 @@
   return {
     markMany: markMany,
     HINTS: HINTS, MAP_SOURCES: MAP_SOURCES,
-    dateText: dateText, placeText: placeText, factOf: factOf, setWords: setWords,
+    dateText: dateText, placeText: placeText, bindDates: bindDates, factOf: factOf, setWords: setWords,
     drawFacts: drawFacts, mapContent: mapContent, mapEntries: mapEntries, mapTranslate: mapTranslate, drawMapLists: drawMapLists
   };
 });
