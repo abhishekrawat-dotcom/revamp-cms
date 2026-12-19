@@ -1,6 +1,6 @@
 # Lists in Content: sections of an event's own that follow Content
 
-Status: **design only, not built** (19 Dec 2026). Part 1 below is built; this note is the plan for Part 2.
+Status: **built** (19 Dec 2026), steps 1 to 4 of the build order below, unit-tested; the browser pass is still to do. Differences from this plan: the writer names a list in the markup itself (`data-rv-list-name`, keys of its own) instead of in the design plan; the editor side panel does not hold lists yet (the pill links to Content › Lists); there is no "New list" button.
 
 ## Where we are (built)
 

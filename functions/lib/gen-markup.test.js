@@ -1,6 +1,6 @@
 /* node functions/lib/gen-markup.test.js — exits 1 on the first failure it lists. */
 
-const { scopeSectionCss, sectionRootInfo, rootIsStyled, mobileSafeCss, repeatMarks } = require('./gen-markup');
+const { scopeSectionCss, sectionRootInfo, rootIsStyled, mobileSafeCss, repeatMarks, ownLists } = require('./gen-markup');
 
 var failures = [], checks = 0;
 function ok(cond, label, detail) { checks++; if (!cond) failures.push(label + (detail ? '\n      ' + detail : '')); }
@@ -149,6 +149,7 @@ ok(mobileSafeCss(OWN) === OWN, 'the section\'s own phone rule and cell rule are 
 /* ---------- repeatMarks: a list of records in a section of the model's own design (the owner, Cyber Premier League
    2027: an order of play, a strip of partner names, a highlights strip) ---------- */
 var siteRecords = require('./site-records');
+var pending = Promise.resolve();
 var PLAY = '<section id="order-of-play" class="op"><h2>Order of play</h2><ol class="op-list">' +
   '<li class="op-item" data-rv-repeat-template="sessions"><span data-rv-field="time">9:30 AM</span><strong data-rv-field="title">Opening match</strong></li>' +
   '<li class="op-item" data-rv-repeat-template="sessions"><span data-rv-field="time">11:00 AM</span><strong data-rv-field="title">Semi-final</strong></li>' +
@@ -215,11 +216,69 @@ ok(m.lists.length === 1 && m.lists[0].kind === 'partners' && /partners" data-rv-
    in sanitizeSectionCodeResult) */
 var gen = require('./api-generate')._testHooks;
 var told = gen.buildSectionCodePrompt({ eventMeta: { name: 'Cyber Premier League 2027' }, brief: {}, sources: [], designPlan: { design: {}, sections: [{ id: 'order-of-play', kind: 'custom', name: 'Order of play' }] } });
+ok(/A BLOCK OF FACTS THE EVENT KEEPS IN A TABLE OF ITS OWN/.test(told) && /data-rv-repeat-template="list:teams"><h3 data-rv-field="team">/.test(told) && /data-rv-list-name="Teams"/.test(told), 'made: the writer is told how to mark a table of the event\'s own');
 ok(/A BLOCK OF YOUR OWN DESIGN THAT SHOWS THE SAME RECORDS/.test(told) && /data-rv-repeat-template="sessions"><span data-rv-field="time">/.test(told), 'made: the writer is told how to mark a block of its own design');
 
+/* ---------- a list of the event's own (Content › Lists): a block marked "list:<id>" ---------- */
+var TEAMS = '<section id="teams" class="tm"><h2>The teams</h2><div class="tm-grid" data-rv-list-name="Teams">' +
+  '<article class="tm-card" data-rv-repeat-template="list:teams"><img data-rv-field="logo" src="https://x.test/a.png" alt=""><h3 data-rv-field="team">Red Hawks</h3><a data-rv-field="site" href="https://hawks.test">Visit</a></article>' +
+  '<article class="tm-card" data-rv-repeat-template="list:teams"><img data-rv-field="logo" src="https://x.test/b.png" alt=""><h3 data-rv-field="team">Blue Owls</h3><a data-rv-field="site" href="#">Visit</a></article>' +
+  '</div></section>';
+m = repeatMarks(TEAMS, 'custom', { final: true });
+var tl = m.lists[0] && m.lists[0].list;
+ok(m.lists.length === 1 && !m.dropped.length && tl && tl.id === 'teams' && tl.name === 'Teams', 'own table: a block marked list:teams is a list, named by its container', JSON.stringify(m.lists));
+ok(tl && tl.fields.map(function (f) { return f.key + ':' + f.label + ':' + f.type; }).join('|') === 'logo:Logo:image|team:Team:text|site:Site:link', 'own table: its columns, each words, a picture or a link by the element that shows it', JSON.stringify(tl && tl.fields));
+ok(tl && JSON.stringify(tl.rows) === '[{"id":"r1","logo":"https://x.test/a.png","team":"Red Hawks","site":"https://hawks.test"},{"id":"r2","logo":"https://x.test/b.png","team":"Blue Owls","site":""}]', 'own table: the items are its first rows ("#" is no address)', JSON.stringify(tl && tl.rows));
+ok((m.html.match(/data-rv-repeat-keep=""/g) || []).length === 2 && repeatMarks(m.html, 'custom', { final: true }).html === m.html, 'own table: the items keep showing as written, and checking twice changes nothing');
+/* drawn from the list it defined: the same page */
+var seeded = siteRecords.renderRecords(m.html, { lists: [tl] });
+ok(seeded.filled.join() === 'list:teams' && seeded.html.indexOf('Red Hawks') !== -1 && seeded.html.indexOf('Blue Owls') !== -1 && (seeded.html.match(/class="tm-card"/g) || []).length === 2 &&
+  seeded.html.indexOf('<h2>The teams</h2>') !== -1, 'own table: drawn from its own first rows, the block shows the same teams', seeded.html);
+/* the safety step keeps the marks */
+var kept = require('./sanitize').sanitizeHtml(m.html, { profile: 'generated' }).html;
+ok(kept.indexOf('data-rv-repeat-template="list:teams"') !== -1 && kept.indexOf('data-rv-list-name="Teams"') !== -1 && kept.indexOf('data-rv-field="team"') !== -1, 'own table: the marks pass the safety step', kept);
+function left(html, opts, why, label) {
+  var r = repeatMarks(html, 'custom', opts || { final: true });
+  ok(r.dropped.length >= 1 && r.html.indexOf('data-rv-repeat') === -1 && r.html.indexOf('data-rv-field') === -1 && (!why || r.dropped[0].why === why), 'own table, left typed: ' + label, JSON.stringify(r.dropped) + ' ' + r.html);
+}
+left(TEAMS.replace(/list:teams/g, 'list:The Teams'), null, '', 'a name a list cannot have');
+left(TEAMS.replace('<h3 data-rv-field="team">Blue Owls</h3>', '<h3>Blue Owls</h3>'), null, '', 'items that are not alike');
+left(TEAMS.replace('src="https://x.test/b.png"', 'src="data:image/png;base64,AAAA"'), null, 'a picture or link that is not a web address', 'a picture that is not an address');
+left(TEAMS.replace('Blue Owls', new Array(310).join('x')), null, 'a value longer than a list keeps', 'a value too long');
+left(TEAMS, { final: true, lists: { teams: { fields: [{ key: 'team', type: 'text' }] } } }, 'a field its list does not have', 'a block that does not fit the list the event already has');
+ok(repeatMarks(TEAMS, 'custom', { final: true, lists: { teams: { fields: [{ key: 'team', type: 'text' }, { key: 'logo', type: 'image' }, { key: 'site', type: 'link' }, { key: 'captain', type: 'text' }] } } }).lists.length === 1, 'own table: a block showing some of its list\'s columns fits it');
+left(TEAMS.replace(/data-rv-field="team"/g, 'data-rv-field="id"'), null, 'an item says something no field carries', '"id" is never a column, so its words would be lost');
+ok(repeatMarks(TEAMS.replace(' data-rv-list-name="Teams"', '').replace(/list:teams/g, 'list:points-table'), 'custom').lists[0].list.name === 'Points table', 'own table: with no name given, its id in words');
+
+/* the whole site: the new lists, once; one the event already has is not made again; the server's sections are not read */
+var site = ownLists([{ id: 'nav', kind: 'custom', html: TEAMS }, { id: 'teams', kind: 'custom', html: TEAMS },
+  { id: 'again', kind: 'custom', html: TEAMS.replace('Red Hawks', 'Other') }, { id: 'results', kind: 'custom', html: TEAMS.replace(/list:teams/g, 'list:results') },
+  { id: 'plain', kind: 'custom', html: '<section id="plain"><p>Words</p></section>' }], [{ id: 'results', fields: [{ key: 'team', label: 'Team', type: 'text' }] }]);
+ok(site.lists.length === 1 && site.lists[0].id === 'teams' && site.lists[0].rows[0].team === 'Red Hawks', 'site: one new list, defined by the first section that shows it', JSON.stringify(site.lists));
+ok(site.sections[0].html === TEAMS && /data-rv-repeat-keep/.test(site.sections[1].html) && /data-rv-repeat-keep/.test(site.sections[2].html), 'site: the top bar is not read; both sections of the list follow it');
+ok(site.sections[3].html.indexOf('data-rv-repeat') === -1 && site.dropped.length === 1 && site.dropped[0].section === 'results', 'site: a block that does not fit the owner\'s list stays typed, and the list is not made again', JSON.stringify(site.dropped));
+ok(site.sections[4].html === '<section id="plain"><p>Words</p></section>', 'site: a section with no list is left alone');
+
+/* kept as the event's own: each under the id the page names, never over one that is there */
+(function () {
+  var docs = { 'events/e1/lists/results': { name: 'Owner results', fields: [], rows: [{ id: 'x' }] } };
+  function ref(p) { return { get: function () { return Promise.resolve({ exists: !!docs[p] }); }, set: function (d) { docs[p] = d; return Promise.resolve(); } }; }
+  var fb = { db: { collection: function () { return { doc: function (e) { return { collection: function (c) { return { doc: function (id) { return ref('events/' + e + '/' + c + '/' + id); },
+    get: function () { return Promise.resolve({ docs: Object.keys(docs).map(function (k) { return { id: k.split('/').pop(), data: function () { return docs[k]; } }; }) }); } }; } }; } }; } } };
+  var hooks = require('./api-generate')._testHooks;
+  pending = hooks.seedOwnLists(fb, 'e1', [tl, { id: 'results', name: 'New', fields: tl.fields, rows: [] }], 'asha@x.test').then(function () {
+    var d = docs['events/e1/lists/teams'];
+    ok(d && d.name === 'Teams' && d.fields.length === 3 && d.rows.length === 2 && d.createdBy === 'asha@x.test' && d.order === 1, 'kept: the list is stored under the id the page names, with its rows', JSON.stringify(d));
+    ok(docs['events/e1/lists/results'].name === 'Owner results', 'kept: never over a list the event already has');
+    return hooks.readOwnLists(fb, 'e1');
+  }).then(function (read) { ok(read.length === 2 && read.some(function (l) { return l.id === 'teams' && l.fields.length === 3; }), 'kept: read back with their ids', JSON.stringify(read)); });
+})();
+
+pending.then(function () {
 if (failures.length) {
   console.error(failures.length + ' of ' + checks + ' checks FAILED:\n');
   failures.forEach(function (f) { console.error('  - ' + f + '\n'); });
   process.exit(1);
 }
 console.log('gen-markup: all ' + checks + ' checks passed');
+}).catch(function (e) { console.error(e); process.exit(1); });

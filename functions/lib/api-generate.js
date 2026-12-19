@@ -101,7 +101,7 @@ const deckPhotos = require('./deck-photos');
 const docPictures = require('./doc-pictures');
 const editionLook = require('./edition-look');
 const rvTheme = require('../../templates/_shared/rv-theme.js');
-const { scopeSectionCss, sectionRootInfo, mobileSafeCss, repeatMarks } = require('./gen-markup');
+const { scopeSectionCss, sectionRootInfo, mobileSafeCss, repeatMarks, ownLists } = require('./gen-markup');
 const genDesign = require('./gen-design');
 const { safeFetch } = require('./safe-fetch');
 const sitePages = require('./site-pages');
@@ -889,6 +889,30 @@ function seedAwardFaqs(fb, eventId, got, by) {
     });
     return batch.commit();
   }).then(null, function (err) { console.error('generate-content: the award FAQs of ' + eventId + ' were not stored — ' + (err && err.message)); });
+}
+/* events/<id>/lists from the lists a written site follows (gen-markup.js ownLists: a league's teams, fixtures,
+   results — the items the model wrote are each list's first rows; Content › Lists is where the team changes them).
+   Each under its own id, the one the site's blocks name (data-rv-repeat-template="list:<id>"), and only when the
+   event has no list of that id: never over the owner's own. Never fails the run — a list that is not stored leaves
+   its block showing the items as they were written. */
+function seedOwnLists(fb, eventId, lists, by) {
+  lists = (lists || []).filter(function (l) { return l && l.id && l.fields && l.fields.length; });
+  if (!lists.length) return Promise.resolve();
+  var col = fb.db.collection('events').doc(eventId).collection('lists'), now = new Date().toISOString(), who = String(by || 'platform');
+  return Promise.all(lists.map(function (l, i) {
+    var ref = col.doc(l.id);
+    return ref.get().then(function (snap) {
+      if (snap.exists) return null;
+      return ref.set({ name: l.name, fields: l.fields, rows: l.rows, order: i + 1, createdAt: now, updatedAt: now, createdBy: who, updatedBy: who });
+    });
+  })).then(null, function (err) { console.error('generate-content: the lists of ' + eventId + ' were not stored — ' + (err && err.message)); });
+}
+/* the event's lists as Content keeps them now -> [{ id, fields }] ([] when they cannot be read: a block then fits
+   itself, and seedOwnLists still never writes over one that is there) */
+function readOwnLists(fb, eventId) {
+  return fb.db.collection('events').doc(eventId).collection('lists').get().then(function (snap) {
+    return snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+  }).then(null, function () { return []; });
 }
 /* An award has no speakers: its jury is the event's Speakers records (the console calls them Jury for an award; the
    owner, 28 Oct 2026). events/<id>/speakerGroups and speakers from the jury on record (awardForSite: each group named
@@ -3437,7 +3461,9 @@ function buildSectionCodePrompt(payload) {
     /* the owner, Cyber Premier League 2027: an order-of-play timeline, a strip of partner names and a row of
        highlights were typed onto the page, and a change in Content never reached them (gen-markup.js repeatMarks
        checks these marks) */
-    'A BLOCK OF YOUR OWN DESIGN THAT SHOWS THE SAME RECORDS — in a "custom" section, when a repeating block shows the event\'s agenda sessions (an order of play, a schedule strip, a timeline of the day), its partners or sponsors (a strip of names or logos), its gallery pictures (a highlights strip), its speakers or its FAQs: keep your design, write the items from the material as real text, and mark EVERY item of the block the same way — data-rv-repeat-template="<kind>" on each item\'s root (sessions, partners, glimpses, speakers or faq), and the data-rv-field names of that kind, listed above, on the values inside it. The page then keeps the block up to date from the records by itself: your items stay exactly as written until the event has records of that kind, and are replaced by them afterwards, each drawn as a copy of your FIRST item. So: the items are siblings in one container that lays out any number of them; every item has the same elements and classes (vary the look with :nth-child in the css, never with a class or a word of its own); and everything that differs from one item to the next sits in a data-rv-field element — an item never carries a number, label, badge or picture of its own outside its fields. A repeating block that shows anything else (steps, reasons to attend, tracks, prizes, teams, statistics) is NOT marked at all. Example (an order of play): <ol class="x-play"><li class="x-play-item" data-rv-repeat-template="sessions"><span data-rv-field="time">9:30 AM</span><strong data-rv-field="title">Opening match</strong></li><li class="x-play-item" data-rv-repeat-template="sessions"><span data-rv-field="time">11:00 AM</span><strong data-rv-field="title">Semi-final</strong></li></ol>',
+    'A BLOCK OF YOUR OWN DESIGN THAT SHOWS THE SAME RECORDS — in a "custom" section, when a repeating block shows the event\'s agenda sessions (an order of play, a schedule strip, a timeline of the day), its partners or sponsors (a strip of names or logos), its gallery pictures (a highlights strip), its speakers or its FAQs: keep your design, write the items from the material as real text, and mark EVERY item of the block the same way — data-rv-repeat-template="<kind>" on each item\'s root (sessions, partners, glimpses, speakers or faq), and the data-rv-field names of that kind, listed above, on the values inside it. The page then keeps the block up to date from the records by itself: your items stay exactly as written until the event has records of that kind, and are replaced by them afterwards, each drawn as a copy of your FIRST item. So: the items are siblings in one container that lays out any number of them; every item has the same elements and classes (vary the look with :nth-child in the css, never with a class or a word of its own); and everything that differs from one item to the next sits in a data-rv-field element — an item never carries a number, label, badge or picture of its own outside its fields. A repeating block that shows anything else is NOT marked this way (see the next rule for facts the event keeps in a table of its own; steps, reasons to attend, tracks and statistics are copy, never marked). Example (an order of play): <ol class="x-play"><li class="x-play-item" data-rv-repeat-template="sessions"><span data-rv-field="time">9:30 AM</span><strong data-rv-field="title">Opening match</strong></li><li class="x-play-item" data-rv-repeat-template="sessions"><span data-rv-field="time">11:00 AM</span><strong data-rv-field="title">Semi-final</strong></li></ol>',
+    /* Content › Lists (gen-markup.js repeatMarks, ownLists; seedOwnLists keeps the items as the list's first rows) */
+    'A BLOCK OF FACTS THE EVENT KEEPS IN A TABLE OF ITS OWN — when a repeating block shows facts of THIS event that its team will go on changing and that none of the kinds above holds (a league\'s teams, fixtures, results or standings; prize slabs; a fee table; the cities of a roadshow), and the material gives you the real items: mark it the same way under a list of your own. Put data-rv-repeat-template="list:<id>" on every item (<id>: short, small letters and hyphens, e.g. list:teams; use the same id again only for the very same list), data-rv-field="<key>" on each value inside it (keys of your own, small letters and hyphens, at most 8, the same keys in every item: team, captain, points), and data-rv-list-name="<what the team would call the table>" on the items\' container. A value is the element\'s words; on an <img> it is the picture; on an <a> it is the link\'s address (the link\'s words are then the same in every item). The same rules as above hold: the items are siblings, alike in everything but their fields, and nothing an item says sits outside a field. The event\'s team then edits those rows as a table and the block follows it. Never for steps, reasons to attend, tracks, benefits, audience groups or statistics (those are copy), and never with invented items. Example: <div class="x-teams" data-rv-list-name="Teams"><article class="x-team" data-rv-repeat-template="list:teams"><h3 data-rv-field="team">Red Hawks</h3><p data-rv-field="captain">A. Rao</p></article><article class="x-team" data-rv-repeat-template="list:teams"><h3 data-rv-field="team">Blue Owls</h3><p data-rv-field="captain">M. Shah</p></article></div>',
     '',
     'HTML rules, every section: ONE root element carrying id="<section id>", no <html>/<body>/<head> wrapper, no <script> tags, no inline event handler attributes, no javascript: URIs, no <iframe>/<object>/<embed>.',
     'CSS rules, every section: write plain class selectors for the classes you used in that section\'s html, including one for the root element itself (its background, padding and layout belong on the root\'s own class). Prefix every class with the section id so that names never collide between sections. Do NOT write [data-rv-section] in any selector and do not style html, body or :root — the server confines every rule to its section, and the root element is the positioning context for anything absolutely positioned inside it. No @import, no url(javascript:...), no CSS behaviors.',
@@ -4064,12 +4090,22 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
       var ALREADY = { status: 200, body: { eventId: eventId, templateId: templateId, runId: commitRunId, already: true, library: {},
         sections: sections.map(function (s) { return { id: s.id, kind: s.kind }; }) } };
       var draftDoc = draftRef.collection('drafts').doc();
+      var madeLists = [];
       return watch.stillThere()
         .then(function () { return run.runId ? generatedSite.readRun(fb, eventId, commitRunId) : null; })
         /* (its status is left as it is: a Stop that comes in meanwhile is what the switch below reads) */
         .then(function (rec) {
           if (rec && rec.status === 'done') throw ALREADY;
-          return generatedSite.writeSections(fb, eventId, commitRunId, sections, { writtenAt: now });
+          /* the lists of the event's own that the sections follow (Content › Lists), read out of them as they are
+             stored: a block that does not hold, or does not fit the list the event already has, stays typed */
+          return readOwnLists(fb, eventId).then(function (existing) {
+            try {
+              var own = ownLists(sections, existing);
+              sections = own.sections; madeLists = own.lists;
+              if (own.dropped.length) console.warn('generate-content: ' + eventId + ' — a list left as typed: ' + JSON.stringify(own.dropped));
+            } catch (listsErr) { console.error('generate-content: the lists of ' + eventId + ' could not be read out — ' + (listsErr && listsErr.message)); }
+            return generatedSite.writeSections(fb, eventId, commitRunId, sections, { writtenAt: now });
+          });
         })
         .then(function () {
           return watch.within(function (tx, ref, snap) {
@@ -4128,6 +4164,8 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
         .then(function () { return got.award ? seedAwardFaqs(fb, eventId, got.award, by) : null; })
         /* ...and its jury, the event's Speakers records: the jury on record, while the event has none of its own */
         .then(function () { return got.award ? seedAwardJury(fb, eventId, got.award.award.jury, by) : null; })
+        /* ...and the lists its sections follow (teams, fixtures, results), each while the event has none of that id */
+        .then(function () { return seedOwnLists(fb, eventId, madeLists, by); })
         .then(function () { return draftDoc; })
         .then(function (docRef) {
           sendJson(res, 200, {
@@ -4933,3 +4971,6 @@ function watchEvent(fb, eventId) {
 module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSource, handlePlanStructure, handleGenerateContent, handleGenerateStatus, handleGenerateCancel, handleRedesignSection, handleGetDraft, handleGeneratedTemplate, handleGeneratedSection };
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
 module.exports._testHooks = { plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
+/* (gen-markup.test.js: the lists a written site follows, kept as the event's own) */
+module.exports._testHooks.seedOwnLists = seedOwnLists;
+module.exports._testHooks.readOwnLists = readOwnLists;
