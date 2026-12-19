@@ -5554,8 +5554,11 @@ function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, o
     var named = beforeHtml == null ? '' : sectionNames(places(items).map(function (n) {
       return { name: n.length > 40 ? n.slice(0, 39).replace(/\s+\S*$/, '') + '…' : n };
     }));
-    logActivity(fb, eventId, by === actor ? decoded : by, 'site-saved', 'version ' + version + ' — ' + told + summary + (named ? ' (' + named + ')' : ''), { area: 'site', changeId: ref.id, version: version });
-    return { changeId: ref.id, summary: summary, items: items };
+    var logged = logActivity(fb, eventId, by === actor ? decoded : by, 'site-saved', 'version ' + version + ' — ' + told + summary + (named ? ' (' + named + ')' : ''), { area: 'site', changeId: ref.id, version: version });
+    var rec = { changeId: ref.id, summary: summary, items: items };
+    /* a save in the editor does not wait for its line in the activity log; a caller that ends when it is done (a
+       command-line tool: tools/change-section.js) asks to wait, or the line is lost with the process (opts.awaitLog) */
+    return opts && opts.awaitLog ? Promise.resolve(logged).then(function () { return rec; }, function () { return rec; }) : rec;
   }).then(null, function (err) {
     console.error('api: the save of ' + eventId + ' v' + version + ' was stored but not recorded — ' + (err && err.message));
     return { changeId: '', summary: summary, items: items };

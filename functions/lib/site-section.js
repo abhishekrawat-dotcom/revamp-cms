@@ -287,7 +287,7 @@ function writeSite(fb, eventId, token, data, was, now, opts) {
     return h.commitSiteLock(fb, eventId, token, changes);
   }).then(function () {
     /* from here the change stands: its line in the history never fails it (recordSave) */
-    var recordOpts = { event: data, stateVersion: stateKept ? version : 0, pagesKept: true }, note = (opts && opts.note) || '';
+    var recordOpts = { event: data, stateVersion: stateKept ? version : 0, pagesKept: true, awaitLog: true }, note = (opts && opts.note) || '';
     try {
       recordOpts.plan = h.savePlan(eventId, who, version, was.page, now.page, note, recordOpts);
       if (opts && opts.told) recordOpts.plan.told = String(opts.told);
