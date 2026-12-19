@@ -17,6 +17,8 @@
                  safe-fetch.js (public addresses only, redirects checked, a time limit and a size cap per kind)
      o.store(path, buffer, type) -> Promise<url>: keeps one copy, answers the address the page should use
      o.folder    where the copies go: 'events/import-<id>/assets/'
+     o.ownPrefix this bucket's address: what is already there is a copy of ours and is left as it is — except under
+     o.sourcePrefix, where the files of a design brought in as a file are kept (lib/import-design.js): the original
      o.shrink(buffer) -> Promise<Buffer | null>: a PNG or JPEG over SHRINK_ABOVE made smaller (pictures.js
                  shrinkPicture: WebP, at most 2560 px wide); null keeps it as it came. Such a picture may be fetched
                  up to LIMITS.image.fetchBytes, and is kept only when it is then within maxBytes
@@ -226,13 +228,17 @@ function copyMedia(o) {
     return { href: r.href, text: String(r.text == null ? '' : r.text), base: base };
   });
   var bucketPrefix = o.ownPrefix || '';
+  /* a design brought in as a file is kept in this same bucket (o.sourcePrefix: imports-src/): its pictures are the
+     original's, not copies of ours, and are copied like any other site's (else they stay relative and point at
+     nothing on this host) */
+  var sourcePrefix = o.sourcePrefix || '';
 
   /* 1. what the page names, in the order it names it */
   var found = new Map();
   function note(raw, base, kind) {
     var abs = resolve(raw, base);
     if (!abs) return null;
-    if (bucketPrefix && abs.indexOf(bucketPrefix) === 0) return null;                    // a copy of ours already
+    if (bucketPrefix && abs.indexOf(bucketPrefix) === 0 && !(sourcePrefix && abs.indexOf(sourcePrefix) === 0)) return null;   // a copy of ours already
     var host = '';
     try { host = new URL(abs).hostname; } catch (e) { return null; }
     if (kind === 'font' && FONT_SERVICES.test(host)) return null;
