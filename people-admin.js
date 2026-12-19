@@ -381,11 +381,18 @@
   var THEIR = SP ? [['photo', 'Photo'], ['name', 'Name'], ['designation', 'Designation'], ['company', 'Company'], ['bio', 'About them'], ['linkedin', 'LinkedIn'], ['x', 'X']]
     : [['logo', 'Logo'], ['name', 'Name'], ['website', 'Website'], ['about', 'About']];
   function nowValue(v, k) { return k === 'about' ? String(v.page.about || '') : String(v.person[k] || ''); }
+  /* a web address sent back untouched is not a difference: the form writes it the standard way ("https://acme.com" comes
+     back as "https://acme.com/", an http one as https) — as lib/people-update.js sameValue */
+  function sameNow(k, a, b) {
+    if (a === b) return true;
+    if (k !== 'website' && k !== 'linkedin' && k !== 'x') return false;
+    try { return new URL(a).href.replace(/^http:/i, 'https:') === new URL(b).href.replace(/^http:/i, 'https:'); } catch (e) { return false; }
+  }
   function theirDetails(v, ro) {
     var list = (v.update && v.update.waiting) || [];
     if (!list.length) return '';
     var w = list[0], f = w.fields || {}, p = v.person, off = ro || dirty();
-    var rows = THEIR.filter(function (x) { return f[x[0]] && f[x[0]] !== nowValue(v, x[0]); });
+    var rows = THEIR.filter(function (x) { return f[x[0]] && !sameNow(x[0], f[x[0]], nowValue(v, x[0])); });
     var html = '<section class="panel pp-their"><div class="panel-head"><h3>Sent by the ' + WORDS.one + '</h3><span class="sub">' + esc(when(w.at)) + ', through their own link. Nothing is on the page until you accept it.</span></div><div class="panel-body">';
     if (!rows.length) html += '<p class="pa-msg">They checked their details and changed nothing.</p>';
     else html += '<ul class="pp-j">' + rows.map(function (x) {

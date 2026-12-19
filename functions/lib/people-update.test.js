@@ -213,6 +213,9 @@ seed('sponsors', { 'acme': { n: 'Acme', k: [], p: ['ciso'] } });
   check('decide: the ticked fields go on the page', d.status === 200 && saved && saved.set.designation === 'Chief Information Security Officer' && saved.set.bio === 'Twenty years in security.' && !saved.set.photo, saved && saved.set);
   var pw = UT.pageWith('speakers', { set: { company: 'Old Co', x: 'https://x.com/a' }, about: 'Team words', faqs: [{ q: 'Q?', a: 'A.' }] }, { auto: { company: 'Acme Bank', designation: 'CISO' } }, { company: 'Acme Bank', designation: 'CIO' }, ['company', 'designation']);
   check('decide: a value the records already hold is not kept as a change, and the rest of the page stays', pw.page && pw.page.set.company === undefined && pw.page.set.designation === 'CIO' && pw.page.set.x === 'https://x.com/a' && pw.page.about === 'Team words' && pw.page.faqs.length === 1, pw);
+  var pw2 = UT.pageWith('sponsors', { set: {} }, { auto: { website: 'http://acme.com' } }, { website: 'https://acme.com/', name: 'Acme' }, ['website']);
+  check('decide: a web address sent back untouched (written the standard way by the form) is not kept as a change', pw2.page && pw2.page.set.website === undefined &&
+    UT.sameValue('website', 'https://acme.com', 'https://acme.com/') && !UT.sameValue('website', 'https://acme.com', 'https://acme.in/') && !UT.sameValue('website', '', 'https://acme.com/') && !UT.sameValue('name', 'https://a.com', 'https://a.com/'), pw2);
   check('decide: the link is over, and what was sent is not kept', FB.docs[LINKS + wait.id].status === 'accepted' && !FB.docs[LINKS + wait.id].submission && d.body.update.waiting.length === 0 && d.body.update.links.length === 0, FB.docs[LINKS + wait.id]);
   check('decide: Changes say what was accepted, by whom', d.body.log.some(function (l) { return l.action === 'edit' && /accepted details the speaker sent/.test(l.what) && l.by === 'asha@timesinternet.in'; }), d.body.log);
   g = await pub('speakers', 'GET', token);
