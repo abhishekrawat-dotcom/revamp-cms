@@ -4287,6 +4287,15 @@
     if (!urlBox) return;
     urlBox.value = /^https?:/i.test(current || '') ? current : '';
     var busy = false;
+    /* "Use this picture" while a picture is on its way up or an address is being checked: the button did nothing
+       and looked ready (user test, 5 Dec 2026). It is greyed and says why; Cancel stays. */
+    var useBtn = handle && handle.el && handle.el.querySelector ? handle.el.querySelector('.btn-primary') : null;
+    function setBusy(on, why) {
+      busy = !!on;
+      if (!useBtn) return;
+      useBtn.disabled = busy;
+      if (busy && why) useBtn.title = why; else useBtn.removeAttribute('title');
+    }
     function fail(text) { problem.textContent = text; problem.hidden = false; }
     /* picked: the event's picture that was chosen ({ url, name, alt }), when it was one of them */
     function done(url, picked) {
@@ -4320,9 +4329,9 @@
     function useAddress() {
       if (busy) return;
       problem.hidden = true;
-      busy = true;
+      setBusy(true, 'Checking the picture…');
       checkImageUrl(urlBox.value).then(function (res) {
-        busy = false;
+        setBusy(false);
         if (!document.contains(urlBox)) return;                 // closed meanwhile
         if (res.error) { fail(res.error); urlBox.focus(); return; }
         done(res.url);
@@ -4337,14 +4346,14 @@
         fileBox.value = '';
         if (!file || busy) return;
         problem.hidden = true;
-        busy = true; uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading…';
+        setBusy(true, 'The picture is being uploaded: it is used as soon as it is there.'); uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading…';
         RevampCore.uploadImage(eventId, 'media', file).then(function (up) {
-          busy = false;
+          setBusy(false);
           if (pictureTools()) pictureTools().forget(eventId);     // it is one of the event's pictures from now on
           if (!document.contains(urlBox)) return;
           done(up.url);
         }, function (err) {
-          busy = false;
+          setBusy(false);
           if (!document.contains(urlBox)) return;
           uploadBtn.disabled = false; uploadBtn.textContent = 'Upload from your computer';
           fail((err && err.message) || 'The picture could not be uploaded. Please try again.');

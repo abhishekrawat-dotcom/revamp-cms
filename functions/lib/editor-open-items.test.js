@@ -4,7 +4,8 @@
    1 a tool panel and the keyboard: opened from the tools row it takes the keyboard, Escape and × close it and give
      the keyboard back to the button that opened it;
    2 the red "Could not save" goes away once a later save has gone through;
-   3 Undo, Redo and Save name their keys as this computer writes them. */
+   3 Undo, Redo and Save name their keys as this computer writes them;
+   4 "Use this picture" is greyed, with the reason, while a picture is being uploaded or an address checked. */
 'use strict';
 var fs = require('fs'), path = require('path');
 var ROOT = path.join(__dirname, '..', '..');
@@ -117,6 +118,23 @@ function piece(src, from, to) { var a = src.indexOf(from), b = src.indexOf(to, a
   var HIST = piece(UI, 'function updateHistoryButtons() {', '\n  }');
   ok(/setAttribute\('data-title', keysHere\(b\.title, ON_MAC\)\)/.test(HIST), '3 Undo and Redo keep the title in this computer\'s words (it comes back after ETB2B AI was busy)');
   ok(/!sv\.hasAttribute\('data-keys'\)/.test(HIST) && /sv\.title = keysHere\(sv\.title, ON_MAC\)/.test(HIST), '3 Save\'s title is rewritten once');
+})();
+
+/* ======================= 4 "Use this picture" while a picture is on its way ======================= */
+(function () {
+  var DLG = piece(UI, 'function openPictureDialog(title, current, apply, said) {', "'The picture could not be uploaded. Please try again.');");
+  var btn = { disabled: false, title: '', removeAttribute: function () { btn.title = ''; } };
+  var set = new Function('useBtn', 'var busy = false;' + piece(DLG, 'function setBusy(on, why) {', '\n    }') + '\nreturn { set: setBusy, busy: function () { return busy; } };')(btn);
+  set.set(true, 'The picture is being uploaded');
+  ok(btn.disabled && btn.title === 'The picture is being uploaded' && set.busy(), '4 while a picture is uploaded the button is greyed and says why');
+  set.set(false);
+  ok(!btn.disabled && btn.title === '' && !set.busy(), '4 and it is back when the upload has ended');
+  var none = new Function('useBtn', 'var busy = false;' + piece(DLG, 'function setBusy(on, why) {', '\n    }') + '\nreturn function (on) { setBusy(on); return busy; };')(null);
+  ok(none(true) === true, '4 a dialog drawn without the button still waits');
+  ok(!/\bbusy = (true|false);/.test(DLG.slice(DLG.indexOf('function useAddress()'))), '4 every start and end of the wait goes through the one place');
+  ok((DLG.match(/setBusy\(false\);/g) || []).length === 3 && (DLG.match(/setBusy\(true, '/g) || []).length === 2, '4 an upload (done or failed) and a checked address each end the wait');
+  ok(/handle\.el\.querySelector\('\.btn-primary'\)/.test(DLG) && /\{ label: 'Use this picture', kind: 'primary'/.test(DLG), '4 the button greyed is the dialog\'s "Use this picture"');
+  ok(/\{ label: 'Cancel', kind: 'secondary' \}/.test(DLG), '4 Cancel stays');
 })();
 
 /* ======================= the browser files still parse, as ES5 ======================= */
