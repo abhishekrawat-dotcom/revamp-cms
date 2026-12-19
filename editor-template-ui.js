@@ -2166,6 +2166,7 @@
     keepFormSectionsShown(canvas.doc);
     settlePlaceholders();
     if (!automatic) followSectionsInBar(undoStack[undoPtr]);
+    if (!automatic) followLogoChoice(undoStack[undoPtr]);
     var replacing = typing && typingPtr === undoPtr && undoPtr > 0;
     if (!typing) typingPtr = -1;
     var snap = canvas.snapshot(undoStack[undoPtr]);
@@ -2232,6 +2233,51 @@
       });
       p.drop.forEach(function (i) { if (lis[i].parentNode) lis[i].parentNode.removeChild(lis[i]); });
     } catch (err) { if (window.console) console.error(err); }
+  }
+  /* The banner logo is a choice. As a change of the person's is recorded, a banner that showed the event's logo unit
+     the step before and shows none now (the unit deleted, or its section hidden — by hand or by a change they asked
+     ETB2B AI for) is marked data-rv-no-logo, in the same step: so one Undo takes both back, and the mark is saved
+     and published with the page. The check before publishing reads it (functions/lib/site-checks.js bannerLogo) and
+     does not ask for the logo; nothing puts the logo back by itself. A unit shown again (put back, its section
+     shown, a new logo asked of ETB2B AI) takes the mark off. The mark, once there, stays while no unit is shown —
+     a rework that rewrote the banner without it gets it again. Nothing is asked of the person at any point. */
+  var NO_LOGO_ATTR = 'data-rv-no-logo';
+  function followLogoChoice(prev) {
+    if (!canvas || !canvas.doc || !prev || !Array.isArray(prev.nodes)) return;
+    try {
+      var doc = canvas.doc;
+      var units = Array.prototype.slice.call(doc.querySelectorAll('[data-rv-logo-unit]'));
+      var shown = units.filter(function (u) { return !u.closest('.is-hidden-sec'); });
+      var marks = doc.querySelectorAll('[' + NO_LOGO_ATTR + ']');
+      if (shown.length) { Array.prototype.forEach.call(marks, function (el) { el.removeAttribute(NO_LOGO_ATTR); }); return; }
+      if (marks.length) return;
+      var before = prev.nodes.some(function (h) {
+        h = String(h || '');
+        if (/\sdata-rv-no-logo\b/.test(h)) return true;
+        if (!/\sdata-rv-logo-unit\b/.test(h)) return false;
+        var open = /^\s*<[^>]*>/.exec(h);
+        return !(open && /\bis-hidden-sec\b/.test(open[0]));
+      });
+      if (!before) return;
+      /* where the mark goes: the hidden section that holds the unit, else the banner itself */
+      var home = units[0] ? units[0].closest('[data-rv-section]') : null;
+      if (!home) {
+        var hero = doc.querySelector('.hero-root');
+        home = (hero && hero.closest('[data-rv-section]')) || doc.querySelector('[data-rv-section="hero"], [data-rv-section="banner"]');
+      }
+      if (home) home.setAttribute(NO_LOGO_ATTR, '1');
+    } catch (err) { if (window.console) console.error(err); }
+  }
+  /* where a logo unit goes in a banner that has none (the owner took it out and now asks ETB2B AI for the logo): the
+     banner's own column, on a site made here (gen-design.js heroHtml); null on a page that has a unit, or no such place */
+  function logoHome() {
+    if (!canvas || !canvas.doc || canvas.doc.querySelector('[data-rv-logo-unit]')) return null;
+    var heroes = canvas.doc.querySelectorAll('.hero-root');
+    for (var i = 0; i < heroes.length; i++) {
+      var inner = heroes[i].closest('.is-hidden-sec') ? null : heroes[i].querySelector('.hero-inner');
+      if (inner) return inner;
+    }
+    return null;
   }
   function commitNow() { return record(false); }
   function commitTyping() { return record(true); }
@@ -8380,6 +8426,10 @@
         var im = unit.querySelector('img.rv-lu-img:not(.rv-lu-dark)') || (unit.tagName === 'IMG' ? unit : unit.querySelector('img'));
         var hero = unit.closest('.hero-root');
         logoUnit = { present: true, src: im ? String(im.currentSrc || im.getAttribute('src') || '').slice(0, 2000) : '', tone: hero && hero.classList.contains('hero-on-dark') ? 'dark' : 'light' };
+      } else {
+        /* a banner with no logo that can hold one: the logo tool stays offered, for when the owner asks for it (chat-logo.js absent) */
+        var home = logoHome();
+        if (home && sec.contains(home)) logoUnit = { present: false, canHold: true, tone: home.closest('.hero-root').classList.contains('hero-on-dark') ? 'dark' : 'light' };
       }
       return { shows: Math.min(999, n), logoUnit: logoUnit };
     } catch (err) {
@@ -9318,7 +9368,7 @@
     if (sharedLeft) notes.push('ETB2B’s top bar and footer — they are the same on every ETB2B event site, so ETB2B AI does not change them');
     /* the new logo the server made and stored (functions/lib/chat-logo.js): put in the banner's logo unit (placeChatLogo) */
     var logo = result.logoUnit && typeof result.logoUnit === 'object' && /^https:\/\//i.test(String(result.logoUnit.url || '')) ? result.logoUnit : null;
-    if (logo && !canvas.doc.querySelector('[data-rv-logo-unit]')) { notes.push('The new logo — the banner no longer has a logo in it, so it was not put in'); logo = null; }
+    if (logo && !canvas.doc.querySelector('[data-rv-logo-unit]') && !logoHome()) { notes.push('The new logo — the banner no longer has a logo in it, so it was not put in'); logo = null; }
     var logoWords = logo ? String(logo.words || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
     if (logo) items.push('The banner’s logo — the new logo' + (logoWords ? ' with &ldquo;' + escHtml(logoWords) + '&rdquo; in it' : '') + ', a copy kept with the event');
     if (np) items.push('New picture for &ldquo;' + escHtml(np.label) + '&rdquo; (' + AI_PICTURE_WHERE[np.placement] + '): ' + escHtml(np.subject));
@@ -9349,7 +9399,7 @@
     });
     if (newForms.length) S.forms = card.step(newForms.length === 1 ? 'Create the form “' + refNames[newForms[0].ref] + '”' : 'Create ' + newForms.length + ' forms');
     if (logo) {
-      var logoSec = canvas.doc.querySelector('[data-rv-logo-unit]').closest('[data-rv-section]');
+      var logoSec = (canvas.doc.querySelector('[data-rv-logo-unit]') || logoHome()).closest('[data-rv-section]');
       S.logo = card.step('Put the new logo in the banner' + (logoWords ? ' with “' + logoWords + '”' : ''), null, { key: logoSec ? logoSec.getAttribute('data-rv-key') || '' : '' });
     }
     if (Object.keys(design).length) S.design = card.step('Update the design', null, { lines: Object.keys(design).map(function (k) { return designLine(k, design[k]); }) });
@@ -9874,6 +9924,16 @@
        description; its copy for a dark background is asked for once the change is done (darkCopyFor) */
     function placeChatLogo(changedEls, done, said) {
       var unit = canvas.doc.querySelector('[data-rv-logo-unit]');
+      /* a banner the owner took the logo out of, who now asks for it: a new unit at the top of the banner's column, as
+         a site is made with one. That it is there again takes the "no logo" mark off as the change is recorded
+         (followLogoChoice). */
+      var home = unit ? null : logoHome();
+      if (home) {
+        unit = canvas.doc.createElement('div');
+        unit.className = 'rv-lu rv-lu-pic rv-lu-on-' + (home.closest('.hero-root').classList.contains('hero-on-dark') ? 'dark' : 'light');
+        unit.setAttribute('data-rv-logo-unit', '');
+        home.insertBefore(unit, home.firstChild);
+      }
       if (!unit) { S.logo.set('fail', 'the banner no longer has a logo'); said.push('The new logo was not put in: the banner no longer has a logo.'); return; }
       var pic = unit.querySelector('img.rv-lu-img:not(.rv-lu-dark)');
       if (!pic) {
@@ -9895,7 +9955,7 @@
       unit.removeAttribute('data-rv-logo-note');
       clearAiGenerated(pic);
       changedEls.push(pic);
-      done.push('The banner’s logo replaced' + (logoWords ? ', with “' + logoWords + '” in it' : ''));
+      done.push((home ? 'The logo put in the banner' : 'The banner’s logo replaced') + (logoWords ? ', with “' + logoWords + '” in it' : ''));
       if (logo.note) said.push(String(logo.note));
       S.logo.set('done', logo.note ? String(logo.note) : '');
       logoUnitNotice();

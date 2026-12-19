@@ -126,6 +126,13 @@ ok(fb.length === 3 && fb[0].forms.length === 0 && fb[1].forms[0] === 'nomination
 ok(SC.bannerLogo(PAGE, kit).shown === false && SC.bannerLogo(page('<section data-rv-section="hero"><div data-rv-logo-unit><img src="/x.png"></div></section>'), kit).shown === true, 'the banner\'s logo unit');
 ok(SC.bannerLogo(PAGE, kit).key === 'hero' && SC.bannerLogo(page('<section data-rv-section="banner" id="banner"><h1>T</h1></section>'), kit).key === 'banner',
   'the banner\'s section key, for the link to it: "banner" on tech500 (the browser check of 8 Nov 2026 linked "hero", which that page has not)');
+/* the banner logo is a choice: a banner marked "no logo" (the site editor, or a site made so) is not asked for one */
+var NO_LOGO_PAGE = page('<section data-rv-section="hero" data-rv-key="hero" data-rv-no-logo="1"><h1>T</h1></section>');
+ok(SC.bannerLogo(PAGE, kit).none === false && SC.bannerLogo(NO_LOGO_PAGE, kit).none === true && SC.bannerLogo(NO_LOGO_PAGE, kit).shown === false, 'a banner without the logo by the owner\'s choice says so');
+ok(SC.bannerLogo(page('<section data-rv-section="hero"><section id="hero" class="hero-root hero-on-dark" data-rv-no-logo="1"><div class="hero-inner"><h1>T</h1></div></section></section>'), kit).none === true, 'the mark a site is made with (on the banner itself) counts the same');
+ok(SC.bannerLogo(page('<section data-rv-section="hero" class="is-hidden-sec" data-rv-no-logo="1"><div data-rv-logo-unit><img src="/x.png"></div></section>'), kit).none === true, 'a hidden banner is that choice too');
+var backLogo = SC.bannerLogo(page('<section data-rv-section="hero" data-rv-no-logo="1"><div data-rv-logo-unit><img src="/x.png"></div></section>'), kit);
+ok(backLogo.shown === true && backLogo.none === false, 'a logo that is shown is shown, whatever the mark says');
 var rec = SC.etLogoRecoloured(PAGE, kit);
 ok(rec.length === 1 && rec[0].section === 'Footer' && /filter/.test(rec[0].how), 'an ET logo under a colour filter breaks the rule (its red square changes)', rec);
 ok(SC.etLogoRecoloured(page('<img src="/assets/et-b2b-logo.svg" alt="ETB2B">'), kit).length === 0, 'the ET logo as it is: fine');
@@ -143,6 +150,12 @@ function fakeFb(objects) {
     db: { collection: coll }
   };
 }
+var pendingNoLogo = function () {
+  return hooks.siteCheckOf(fakeFb({ 'events/a/x.png': 'x' }), 'qa-a', EVENT, PAGE.replace('data-rv-section="hero"', 'data-rv-section="hero" data-rv-no-logo="1"'), { forms: FORMS, advisory: { version: 3, waitMs: 2000, fetch: stubFetch } }).then(function (r) {
+    ok(PAGE.indexOf('data-rv-section="hero"') !== -1 && !r.items.some(function (x) { return x.code === 'logo-unit'; }) && r.items.some(function (x) { return x.code === 'et-logo'; }),
+      'a banner the owner chose to have without the logo: no "The banner shows no event logo", the rest of the check as it was', r.items.map(function (x) { return x.code; }));
+  });
+};
 var FORMS = { v: 1, open: true, defaultFormId: 'register', forms: [{ id: 'register', name: 'Registration', open: true }, { id: 'nomination', name: 'Nominations', open: false }] };
 var pending = [];
 LC._reset();
@@ -179,6 +192,7 @@ pending.push(hooks.siteCheckOf(fakeFb({ 'events/a/x.png': 'x' }), 'qa-a', EVENT,
   ok(r.items.filter(function (x) { return x.code === 'placeholders' || x.code === 'samples'; }).length === 0, 'nothing of the old check is said twice');
 }));
 /* the same version asked again: the outside sites are not asked again */
+pending.push(Promise.all(pending).then(pendingNoLogo));
 pending.push(Promise.all(pending).then(function () {
   var before = asked.length;
   return hooks.siteCheckOf(fakeFb({ 'events/a/x.png': 'x' }), 'qa-a', EVENT, PAGE, { forms: FORMS, advisory: { version: 3, waitMs: 0, fetch: stubFetch } }).then(function (r) {

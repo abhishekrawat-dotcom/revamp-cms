@@ -616,7 +616,8 @@ function inspect(html, kit) {
      dateFindings(html, kit, event)     -> [{ text, section, key }]   a date the page states that is not the event's
      venueFindings(html, kit, event)    -> [{ text, section, key }]   a place the page states that is not the event's
      formButtons(html, kit)             -> [{ label, forms: [id], section, key, embed }]   what opens or shows a form
-     bannerLogo(html, kit)              -> { shown, src, key }   the banner's logo unit (or bound event logo) as shown; key: the banner's section
+     bannerLogo(html, kit)              -> { shown, src, key, none }   the banner's logo unit (or bound event logo) as shown; key: the banner's section;
+                                           none: not shown by the owner's choice (data-rv-no-logo)
      etLogoRecoloured(html, kit)        -> [{ section, key, how }]   an ET logo with a colour filter on it
    Each takes the page's text, or read(html, kit) of it.
    ===================================================================================================== */
@@ -965,9 +966,16 @@ function formButtons(html, kit) {
 }
 
 /* ---------- the banner's logo ---------- */
+var NO_LOGO_ATTR = 'data-rv-no-logo';
 function bannerLogo(html, kit) {
-  /* key: the banner section's, so "put it right" opens the editor on it ("banner" on tech500, "hero" elsewhere) */
-  var s = scanOf(html, kit), unitEnd = -1, key = '';
+  /* key: the banner section's, so "put it right" opens the editor on it ("banner" on tech500, "hero" elsewhere).
+     none: the owner chose a banner without the logo (data-rv-no-logo: the site editor marks the banner when a person
+     takes the logo unit out or hides it, and a site made to "no logo in the banner" carries it — gen-design.js
+     heroHtml). The mark counts on a hidden banner too: hiding it is that choice. */
+  var s = scanOf(html, kit), unitEnd = -1, key = '', none = false;
+  for (var j = 0; j < s.tokens.length; j++) {
+    if (s.tokens[j].t === 'open' && !s.ctx[j].skip && kit.attrOf(s.tokens[j], NO_LOGO_ATTR)) { none = true; break; }
+  }
   for (var i = 0; i < s.tokens.length; i++) {
     var t = s.tokens[i], c = s.ctx[i];
     if (t.t !== 'open' || c.skip || c.hidden) continue;
@@ -976,9 +984,9 @@ function bannerLogo(html, kit) {
     if (t.name !== 'img') continue;
     var src = decode(kit.attrValue(t, 'src') || '').trim();
     if (!src) continue;
-    if (i < unitEnd || kit.attrValue(t, 'data-rv-bind') === 'event.logo' || (kit.attrOf(t, 'data-rv-logo') && isBanner(c.section))) return { shown: true, src: src, key: key };
+    if (i < unitEnd || kit.attrValue(t, 'data-rv-bind') === 'event.logo' || (kit.attrOf(t, 'data-rv-logo') && isBanner(c.section))) return { shown: true, src: src, key: key, none: false };
   }
-  return { shown: false, src: '', key: key };
+  return { shown: false, src: '', key: key, none: none };
 }
 
 /* ---------- the ET logo rule: only its black or grey lettering may change colour; the red square never does ----------

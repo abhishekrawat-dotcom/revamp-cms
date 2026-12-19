@@ -199,7 +199,9 @@ function check(html, ctx) {
     var ins = ctx.inspect || siteChecks.inspect(text, kit);
     var wantsLogo = !ins.imported && (ins.generated || !!design.logoUnitUrl || !!event.logoUrl);
     var banner = wantsLogo ? siteChecks.bannerLogo(page, kit) : null;
-    if (banner && !banner.shown) {
+    /* a banner the owner chose to have without the logo (taken out or hidden in the site editor, or asked for when
+       the site was made) is not warned about: bannerLogo().none */
+    if (banner && !banner.shown && !banner.none) {
       push({ code: 'logo-unit', level: 'warn', title: 'The banner shows no event logo',
         lines: [], hint: 'The event’s logo belongs on the banner. Put it back in the site editor (select the banner), or upload it in Content › Basics.',
         fix: [editorFix(eventId, event, banner.key || 'hero', 'Banner'), basics] });

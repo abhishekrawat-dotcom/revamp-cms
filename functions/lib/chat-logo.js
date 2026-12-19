@@ -48,7 +48,18 @@ function linksIn(text) {
 
 function offered(payload) {
   if (!payload || payload.canPlaceLogo !== true || !payload.eventId) return false;
-  return (Array.isArray(payload.sections) ? payload.sections : []).some(function (s) { return s && s.logoUnit && s.logoUnit.present === true; });
+  return (Array.isArray(payload.sections) ? payload.sections : []).some(function (s) { return s && s.logoUnit && (s.logoUnit.present === true || s.logoUnit.canHold === true); });
+}
+/* A banner whose logo the owner took out (the banner logo is a choice): the editor says the banner can hold one
+   (logoUnit.canHold) and shows none. The tool stays offered, so that asking for the logo puts it back — and only
+   asking does: nothing puts it back by itself. */
+function absent(payload) {
+  var list = Array.isArray(payload && payload.sections) ? payload.sections : [];
+  return !list.some(function (s) { return s && s.logoUnit && s.logoUnit.present === true; }) &&
+    list.some(function (s) { return s && s.logoUnit && s.logoUnit.canHold === true; });
+}
+function absentLine() {
+  return 'THE BANNER HAS NO LOGO NOW: the owner chose that. Never put one in by yourself, and never mention it as something missing. Only when the owner asks for the logo in the banner, put it in with `logoUnit` from a picture they attach (`picture`) or link (`link`); with neither, ask them to attach the logo or paste its address.';
 }
 
 function schemaProp() {
@@ -83,6 +94,7 @@ function sameLink(a, b) { return String(a || '').replace(/\/+$/, '') === String(
 
 var SAY = {
   notInMessage: 'I can only use a picture address you wrote yourself. Paste the logo\'s address in your message, or attach the logo.',
+  noLogo: 'The banner has no logo now. Attach the logo, or paste its address, and I will put it in.',
   noPicture: 'The banner\'s logo is set in type, so there is no picture to add the words to. Attach the logo, or paste its address, and say what to add.',
   notAttached: 'That attached picture could not be used. Attach the logo again.',
   fetch: 'The logo at that address could not be downloaded. Check that the address opens the picture itself, or attach the logo instead.',
@@ -117,7 +129,7 @@ function cleanAsk(raw, ctx) {
     source = match; from = 'link';
   } else {
     var cur = String(ctx.current || '');
-    if (!/^https:\/\//i.test(cur)) return { reply: SAY.noPicture };
+    if (!/^https:\/\//i.test(cur)) return { reply: ctx.absent ? SAY.noLogo : SAY.noPicture };
     source = cur; from = 'current';
   }
   return { ask: { source: source, from: from, words: words, place: words ? place : '', style: words ? style : '' } };
@@ -260,7 +272,7 @@ function readCurrent(src, ctx) {
 }
 
 module.exports = {
-  wire: wire, aboutLogo: aboutLogo, linksIn: linksIn, offered: offered, schemaProp: schemaProp, promptLines: promptLines,
+  wire: wire, aboutLogo: aboutLogo, linksIn: linksIn, offered: offered, absent: absent, absentLine: absentLine, schemaProp: schemaProp, promptLines: promptLines,
   cleanAsk: cleanAsk, make: make, readCurrent: readCurrent, SAY: SAY,
   _lockup: lockup, _inkFor: inkFor, _plainSvg: plainSvg
 };

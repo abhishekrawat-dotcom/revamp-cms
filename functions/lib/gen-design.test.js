@@ -172,6 +172,12 @@ ok(/rv-lu-et rv-lu-dark" src="\/templates\/_shared\/img\/et-business-verticals-o
 /* the phone rules the prompts carry: what gen-base.css's "Phones" floor relies on (buttons named -btn, one column) */
 ok(typeof g.MOBILE_RULES === 'string' && /360px/.test(g.MOBILE_RULES) && /-btn/.test(g.MOBILE_RULES) && /ONE column/.test(g.MOBILE_RULES) && /min-width:0/.test(g.MOBILE_RULES), 'the phone rules name the checked width, the button class, one column and shrinkable cells');
 
+/* the banner logo is a choice: noLogo leaves the unit out and marks the banner */
+var heroNoLogo = g.heroHtml({ unit: '<div class="rv-lu" data-rv-logo-unit><img class="rv-lu-img" src="https://x/u.png"></div>', tagline: 't', noLogo: true });
+var heroWithLogo = g.heroHtml({ unit: '<div class="rv-lu" data-rv-logo-unit><img class="rv-lu-img" src="https://x/u.png"></div>', tagline: 't' });
+ok(heroNoLogo.indexOf('data-rv-logo-unit') === -1 && /<section id="hero" class="hero-root hero-on-light" data-rv-no-logo="1">/.test(heroNoLogo) && /hero-tagline/.test(heroNoLogo), 'heroHtml noLogo: no logo unit, the banner marked, the rest as always', heroNoLogo);
+ok(heroWithLogo.indexOf('data-rv-logo-unit') !== -1 && heroWithLogo.indexOf('data-rv-no-logo') === -1, 'heroHtml: the logo unit in the banner unless asked otherwise, and no mark', heroWithLogo);
+
 if (failures.length) {
   console.log(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - '));
   process.exit(1);

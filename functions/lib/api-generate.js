@@ -2949,6 +2949,12 @@ function handlePlanStructure(req, res) {
           /* and the owner is told when there is none, on the unit's note like anything else about the logo */
           else if (wantsDark) design.logoUnitNote = [design.logoUnitNote, darkCopyNote(dark && dark.why, design.mode === 'dark')].filter(Boolean).join(' ');
 
+          /* the banner logo is a choice: the owner's own words plainly asking for a banner without it (owner-brief.js
+             noBannerLogo: the description, their instructions for this site, their Look and Must avoid points) leave
+             the unit out of the hero, marked so nothing asks for it later (gen-design.js heroHtml noLogo). The unit
+             is still made and kept with the design: the share picture and a later "put the logo in" use it. */
+          if (ownerBrief.noBannerLogo(stored.description, ownerNotes, owner && owner.lookText, { mustAvoid: true, text: owner && owner.mustAvoid })) design.noBannerLogo = true;
+
           var designPlan = {
             /* generatedBy: who asked for this design (BE-058: every write names who made it) */
             sections: sections, design: design, generatedAt: now, generatedBy: actorOf(req.user), themeMode: themeMode, ownerNotes: ownerNotes, siteMode: siteMode,
@@ -3884,7 +3890,9 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
         banner: heroMode !== design.mode && !design.heroImageUrl ? (heroMode === 'dark' ? '#0d1017' : '#ffffff') : '',
         mode: heroMode, cornerRadius: design.cornerRadius, themeColor: design.themeColor, image: design.heroImageUrl || '',
         /* the owner's main action leads (owner-brief.js); with none, Register and Join as Partner as always */
-        primary: null, secondary: null
+        primary: null, secondary: null,
+        /* the owner asked for a banner without the logo (set with the plan, from their own words) */
+        noLogo: design.noBannerLogo === true
       };
       var heroButtons = ownerBrief.buttons(designPlan.owner || (brief && brief.owner), { register: contact ? contact.id : 'footer', partner: partners ? partners.id : '' });
       /* an award site's main button follows the award (rv-award-cta.js): Express Interest, Nominate Now, Winners

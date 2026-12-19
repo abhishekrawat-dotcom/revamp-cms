@@ -123,5 +123,16 @@ var m4 = ob.merge({}, { tagline: 'Deck line' }, { audience: 'From the record' })
 check('merge: a filled-in line is used where the document says nothing', m4.audience === 'From the record' && m4.from.audience === 'previous-edition' && m4.from.tagline === 'document', JSON.stringify(m4));
 var none = ob.splitFilled(typed, '');
 check('splitFilled: with nothing filled in, every line is the owner\'s', !Object.keys(none.filled).length && none.own.tagline && !none.filledText, JSON.stringify(none.filled));
+/* the banner logo is a choice: only the owner's plain words leave it out */
+['No logo in the banner.', 'Please keep the hero without the logo', 'without the logo on the hero', 'The banner should have no logo', 'Don\'t show the event logo in the main banner',
+  'do not put our logo on the hero', 'Remove the logo from the banner', 'Look: boardroom, no logo in the banner', 'hero with no logo, just the tagline', 'Must avoid: logo in the banner', 'Must avoid: stock photos, logo on the hero'].forEach(function (t) {
+  check('noBannerLogo: "' + t + '"', ob.noBannerLogo(t) === true);
+});
+['', 'A summit for CIOs.', 'No sponsor logos in the banner', 'No ETB2B logo in the footer', 'The logo in the banner should be big', 'No logo wall for partners', 'Banner with the logo and no photo',
+  'Use our new logo. No photos in the banner.', 'no logos of partners on the hero', 'Banner: no logo of any sponsor', 'Must avoid: logos of competitors'].forEach(function (t) {
+  check('noBannerLogo: not "' + t + '"', ob.noBannerLogo(t) === false);
+});
+check('noBannerLogo: any of the texts given, and the Must avoid point by itself', ob.noBannerLogo('A summit.', '', undefined, { mustAvoid: true, text: 'logo in the banner' }) === true &&
+  ob.noBannerLogo('A summit.', null, { mustAvoid: true, text: 'stock photos' }) === false && ob.noBannerLogo('A summit.', 'no logo on the banner please') === true);
 if (failed) { console.error('owner-brief: ' + failed + ' of ' + (passed + failed) + ' checks FAILED'); process.exit(1); }
 console.log('owner-brief: all ' + passed + ' checks passed');

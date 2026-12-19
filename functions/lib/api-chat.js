@@ -257,7 +257,7 @@ function buildChatPrompt(payload) {
     ET_LOGO_COLOUR_RULE,
     NAME_RULE,
     CHAT_SHARED_LINE,
-    (payload.logoOffered ? chatLogo.promptLines() + '\n' : '"The logo" means the event\'s own logo in the banner (the logo unit), never ETB2B\'s logo in the top bar. A rework keeps the logo unit exactly as it is; to change it, the owner selects it and uses Replace image.\n') +
+    (payload.logoOffered ? chatLogo.promptLines() + '\n' + (payload.logoAbsent ? chatLogo.absentLine() + '\n' : '') : '"The logo" means the event\'s own logo in the banner (the logo unit), never ETB2B\'s logo in the top bar. A rework keeps the logo unit exactly as it is; to change it, the owner selects it and uses Replace image.\n') +
       (payload.logoShown ? 'Just before the screenshots of the page comes one more picture: the banner\'s logo unit as it is now, on a plain grey ground that is not part of it. What the logo shows and reads is what you see in that picture — never take it from its description or its file name.\n' : ''),
     '',
     'The site\'s current design settings:',
@@ -622,11 +622,13 @@ function handleChatEdit(req, res) {
     /* the banner's logo unit as the editor read it ({ src, tone }), and the logo tool, offered to an editor that can put a
        new logo in on a page that has one (lib/chat-logo.js) */
     var logoNow = (function () {
-      var sec = (Array.isArray(payload.sections) ? payload.sections : []).filter(function (s) { return s && s.logoUnit && s.logoUnit.present === true; })[0];
+      var sec = (Array.isArray(payload.sections) ? payload.sections : []).filter(function (s) { return s && s.logoUnit && (s.logoUnit.present === true || s.logoUnit.canHold === true); })[0];
       var u = sec ? sec.logoUnit : {};
       return { src: /^https:\/\//i.test(String(u.src || '')) ? String(u.src).slice(0, 2000) : '', tone: u.tone === 'dark' ? 'dark' : 'light' };
     })();
     payload.logoOffered = chatLogo.offered(Object.assign({}, payload, { eventId: eventId }));
+    /* a banner the owner took the logo out of: the tool puts one in only when asked (chat-logo.js absent) */
+    payload.logoAbsent = payload.logoOffered && chatLogo.absent(payload);
     /* the logo itself is shown to the model when the message is about it: what it reads is never taken from its alt text */
     var showLogo = !!logoNow.src && (chatLogo.aboutLogo(payload.instruction) || (payload.focus && typeof payload.focus === 'object' && chatLogo.aboutLogo(payload.focus.name)));
     /* a message the events side of ETB2B AI handed here (plan §5b): answered here, never handed back */
@@ -783,7 +785,7 @@ function handleChatEdit(req, res) {
          in a picture that is there; what could not be used is said in plain words */
       if (!r || r.error || !r.parsed || !payload.logoOffered || r.parsed.kind !== 'edit') return r;
       var asked = chatLogo.cleanAsk(r.parsed.logoUnit, { instruction: String(payload.instruction || ''), earlier: chatEarlierAsks(payload.turns),
-        attachments: Array.isArray(payload.attachments) ? payload.attachments : [], ownAttached: payload.attachmentCount, ownPrefix: ownPrefix, current: logoNow.src });
+        attachments: Array.isArray(payload.attachments) ? payload.attachments : [], ownAttached: payload.attachmentCount, ownPrefix: ownPrefix, current: logoNow.src, absent: payload.logoAbsent });
       if (!asked) return r;
       if (asked.reply) { r.logoSay = asked.reply; return r; }
       return chatLogo.make(asked.ask, { fb: fb, eventId: eventId, design: payload.design || {}, tone: logoNow.tone }).then(function (m) {
