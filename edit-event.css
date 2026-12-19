@@ -441,6 +441,19 @@
   .check-row .ct{ flex:1; min-width:0; font-size:13px; font-weight:600; }
   .check-row.done .ct{ color: var(--text-muted); text-decoration: line-through; }
 
+  /* ============ CONTENT › LISTS (edit-event-lists.js): one table a list ============ */
+  .ls-tbl td{ padding:7px 8px; }
+  .ls-tbl td .inp{ width:100%; min-width:130px; }
+  .ls-tbl td.ls-acts{ white-space:nowrap; width:1%; text-align:right; }
+  .ls-pic{ display:inline-flex; align-items:center; justify-content:center; width:38px; height:38px; margin-right:8px; border:1px solid var(--border);
+    border-radius:8px; background: var(--surface-2); color: var(--text-faint); vertical-align:middle; overflow:hidden; }
+  .ls-pic img{ width:100%; height:100%; object-fit:contain; }
+  .ls-foot{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; padding:12px 14px; border-top:1px solid var(--border); }
+  .ls-state{ margin-left:auto; font-size:12.5px; color: var(--text-muted); }
+  .ls-none{ margin:0; padding:16px 14px; color: var(--text-muted); font-size:13px; }
+  .ls-col{ display:grid; grid-template-columns: 1fr 130px auto; gap:8px; margin-bottom:8px; align-items:center; }
+  @media (max-width: 640px){ .ls-col{ grid-template-columns: 1fr; } }
+
   /* ============ SECTION LIST (page sections) ============ */
   .sec-row{
     display:flex; align-items:center; gap:12px; padding:11px 14px; border-bottom:1px solid var(--border);

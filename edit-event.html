@@ -122,6 +122,8 @@
 <script src="edit-event-seo.js"></script>
 <!-- Content › Testimonials (the one list, typed once) and Basics › Announcement (window.EditEventSaid) -->
 <script src="edit-event-said.js"></script>
+<!-- Content › Lists: the event's own lists (teams, fixtures, results); the tab shows only when there is one -->
+<script src="edit-event-lists.js"></script>
 <script src="library-suggest.js"></script>
 <script src="edit-event-speaker-tools.js"></script>
 <script src="sidebar.js"></script>
@@ -942,7 +944,9 @@
         { id:'gallery',  label:'Gallery' },
         { id:'faq',      label:'FAQ' },
         { id:'testimonials', label:'Testimonials' },
-        { id:'contact',  label:'Contact' }
+        { id:'contact',  label:'Contact' },
+        /* shown only when the event has a list of its own (hasOwnLists; edit-event-lists.js) */
+        { id:'lists',    label:'Lists' }
     ]},
 
     { id:'activity', label:'Activity log', icon:IC.clock, tabs:[] },
@@ -980,6 +984,7 @@
       if (tab === 'contact')  return SUB.contact  ? ctAll().length  : null;
       /* kept on the event itself (settings.seo.testimonials): known as soon as the event is */
       if (tab === 'testimonials') return window.EditEventSaid && EV ? window.EditEventSaid.testimonials.count(EV) : null;
+      if (tab === 'lists') return window.EditEventLists ? window.EditEventLists.count() : null;
     }
     return null;
   }
@@ -1003,13 +1008,22 @@
   function tabsHTML(){
     var s = secById(cur.sec);
     if (!s || !s.tabs.length || ownItem()) return '';
-    var tabs = cur.sec === 'content' ? s.tabs.filter(function(t){ return !OWN_ITEM[t.id]; }) : s.tabs;
+    var tabs = cur.sec === 'content' ? s.tabs.filter(function(t){ return !OWN_ITEM[t.id] && (t.id !== 'lists' || hasOwnLists() || cur.tab === 'lists'); }) : s.tabs;
     return '<div class="subtabs" role="tablist" aria-label="' + esc(s.label) + '">' + tabs.map(function(t){
       var n = tabCount(s.id, t.id);
       var inner = esc(tabLabel(t)) + '<span class="cnt"' + (n != null ? '>' + comma(n) : ' hidden>') + '</span>';
       return '<button type="button" role="tab" data-tab="' + esc(t.id) + '" aria-selected="' + (cur.tab === t.id) + '"' +
         (cur.tab === t.id ? '' : ' tabindex="-1"') + '>' + inner + '</button>';
     }).join('') + '</div>';
+  }
+
+  /* Content › Lists is a tab only for an event that has a list of its own (edit-event-lists.js): most have none, and
+     see nothing new. The strip is drawn again when the lists are read, or the last one is deleted. */
+  function hasOwnLists(){ return !!(window.EditEventLists && window.EditEventLists.has()); }
+  function refreshTabStrip(){
+    var strip = document.querySelector('#view .subtabs');
+    if (!strip || cur.sec !== 'content' || ownItem() || strip.contains(document.activeElement)) return;
+    strip.outerHTML = tabsHTML();
   }
 
   /* puts the counts that have arrived since on the tab strip that is on screen, without redrawing
@@ -6767,6 +6781,17 @@
     contentChanged: function(any){ contentChanged(any); }
   };
 
+  /* what Content › Lists (edit-event-lists.js) uses of the console's own */
+  CTX.lists = {
+    openModal: openModal, closeBtn: closeBtn, imgTag: imgTag,
+    contentChanged: function(){ contentChanged(); },
+    refreshTabs: function(){ refreshTabStrip(); }
+  };
+  function viewLists(){
+    if (!window.EditEventLists) return vhead('Lists', '') + panel('Lists', '', '<p class="seo-lead">This part of the console could not be loaded. Reload the page.</p>');
+    return window.EditEventLists.view(CTX);
+  }
+
   var VIEWS = {
     'dashboard':            function(){ return DASH.view(CTX); },
 
@@ -6778,6 +6803,7 @@
     'content/faq':          viewFAQ,
     'content/contact':      viewContact,
     'content/testimonials': viewTestimonials,
+    'content/lists':        viewLists,
 
     'settings/form':        viewSetForm,
     'settings/seo':         viewSEO,
@@ -6791,7 +6817,7 @@
      the rest, auth.js hides the rail items). A view outside them moves to the first one they have, in rail order. */
   var VIEW_SECTION = {
     'dashboard': 'dashboard', 'content/basics': 'content', 'content/gallery': 'content', 'content/faq': 'content',
-    'content/contact': 'content', 'content/testimonials': 'content', 'content/speakers': 'speakers', 'content/agenda': 'agenda', 'content/sponsors': 'sponsors',
+    'content/contact': 'content', 'content/testimonials': 'content', 'content/lists': 'content', 'content/speakers': 'speakers', 'content/agenda': 'agenda', 'content/sponsors': 'sponsors',
     'settings/form': 'settings', 'settings/seo': 'settings', 'settings/visibility': 'settings', 'activity': 'activity', 'payment': 'payment'
   };
   var SECTION_HOME = [['dashboard', 'dashboard'], ['content', 'content/basics'], ['speakers', 'content/speakers'], ['agenda', 'content/agenda'],
@@ -6857,7 +6883,7 @@
     /* the view that is about to be replaced has been left; the new one registers itself if it
        has a form to guard */
     LEAVE = NOT_DIRTY;
-    $('view').innerHTML = tabsHTML() + (SUB_ROUTE_KEY[r] || r === 'content/basics' || r === 'content/testimonials' ? siteBarHTML() : '') + fn();
+    $('view').innerHTML = tabsHTML() + (SUB_ROUTE_KEY[r] || r === 'content/basics' || r === 'content/testimonials' || r === 'content/lists' ? siteBarHTML() : '') + fn();
     wireSiteBar();
 
     /* [data-tab] and [data-goto] are handled by the one listener boot() puts on #view, so they also work on
@@ -6874,6 +6900,7 @@
     if (r === 'content/faq') wireFaq();
     if (r === 'content/contact') wireContact();
     if (r === 'content/testimonials' && window.EditEventSaid) window.EditEventSaid.testimonials.wire(CTX);
+    if (r === 'content/lists' && window.EditEventLists) window.EditEventLists.wire(CTX);
     if (r === 'settings/visibility') wireVisibility();
     if (r === 'settings/form') wireSetForm();
     if (r === 'settings/seo') wireSeo();
@@ -7360,6 +7387,8 @@
 
     go(location.hash.slice(1));
     setTimeout(loadTabCounts, 0);
+    /* the event's own lists, read beside the counts: the Lists tab joins Content's strip only when there is one */
+    if (window.EditEventLists) setTimeout(function(){ window.EditEventLists.load(CTX).then(refreshTabStrip, function(){ /* said when the tab is opened */ }); }, 0);
     setTimeout(loadApproval, 0);
     setTimeout(loadOutline, 0);
   }

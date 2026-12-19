@@ -31,7 +31,8 @@
      [{ id, <key>: value… }] }, type one of LIST_TYPES. A block on the site follows it with the same marks as any
      list, its kind being "list:<id>" and its fields the list's keys:
      isList(kind), listId(kind), listKind(id)
-     listItems(list)            its rows as list items -> [{ id, <key>: value…, _types: { key: type } }]
+     listItems(list)            its rows as list items -> [{ id, <key>: value…, _types: { key: type } }]; a row with
+                                nothing in it is left out
      listTab(list)              where the console manages it, shaped like a TABS entry
      shows(kind, field, types)  how an item's field is shown: 'image' | 'link' | 'text' (types: a list item's _types;
                                 without it, isImageField and isLinkField)
@@ -124,11 +125,12 @@
   function listItems(list) {
     var fields = (list && Array.isArray(list.fields) ? list.fields : []).filter(function (f) { return f && f.key; }), types = {};
     fields.forEach(function (f) { types[f.key] = LIST_TYPES.indexOf(f.type) === -1 ? 'text' : f.type; });
+    /* a row with nothing in it (just added in the console, not typed into yet) is not on the site */
     return (list && Array.isArray(list.rows) ? list.rows : []).filter(Boolean).map(function (row, i) {
       var item = { id: row.id != null ? String(row.id) : 'r' + (i + 1), _types: types };
       fields.forEach(function (f) { item[f.key] = row[f.key] == null ? '' : String(row[f.key]); });
       return item;
-    });
+    }).filter(function (item) { return fields.some(function (f) { return !!item[f.key].trim(); }); });
   }
   function listTab(list) {
     var name = String((list && list.name) || 'List');
