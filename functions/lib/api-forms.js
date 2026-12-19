@@ -614,6 +614,10 @@ function createAwardForms(fb, eventId, opts) {
    event must be live, at most LIMITS.maxForms forms (none is made when they would not all fit), names never shared,
    ids never reused. Each new form is in the activity log.
      labels  the buttons' words; the same words twice (case, spacing and the marks around them aside) are one form
+     partners  those of the labels that are partner or sponsor buttons ("Join as Partner": owner-brief.js
+             partnerButtons). Such a button opens, in this order: the form made for its words, else the event's own
+             partner enquiry form (forms.findPartnerForm), else a new form of its own that is an enquiry and not a
+             registration (forms.actionForm partner) — never a dead link (the owner, 19 Dec 2026)
      by      who is doing it, for the activity log: a decoded ID token or a string (default "system: site generation")
    No labels: {} and nothing is read or written. Rejects as createAwardForms does: 400 a bad id, 404 no such live
    event, 409 'limit'. */
@@ -634,9 +638,14 @@ function createActionForms(fb, eventId, opts) {
   return formsWrite(fb, eventId, function (tx, ev, list) {
     log = [];                // a transaction may run more than once: only the last run's changes are logged
     var out = {}, found = forms.findActionForms(list, keys, keyOf);
+    var partnerKeys = (Array.isArray(opts.partners) ? opts.partners : []).map(keyOf);
+    var partnerForm = partnerKeys.length ? forms.findPartnerForm(list) : null;
     var ctx = madeFormsCtx(tx, fb, eventId, ev, list, now, actor, [], log);
     labels.forEach(function (label, i) {
-      out[label] = found[i] ? found[i].id : addMadeForm(ctx, forms.actionForm({ label: label }), 'form', ' — for the “' + label + '” button', { action: label });
+      var partner = partnerKeys.indexOf(keys[i]) !== -1;
+      out[label] = found[i] ? found[i].id
+        : partner && partnerForm ? partnerForm.id
+        : addMadeForm(ctx, forms.actionForm({ label: label, partner: partner }), 'form', ' — for the “' + label + '” button', { action: label });
     });
     return out;
   }).then(function (out) {

@@ -30,6 +30,7 @@
      targetRatio(o)          -> the proportion a picture is cut to: o.frame's, else o.aspect's; 0 for none
      SITE_SHAPES             the shapes a site's own section picture is made in (landscape: a phone shows it at full
                              width, no taller than its rules allow)
+     besideWords(text)       -> true when the layout puts its picture beside the words (a split) and nowhere else
      shapeForLayout(text)    -> the shape of a section's picture from the words of its planned layout: a band or a strip
                              21:9, a picture across the section 16:9, else 4:3 (site generation, before its code is
                              written; the code is then told to give the frame that shape)
@@ -109,6 +110,14 @@ var PIC_WORD = '(?:photo|photograph|picture|image|plate|visual)';
 var BESIDE_RE = /\bsplit\b|\bbeside\b|\bside[- ]by[- ]side\b|\btwo[- ]column\b|\bcolumns?\b|\b(?:photo|picture|image)[- ](?:left|right)\b|\b(?:left|right)[- ](?:photo|picture|image)\b/i;
 var BAND_RE = new RegExp('\\b(?:band|strip|panorama|panoramic|ribbon)\\b[^.]{0,40}\\b' + PIC_WORD + '\\b|\\b' + PIC_WORD + '\\b[^.]{0,40}\\b(?:band|strip|panorama|panoramic|ribbon)\\b', 'i');
 var ACROSS_RE = new RegExp('\\b(?:full[- ]width|full[- ]bleed|edge[- ]to[- ]edge|wide|widescreen|lead|banner|backdrop|cover)\\b[^.]{0,30}\\b' + PIC_WORD + '\\b|\\b' + PIC_WORD + '\\b[^.]{0,30}\\b(?:across|spanning)\\b', 'i');
+/* a picture that stands on its own in the layout — above or under the content, behind the words, as a band or across
+   the section — and not beside the words. A picture drawn by code is never used so (api-generate.js
+   drawMissingPictures): large and alone it reads as a placeholder; framed beside the words it reads as meant. */
+var ALONE_RE = new RegExp('\\b' + PIC_WORD + 's?\\b[^.]{0,40}\\b(?:above|over|atop|on top|behind|under|below|beneath|background)\\b|\\b(?:above|over|atop|on top|behind|under|below|beneath|background|backed by|topped by|headed by)\\b[^.]{0,40}\\b' + PIC_WORD + 's?\\b', 'i');
+function besideWords(text) {
+  var t = String(text == null ? '' : text);
+  return BESIDE_RE.test(t) && !BAND_RE.test(t) && !ACROSS_RE.test(t) && !ALONE_RE.test(t);
+}
 function shapeForLayout(text) {
   var t = String(text == null ? '' : text);
   if (BESIDE_RE.test(t)) return DEFAULT_ASPECT;
@@ -179,7 +188,7 @@ module.exports = {
   ASPECTS: ASPECTS, WORDS: WORDS, LANDSCAPE: LANDSCAPE, FRAME_SHAPES: FRAME_SHAPES, DEFAULT_ASPECT: DEFAULT_ASPECT,
   NEW_FRAME_ASPECT: NEW_FRAME_ASPECT, TOLERANCE: TOLERANCE,
   isAspect: isAspect, ratioOf: ratioOf, nearest: nearest, frameOf: frameOf, frameText: frameText, frameFromText: frameFromText,
-  cssRatio: cssRatio, targetRatio: targetRatio, crop: crop, SITE_SHAPES: SITE_SHAPES, shapeForLayout: shapeForLayout,
+  cssRatio: cssRatio, targetRatio: targetRatio, crop: crop, SITE_SHAPES: SITE_SHAPES, shapeForLayout: shapeForLayout, besideWords: besideWords,
   /* the advanced picture assistant (W2, 16 Nov 2026): a cut around the Critic's focus point */
   focusOf: focusOf, focusIn: focusIn
 };

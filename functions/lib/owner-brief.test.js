@@ -71,6 +71,16 @@ check('buttons: sponsor first leads to partners, register second', sp.primary.hr
 check('buttons: no partners section -> the register target', ob.buttons(ob.normalise({ mainAction: 'Sponsor' }), { register: 'footer' }).primary.href === '#footer');
 check('buttons: no target at all -> the footer, never "#undefined"', ob.buttons(null, {}).primary.href === '#footer' && ob.buttons(null, {}).secondary.href === '#footer', JSON.stringify(ob.buttons(null, {})));
 
+/* the banner's partner buttons, each opening a form (owner, 19 Dec 2026) */
+check('partnerButtons: nothing said -> "Join as Partner"', eq(ob.partnerButtons(null), ['Join as Partner']) && eq(ob.partnerButtons({}), ['Join as Partner']));
+check('partnerButtons: a main action alone -> "Join as Partner" beside it', eq(ob.partnerButtons(o), ['Join as Partner']), JSON.stringify(ob.partnerButtons(o)));
+check('partnerButtons: a sponsor button first -> that one, by its words', eq(ob.partnerButtons(ob.normalise({ mainAction: 'Become a sponsor' })), [sp.primary.label]), JSON.stringify(ob.partnerButtons(ob.normalise({ mainAction: 'Become a sponsor' }))));
+check('partnerButtons: two sign-up choices -> no partner button in the banner', eq(ob.partnerButtons(ob.normalise({ mainAction: 'Own a franchise, or play as a CISO' })), []));
+check('partnerButtons: every one is a button the banner really has', [null, o, ob.normalise({ mainAction: 'Become a sponsor' }), ob.normalise({ mainAction: 'Request an invite or apply' })].every(function (ow) {
+  var b = ob.buttons(ow, t), labels = [b.primary.label, b.secondary.label].map(ob.buttonKey);
+  return ob.partnerButtons(ow).every(function (l) { return labels.indexOf(ob.buttonKey(l)) !== -1; });
+}));
+
 /* prompt lines */
 var pl = ob.planLines(o).join('\n'), cl = ob.copyLines(o).join('\n');
 check('plan lines carry each point', /exactly this, word for word/.test(pl) && /pan-India/.test(pl) && /Request an Invite/.test(pl) && /300 delegates/.test(pl) && /MUST AVOID/.test(pl) && /boardroom/.test(pl));

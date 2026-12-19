@@ -85,13 +85,15 @@ var realCheck = cp.checkPicture, PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAA
     { id: 'who-should-attend', kind: 'custom', layout: 'Text/picture split: the picture on the right', image: 'Indian women and men in conversation', imageKind: 'people' },
     { id: 'agenda', kind: 'sessions', layout: 'a timeline', image: '', imageKind: '' },
     { id: 'themes', kind: 'custom', layout: 'A band of picture across the section, cards under it', image: 'a server hall', imageKind: 'subject' },
-    { id: 'closing-cta', kind: 'custom', layout: 'A full-width photo behind the words', image: 'a lit pitch', imageKind: 'place' }
+    { id: 'closing-cta', kind: 'custom', layout: 'A full-width photo behind the words', image: 'a lit pitch', imageKind: 'place' },
+    { id: 'tracks', kind: 'custom', layout: 'Centred heading, a picture above three columns of cards', image: 'a circuit board', imageKind: 'subject' }
   ];
+  var before = {}; sections.forEach(function (s) { before[s.id] = s.layout; });
   var fb = fakeFb();
   var missing = sections.filter(function (s) { return s.image; }).map(function (s) { return { section: s, why: s.imageKind === 'people' ? gotPeople.error : got.error }; });
   await api.drawMissingPictures(fb, 'qa-league', sections, missing, DARK, '20261219000000');
   var pictured = sections.filter(function (s) { return s.imageUrl; });
-  check('every section whose picture was refused has a picture', pictured.length === 5 && pictured.every(function (s) {
+  check('every section whose picture was refused has a picture', pictured.length === 6 && pictured.length === missing.length && pictured.every(function (s) {
     return s.imageUrl === 'https://storage.googleapis.com/test-bucket/events/qa-league/generated/20261219000000-' + s.id + '-drawn.jpg';
   }), sections.map(function (s) { return s.imageUrl; }));
   check('the plan says each is code-drawn, why the made one was lost, and what was first asked', pictured.every(function (s) {
@@ -102,7 +104,30 @@ var realCheck = cp.checkPicture, PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAA
   check('a section that planned none is left alone', !sections[3].imageUrl && !sections[3].pictureDrawn);
   var order = pictured.map(function (s) { return s.pictureDrawnAs; });
   check('neighbouring sections get different compositions', order.every(function (c, i) { return i === 0 || c !== order[i - 1]; }) && order.filter(function (c, i, a) { return a.indexOf(c) === i; }).length >= 4, order);
-  var want = { 'overview': [1600, 1200], 'why-attend': [1600, 900], 'who-should-attend': [1600, 1200], 'themes': [1680, 720], 'closing-cta': [1600, 900] };
+  /* owner, 19 Dec 2026: a drawn picture across the page or alone above the cards looked like a placeholder — it is
+     always a framed 4:3 picture beside the words, and the layout says so */
+  var ps = require('./picture-shape');
+  check('none is wider than 4:3, whatever its slot was', pictured.every(function (s) { return s.imageShape === '4:3'; }), pictured.map(function (s) { return s.imageShape; }));
+  var turned = ['why-attend', 'themes', 'closing-cta', 'tracks'], kept = ['overview', 'who-should-attend'];
+  check('a slot across, a band, behind the words or alone above the content: the layout is told it is a split', turned.every(function (id) {
+    var s = sections.filter(function (x) { return x.id === id; })[0];
+    return s.layout.indexOf(before[id].replace(/[.\s]*$/, '')) === 0 && s.layout.indexOf(api.DRAWN_SPLIT) !== -1 && /beside the words in a framed 4:3 box/.test(s.layout) && /never across the full width, never a band, never behind the words and never alone above the content/.test(s.layout) && s.layoutWanted === before[id];
+  }), turned.map(function (id) { return sections.filter(function (x) { return x.id === id; })[0].layout; }));
+  check('… and every layout now reads as a picture beside the words, in 4:3', pictured.every(function (s) { return (s.layout.indexOf(api.DRAWN_SPLIT) !== -1 || ps.besideWords(s.layout)) && ps.shapeForLayout(s.layout) === '4:3'; }));
+  check('the rewritten layout fits what a stored plan keeps (700 characters)', pictured.every(function (s) { return s.layout.length <= 700; }), pictured.map(function (s) { return s.layout.length; }));
+  check('a layout that was a split already is left as written', kept.every(function (id) { var s = sections.filter(function (x) { return x.id === id; })[0]; return s.layout === before[id] && s.layoutWanted === undefined; }));
+  var again = { id: 'x', layout: sections[1].layout }; api.splitForDrawn(again);
+  check('told once, never twice', again.layout === sections[1].layout);
+  check('besideWords: only a picture beside the words', ps.besideWords('picture left, text right') && ps.besideWords('Two-column: copy left, image right') && !ps.besideWords('A full-width lead photo above four cards') &&
+    !ps.besideWords('A picture above three columns of cards') && !ps.besideWords('A band of picture across the section') && !ps.besideWords('Centred heading, an image, then five cards') && !ps.besideWords(''));
+  /* the section code is asked for a split: the drawn picture's own line, not "full-width bands" */
+  var prompt = api.buildSectionCodePrompt({ eventMeta: { name: 'QA League 2027' }, brief: {}, sources: [], designPlan: { design: DARK, sections: sections }, write: sections.map(function (s) { return s.id; }) });
+  var drawnLines = prompt.split('\n').filter(function (l) { return /already made: an abstract illustration/.test(l); });
+  check('the section code prompt has a line for each drawn picture: a framed 4:3 split, never across', drawnLines.length === 6 && drawnLines.every(function (l) {
+    return /in a SPLIT/.test(l) && /aspect-ratio: 4 \/ 3/.test(l) && /NEVER across the full container or page, never a band/.test(l) && !/full container width \(or the full width of the page\) as a plate or band/.test(l);
+  }), drawnLines.length);
+  check('… and the layouts it is given say the same', prompt.indexOf(api.DRAWN_SPLIT) !== -1 && /An abstract illustration is the exception/.test(prompt));
+  var want = { 'overview': [1600, 1200], 'why-attend': [1600, 1200], 'who-should-attend': [1600, 1200], 'themes': [1600, 1200], 'closing-cta': [1600, 1200], 'tracks': [1600, 1200] };
   for (var k = 0; k < pictured.length; k++) {
     var s = pictured[k], saved = fb.saved['events/qa-league/generated/20261219000000-' + s.id + '-drawn.jpg'];
     var meta = saved ? await sharp(saved.buf).metadata() : {};

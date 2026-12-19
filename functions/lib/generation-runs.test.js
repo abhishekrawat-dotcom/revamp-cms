@@ -271,6 +271,12 @@ step(function () {
     check('BE-032: the event points at the run\'s sections, in the page\'s order, without their markup', ev.generatedSite && ev.generatedSite.runId === R1 &&
       ev.generatedSite.sections.map(function (s) { return s.id; }).join(',') === 'nav,hero,agenda,venue,footer' && !ev.generatedSite.sections.some(function (s) { return 'html' in s || 'css' in s; }), ev.generatedSite);
     check('BE-032: no markup is left on the event document (the old field is removed by the same write)', !('generatedSections' in ev), Object.keys(ev));
+    /* the owner, 19 Dec 2026: the banner's "Join as Partner" only jumped to the footer — it opens a form of its own,
+       made once the site's sections have all come back (the failed try above made none: BE-031) */
+    var heroDoc = FB.docs['events/ev-run/generations/' + R1 + '/sections/hero'] || {}, partnerDoc = FB.docs['events/ev-run/forms/join-as-partner'];
+    check('the banner\'s "Join as Partner" opens its own form, made with the site', partnerDoc && partnerDoc.purpose === 'action' && partnerDoc.action === 'Join as Partner' && partnerDoc.countsAsRegistration === false &&
+      /<a class="hero-btn hero-btn-secondary" data-register-cta data-rv-form="join-as-partner" href="#rv-form-join-as-partner">Join as Partner<\/a>/.test(heroDoc.html || ''), [partnerDoc && partnerDoc.purpose, String(heroDoc.html || '').match(/<a class="hero-btn hero-btn-secondary"[^>]*>[^<]*/)]);
+    check('… never a plain link to the footer or the partners\' logos', !/hero-btn-secondary" href="#/.test(heroDoc.html || ''));
     var docs = under('events/ev-run/generations/' + R1 + '/sections/');
     check('BE-032: one document per section under the run', docs.length === 5 && /Words about agenda written for this run/.test(FB.docs['events/ev-run/generations/' + R1 + '/sections/agenda'].html), docs);
     check('BE-029: the run\'s plan and description are the event\'s now', ev.designPlan.sections.some(function (s) { return s.id === 'venue'; }) && /Run Summit brings/.test(ev.description) &&

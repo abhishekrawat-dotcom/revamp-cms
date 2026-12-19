@@ -696,11 +696,23 @@ var ACTION_SUCCESS = 'Thank you. Your response has been received, and the organi
 function actionForm(opts) {
   opts = opts || {};
   var label = line(opts.label, TEXT.name) || 'Sign up';
+  /* a partner button's form ("Join as Partner"): a request for the team to answer, never a registration (as every
+     partner enquiry: ENQUIRIES above), so it says so and is kept out of the registration totals */
+  if (opts.partner) return {
+    name: label, title: label, intro: ENQUIRIES.partner.note, purpose: 'action', fields: withConsent(defaultFields()),
+    submitLabel: 'Send enquiry', successMessage: ENQUIRIES.partner.done,
+    countsAsRegistration: false, needsApproval: false, open: true, duplicates: 'reject', template: 'blank'
+  };
   return {
     name: label, title: label, intro: '', purpose: 'action', fields: withConsent(defaultFields()),
     submitLabel: label.length <= TEXT.submitLabel ? label : 'Submit', successMessage: ACTION_SUCCESS,
     countsAsRegistration: true, needsApproval: false, open: true, duplicates: 'reject', template: 'blank'
   };
+}
+/* The event's own partner or sponsor enquiry form, when an organiser has made one (the "Join as partner" template:
+   purpose "partner") -> form | null. A partner button with no form made for its words opens this one. */
+function findPartnerForm(list) {
+  return (Array.isArray(list) ? list : []).filter(function (f) { return f && f.purpose === 'partner' && f.open !== false; })[0] || null;
 }
 
 /* Which of an event's forms (stored forms, in order) the main action's choices open -> [form | null], one per key:
@@ -1391,5 +1403,5 @@ module.exports = {
   AWARD_NOMINATION_NAME, AWARD_INTEREST_NAME, ENTRY_SUMMARY_WORDS,
   FILE_ACCEPTS, FILE_ACCEPT_DEFAULT, FILE_ACCEPT_LABELS, FILE_MAX_BYTES, FILE_HINTS, FILE_WRONG_KIND, FILE_TOO_LARGE, FILE_EMPTY,
   FILE_UPLOAD_FAILED, FILE_TOKEN_RE, fileAccept, fileAgainMessage,
-  awardCategoryOptions, awardNominationForm, awardInterestForm, findAwardForms, withCategoryOptions, actionForm, findActionForms, ACTION_SUCCESS
+  awardCategoryOptions, awardNominationForm, awardInterestForm, findAwardForms, withCategoryOptions, actionForm, findActionForms, findPartnerForm, ACTION_SUCCESS
 };

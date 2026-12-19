@@ -217,6 +217,46 @@ function run() {
       ok(JSON.stringify(r) === '{}' && !formsOf(fb, 'qa-one').length, 'no labels: {} and no form stored');
     });
   });
+  /* ---------- the banner's partner button (owner, 19 Dec 2026: "Join as Partner" only jumped to the footer) ---------- */
+  /* no form for it yet: one is made, an enquiry and not a registration; written again, the same one */
+  steps.push(function () {
+    var fb = fakeFb({ 'events/qa-partner': CPL });
+    return AF.createActionForms(fb, 'qa-partner', { labels: ['Join as Partner'], partners: ['Join as Partner'], by: 'qa-agent@timesinternet.in' }).then(function (r) {
+      ok(JSON.stringify(r) === '{"Join as Partner":"join-as-partner"}', 'a partner button alone gets a form', JSON.stringify(r));
+      var f = formsOf(fb, 'qa-partner').filter(function (x) { return x.id === 'join-as-partner'; })[0];
+      ok(f && f.purpose === 'action' && f.action === 'Join as Partner' && f.name === 'Join as Partner' && f.countsAsRegistration === false && f.open === true,
+        'made as the main action\'s forms are (purpose "action", marked with the button), but never counted as a registration', JSON.stringify(f).slice(0, 300));
+      ok(f.intro === F.ENQUIRIES.partner.note && f.successMessage === F.ENQUIRIES.partner.done && f.submitLabel === 'Send enquiry' && f.fields.length === 8,
+        'it says it is a partner enquiry, and thanks the visitor as one', JSON.stringify([f.intro, f.successMessage, f.submitLabel]));
+      ok(fb.docs['events/qa-partner'].settings.registration.defaultFormId === 'register', 'the event\'s main form is still "Register now"');
+      var pub = F.publicFormsPayload('qa-partner', fb.docs['events/qa-partner'], formsOf(fb, 'qa-partner'), F.consentFor('ciso'));
+      ok(pub.forms.some(function (x) { return x.id === 'join-as-partner'; }), 'a visitor\'s page is told of it');
+      return AF.createActionForms(fb, 'qa-partner', { labels: ['join as partner'], partners: ['Join as Partner'] }).then(function (r2) {
+        ok(r2['join as partner'] === 'join-as-partner' && formsOf(fb, 'qa-partner').length === 2 && activity(fb, 'qa-partner').length === 1, 'the site written again: the same form, nothing made, nothing logged', JSON.stringify(r2));
+      });
+    });
+  });
+  /* the organiser's own partner enquiry form is used, and no new one is made; the sign-up choices still get theirs */
+  steps.push(function () {
+    var mine = Object.assign(F.cleanFormInput({ name: 'Sponsorship enquiries', fields: F.defaultFields(), submitLabel: 'Send enquiry', successMessage: 'Ok', purpose: 'partner', countsAsRegistration: false }, { creating: true }).value, { id: 'sponsorship-enquiries', order: 0, rev: 3, createdAt: 'x', updatedAt: 'x' });
+    var fb = fakeFb({ 'events/qa-partner2': CPL, 'events/qa-partner2/forms/sponsorship-enquiries': mine });
+    ok(mine.purpose === 'partner' && F.findPartnerForm([mine]) === mine && F.findPartnerForm([{ purpose: 'custom' }, null]) === null && F.findPartnerForm([Object.assign({}, mine, { open: false })]) === null && F.findPartnerForm(null) === null,
+      'findPartnerForm: the event\'s open partner enquiry form, else none');
+    return AF.createActionForms(fb, 'qa-partner2', { labels: ['Own a franchise', 'Play as a CISO', 'Become a Partner'], partners: ['Become a Partner'] }).then(function (r) {
+      ok(r['Become a Partner'] === 'sponsorship-enquiries' && r['Own a franchise'] === 'own-a-franchise' && r['Play as a CISO'] === 'play-as-a-ciso', 'the partner button opens the event\'s own partner form', JSON.stringify(r));
+      ok(formsOf(fb, 'qa-partner2').length === 3 && fb.docs['events/qa-partner2/forms/sponsorship-enquiries'].rev === 3, 'no partner form is made, the organiser\'s is not touched');
+      ok(formsOf(fb, 'qa-partner2').filter(function (x) { return x.id === 'own-a-franchise'; })[0].countsAsRegistration === true, 'a sign-up choice beside it still counts as a registration');
+    });
+  });
+  /* a form made for the button's words wins over the event's partner form */
+  steps.push(function () {
+    var theirs = Object.assign(F.cleanFormInput({ name: 'Sponsorship enquiries', fields: F.defaultFields(), submitLabel: 'Send enquiry', successMessage: 'Ok', purpose: 'partner', countsAsRegistration: false }, { creating: true }).value, { id: 'sponsorship-enquiries', order: 0, rev: 1, createdAt: 'x', updatedAt: 'x' });
+    var made = Object.assign(F.cleanFormInput(F.actionForm({ label: 'Join as Partner', partner: true }), { creating: true }).value, { id: 'partners-2027', name: 'Partners 2027', action: 'Join as Partner', order: 1, rev: 1, createdAt: 'x', updatedAt: 'x' });
+    var fb = fakeFb({ 'events/qa-partner3': CPL, 'events/qa-partner3/forms/sponsorship-enquiries': theirs, 'events/qa-partner3/forms/partners-2027': made });
+    return AF.createActionForms(fb, 'qa-partner3', { labels: ['Join as Partner'], partners: ['Join as Partner'] }).then(function (r) {
+      ok(r['Join as Partner'] === 'partners-2027' && formsOf(fb, 'qa-partner3').length === 2, 'the form made for the button (however renamed) comes first', JSON.stringify(r));
+    });
+  });
   /* the same gates as the award's */
   steps.push(function () {
     var seed = { 'events/qa-cplfull': CPL };
@@ -243,13 +283,20 @@ function run() {
   var at = SRC.indexOf('function runGenerateDesignedContent('), gen = SRC.slice(at, SRC.indexOf('\n}\n', at));
   ok(/var actionLabels = designPlan\.siteMode === 'award' \? \[\] : ownerBrief\.signUpChoices\(designPlan\.owner \|\| \(brief && brief\.owner\)\);/.test(gen) &&
     /actionLabels\.length >= 2\s*\? writingMarked\.then/.test(gen), 'generation makes the forms only for two or more sign-up choices, never on an award site');
+  ok(/var partnerLabels = designPlan\.siteMode === 'award' \? \[\] : ownerBrief\.partnerButtons\(designPlan\.owner \|\| \(brief && brief\.owner\)\);/.test(gen) &&
+    /createActionForms\(fb, eventId, \{ labels: partnerLabels, partners: partnerLabels, by: by \}\)/.test(gen) && /return partnerRead\(answers\)\.then\(function \(partnerForms\)/.test(gen) &&
+    /if \(missingSectionIds\(came, designPlan\)\.length\) return Promise\.resolve\(null\);/.test(gen),
+    'the partner button\'s form is made too, never on an award site, and only once every planned section has come back (a failed generation leaves the event as it was)');
+  ok(/withPartnerForm\(heroButtons\.primary, partnerKeys\), secondary: genDesign\.withPartnerForm\(heroButtons\.secondary, partnerKeys\)/.test(gen) &&
+    gen.indexOf('genDesign.withPartnerForm(') > gen.indexOf('genDesign.withActionForm(') && gen.indexOf('genDesign.withPartnerForm(') < gen.indexOf('genDesign.heroHtml(heroOpts)'),
+    'a partner button left without a form of its own opens the main form as an enquiry, before the banner is written');
   ok(/createActionForms\(fb, eventId, \{ labels: actionLabels, by: by \}\); \}, function \(\) \{ return 'busy'; \}\)\s*\.then\(function \(ids\) \{ return ids === 'busy' \? null : ids; \}, function \(err\) \{[\s\S]{0,240}return null;/.test(gen),
     'forms that cannot be made never fail the site (even a throw): logged, and the buttons open the main form');
-  ok(/Promise\.all\(\[footerRead, awardRead, actionRead\]\)/.test(gen) && /actionForms: both\[2\]/.test(gen), 'made beside the writing, waited for with the footer and the award');
+  ok(/Promise\.all\(\[footerRead, awardRead, actionRead\]\)/.test(gen) && /actionForms: partnerForms \? Object\.assign\(\{\}, both\[2\] \|\| \{\}, partnerForms\) : both\[2\]/.test(gen), 'made beside the writing, waited for with the footer and the award');
   ok(/heroButtons = \{ primary: genDesign\.withActionForm\(heroButtons\.primary, actionIds\), secondary: genDesign\.withActionForm\(heroButtons\.secondary, actionIds\) \}/.test(gen) &&
     gen.indexOf('genDesign.withActionForm(') < gen.indexOf('genDesign.heroHtml(heroOpts)'), 'the hero\'s buttons open their own forms');
   ok(/if \(ownForms\) sections\.forEach\(function \(sec\) \{\s*if \(\/\^\(nav\|hero\|footer\)\$\/\.test\(sec\.id\)\) return;\s*sec\.html = genDesign\.linkActionForms\(sec\.html, actionIds\);/.test(gen), 'so do the written sections\' buttons with the same words');
-  ok(/if \(ownForms && heroButtons\.primary\) navFor\.cta = heroButtons\.primary;/.test(gen) && /button: heroButtons\.primary/.test(gen), 'and the bar\'s and the footer\'s');
+  ok(/if \(ownForms && heroButtons\.primary && heroButtons\.primary\.formId\) navFor\.cta = heroButtons\.primary;/.test(gen) && /button: heroButtons\.primary/.test(gen), 'and the bar\'s and the footer\'s');
 })();
 
 run().then(function () {
