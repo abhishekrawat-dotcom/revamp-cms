@@ -221,12 +221,19 @@ function handleStop(req, res) {
 }
 /* The page as it would be with the chosen fields taken from what was sent. A value the records already hold is not
    kept as the team's change (as the console's own boxes do). -> cleanPage's { page } | { error } */
+/* A web address sent back untouched is not a change: the form's cleaning writes it the standard way ("https://acme.com"
+   comes back as "https://acme.com/", an http one as https), which is the same address as the records hold */
+function sameValue(f, a, b) {
+  if (a === b) return true;
+  if (f !== 'website' && f !== 'linkedin' && f !== 'x') return false;
+  try { return new URL(str(a)).href.replace(/^http:/i, 'https:') === new URL(str(b)).href.replace(/^http:/i, 'https:'); } catch (e) { return false; }
+}
 function pageWith(kind, page, person, sub, fields) {
   var next = JSON.parse(JSON.stringify(P().pageFields(page)));
   next.set = next.set || {};
   fields.forEach(function (f) {
     if (f === 'about') { next.about = sub.about; return; }
-    if (person && person.auto && person.auto[f] === sub[f]) delete next.set[f]; else next.set[f] = sub[f];
+    if (person && person.auto && sameValue(f, person.auto[f], sub[f])) delete next.set[f]; else next.set[f] = sub[f];
   });
   return P().cleanPage(kind, next);
 }
@@ -458,6 +465,6 @@ function handlePublic(kind, req, res) {
 }
 
 module.exports = { handleCreate: handleCreate, handleStop: handleStop, handleDecide: handleDecide, handleWaiting: handleWaiting, handlePublic: handlePublic, forPerson: forPerson,
-  _test: { cleanSubmission: cleanSubmission, pictureProblem: pictureProblem, sniff: sniff, formPage: formPage, pageWith: pageWith, works: works, FORM_HASH: FORM_HASH, FORM_JS: FORM_JS, FIELDS: FIELDS, LABELS: LABELS,
+  _test: { cleanSubmission: cleanSubmission, pictureProblem: pictureProblem, sniff: sniff, formPage: formPage, pageWith: pageWith, sameValue: sameValue, works: works, FORM_HASH: FORM_HASH, FORM_JS: FORM_JS, FIELDS: FIELDS, LABELS: LABELS,
     MAX_ACTIVE: MAX_ACTIVE, MAX_SUBMITS: MAX_SUBMITS, DAYS: DAYS, PICTURE_MAX: PICTURE_MAX }
 };
