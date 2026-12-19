@@ -414,10 +414,20 @@ function rootIsStyled(scopedCss, sectionId, rootInfo) {
    Such a list is reported with what it holds: list { id, name, fields: [{ key, label, type }], rows: [{ id, … }] }
    — the items the model wrote are the list's first rows (ownLists; api-generate.js keeps them).
 
+   A SECTION OF THE EVENT'S OWN FACTS (opts.own { id, name }: the plan's own section — a league's order of play, its
+   teams, a price table; api-generate.js ownFactsLines). What it lists is never the event's agenda, sponsors or
+   speakers, whatever the writer marked it as (the owner, 19 Dec 2026: an "Order of Play" of eight rows was marked
+   "sessions" — it drew as typed, could be edited nowhere in Content, and the first real session added to Content ›
+   Agenda would have replaced it). So a block marked with a record kind there is made a list of the event's own
+   before it is checked: "list:<the section's id>" (a second such block: "<id>-<kind>"), its field names said in plain
+   words (OWN_KEYS: a session's time and title stay "time" and "title", a speaker's n/r/c become name/role/company),
+   and its container named after the section when it has no name.
+
    sectionKind: the planned section's kind ('custom', 'sessions'…). Idempotent. */
 var LIST_ID = /^[a-z0-9][a-z0-9-]{0,39}$/, LIST_KEY = /^[a-z0-9][a-z0-9-]{0,39}$/;
 var LIST_MAX = { fields: 8, rows: 200, value: 300, label: 60 };        // functions/lib/api.js LIST_LIMITS
 function wordsOfKey(key) { var w = String(key).replace(/-+/g, ' ').trim(); return (w.charAt(0).toUpperCase() + w.slice(1)).slice(0, LIST_MAX.label); }
+var OWN_KEYS = { n: 'name', r: 'role', c: 'company', li: 'linkedin', desc: 'details', url: 'link', imageUrl: 'picture', t: 'question', d: 'answer' };
 function repeatMarks(html, sectionKind, opts) {
   opts = opts || {};
   html = String(html == null ? '' : html);
@@ -434,6 +444,7 @@ function repeatMarks(html, sectionKind, opts) {
   var changed = [];
   function drop(el, name) { if (has(el, name)) { delete el.attribs[name]; if (changed.indexOf(el) === -1) changed.push(el); } }
   function set(el, name) { if (!has(el, name)) { el.attribs[name] = ''; if (changed.indexOf(el) === -1) changed.push(el); } }
+  function put(el, name, value) { if (el.attribs[name] !== value) { el.attribs[name] = value; if (changed.indexOf(el) === -1) changed.push(el); } }
   function fieldsOf(item) { var out = has(item, FIELD) ? [item] : []; walk(item.children, function (e) { if (has(e, FIELD)) out.push(e); }); return out; }
   /* what an item says outside its fields: its words, and the pictures and links no field sets */
   function ownWords(item) {
@@ -508,6 +519,27 @@ function repeatMarks(html, sectionKind, opts) {
     var list = lists.filter(function (l) { return l.parent === el.parent && l.kind === el.attribs[REPEAT]; })[0];
     if (list) list.items.push(el); else lists.push({ parent: el.parent, kind: el.attribs[REPEAT], items: [el] });
   });
+  /* a section of the event's own facts: a block marked as a kind of record is the event's own list */
+  var ownId = opts.own && sectionKind === 'custom' ? String(opts.own.id || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 28).replace(/-+$/, '') : '';
+  if (ownId) {
+    var taken = {};
+    lists.forEach(function (l) { if (RR.isList(l.kind)) taken[RR.listId(l.kind)] = 1; });
+    lists.forEach(function (l) {
+      if (RR.KINDS.indexOf(l.kind) === -1) return;
+      var id = taken[ownId] ? ownId + '-' + l.kind : ownId;
+      /* blocks of the same kind in two containers are the same list, as they were the same records */
+      var again = lists.filter(function (x) { return x.was === l.kind; })[0];
+      if (again) id = RR.listId(again.kind); else if (taken[id]) return;
+      taken[id] = 1;
+      l.was = l.kind; l.kind = 'list:' + id;
+      l.items.forEach(function (item) {
+        put(item, REPEAT, l.kind);
+        fieldsOf(item).forEach(function (f) { var k = f.attribs[FIELD]; if (Object.prototype.hasOwnProperty.call(OWN_KEYS, k)) put(f, FIELD, OWN_KEYS[k]); });
+      });
+      var name = String(opts.own.name || '').replace(/\s+/g, ' ').trim().slice(0, LIST_MAX.label);
+      if (name && !again && id === ownId && isEl(l.parent) && !String(l.parent.attribs['data-rv-list-name'] || '').trim()) put(l.parent, 'data-rv-list-name', name);
+    });
+  }
   /* an item inside another is settled first: what it leaves behind are the outer item's own words */
   function depth(n) { var d = 0; for (n = n.parent; n; n = n.parent) d++; return d; }
   lists.sort(function (a, b) { return depth(b.items[0]) - depth(a.items[0]); });

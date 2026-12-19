@@ -78,5 +78,50 @@ check('…and still has the list rule itself', /A BLOCK OF FACTS THE EVENT KEEPS
 var w0 = gen.buildSectionCodePrompt({ eventMeta: { name: 'X Summit 2027' }, designPlan: { design: design, sections: plan([sec('overview'), sec('faqs', '', 'faq')]) }, sources: [], themeInfo: {} });
 check('a site with no such section: no such line', !/SECTIONS OF THE EVENT'S OWN FACTS/.test(w0));
 
+
+/* ---- an own timetable is a list of the event's own, never the agenda (the owner, 19 Dec 2026: "Order of Play", eight
+   rows, was marked "sessions": drawn as typed, editable nowhere in Content) ---- */
+check('the writer is told an own section\'s rows are always list:<id>, never sessions', /an order of play or timetable is list:order-of-play with the keys time and item, NEVER "sessions"/.test(wp) && /teams are never "partners"/.test(wp));
+check('the records rule no longer offers an order of play as agenda sessions', !/Example \(an order of play\)/.test(wp) && !/agenda sessions \(an order of play/.test(wp) && /NEVER in a section of the event's own facts/.test(wp) && /Example \(a schedule strip\)/.test(wp));
+check('the own-table rule names a timetable, with its keys', /an order of play or any timetable of the event's own that is not its conference agenda/.test(wp) && /for a timetable: time, item/.test(wp));
+var gm = require('./gen-markup');
+var ROWS = [['09:00', 'Toss'], ['09:30', 'Match 1'], ['11:00', 'Match 2'], ['12:30', 'Lunch'], ['13:30', 'Semi-final 1'], ['15:00', 'Semi-final 2'], ['16:15', 'Final'], ['17:30', 'Trophy presentation']];
+function playHtml(kind, f1, f2) {
+  return '<section id="order-of-play" class="op"><h2>Order of Play</h2><ol class="op-list">' + ROWS.map(function (r) {
+    return '<li class="op-item" data-rv-repeat-template="' + kind + '" data-rv-repeat-keep=""><span data-rv-field="' + f1 + '">' + r[0] + '</span><strong data-rv-field="' + f2 + '">' + r[1] + '</strong></li>';
+  }).join('') + '</ol></section>';
+}
+var teamsHtml = '<section id="teams"><div data-rv-list-name="Franchise teams"><article data-rv-repeat-template="list:franchise-teams"><h3 data-rv-field="team">Red Hawks</h3><p data-rv-field="owner">Acme</p></article>' +
+  '<article data-rv-repeat-template="list:franchise-teams"><h3 data-rv-field="team">Blue Owls</h3><p data-rv-field="owner">Globex</p></article></div></section>';
+/* as the writer's answer is read (api-generate.js sanitizeSectionCodeResult: plannedWrittenSections, writtenSectionMarks) */
+function read(answer, planned) {
+  return gen.plannedWrittenSections({ sections: planned }).filter(function (p) { return answer[p.id]; }).map(function (p) { return { id: p.id, kind: p.kind, html: gen.writtenSectionMarks(answer[p.id], p).html }; });
+}
+var written = read({ hero: '<section id="hero"><h1>CPL</h1></section>', teams: teamsHtml, 'order-of-play': playHtml('sessions', 'time', 'title') }, league);
+var wPlay = written.filter(function (x) { return x.id === 'order-of-play'; })[0];
+check('made: an own "Order of Play" written as sessions is marked as the event\'s own list', !!wPlay && (wPlay.html.match(/data-rv-repeat-template="list:order-of-play"/g) || []).length === 8 && !/data-rv-repeat-template="sessions"/.test(wPlay.html) && /<ol class="op-list" data-rv-list-name="Order of Play">/.test(wPlay.html), wPlay && wPlay.html.slice(0, 400));
+var site = gm.ownLists(written, []);
+var lp = site.lists.filter(function (l) { return l.id === 'order-of-play'; })[0];
+check('made: it is a list of Content › Lists, with the columns time and title and its eight rows', !!lp && lp.name === 'Order of Play' && lp.fields.map(function (f) { return f.key + ':' + f.label + ':' + f.type; }).join('|') === 'time:Time:text|title:Title:text' &&
+  lp.rows.length === 8 && lp.rows[0].time === '09:00' && lp.rows[0].title === 'Toss' && lp.rows[7].time === '17:30' && lp.rows[7].title === 'Trophy presentation', JSON.stringify(lp));
+check('made: the teams list beside it is as before', site.lists.length === 2 && site.lists[0].id === 'franchise-teams' && site.lists[0].rows.length === 2 && !site.dropped.length, JSON.stringify(site.dropped));
+check('made: a list already marked as the event\'s own is left as written', read({ 'order-of-play': playHtml('list:order-of-play', 'time', 'item') }, league)[0].html === playHtml('list:order-of-play', 'time', 'item'));
+/* the same block in a section that is not the event's own (an agenda strip in the overview) still follows Content › Agenda */
+var strip = read({ overview: playHtml('sessions', 'time', 'title').replace('id="order-of-play"', 'id="overview"') }, league)[0];
+check('a schedule strip in a standard section still follows the agenda', (strip.html.match(/data-rv-repeat-template="sessions"/g) || []).length === 8 && !/list:/.test(strip.html));
+/* the other record kinds, in plain words; two blocks; a section whose id is already a list in it */
+var m2 = gm.repeatMarks('<section id="owners"><div><article data-rv-repeat-template="speakers"><h3 data-rv-field="n">A. Rao</h3><p data-rv-field="r">Owner</p><p data-rv-field="c">Red Hawks</p></article>' +
+  '<article data-rv-repeat-template="speakers"><h3 data-rv-field="n">M. Shah</h3><p data-rv-field="r">Owner</p><p data-rv-field="c">Blue Owls</p></article></div></section>', 'custom', { own: { id: 'owners', name: 'Team Owners' }, final: true });
+check('people of an own section: a list with name, role and company, never speakers', m2.lists.length === 1 && m2.lists[0].list.id === 'owners' && m2.lists[0].list.name === 'Team Owners' &&
+  m2.lists[0].list.fields.map(function (f) { return f.key; }).join(',') === 'name,role,company' && m2.lists[0].list.rows[1].name === 'M. Shah' && !/"speakers"|data-rv-field="n"/.test(m2.html), JSON.stringify(m2.lists));
+check('…and checking it twice changes nothing', gm.repeatMarks(m2.html, 'custom', { own: { id: 'owners', name: 'Team Owners' }, final: true }).html === m2.html);
+var m3 = gm.repeatMarks('<section id="fixtures"><ul data-rv-list-name="Fixtures"><li data-rv-repeat-template="list:fixtures"><b data-rv-field="match">A v B</b></li></ul>' +
+  '<ol><li data-rv-repeat-template="sessions"><i data-rv-field="time">9 AM</i><b data-rv-field="title">Toss</b></li><li data-rv-repeat-template="sessions"><i data-rv-field="time">10 AM</i><b data-rv-field="title">Final</b></li></ol></section>', 'custom', { own: { id: 'fixtures', name: 'Fixtures' } });
+check('a second block beside the section\'s own list gets a list id of its own', m3.lists.map(function (l) { return l.list && l.list.id; }).sort().join(',') === 'fixtures,fixtures-sessions' && !m3.dropped.length, JSON.stringify(m3));
+var m4 = gm.repeatMarks(playHtml('sessions', 'time', 'title'), 'custom');
+check('with no own section named, a custom section\'s sessions block is as before', m4.lists.length === 1 && m4.lists[0].kind === 'sessions' && !m4.lists[0].list);
+var m5 = gm.repeatMarks(playHtml('sessions', 'time', 'title').replace('<strong data-rv-field="title">Toss</strong>', '<strong data-rv-field="title">Toss</strong><em>Live</em>'), 'custom', { own: { id: 'order-of-play', name: 'Order of Play' } });
+check('an own block that cannot be a list stays typed — never left as sessions', m5.dropped.length === 1 && m5.html.indexOf('data-rv-repeat-template') === -1 && m5.html.indexOf('data-rv-field') === -1 && m5.html.indexOf('Trophy presentation') !== -1, JSON.stringify(m5.dropped));
+
 console.log('own-sections: ' + passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);
