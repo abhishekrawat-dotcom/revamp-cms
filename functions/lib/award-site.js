@@ -20,6 +20,7 @@
                                           ceremony }, venue, description }, brief, previousPages: { guidelines,
                                           judging, tnc, faq }, needCategories: bool }
      PAGES_SCHEMA
+     categoriesFromBrief(brief)           -> the categories the owner's deck lists, as they are ([] when it lists none)
      sanitizePages(parsed, needCategories) -> { guidelines, judging, tnc: TEXTPAGE|null, faq: [{ q, a, group }],
                                           categories: [{ name, description, isNew:false, fee: null,
                                           subcategories:[...] }] }  (no fee is known for a proposed one)
@@ -133,8 +134,8 @@ function buildPagesPrompt(o) {
     '- "tnc" (title "Terms & Conditions"): the terms of entry — eligibility, the organiser\'s rights, use of submitted material, jury decisions being final, confidentiality, withdrawal, disqualification, the use of the winner\'s logo, and changes to dates.',
     '- "faq": 10 to 16 questions and answers, grouped as "General Information", "Qualification" and "Judging Process".',
     o.needCategories
-      ? '- "categories": no categories are on record for this edition: propose 3 to 6 master categories, each with 3 to 8 sub-categories that suit this award\'s field, each with a one-sentence description.'
-      : '- "categories": an empty array (this edition\'s categories are on record).',
+      ? '- "categories": no categories are on record for this edition. If the brief above itself lists this award\'s categories, give exactly those: every one, in its order, each name as written, none added, none dropped, none renamed, none merged — never mix categories of your own into the brief\'s list (a one-sentence description may be written for one that has none). ONLY when the brief lists none: propose 3 to 6 master categories, each with 3 to 8 sub-categories that suit this award\'s field, each with a one-sentence description.'
+      : '- "categories": an empty array (this edition\'s categories are on record' + ((o.categoryNames || []).length ? ': ' + o.categoryNames.slice(0, 40).map(function (n) { return clip(n, 80); }).join('; ') + '. Name no category that is not among these' : '') + ').',
     '',
     had.length || (prev.faq || []).length
       ? 'The PREVIOUS EDITION\'s own pages are below. Write this edition\'s pages from them — keep what still holds (its steps, criteria, rules and their substance), bring every year and date up to this edition\'s, and put it in your own words; never copy its sentences as they stood. Where a previous page is missing, write that page from what ETB2B award sites say in general.'
@@ -162,6 +163,59 @@ function cleanPage(p, title) {
   if (!blocks.length) return null;
   return { title: clip(p.title, 120) || title, intro: clip(p.intro, 600), blocks: blocks };
 }
+/* The award categories the owner's own deck lists (the brief's deckSections: its content pages, each with its title
+   and its points as written), as the site's categories — used as they are, never mixed with proposed ones (the owner,
+   19 Dec 2026, on the deep test's question "the deck's categories or the AI's?": the deck's; the AI proposes only
+   when the document lists none).
+   A page counts when its title says categories ("Award Categories", "Categories", "Categories: Technology") and is
+   not about something else of theirs (fees, criteria, judging, how to enter). One page, or pages that only repeat
+   the title ("Award Categories (contd.)"): each point is a category. A page whose title also names a group
+   ("Categories: Technology Excellence"): the group is a master category and its points are its sub-categories.
+   A point written "Name – what it is for" or "Name: what it is for" gives the name and its description; nothing is
+   reworded. No fee is known, as for a proposed one. Fewer than two categories in all is no list: [].
+   -> [{ name, slug, description, isNew: false, fee: null, subcategories: [same, no subs] }] */
+var CATEGORY_TITLE = /\bcategor(?:y|ies)\b/i;
+var CATEGORY_NOT = /\b(?:fees?|pricing|criteria|judg\w*|jury|eligib\w*|process|how\s+to|why|timeline|dates?|winners?)\b/i;
+function categoryOfPoint(text) {
+  var t = clip(String(text == null ? '' : text).replace(/^\s*(?:[-•*·–—]|\(?\d{1,2}[.)])\s*/, ''), 240);
+  var m = /^(.{2,80}?)(?:\s+[–—-]\s+|:\s+)(.{8,})$/.exec(t);
+  var name = clip(m ? m[1] : t, 140).replace(/[\s:;,.–—-]+$/, ''), description = m ? clip(m[2], 600) : '';
+  return name ? { name: name, slug: slug(name), description: description, isNew: false, fee: null } : null;
+}
+function categoriesFromBrief(brief) {
+  var pages = (brief && Array.isArray(brief.deckSections) ? brief.deckSections : []).filter(function (d) {
+    return d && CATEGORY_TITLE.test(String(d.title || '')) && !CATEGORY_NOT.test(String(d.title || '')) && Array.isArray(d.items) && d.items.length;
+  });
+  var out = [], seen = {};
+  function add(list, c) {
+    var key = c && c.name.toLowerCase();
+    if (!c || seen[key]) return null;
+    seen[key] = 1; list.push(c); return c;
+  }
+  pages.forEach(function (d) {
+    /* a group named beside "categories", set off by a colon or a dash: "Categories: Technology", "People – Award
+       Categories". Any other title ("Nomination Categories 2027", "Our Award Categories") is a plain list. */
+    var title = String(d.title).replace(/\s*\((?:contd?\.?|continued)\)\s*$/i, '');
+    var gm = /\bcategor(?:y|ies)\b\s*(?:[:–—|]|\s-\s)\s*(.{3,})$/i.exec(title) || /^(.{3,}?)\s*(?:[:–—|]|\s-\s)\s*(?:the\s+)?(?:award\s+)?categor(?:y|ies)\b/i.exec(title);
+    var group = gm ? gm[1].trim() : '';
+    if (/^(?:contd?|continued|part\s*\d+|\d+)\.?$/i.test(group)) group = '';
+    var points = d.items.map(categoryOfPoint).filter(Boolean);
+    if (group.length >= 3) {
+      var master = categoryOfPoint(group);
+      if (!master || seen[master.name.toLowerCase()]) return;
+      master.description = ''; master.subcategories = [];
+      var subSeen = {};
+      points.slice(0, 20).forEach(function (c) { if (!subSeen[c.name.toLowerCase()]) { subSeen[c.name.toLowerCase()] = 1; master.subcategories.push(c); } });
+      if (master.subcategories.length) add(out, master);
+    } else {
+      points.forEach(function (c) { if (add(out, c)) c.subcategories = []; });
+    }
+  });
+  out = out.slice(0, 40);
+  var total = out.reduce(function (n, c) { return n + Math.max(1, c.subcategories.length); }, 0);
+  return total >= 2 ? out : [];
+}
+
 function sanitizePages(parsed, needCategories) {
   parsed = parsed || {};
   var faq = (Array.isArray(parsed.faq) ? parsed.faq : []).slice(0, 30).map(function (f) {
@@ -186,4 +240,5 @@ function sanitizePages(parsed, needCategories) {
   };
 }
 
-module.exports = { AWARD_SECTIONS: AWARD_SECTIONS, awardSectionFor: awardSectionFor, buildPagesPrompt: buildPagesPrompt, PAGES_SCHEMA: PAGES_SCHEMA, sanitizePages: sanitizePages };
+module.exports = { AWARD_SECTIONS: AWARD_SECTIONS, awardSectionFor: awardSectionFor, buildPagesPrompt: buildPagesPrompt, PAGES_SCHEMA: PAGES_SCHEMA, sanitizePages: sanitizePages,
+  categoriesFromBrief: categoriesFromBrief };

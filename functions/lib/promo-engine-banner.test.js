@@ -302,5 +302,16 @@ check('bannerUrl is read, never written: building a mail leaves the event as it 
   return JSON.stringify(evB) === before;
 })());
 
+/* the mail's width: 750 px, the owner's choice (19 Dec 2026, on the deep test's question — the tester's own rule had
+   flagged anything over 660). The card is fluid, so a phone shows it at its own width. */
+check('every mail is one 750 px column, fluid below that (width:100%, max-width:750px)', (function () {
+  var evW = withBanner(RICH);
+  return engine.ALL_MAILERS.every(function (m) {
+    var html = engine.renderDoc(engine.buildDoc(m, evW, {}), evW);
+    var wrap = (/<table\b[^>]*class="wrap"[^>]*>/.exec(html) || [''])[0];
+    return /\bwidth="750"/.test(wrap) && /width:100%;max-width:750px/.test(wrap) && /@media only screen and \(max-width:760px\)/.test(html);
+  });
+})());
+
 console.log((failed ? 'FAILED ' : 'ok ') + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

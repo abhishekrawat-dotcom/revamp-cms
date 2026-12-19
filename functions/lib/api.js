@@ -501,6 +501,8 @@ function handleEtEvents(req, res) {
     var kind = String(queryOf(req).get('kind') || 'event');
     if (kind !== 'event' && kind !== 'award') return sendJson(res, 400, { error: 'kind must be "event" or "award".', code: 'bad-kind' });
     (kind === 'award' ? etEvents.listAwards : etEvents.listIpEvents)(portal, etJson).then(function (events) {
+      /* a regional sister portal's event ("CIO Exchange – Middle East" on ETCIO's list) is no previous edition here */
+      events = etEvents.ownEditions(portal, events);
       sendJson(res, 200, { portal: portal, kind: kind, events: events, partial: !!events.partial });
     }, function (err) {
       console.error('et/events: ' + portal + (kind === 'award' ? ' awards' : '') + ' — ' + (err && err.message));
@@ -6635,7 +6637,7 @@ function siteCheckOf(fb, eventId, data, html, opts) {
     if (opts.live) {
       var why = siteChecks.noindexReason(Object.assign({ id: eventId }, data), page, kit);
       if (why) items.push({ code: 'search', level: 'info', title: 'Kept out of search engines',
-        lines: [why === 'owner' ? 'Its settings say so.' : why === 'test' ? 'Its name says it is a test (' + quoteText(data.name, 60) + ').' : 'Its page is still the template (' + quoteText((ins.placeholders.filter(function (h) { return h.strong; })[0] || {}).text || 'Event name goes here') + ').'],
+        lines: [why === 'owner' ? 'Its settings say so.' : why === 'dummy' ? 'It is marked as a dummy event, not a real one.' : why === 'test' ? 'Its name says it is a test (' + quoteText(data.name, 60) + ').' : 'Its page is still the template (' + quoteText((ins.placeholders.filter(function (h) { return h.strong; })[0] || {}).text || 'Event name goes here') + ').'],
         hint: 'It stays live for anyone with its address; search engines are asked not to list it, and the sitemap leaves it out.' });
     }
     /* the check before Publish: after what the site check says, never a block (site-advisory.js) */
@@ -7953,7 +7955,7 @@ function handleSitemapXml(req, res) {
   var fb = getFirebase();
   if (fb.error) return sendText(req, res, 503, 'text/plain; charset=utf-8', 'The sitemap is temporarily unavailable.\n', 'no-store');
   var lm = langModule();
-  var fields = ['createdAt', 'deletedAt', 'publishedAt', 'publishedVersion', 'settings', 'publishedSeo', 'publishedPages', 'name'].concat(lm ? ['siteLanguages'] : []);
+  var fields = ['createdAt', 'deletedAt', 'publishedAt', 'publishedVersion', 'settings', 'publishedSeo', 'publishedPages', 'name', 'dummy'].concat(lm ? ['siteLanguages'] : []);
   var query = fb.db.collection('events').where('published', '==', true);
   query.select.apply(query, fields).get().then(function (snap) {
     var listed = snap.docs.filter(function (d) {

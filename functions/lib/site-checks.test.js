@@ -65,6 +65,14 @@ ok(SC.recordPlaceholders({ partners: [{ name: 'Sponsorship desk' }] }).length ==
 ok(['test event 5', 'Test', 'QA run 3', 'demo site', 'Test-Event-12', 'Agentic Summit (test)', 'Brand World Summit test copy', 'CIO Awards - test'].every(function (n) { return SC.looksLikeTest({ name: n }); }), 'a name that is a test\'s label, or says it is one, is a test');
 ok(['QA Summit 2027', 'Demo Day 2027', 'Testing Leaders Forum', 'Contest of Champions', 'Brand World Summit 2026', ''].every(function (n) { return !SC.looksLikeTest({ name: n }); }), 'a real event is not, even one that starts with such a word');
 ok(SC.noindexReason({ name: 'Cio' }, CIO, kit) === 'template', 'cio: its page is still the template');
+ok(SC.noindexReason({ id: 'cio-awards', name: 'ETCIO Awards 2027', dummy: true }, page('<h1>Awards</h1>'), kit) === 'dummy' && SC.noindexReason({ id: 'cio-awards', name: 'ETCIO Awards 2027', dummy: true }, null, kit) === 'dummy',
+  'a dummy event (dummy: true on its record) is kept out of search, with or without its page (the sitemap asks without)');
+ok(SC.noindexReason({ id: 'qa-dm-pub-1', name: 'Brand World Summit 2026' }, null, kit) === 'dummy', 'a qa- event is a dummy too');
+ok(SC.noindexReason({ id: 'cio-awards', name: 'ETCIO Awards 2027' }, page('<h1>Awards</h1>'), kit) === '' && SC.noindexReason({ id: 'cio-awards', name: 'ETCIO Awards 2027', dummy: 'yes' }, null, kit) === ''
+  && SC.noindexReason({ id: 'sqa-forum', name: 'SQA Forum' }, null, kit) === '', 'only dummy: true (or a qa- id) counts: an unmarked event is listed');
+var markDummy = require('../../tools/mark-dummy-event.js');
+ok(markDummy.planFor({ name: 'x' }, true).write === true && markDummy.planFor({ name: 'x', dummy: true }, true).write === false && markDummy.planFor({ name: 'x', dummy: true }, false).write === true
+  && markDummy.planFor(null, true).write === false && markDummy.planFor({ name: 'x', deletedAt: '2026-12-01' }, true).write === false, 'tools/mark-dummy-event.js: marks once, takes the mark off, never a missing or deleted event');
 ok(SC.noindexReason({ name: 'test event 5' }, page('<h1>Awards</h1>'), kit) === 'test', 'test-event-5: its name says it is a test');
 ok(SC.noindexReason({ name: 'Brand World Summit 2026', settings: { seo: { noindex: true } } }, page('<h1>x</h1>'), kit) === 'owner', 'the owner\'s own choice');
 ok(SC.noindexReason({ name: 'National Data Center Symposium' }, NDCS_PARTNERS, kit) === '', 'a real site with a sample sponsor stays listed: that is for the owner to fix, not a reason to hide the site');

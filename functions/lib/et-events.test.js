@@ -194,6 +194,18 @@ ee.fetchIpEvents('brandequity', fakeFetch).then(function (events) {
     check('listAwards: the footer\'s upcoming list does not use the awards\' entry', calls.length === 1 && /event-listing/.test(calls[0]));
   });
 }).then(function () {
+  /* another region's event on a portal's list (deep test, 5 Dec 2026: "CIO Exchange – Middle East" among ETCIO's editions) */
+  var mixed = [{ id: '1', title: 'ETCIO Annual Conclave 2026' }, { id: '2', title: 'CIO Exchange – Middle East' }, { id: '3', title: 'ETCIO SEA Conclave 2026' },
+    { id: '4', title: 'ETCIO Southeast Asia Awards' }, { id: '5', title: 'CIO Exchange 2026' }, { id: '6', title: 'ETCIO Seaside Leadership Retreat' }, { id: '7', title: 'CIO & Me: the leadership series' }];
+  mixed.partial = true;
+  var own = ee.ownEditions('cio', mixed);
+  check('ownEditions: ETCIO\'s list leaves out the Middle East and Southeast Asia events', own.map(function (e) { return e.id; }).join() === '1,5,6,7', own.map(function (e) { return e.id; }).join());
+  check('ownEditions: the list\'s partial mark is kept', own.partial === true && !ee.ownEditions('cio', mixed.slice()).partial);
+  check('regionalSisterOf: names the sister portal', ee.regionalSisterOf('cio', 'CIO Exchange – Middle East') === 'ciome' && ee.regionalSisterOf('cio', 'ETCIO SEA Conclave') === 'ciosea'
+    && ee.regionalSisterOf('hr', 'ETHRWorld Middle-East Summit') === 'hrme' && ee.regionalSisterOf('energy', 'ETEnergyworld MEA Forum') === 'energymea');
+  check('ownEditions: a regional portal\'s own list is never cut', ee.ownEditions('ciome', mixed).length === mixed.length && ee.regionalSisterOf('ciome', 'CIO Exchange – Middle East') === '');
+  check('ownEditions: a portal with no regional sister keeps every title', ee.ownEditions('auto', [{ id: '9', title: 'Middle East Mobility Summit' }]).length === 1 && ee.regionalSisterOf('nope', 'Middle East') === '');
+  check('ownEditions: an empty or missing list', ee.ownEditions('cio', null).length === 0 && ee.ownEditions('cio', []).length === 0);
   if (failed) { console.error('et-events: ' + failed + ' of ' + (passed + failed) + ' checks FAILED'); process.exit(1); }
   console.log('et-events: all ' + passed + ' checks passed');
 }, function (err) { console.error('et-events: crashed — ' + (err && err.stack)); process.exit(1); });
