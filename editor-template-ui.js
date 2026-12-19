@@ -2951,6 +2951,7 @@
     var copy = '<button data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '">' + TB_ICON.duplicate + 'Duplicate</button>';
     if (main.length <= 3) main.push(copy); else more.push(copy);
     main.push('<button class="danger" data-action="delete" title="Delete' + keyTip('delete') + '. ' + MULTI_KEYS + '-click other things to select several and delete or align them together">' + TB_ICON.trash + 'Delete</button>');
+    if (canHideElement(el)) more.push('<button data-action="hide-element" title="Keep this but leave it off the site. “Hidden” in the section’s tools shows it again">Hide</button>');
     more.push('<button data-action="deselect" title="Close these tools (Esc)">Close</button>');
     selToolbar.innerHTML = (fact ? basicsPill(fact) + '<span class="tpl-tb-sep"></span>' : '') + main.join('') +
       '<span class="tpl-tb-sep"></span>' + moreMenu(more, 'More', 'More actions');
@@ -3233,6 +3234,8 @@
       setVideoLink(selectedEl, (videoBox() || {}).value);
     } else if (action === 'delete') {
       deleteElement(selectedEl);
+    } else if (action === 'hide-element') {
+      hideElement(selectedEl);
     } else if (action === 'move-earlier' || action === 'move-later') {
       moveElement(selectedEl, action === 'move-earlier' ? -1 : 1);
     } else if (action === 'select-parent') {
@@ -4958,6 +4961,67 @@
     offerUndo(what + ' deleted.');
   }
 
+  /* ---------- hide one thing, keep it (the owner, 19 Dec 2026) ----------
+     "Hide" under More leaves a heading, a text, a button, a picture or a box off the site without deleting it. The
+     mark is on the element itself: the hidden attribute, which every reader of a page already takes as "not shown",
+     and data-rv-el-hidden, which the page's own stylesheet hides (templates/_shared/rv-live.css, and
+     editor-canvas.css here) even where the design gives the element a display of its own. What is hidden is listed
+     in its section's tools ("Hidden (2)"), each with "Show". ETB2B's top bar, footer and logo, the event's records
+     and what the event's details fill in are never hidden this way. One undo step each way. */
+  var EL_HIDDEN = 'data-rv-el-hidden';
+  var HIDE_KEEP = '[data-rv-repeat], [data-rv-bind], [data-rv-et-logo], [data-rv-et-footer]';
+  function canHideElement(el) {
+    if (!el || !el.isConnected || recordOf(el) || el.hasAttribute('data-rv-section')) return false;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || pinnedSection(sec) || el.closest(PLAIN_KEEP) || el.closest(HIDE_KEEP) || el.classList.contains('hero-root')) return false;
+    return !basicsFactOf(el);
+  }
+  function hiddenElementsOf(sec) {
+    return Array.prototype.slice.call(sec.querySelectorAll('[' + EL_HIDDEN + ']'));
+  }
+  /* what a hidden thing is called in the list: its first words, or what it is */
+  function hiddenLabel(el) {
+    var type = el.getAttribute('data-editable'), img = /^(IMG|PICTURE|SVG|VIDEO)$/i.test(el.tagName);
+    var words = String((type === 'image' || img ? el.getAttribute('alt') : el.textContent) || '').replace(/\s+/g, ' ').trim();
+    if (words.length > 28) words = words.slice(0, 27) + '…';
+    var kind = type === 'image' || img ? 'Picture' : KIND_NAMES[type] || (el.hasAttribute('data-rv-form-embed') ? 'Form' : 'Box');
+    return words ? kind + ': “' + words + '”' : kind;
+  }
+  function setElementHidden(el, hide) {
+    if (hide) { el.setAttribute('hidden', ''); el.setAttribute(EL_HIDDEN, ''); }
+    else { el.removeAttribute('hidden'); el.removeAttribute(EL_HIDDEN); }
+  }
+  function hideElement(el) {
+    if (!canHideElement(el)) return;
+    var sec = el.closest('[data-rv-section]'), what = KIND_NAMES[el.getAttribute('data-editable')] || 'Box';
+    if (editingEl) exitEdit(editingEl);
+    clearElementSelection();
+    setElementHidden(el, true);
+    commitNow();
+    offerUndo(what + ' hidden. It is not on the site; “Hidden” in this section’s tools shows it again.');
+    /* its section stays selected, so "Hidden (1)" is on screen right where the way back is */
+    setActiveSection(sec);
+    if (activeSectionEl === sec) buildSecToolbar(sec);
+    positionToolbars();
+  }
+  function showHiddenElement(sec, at) {
+    var el = hiddenElementsOf(sec)[at];
+    if (!el) return;
+    setElementHidden(el, false);
+    commitNow();
+    if (activeSectionEl === sec) { buildSecToolbar(sec); positionToolbars(); }
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    showToast('Shown on the site again.');
+  }
+  /* the section's list of what is hidden in it, for its More menu: a label, then one "Show" per thing */
+  function hiddenListItems(sec) {
+    var list = hiddenElementsOf(sec);
+    if (!list.length) return [];
+    return ['<span class="tpl-tb-menu-label">Hidden in this section</span>'].concat(list.map(function (el, i) {
+      return '<button data-action="show-element" data-at="' + i + '" title="Show this on the site again">Show ' + escHtml(hiddenLabel(el)) + '</button>';
+    }));
+  }
+
   /* ---------- one place up or down (the owner's rule: fewer steps) ----------
      A heading, a text, a button, a picture, a divider, a form or a box moves one place among what stands beside it,
      inside its own section or column: "Move up" and "Move down" in its tools, and the arrow keys. Putting a text
@@ -6097,6 +6161,12 @@
       if (canAddToGallery(sec)) more.push('<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>');
       more.push('<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate section</button>');
       more.push(del);
+      /* what is hidden inside it (hideElement): counted on the pill, listed under More with a "Show" each */
+      var hiddenEls = hiddenListItems(sec);
+      if (hiddenEls.length) {
+        if (!tab) main.push('<button data-action="hidden-elements" aria-haspopup="true" title="Things hidden in this section: open the list to show one again">Hidden (' + (hiddenEls.length - 1) + ')</button>');
+        more = more.concat(hiddenEls);
+      }
     }
     secToolbar.classList.remove('has-more-open');
     secToolbar.classList.toggle('is-tab', tab);
@@ -6164,7 +6234,11 @@
       return;
     }
     closeLookPop();
-    if (action === 'duplicate-section') {
+    if (action === 'hidden-elements') {
+      if (!moreOpen(secToolbar)) openMore(secToolbar, e.detail === 0);
+    } else if (action === 'show-element') {
+      showHiddenElement(sec, Number(btn.getAttribute('data-at')));
+    } else if (action === 'duplicate-section') {
       duplicateSection(sec);
     } else if (action === 'toggle-hide') {
       setSectionHidden(sec, !sec.classList.contains('is-hidden-sec'));
@@ -6945,7 +7019,7 @@
   var BARE_SKIP = /^(?:head|script|style|template|noscript|title|textarea|svg|select|iframe|object)$/;
   var BARE_RUNTIME = ['data-rv-form-embed', 'data-rv-hv', 'data-rv-award-cta', 'data-register-cta', 'data-nominate-form', 'data-interest-form', 'data-rv-countdown'];
   var BARE_HIDDEN = ['hidden', 'data-rv-empty', 'data-rv-hidden-empty', 'data-rv-bind-empty', 'data-rv-nav-empty', 'data-rv-editor', 'data-rv-empty-state',
-    'data-rv-preview-ribbon', 'data-rv-removed', 'data-rv-form-preview', 'data-rv-hv-preview', 'data-rv-ai-mark', ED_NOTE];
+    'data-rv-preview-ribbon', 'data-rv-removed', 'data-rv-form-preview', 'data-rv-hv-preview', 'data-rv-ai-mark', 'data-rv-el-hidden', ED_NOTE];
   var BARE_SHOWN_AT = /^(?:sm|md|lg|xl|2xl):(?:block|flex|grid|inline|inline-block|inline-flex|table|contents|flow-root)$/;
   var BARE_WORDS_MAX = 30;
   function bareClean(s) { return String(s == null ? '' : s).replace(/[\s ]+/g, ' ').trim(); }

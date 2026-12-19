@@ -8,3 +8,8 @@
 [data-rv-hidden-empty],
 [data-rv-bind-empty],
 [data-rv-nav-empty] { display: none !important; }
+
+/* One thing hidden in the editor ("Hide" in its tools): kept in the page, off the site. It carries the hidden
+   attribute too; this rule holds where the design gives the element a display of its own. */
+[data-rv-el-hidden] { display: none !important; }
+

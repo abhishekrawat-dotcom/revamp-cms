@@ -70,6 +70,10 @@ html[data-rv-editing] [data-rv-empty-state].ed-selected{ outline:2px solid #ED1C
 html[data-rv-editing] [data-rv-section] .ed-selected:not([data-editable]):not([data-rv-item]):not([data-rv-repeat-template]){ outline:2px dashed #ED1C24 !important; outline-offset:2px; }
 html[data-rv-editing] [data-rv-empty-state] [data-rv-content-link]{ text-decoration:underline; text-underline-offset:3px; font-weight:600; }
 
+/* One thing hidden with "Hide" (editor-template-ui.js hideElement) is off the page here as on the site; its section's
+   tools list it under "Hidden" with "Show". */
+html[data-rv-editing] [data-rv-el-hidden]{ display:none !important; }
+
 /* A hidden section is not on the live site. Here it stays where it was as a slim bar, so it can be found and shown
    again: its content is put away and the bar's label is a pseudo-element, so nothing extra is saved with the page. */
 html[data-rv-editing] [data-rv-section].is-hidden-sec{

@@ -112,6 +112,8 @@ function editor(o) {
     moveUnitOf: function (el) { return el.unit || null; },
     movesSideways: function (unit) { return !!unit.sideways; },
     moveKids: function () { return []; },
+    /* hide one element, and its section's list of what is hidden (editor-hide-element.test.js) */
+    canHideElement: function (el) { return !!el.canHide; }, hiddenListItems: function (sec) { return sec.hiddenItems || []; },
     /* the section's side */
     canvas: { backgroundHost: function (sec) { return sec.bgHost || null; }, canRedesign: function (sec) { return !!sec.redesign; } },
     moveTarget: function (sec, dir) { return dir < 0 ? (sec.first ? undefined : null) : (sec.last ? undefined : null); },
@@ -194,6 +196,10 @@ KINDS.forEach(function (k) {
   var noStyle = tools(KINDS[0].el, { noStyle: true });
   check('1 a page with no style pop-over: Duplicate takes the free place', JSON.stringify(controls(noStyle.main).map(function (c) { return c.word.replace(/^B(?=B)/, ''); })) === JSON.stringify(['Move', 'Bold', 'Link', 'Duplicate', 'Delete', 'More']) ||
     actions(noStyle.main).indexOf('duplicate') !== -1, controls(noStyle.main).map(function (c) { return c.word; }));
+  var hideable = El({ 'data-editable': 'text' }, { unit: UNIT }); hideable.canHide = true;
+  var hm = tools(hideable);
+  check('1 "Hide" is under More, just before Close, where the element may be hidden', actions(hm.more).slice(-2).join() === 'hide-element,deselect' && actions(hm.main).indexOf('hide-element') === -1 && />Hide<\/button>/.test(hm.more), actions(hm.more));
+  check('1 … and not offered where it may not (a record’s part, the logo, ETB2B’s bars)', actions(t.more).indexOf('hide-element') === -1);
   var alone = tools(El({ 'data-editable': 'image' }, {}));
   check('1 a picture with nothing beside it and no link: Replace image, Duplicate, Delete, More', JSON.stringify(controls(alone.main).map(function (c) { return c.word; })) === JSON.stringify(['Replace image', 'Duplicate', 'Delete', 'More']) &&
     actions(alone.more).indexOf('move-in-frame') === -1 && actions(alone.more).indexOf('select-parent') === -1);
