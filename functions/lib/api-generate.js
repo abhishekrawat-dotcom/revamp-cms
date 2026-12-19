@@ -97,6 +97,7 @@ const pictures = require('./pictures');
 const pictureShape = require('./picture-shape');
 /* Create Event following the owner's own presentation (CREATE-FROM-DECK.md): the design hooks and its photos */
 const deckFollow = require('./deck-follow');
+const designFamilies = require('./design-families');
 const deckPhotos = require('./deck-photos');
 const docPictures = require('./doc-pictures');
 const editionLook = require('./edition-look');
@@ -1904,6 +1905,10 @@ function buildDesignPlanPrompt(payload) {
       '"' + payload.ownerNotes + '"');
   }
 
+  /* the event's design family (design-families.js; switched off, or "classic": no line) — never beside a look the
+     owner's own presentation gives */
+  if (payload.family && !deck) lines.push.apply(lines, designFamilies.planLines(payload.family, { edition: !!(ref.basis && ref.basis.type === 'previousEdition') }));
+
   lines.push(
     '',
     'Ground every section in real content-shape evidence from the material below — never include a section that has nothing real to put in it, and never omit one the material clearly supports. A thin site with 3 well-grounded sections beats a padded one with 7 that have nothing real to say.',
@@ -2683,7 +2688,9 @@ function handlePlanStructure(req, res) {
         eventRef.get(),
         generatedSite.inputs(fb, eventId, inputsOf),
         /* what the event already has on record (Content › Agenda, Speakers, FAQ): a list that exists gets its section */
-        Promise.all(['sessions', 'speakers', 'faqs'].map(function (c) { return eventRef.collection(c).limit(1).get().then(function (q) { return q.empty ? '' : c; }, function () { return ''; }); }))
+        Promise.all(['sessions', 'speakers', 'faqs'].map(function (c) { return eventRef.collection(c).limit(1).get().then(function (q) { return q.empty ? '' : c; }, function () { return ''; }); })),
+        /* design families (design-families.js): the switch, and what this portal's recent sites were given */
+        designFamilies.context(fb, eventId)
       ]);
     }).then(function (results) {
       var eventSnap = results[0], read = results[1];
@@ -2736,6 +2743,15 @@ function handlePlanStructure(req, res) {
         ? { venue: String(venue.venue).slice(0, 200) } : null;
       var planInputs = { eventMeta: eventMeta, brief: brief, sources: sources, themeInfo: themeInfo, reference: reference, artDirection: artDirection, themeMode: themeMode, ownerNotes: ownerNotes, siteMode: siteMode, place: place, onRecord: onRecord };
       if (follow) { planInputs.followDeck = true; planInputs.deckPhotoCount = deckOk.length; }
+      /* The event's design family (design-families.js), when the switch is on: by what the event is, the previous
+         edition's type feel and what its portal's recent sites were given. Not where the look is already given: the
+         owner's own presentation, or a page the site is modelled on (a previous edition only inspires, so it has one). */
+      var famCtx = results[3] || { on: false };
+      var family = famCtx.on && !deckLook && (!reference.basis || reference.basis.type === 'previousEdition')
+        ? designFamilies.pick({ eventId: eventId, portal: famCtx.portal, siteMode: siteMode, recent: famCtx.recent, only: famCtx.only,
+            typeFeel: themeInfo.look && themeInfo.look.headingFont ? editionLook.fontKind(themeInfo.look.headingFont) : '' })
+        : null;
+      if (family) planInputs.family = family;
       var prompt = buildDesignPlanPrompt(planInputs);
       /* The logo unit — the owner's upload, else the previous edition's lock-up — needs nothing of the plan:
          it is fetched and read while the plan is written, so that its readings (20 to 30 s each, measured)
@@ -2814,7 +2830,13 @@ function handlePlanStructure(req, res) {
           if (deckFont) design.headingFont = deckFont;
           else if (deckFollow.deckTypeKind(look.headingStyle, look.headingFont, googleFonts.categoryOf) === 'sans' && googleFonts.categoryOf(design.headingFont) === 'serif') design.headingFont = 'Barlow Condensed';
           if (look.bodyFont && !googleFonts.categoryOf(((r.parsed && r.parsed.design) || {}).bodyFont)) design.bodyFont = look.bodyFont;
+        } else if (designFamilies.sets(family)) {
+          /* the family's type pairing and corners, in place of the serif every site was given (design-families.js) */
+          designFamilies.applyType(design, family, { eventId: eventId, categoryOf: googleFonts.categoryOf, edition: !!themeInfo.look, ownerSets: editionLook.ownerSetsLook(ownerWords),
+            avoid: themeInfo.look ? [themeInfo.look.headingFont, themeInfo.look.bodyFont, themeInfo.look.headingFontRaw, themeInfo.look.bodyFontRaw] : [] });
         } else if (NEW_ET_STANDARD && googleFonts.categoryOf(design.headingFont) !== 'serif') design.headingFont = 'Playfair Display';
+        /* kept with the plan: the writer and the banner follow it, and the portal's next site is given another */
+        if (family) design.family = designFamilies.record(family);
         /* the city as the model named and pictured it (no city is known to the code) */
         if (place) {
           var pd = r.parsed.design || {};
@@ -3387,6 +3409,8 @@ function buildSectionCodePrompt(payload) {
       '- contact-us: centred cards side by side, one per purpose ("For Nominations", "For Jury Opportunities", "For Partnerships"), each with the person\'s name, e-mail and phone.',
       '- about-vertical: one centred paragraph under its heading.');
   }
+  /* the site's design family (design-families.js): its headings, shapes and cards; nothing for "classic" or none */
+  if (!deckLook) lines.push.apply(lines, designFamilies.writerLines(design.family));
   if (NEW_ET_STANDARD) {
     lines.push(deckLook ? deckFollow.decorationLine(deckLook) : '- NO DECORATION WITHOUT CONTENT: never draw illustrations, line art, clip-art, monuments, outlines of buildings or vehicles, or decorative patterns in SVG or CSS; never a box, frame, panel or card that holds no real picture and no real text (a coloured block "standing in" for a picture is a blank box — leave it out and let the text use the width). Icons are allowed only as small line icons (about 24px) beside a card\'s title.');
     lines.push('- PHOTOS OF PEOPLE: object-fit: cover with object-position: center 25% so heads and faces stay in frame; a picture frame is never taller than the photo allows (no head cut off at the top).');
@@ -3927,6 +3951,9 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
       if (ownForms) heroButtons = { primary: genDesign.withActionForm(heroButtons.primary, actionIds), secondary: genDesign.withActionForm(heroButtons.secondary, actionIds) };
       heroOpts.primary = heroButtons.primary; heroOpts.secondary = heroButtons.secondary;
       written.push({ id: 'hero', html: genDesign.heroHtml(heroOpts), css: genDesign.heroCss(heroOpts) });
+      /* the banner's layout in the site's design family (design-families.js): nothing for "classic" or none */
+      var familyHeroCss = designFamilies.heroCss(design.family, heroOpts);
+      if (familyHeroCss) written[written.length - 1].css += ' ' + familyHeroCss;
 
       var sections = sanitizeSectionCodeResult({ sections: written }, designPlan);
       /* BE-031: a planned section the model did not write, even when asked once more on its own (above), is a failed

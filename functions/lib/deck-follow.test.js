@@ -18,6 +18,9 @@
         is told the owner's photos, words and motifs, and the previous-edition note's opt-out (F1);
      6. the switch off: today's prompt, schema and serif, and the record "deck";
      7. every run: F2 settleKind and newStandardPictures, F3 scrubScene, F6 the run-on colour of a JPEG and a WebP, F4.
+     8. design families (design-families.js) through the real routes: switched off, today's prompt and serif and nothing
+        recorded; switched on, a family the portal's latest sites did not have, its type and corners set, the same
+        sections in the same order, and the writer told.
    Needs sharp (it says so and passes without it). Exits 1 listing every failure. */
 'use strict';
 function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
@@ -398,5 +401,38 @@ function byId(list, id) { return (list || []).filter(function (s) { return s.id 
   ok(G.dropPicture && /NO PICTURE/.test((function () { var s = { image: 'x', layout: 'photo left, text right' }; G.dropPicture(s); return s.layout; })()), '7 F4: a dropped picture tells its layout');
   var API = fs.readFileSync(path.join(__dirname, 'api-generate.js'), 'utf8');
   ok(/if \(planned && !img\) \{[^}]*dropPicture\(s\); \}/.test(API), '7 F4: a planned picture that did not come back is dropped from its layout');
+  /* ======================= 8. design families (design-families.js), through the real routes ======================= */
+  var FAM = require('./design-families');
+  var EV8 = 'qa-pdeck-fam', RUN8 = 'run-fam-1';
+  FB.docs['events/' + EV8] = { name: 'ETCIO Cloud Summit 2027 QA', category: 'conference', portal: 'cio', createdAt: '2026-12-19T00:00:00Z', start: '2027-03-10', end: '2027-03-10', venue: 'Mumbai' };
+  /* the portal's four latest sites: every family but two was just used there */
+  ['classic', 'ledger', 'gallery', 'signal'].forEach(function (id, i) {
+    FB.docs['events/qa-pdeck-fam-old' + i] = { name: 'Old ' + i, portal: 'cio', designPlan: { generatedAt: '2026-12-1' + i + 'T00:00:00Z', design: id === 'classic' ? {} : { family: { id: id } } } };
+  });
+  function famPlan() { var a = planAnswer(); a.sections.forEach(function (x) { x.photo = 0; x.photos = []; }); delete a.design.heroPhoto; return a; }
+  /* the switch off (no document): made as before, and nothing recorded */
+  FAM.forget();
+  scripted['plan-structure'] = [famPlan()];
+  nAsk = asked.length;
+  var f0 = await call('POST', '/api/plan-structure', { eventId: EV8, runId: RUN8, themeMode: 'auto', siteMode: 'standard', eventMeta: { name: 'ETCIO Cloud Summit 2027 QA' } });
+  var f0a = asked.slice(nAsk).filter(function (x) { return x.route === 'plan-structure'; })[0] || { prompt: '' };
+  var d0 = (f0.body && f0.body.designPlan || {}).design || {};
+  ok(f0.status === 200 && !/DESIGN FAMILY/.test(f0a.prompt) && d0.headingFont === 'Playfair Display' && d0.family === undefined, '8 switch off: today\'s prompt and serif, no family recorded', [f0.status, d0.headingFont, d0.family]);
+  /* the switch on */
+  FB.docs['config/designFamilies'] = { on: true };
+  FAM.forget();
+  scripted['plan-structure'] = [famPlan()];
+  nAsk = asked.length;
+  var f1 = await call('POST', '/api/plan-structure', { eventId: EV8, runId: 'run-fam-2', themeMode: 'auto', siteMode: 'standard', eventMeta: { name: 'ETCIO Cloud Summit 2027 QA' } });
+  var f1a = asked.slice(nAsk).filter(function (x) { return x.route === 'plan-structure'; })[0] || { prompt: '' };
+  var d1 = (f1.body && f1.body.designPlan || {}).design || {}, fam1 = FAM.byId((d1.family || {}).id);
+  ok(f1.status === 200 && fam1 && ['atelier', 'marquee'].indexOf(fam1.id) !== -1, '8 switch on: a family the portal\'s four latest sites did not have', [f1.status, d1.family]);
+  ok(fam1 && new RegExp('THIS SITE\'S DESIGN FAMILY — "' + fam1.label + '"').test(f1a.prompt) && /SERIF DISPLAY/.test(f1a.prompt) && /Where it differs from the art direction above/.test(f1a.prompt), '8 the plan prompt names the family, after ETB2B\'s own rules');
+  ok(fam1 && fam1.heading.indexOf(d1.headingFont) !== -1 && fam1.body.indexOf(d1.bodyFont) !== -1 && d1.cornerRadius === fam1.radius, '8 the family\'s type pairing and corners are set, never Playfair Display', [d1.headingFont, d1.bodyFont, d1.cornerRadius]);
+  var S1 = (f1.body.designPlan || {}).sections || [];
+  ok(S1.length && S1[0].id !== 'hero' && S1.map(function (x) { return x.id; }).join() === ((f0.body.designPlan || {}).sections || []).map(function (x) { return x.id; }).join(), '8 the sections and their order are the same as with the switch off');
+  var wp = G.buildSectionCodePrompt({ eventMeta: { name: 'x' }, designPlan: f1.body.designPlan, sources: [] });
+  ok(fam1 && new RegExp('- DESIGN FAMILY "' + fam1.label + '"').test(wp) && !/DESIGN FAMILY/.test(G.buildSectionCodePrompt({ eventMeta: { name: 'x' }, designPlan: f0.body.designPlan, sources: [] })), '8 the writer is told the family; with none, nothing');
+  delete FB.docs['config/designFamilies']; FAM.forget();
   finish();
 })().catch(function (err) { console.error('deck-follow: crashed — ' + (err && err.stack || err)); process.exit(1); });
