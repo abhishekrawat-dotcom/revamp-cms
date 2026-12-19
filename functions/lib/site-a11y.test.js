@@ -89,7 +89,7 @@ var PAGE = [
   '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, minimum-scale=1, user-scalable=0">',
   '<title>T</title></head>',
-  '<body id="gen" data-rv-template-id="gen-qa-x" class="microsite rv-generated" style="' + STYLE.replace(/"/g, '&quot;') + '">',
+  '<body id="gen" data-rv-template-id="gen-ev-x" class="microsite rv-generated" style="' + STYLE.replace(/"/g, '&quot;') + '">',
   '<div id="content"><div class="col-md-12 no-padding">',
   '<header data-rv-section="nav" id="nav"><a href="#hero">X</a></header><style data-rv-style="nav">[data-rv-section="nav"] .c{background:var(--theme-color);color:#ffffff}</style>',
   '<section data-rv-section="hero" id="hero"><h1>Summit</h1><img class="rv-lu-img" src="https://x/logo.svg" alt="Logo"><video poster="https://x/poster.jpg"></video></section>',
@@ -100,7 +100,7 @@ var PAGE = [
   '</div></div></body></html>'
 ].join('\n');
 var EVENT = { name: 'QA Summit </script><b>', start: '2027-02-05T10:00', end: '2027-02-06T18:00', venue: 'Taj Lands End', city: 'Mumbai', dateMode: 'exact', description: 'Two days.' };
-var live = hooks.publishTransform(PAGE, { eventId: 'qa-x', event: EVENT, mode: 'live', templateId: 'gen-qa-x', publicBase: 'https://cms.example' });
+var live = hooks.publishTransform(PAGE, { eventId: 'ev-x', event: EVENT, mode: 'live', templateId: 'gen-ev-x', publicBase: 'https://cms.example' });
 ok(/<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, minimum-scale=1">/.test(live), 'the published page allows zoom');
 ok(/<img src="https:\/\/x\/a\.jpg" alt="">/.test(live) && /alt="Logo"/.test(live), 'a picture without alt text gets alt="", one with it keeps it');
 ok(/<h4 aria-level="3" data-rv-level="">Asha<\/h4>/.test(live) && /<template data-rv-repeat-template="speakers"><article><h4 aria-level="3" data-rv-level="">Name/.test(live), 'the skipped heading level is announced one below, in the repeat template too');
@@ -110,23 +110,23 @@ ok(/\.k\{font-size:14px;color:var\(--rv-theme-ink,var\(--theme-color\)\)\}/.test
 var ld = /<script type="application\/ld\+json" data-rv-seo>([^<]*)<\/script>/.exec(live);
 var data = ld && JSON.parse(ld[1]);
 ok(data && data['@type'] === 'Event' && data.startDate === '2027-02-05T10:00:00+05:30' && data.endDate === '2027-02-06T18:00:00+05:30' && data.location.name === 'Taj Lands End' &&
-  data.location.address.addressLocality === 'Mumbai' && data.url === 'https://cms.example/e/qa-x' && data.organizer.name === 'ETBrandEquity.com', 'the schema.org Event, from the event, India time, the portal as organiser', ld && ld[1]);
+  data.location.address.addressLocality === 'Mumbai' && data.url === 'https://cms.example/e/ev-x' && data.organizer.name === 'ETBrandEquity.com', 'the schema.org Event, from the event, India time, the portal as organiser', ld && ld[1]);
 ok(data && data.name === 'QA Summit </script><b>' && ld[1].indexOf('</script') === -1, 'the name is kept and cannot end the script block');
 ok(/<meta property="og:image" content="https:\/\/x\/hero\.jpg" data-rv-seo>/.test(live) && /<meta name="twitter:card" content="summary_large_image"/.test(live) && data.image[0] === 'https://x/hero.jpg', 'no share picture set: the hero\'s picture is the link preview (not its SVG logo)');
 ok(/<meta name="robots" content="index, follow, max-image-preview:large" data-rv-seo>/.test(live) && !/noindex/.test(live), 'a live page may be indexed, with large previews');
-ok(hooks.publishTransform(live, { eventId: 'qa-x', event: EVENT, mode: 'live', templateId: 'gen-qa-x', publicBase: 'https://cms.example' }) === live, 'running the transform again changes nothing');
-ok(hooks.sitePagePass(live, { mode: 'live', event: EVENT, templateId: 'gen-qa-x' }) === live, 'the pass on a page that already had it (as /e/ serves it) changes nothing');
-var preview = hooks.publishTransform(PAGE, { eventId: 'qa-x', event: EVENT, mode: 'preview', templateId: 'gen-qa-x' });
+ok(hooks.publishTransform(live, { eventId: 'ev-x', event: EVENT, mode: 'live', templateId: 'gen-ev-x', publicBase: 'https://cms.example' }) === live, 'running the transform again changes nothing');
+ok(hooks.sitePagePass(live, { mode: 'live', event: EVENT, templateId: 'gen-ev-x' }) === live, 'the pass on a page that already had it (as /e/ serves it) changes nothing');
+var preview = hooks.publishTransform(PAGE, { eventId: 'ev-x', event: EVENT, mode: 'preview', templateId: 'gen-ev-x' });
 ok(/noindex/.test(preview) && !/max-image-preview/.test(preview), 'a preview stays noindex');
-var shared = hooks.publishTransform(PAGE, { eventId: 'qa-x', event: Object.assign({}, EVENT, { settings: { seo: { shareImageUrl: 'https://x/share.jpg' } } }), mode: 'live', templateId: 'gen-qa-x', publicBase: 'https://cms.example' });
+var shared = hooks.publishTransform(PAGE, { eventId: 'ev-x', event: Object.assign({}, EVENT, { settings: { seo: { shareImageUrl: 'https://x/share.jpg' } } }), mode: 'live', templateId: 'gen-ev-x', publicBase: 'https://cms.example' });
 ok(count(shared, 'property="og:image"') === 1 && /og:image" content="https:\/\/x\/share\.jpg"/.test(shared), 'the owner\'s share picture wins');
-var tbd = hooks.publishTransform(PAGE, { eventId: 'qa-x', event: { name: 'X', dateMode: 'tbd' }, mode: 'live', templateId: 'gen-qa-x' });
+var tbd = hooks.publishTransform(PAGE, { eventId: 'ev-x', event: { name: 'X', dateMode: 'tbd' }, mode: 'live', templateId: 'gen-ev-x' });
 ok(tbd.indexOf('application/ld+json') === -1, 'no Event without a date');
-var imported = PAGE.replace('data-rv-template-id="gen-qa-x"', 'data-rv-template-id="imported-imp-x"').replace('id="gen"', 'id="imported"').replace(' class="microsite rv-generated"', '');
-var imp = hooks.publishTransform(imported, { eventId: 'qa-x', event: EVENT, mode: 'live', templateId: 'imported-imp-x' });
+var imported = PAGE.replace('data-rv-template-id="gen-ev-x"', 'data-rv-template-id="imported-imp-x"').replace('id="gen"', 'id="imported"').replace(' class="microsite rv-generated"', '');
+var imp = hooks.publishTransform(imported, { eventId: 'ev-x', event: EVENT, mode: 'live', templateId: 'imported-imp-x' });
 ok(imp.indexOf('<main') === -1 && /\.k\{font-size:14px;color:var\(--theme-color\)\}/.test(imp), 'an imported page keeps its own structure and colours');
 var hasMain = PAGE.replace('<section data-rv-section="hero"', '<main><section data-rv-section="hero"').replace('<footer', '</main><footer');
-ok(count(hooks.publishTransform(hasMain, { eventId: 'qa-x', event: EVENT, mode: 'live', templateId: 'gen-qa-x' }), '<main') === 1, 'a page with its own main gets no second one');
+ok(count(hooks.publishTransform(hasMain, { eventId: 'ev-x', event: EVENT, mode: 'live', templateId: 'gen-ev-x' }), '<main') === 1, 'a page with its own main gets no second one');
 ok(hooks.sitePagePass('<p>broken <b', { mode: 'live' }) === '<p>broken <b', 'a page it cannot read is left as it is');
 
 /* ---- search engines ---- */

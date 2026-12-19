@@ -55,7 +55,7 @@ var RECORDS = { speakers: [{ id: 'sp1', name: 'Asha Rao', role: 'CHRO', company:
   faqs: [{ id: 'fq1', question: 'Who should attend?', answer: 'HR leaders.' }, { id: 'fq9', question: 'Is it free?', answer: 'Not said.' }] };
 function live(seo, records, extra) {
   var ev = Object.assign({}, EVENT, extra || {}, { settings: { seo: { title: 'DRAFT title nobody approved' } }, publishedSeo: fields.snapshot(seo, records || RECORDS, 'a') });
-  return hooks.publishTransform(PAGE, { eventId: 'qa-seo-x', event: ev, mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' });
+  return hooks.publishTransform(PAGE, { eventId: 'ev-seo-x', event: ev, mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' });
 }
 
 /* ---------- the head ---------- */
@@ -64,13 +64,13 @@ ok(/<title>ET Nextech 2027 \| HR Tech Summit, Gurugram<\/title>/.test(page) && m
 ok(page.indexOf('DRAFT title') === -1, 'a live page never reads the draft');
 ok(meta(page, 'name', 'description') === SEO.description && meta(page, 'property', 'og:description') === SEO.description, 'the meta description, also the share description');
 ok(meta(page, 'name', 'keywords') === 'HR Tech Summit, HR events in India, Nextech 2027' && (page.match(/name="keywords"/g) || []).length === 1, 'the keywords, once (the template\'s own taken out)');
-ok(/<link rel="canonical" href="https:\/\/cms\.example\/e\/qa-seo-x" data-rv-head>/.test(page), 'the canonical address is the site\'s own');
+ok(/<link rel="canonical" href="https:\/\/cms\.example\/e\/ev-seo-x" data-rv-head>/.test(page), 'the canonical address is the site\'s own');
 var own = live(Object.assign({}, SEO, { canonicalUrl: 'https://hr.example/nextech' }));
 ok(/<link rel="canonical" href="https:\/\/hr\.example\/nextech"/.test(own), 'or the one the team gave');
 ok(/<h1 class="rv-sr-only" data-rv-a11y>ET Nextech 2027: HR Tech Summit<\/h1>/.test(page), 'the page\'s main heading for search is the H1 field');
 var noH1 = live({});
 ok(/<title>ET Nextech 2027<\/title>/.test(noH1) && /<h1 class="rv-sr-only" data-rv-a11y>ET Nextech 2027<\/h1>/.test(noH1) && !/name="keywords"/.test(noH1), 'none set: the event\'s name, and no keywords line');
-var withOwnH1 = hooks.publishTransform(PAGE.replace('<div class="rv-lu rv-lu-pic">', '<h1>Our own heading</h1><div class="rv-lu rv-lu-pic">'), { eventId: 'qa-seo-x', event: Object.assign({}, EVENT, { publishedSeo: fields.snapshot(SEO, RECORDS, '') }), mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' });
+var withOwnH1 = hooks.publishTransform(PAGE.replace('<div class="rv-lu rv-lu-pic">', '<h1>Our own heading</h1><div class="rv-lu rv-lu-pic">'), { eventId: 'ev-seo-x', event: Object.assign({}, EVENT, { publishedSeo: fields.snapshot(SEO, RECORDS, '') }), mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' });
 ok(withOwnH1.indexOf('data-rv-a11y>ET Nextech 2027: HR Tech') === -1 && /<h1>Our own heading<\/h1>/.test(withOwnH1), 'a page with its own h1 keeps it (the site\'s words are the site\'s)');
 
 /* ---------- the Event ---------- */
@@ -101,16 +101,16 @@ var advOff = lds(live(Object.assign({}, SEO, { advancedSchema: false })));
 var E2 = typeOf(advOff, 'Event');
 ok(E2 && !E2.performer && !E2.review && !E2.aggregateRating && !typeOf(advOff, 'FAQPage'), 'advanced schema off: no speakers, reviews, rating or FAQs');
 var online = typeOf(lds(live(Object.assign({}, SEO, { attendanceMode: 'online' }))), 'Event');
-ok(online && online.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode' && online.location['@type'] === 'VirtualLocation' && online.location.url === 'https://cms.example/e/qa-seo-x' && S.checkJsonLd(online).length === 0, 'online: at its own page', JSON.stringify(online && online.location));
+ok(online && online.eventAttendanceMode === 'https://schema.org/OnlineEventAttendanceMode' && online.location['@type'] === 'VirtualLocation' && online.location.url === 'https://cms.example/e/ev-seo-x' && S.checkJsonLd(online).length === 0, 'online: at its own page', JSON.stringify(online && online.location));
 var mixed = typeOf(lds(live(Object.assign({}, SEO, { attendanceMode: 'mixed' }))), 'Event');
 ok(mixed && mixed.eventAttendanceMode === 'https://schema.org/MixedEventAttendanceMode' && Array.isArray(mixed.location) && mixed.location.length === 2 && S.checkJsonLd(mixed).length === 0, 'in person and online: both places');
-var tba = lds(hooks.publishTransform(PAGE, { eventId: 'qa-seo-x', event: Object.assign({}, EVENT, { dateMode: 'tbd', start: null, end: null, publishedSeo: fields.snapshot(SEO, RECORDS, '') }), mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' }));
+var tba = lds(hooks.publishTransform(PAGE, { eventId: 'ev-seo-x', event: Object.assign({}, EVENT, { dateMode: 'tbd', start: null, end: null, publishedSeo: fields.snapshot(SEO, RECORDS, '') }), mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' }));
 ok(!typeOf(tba, 'Event') && !!typeOf(tba, 'FAQPage'), 'the date to be announced: no Event');
-var legacyLive = lds(hooks.publishTransform(PAGE, { eventId: 'qa-seo-x', event: Object.assign({}, EVENT, { settings: { seo: SEO } }), mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' }));
+var legacyLive = lds(hooks.publishTransform(PAGE, { eventId: 'ev-seo-x', event: Object.assign({}, EVENT, { settings: { seo: SEO } }), mode: 'live', templateId: 'gen-qa-seo', publicBase: 'https://cms.example' }));
 var EL = typeOf(legacyLive, 'Event');
 ok(EL && EL.name === 'ET Nextech 2027' && !EL.performer && !EL.review && !EL.location.address.streetAddress && EL.location.address.addressRegion === 'Haryana' && !typeOf(legacyLive, 'FAQPage'),
   'a site published before the copy existed: none of the new settings until its next publish (the place list still fills the state)', JSON.stringify(EL));
-var prev = hooks.publishTransform(PAGE, { eventId: 'qa-seo-x', event: Object.assign({}, EVENT, { settings: { seo: SEO } }), mode: 'preview', templateId: 'gen-qa-seo' });
+var prev = hooks.publishTransform(PAGE, { eventId: 'ev-seo-x', event: Object.assign({}, EVENT, { settings: { seo: SEO } }), mode: 'preview', templateId: 'gen-qa-seo' });
 ok(/<title>Preview \u00b7 ET Nextech 2027 \| HR Tech Summit, Gurugram<\/title>/.test(prev) && /data-rv-a11y>ET Nextech 2027: HR Tech Summit</.test(prev), 'a preview shows the draft');
 
 /* ---------- the evidence, alone ---------- */
