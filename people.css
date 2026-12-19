@@ -131,3 +131,9 @@
 .pp-common > .hint{ font-size:12px; line-height:1.45; color:var(--muted); margin:4px 0 10px; }
 .pp-revert{ appearance:none; background:none; border:0; padding:0; margin-left:4px; font:inherit; font-weight:600; color:var(--accent-strong); text-decoration:underline; cursor:pointer; }
 .pp-revert:disabled{ opacity:.5; cursor:default; }
+
+/* details a speaker or a sponsor sent through their own link (people-admin.js theirDetails), and the link just made */
+.pp-their{ border-color:var(--accent); }
+.pp-their .pp-their-new{ display:block; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); font-size:13.5px; }
+.pp-their .pp-their-pics{ display:flex; align-items:center; gap:10px; margin-top:6px; overflow:visible; }
+.pp-linkbox{ display:block; width:100%; margin-top:8px; font-size:13px; }

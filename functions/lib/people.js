@@ -56,7 +56,11 @@
      POST /api/people/<kind>/split { slug, rows: [rowKey] }  those rows become a person of their own
      POST /api/people/<kind>/undo  { slug }               the last change of this page, undone
      POST /api/people/<kind>/about { slug, note? }        ETB2B AI's draft of the About (never saved by it)
-     POST /api/people/<kind>/wiki  { slug, action }       Wikipedia: look up (a match is used), confirm one, turn off/on */
+     POST /api/people/<kind>/wiki  { slug, action }       Wikipedia: look up (a match is used), confirm one, turn off/on
+   THEIR OWN LINK (lib/people-update.js): the team makes a private 7-day link (GET/POST /<kind>/update?t=<token>, public)
+   through which a speaker or a sponsor sends their own details; they wait in the page's view (`update`) until someone
+   accepts them, which is a save like any other (savePage below). Its routes: POST /api/people/<kind>/update-link,
+   …/update-link/stop, …/update-link/decide and GET /api/people/<kind>/updates. */
 'use strict';
 
 var crypto = require('crypto');
@@ -69,6 +73,8 @@ var RR = require('../../templates/_shared/rv-records.js');
 var H = null;
 function wire(h) { H = h; }
 function LIB() { return require('./et-library'); }
+/* the link a speaker or a sponsor fills their own details in through (lib/people-update.js) */
+function UP() { return require('./people-update'); }
 
 /* A test server pointed at the real project keeps its own copy (PEOPLE_COL_PREFIX=qa: qaPeopleIndex, qaSpeakerPages,
    qaSponsorPages), and may count qa- events as live (PEOPLE_INCLUDE_QA=1), so a test never changes a real page */
@@ -80,7 +86,7 @@ function qaCounts() { return process.env.PEOPLE_INCLUDE_QA === '1'; }
 var KINDS = { speakers: { shards: 16, pages: colName('speakerPages'), records: 'speakers', one: 'speaker' }, sponsors: { shards: 4, pages: colName('sponsorPages'), records: 'partners', one: 'sponsor' } };
 var INDEX_COL = colName('peopleIndex');
 var INDEX_MS = 60 * 1000, EVENT_MS = 5 * 60 * 1000, AGENDA_MS = 10 * 60 * 1000;
-var RESERVED = { go: 1, card: 1, index: 1, search: 1, sitemap: 1, new: 1, edit: 1 };
+var RESERVED = { go: 1, card: 1, index: 1, search: 1, sitemap: 1, new: 1, edit: 1, update: 1 };
 var SHARD_BYTES = 950 * 1024;
 var ET_PICS = 'https://img.etb2bimg.com/files/';
 function photoUrl(ph) { ph = str(ph); return ph.indexOf('ET:') === 0 ? ET_PICS + ph.slice(3) : ph; }
@@ -1038,6 +1044,8 @@ function handleSitemap(req, res) {
 }
 /* GET /speakers/…, /sponsors/… (lib/api.js routeApi) */
 function routePublic(req, res, kind, rest) {
+  /* /speakers/update?t=<token>: the person's own link to send their details (lib/people-update.js); it answers POST too */
+  if (rest === 'update' && /[?&]t=/.test(String(req.url || ''))) return UP().handlePublic(kind, req, res);
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' }); return res.end(); }
   var slug = '';
   try { slug = decodeURIComponent(rest); } catch (e) { slug = ''; }
@@ -1177,7 +1185,7 @@ function viewOf(fb, kind, slug, idx, access) {
   var entry = idx.people[slug];
   return pageRef(fb, kind, slug).get().then(function (snap) {
     var page = snap.exists ? snap.data() || {} : null;
-    return Promise.all([personOf(fb, kind, slug, entry, page, { console: true, idx: idx }), readLog(fb, kind, slug)]).then(function (r) {
+    return Promise.all([personOf(fb, kind, slug, entry, page, { console: true, idx: idx }), readLog(fb, kind, slug), UP().forPerson(fb, kind, slug)]).then(function (r) {
       var person = r[0];
       var nk = kind === 'sponsors' ? PM.sponsorKey(entry.n).replace(/ /g, '') : PM.nameKey(entry.n);
       var same = (idx.byName[nk] || []).filter(function (s) { return s !== slug && idx.people[s] && (idx.people[s].k || []).length; }).slice(0, CAPS.sameName)
@@ -1192,7 +1200,7 @@ function viewOf(fb, kind, slug, idx, access) {
         common = { faqs: PP.commonFaqs(on, today()), industry: PP.listOf(PP.domainsOf(shownJ)), off: !!(person.common && person.common.off) };
       }
       return { kind: kind, slug: slug, person: person, page: pageFields(page), common: common, version: (page && page.version) || 0, missing: missing, complete: completeOf(kind, missing), fields: FIELDS[kind], updatedAt: page && page.updatedAt || null, updatedBy: page && page.updatedBy || '',
-        hidden: page && typeof page.hidden === 'boolean' ? page.hidden : !!entry.h, sameName: same, log: r[1], canChange: mayChange(access, entry), whyNot: mayChange(access, entry) ? '' : changeRefusal(access),
+        hidden: page && typeof page.hidden === 'boolean' ? page.hidden : !!entry.h, sameName: same, log: r[1], update: r[2], canChange: mayChange(access, entry), whyNot: mayChange(access, entry) ? '' : changeRefusal(access),
         path: '/' + kind + '/' + slug };
     });
   });
@@ -1220,10 +1228,27 @@ function handleOne(req, res) {
       if (!entry) return H.sendJson(res, 404, { error: 'There is no such ' + KINDS[kind].one + ' page.', code: 'not-found' });
       if (!mayChange(access, entry)) return H.sendJson(res, 403, { error: changeRefusal(access), code: 'no-access' });
       var clean = body.page !== undefined ? cleanPage(kind, body.page) : null;
-      var hiddenNow = !!entry.h;
       if (clean && clean.error) return H.sendJson(res, 400, { error: clean.error, code: 'bad-input' });
       var wantHidden = typeof body.hidden === 'boolean' ? body.hidden : null;
-      var ref = pageRef(fb, kind, slug);
+      return savePage(fb, kind, slug, entry, clean && clean.page, by, body.base, wantHidden).then(function () {
+        return readIndex(fb, kind).then(function (idx2) { return viewOf(fb, kind, slug, idx2, access); }).then(function (v) { H.sendJson(res, 200, v); });
+      });
+    }).catch(function (err) {
+      if (err && err.code === 'conflict') return H.sendJson(res, 409, { error: 'Someone else changed this page just now. It has been read again: check it and make your change once more.', code: 'conflict' });
+      if (err && err.status && err.body) return H.sendJson(res, err.status, err.body);     // a picture that is not one (lib/inline-pictures.js)
+      console.error('people: save ' + kind + '/' + slug + ' failed — ' + (err && err.stack || err));
+      H.sendJson(res, 500, { error: 'The change could not be saved just now. Please try again.' });
+    });
+  });
+}
+/* One save of a page: the picture stored, the page and its log line written in one transaction, and the index told of
+   a hide or a show. page: a cleanPage() page, or null to change only hidden; base: the version the change was made on
+   (null: whatever it is now); what: words for the log line (lib/people-update.js: details a speaker sent, accepted).
+   -> { unchanged } | { actions }; rejects with code 'conflict', or (status, body) for a picture that is not one */
+function savePage(fb, kind, slug, entry, page, by, base, wantHidden, what) {
+  var clean = page ? { page: page } : null, body = { base: base };
+  var hiddenNow = !!entry.h;
+  var ref = pageRef(fb, kind, slug);
       return (clean ? storePagePicture(fb, kind, slug, ref, clean.page, by, body.base) : Promise.resolve()).then(function () { return fb.db.runTransaction(function (tx) {
         return tx.get(ref).then(function (snap) {
           var was = snap.exists ? snap.data() || {} : {};
@@ -1243,22 +1268,15 @@ function handleOne(req, res) {
           if (!actions.length) return { unchanged: true };
           next.version = version + 1; next.updatedAt = now; next.updatedBy = by;
           tx.set(ref, next);
-          tx.set(ref.collection('log').doc(), { at: now, version: next.version, by: by, action: actions.join('+'), before: pageFields(was), after: pageFields(next), hiddenBefore: hiddenNow, hiddenAfter: wantHidden === null ? hiddenNow : wantHidden });
+          var line = { at: now, version: next.version, by: by, action: actions.join('+'), before: pageFields(was), after: pageFields(next), hiddenBefore: hiddenNow, hiddenAfter: wantHidden === null ? hiddenNow : wantHidden };
+          if (what) line.what = String(what).slice(0, 200);
+          tx.set(ref.collection('log').doc(), line);
           return { actions: actions };
         });
       }); }).then(function (out) {
         if (out.unchanged || out.actions.indexOf('hide') === -1 && out.actions.indexOf('show') === -1) return out;
         return withIndex(fb, kind, function (ix) { var e = ix.people[slug]; if (!e) return; if (wantHidden) e.h = true; else delete e.h; }, [slug]).then(function () { sitemapCache = null; return out; });
-      }).then(function () {
-        return readIndex(fb, kind).then(function (idx2) { return viewOf(fb, kind, slug, idx2, access); }).then(function (v) { H.sendJson(res, 200, v); });
       });
-    }).catch(function (err) {
-      if (err && err.code === 'conflict') return H.sendJson(res, 409, { error: 'Someone else changed this page just now. It has been read again: check it and make your change once more.', code: 'conflict' });
-      if (err && err.status && err.body) return H.sendJson(res, err.status, err.body);     // a picture that is not one (lib/inline-pictures.js)
-      console.error('people: save ' + kind + '/' + slug + ' failed — ' + (err && err.stack || err));
-      H.sendJson(res, 500, { error: 'The change could not be saved just now. Please try again.' });
-    });
-  });
 }
 function logChange(fb, kind, slug, entry) { return pageRef(fb, kind, slug).collection('log').doc().set(entry); }
 
@@ -1591,7 +1609,7 @@ function handleUndo(req, res) {
           var x = a.data() || {}, y = b.data() || {};
           return str(x.at) < str(y.at) ? 1 : str(x.at) > str(y.at) ? -1 : (+y.version || 0) - (+x.version || 0);
         });
-        var last = docs.filter(function (d) { var v = d.data() || {}; return !v.undone && v.action !== 'undo'; })[0];
+        var last = docs.filter(function (d) { var v = d.data() || {}; return !v.undone && v.action !== 'undo' && v.action !== 'link'; })[0];
         if (!last) return H.sendJson(res, 400, { error: 'There is nothing to undo on this page.', code: 'nothing' });
         var v = last.data() || {}, now = new Date().toISOString(), ref = pageRef(fb, kind, slug);
         var work;
@@ -1643,6 +1661,11 @@ module.exports = {
   wire: wire, reconcile: reconcile, reconcileAll: reconcileAll, soon: soon, routePublic: routePublic, handleSitemap: handleSitemap,
   handleList: handleList, handleOne: handleOne, handleMerge: handleMerge, handleSplit: handleSplit, handleUndo: handleUndo, handleAbout: handleAbout, handleCommon: handleCommon, handleWiki: handleWiki, wikiLookup: wikiLookup, personOf: personOf, readIndex: readIndex,
   picturesFolder: picturesFolder,
+  handleUpdateLink: function (req, res) { return UP().handleCreate(req, res); }, handleUpdateStop: function (req, res) { return UP().handleStop(req, res); },
+  handleUpdateDecide: function (req, res) { return UP().handleDecide(req, res); }, handleUpdatesWaiting: function (req, res) { return UP().handleWaiting(req, res); },
+  /* for lib/people-update.js alone */
+  _own: { helpers: function () { return H; }, KINDS: KINDS, CAPS: CAPS, PHOTO_RE: PHOTO_RE, colName: colName, str: str, SLUG_OK: SLUG_OK, kindFromUrl: kindFromUrl, readIndex: readIndex, finalSlug: finalSlug, pageRef: pageRef,
+    pageFields: pageFields, cleanPage: cleanPage, savePage: savePage, personOf: personOf, viewOf: viewOf, mayChange: mayChange, changeRefusal: changeRefusal, logChange: logChange, photoUrl: photoUrl },
   _test: { similarOf: similarOf, withTeamWords: withTeamWords, cardOf: cardOf, place: place, newSlug: newSlug, summarise: summarise, joinInto: joinInto, finalSlug: finalSlug, withLookups: withLookups, cleanPage: cleanPage,
     personOf: personOf, whyNotPublic: whyNotPublic, findSlug: findSlug, mayChange: mayChange, shardOf: shardOf, readIndex: readIndex, forget: forget,
     sitemapEntries: sitemapEntries, rowsOf: rowsOf, groupsOf: groupsOf, completeOf: completeOf, missingOf: missingOf, FIELDS: FIELDS, DUMMY_EVENTS: DUMMY_EVENTS, KINDS: KINDS, CAPS: CAPS, factsOf: factsOf, aboutPrompt: aboutPrompt, cleanAbout: cleanAbout }
