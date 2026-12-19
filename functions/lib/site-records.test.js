@@ -224,7 +224,7 @@ function rows(extra) {
   function code(name) { return body(name).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''); }
   var field = code('setGenericRepeatField');
   check('1b.1 the editor, like the server, takes away a picture or link the record lacks, from the sample item as from a drawn card (no "refill")',
-    /function setGenericRepeatField\(fieldEl, field, value, kind\)/.test(field) && !/\brefill\b/.test(field + code('fillGenericRepeatClone') + code('applyGenericRepeat')) && code('applyGenericRepeat').length > 0 &&
+    /function setGenericRepeatField\(fieldEl, field, value, kind, types\)/.test(field) && /RevampRecords\.shows\(kind, field, types\)/.test(field) && !/\brefill\b/.test(field + code('fillGenericRepeatClone') + code('applyGenericRepeat')) && code('applyGenericRepeat').length > 0 &&
     /if \(isLink && fieldEl\.tagName === 'A'\) fieldEl\.removeAttribute\('href'\);/.test(field) &&
     /if \(fieldEl\.tagName === 'IMG'\) fieldEl\.removeAttribute\('src'\); else fieldEl\.style\.backgroundImage = '';/.test(field) &&
     field.indexOf("removeAttribute('src')") < field.indexOf("setAttribute('hidden', '')"));

@@ -146,7 +146,7 @@ function fakeDoc() {
   return doc;
 }
 (async function () {
-  var names = ['fetchGenericRepeatOverlay', 'fillEmptyNote', 'recordPill'];
+  var names = ['fetchGenericRepeatOverlay', 'fillEmptyNote', 'recordPill', 'isOwnList', 'tabOfKind'];
   var missing = names.filter(function (n) { return !body(n); });
   check('4.0 the editor\'s functions are found', !missing.length, missing);
   var fetched = {};
@@ -154,7 +154,7 @@ function fakeDoc() {
     'var canvas = { doc: {} };\n' +
     'function findRepeatKindsInDom() { return kinds; }\n' +
     'function contentHref() { return "/edit-event.html#x"; }\n' +
-    'var GENERIC_REPEAT_SOURCES = {};\n' +
+    'var GENERIC_REPEAT_SOURCES = {}, ownLists = {};\n' +
     'RevampRecords.KINDS.forEach(function (kind) { GENERIC_REPEAT_SOURCES[kind] = { resources: RevampRecords.SOURCES[kind], translate: RevampRecords.translate[kind] }; });\n' +
     names.map(body).join('\n') + '\n' +
     'return { fetchGenericRepeatOverlay: fetchGenericRepeatOverlay, fillEmptyNote: fillEmptyNote, recordPill: recordPill };');
@@ -191,6 +191,12 @@ function fakeDoc() {
     ov2 && Array.isArray(ov2.speakers) && ov2.speakers.length === 0 && ov2.speakers.waiting === 2 && ov2.partners.length === 0 && ov2.partners.waiting === 1, ov2);
   var ov3 = await editor({ speakers: [] }, ['speakers']).fetchGenericRepeatOverlay();
   check('4.9 …no records at all: empty, nothing waiting', ov3 && ov3.speakers.length === 0 && !ov3.speakers.waiting, ov3);
+
+  /* a block that follows one of the event's own lists (Content › Lists): its rows, read once */
+  var TEAMS = { id: 'teams', name: 'Teams', fields: [{ key: 'team', label: 'Team', type: 'text' }, { key: 'logo', label: 'Logo', type: 'image' }], rows: [{ id: 'r1', team: 'Red Hawks', logo: 'a.png' }] };
+  var ovL = await editor({ lists: [TEAMS], speakers: [] }, ['list:teams', 'list:gone', 'speakers']).fetchGenericRepeatOverlay();
+  check('4.9a a list of the event\'s own: its rows as items, each saying how its columns are shown; a list deleted since has none',
+    ovL && ovL['list:teams'].length === 1 && ovL['list:teams'][0].team === 'Red Hawks' && ovL['list:teams'][0]._types.logo === 'image' && ovL['list:gone'].length === 0 && fetched.lists === true, ovL);
 
   /* the notice over an empty list */
   var doc = fakeDoc(), note = doc.createElement('div');
