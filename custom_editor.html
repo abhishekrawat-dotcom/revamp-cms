@@ -306,6 +306,7 @@
     width: 300px; flex-shrink:0; background: var(--surface); border-right: 1px solid var(--border);
     display:flex; flex-direction:column; z-index: 35;
   }
+  .side-panel:focus{ outline: none; }      /* the panel itself only holds the keyboard for Tab: its buttons show the ring */
   .side-panel-head{ padding: 15px 16px 12px; border-bottom: 1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .side-panel-head h3{ font-size: 15px; }
   .side-panel-body{ flex:1; overflow-y:auto; padding: 12px 14px 20px; display:flex; flex-direction:column; gap: 16px; }
@@ -2709,8 +2710,52 @@
       var panel = btn.closest('.side-panel');
       panel.hidden = true;
       syncRail();
+      panelKeys.back(panel);
     });
   });
+  /* ---------- a tool panel and the keyboard (user test, 5 Dec 2026) ----------
+     A panel opened from the tools row with the keyboard takes the keyboard: Tab then walks the panel, not the rest
+     of the row. Escape closes it, and its own × too, and the keyboard goes back to the button that opened it (to
+     "More" when that button is folded away). Escape in a box being typed in only leaves the box: what was typed
+     stays, and a second Escape closes the panel. A panel shown by anything else (a script, a click on the page)
+     leaves the keyboard where it is. */
+  var panelKeys = (function(){
+    var opener = {};                                       // panel id -> the button that opened it
+    function typedIn(el){
+      if (!el || !el.tagName) return false;
+      if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+      return el.tagName === 'INPUT' && !/^(checkbox|radio|range|color|button|submit|file)$/i.test(el.type || '');
+    }
+    function shown(panel){
+      var from = document.activeElement;
+      if (!from || !from.closest || !from.closest('.rail-btn, #rail-more-menu')) return;
+      opener[panel.id] = from.closest('#rail-more-menu') ? document.getElementById('rail-btn-more') : from;
+      try { panel.focus(); } catch (e) {}
+    }
+    function back(panel){
+      var b = opener[panel.id];
+      delete opener[panel.id];
+      if (!b) return;
+      if (!b.getClientRects().length) b = document.getElementById('rail-btn-more');
+      if (b && b.getClientRects().length) try { b.focus(); } catch (e) {}
+    }
+    Object.keys(panels).forEach(function(k){
+      var panel = panels[k];
+      if (!panel) return;
+      panel.setAttribute('tabindex', '-1');
+      panel.addEventListener('keydown', function(e){
+        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        e.stopPropagation();
+        if (typedIn(e.target)){ try { panel.focus(); } catch (err) {} return; }
+        panel.hidden = true;
+        syncRail();
+        back(panel);
+      });
+      if (window.MutationObserver) new MutationObserver(function(){ if (!panel.hidden) shown(panel); else delete opener[panel.id]; })
+        .observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    });
+    return { back: back };
+  })();
   /* ---------- section picker ----------
      One way to add a section, from the "+ Add section" between two sections on the page, the section pill's
      "+ Section", the tools row's "Add section" and the Layers menu's "Add section below": the site's own sections

@@ -1,0 +1,96 @@
+/* node functions/lib/editor-open-items.test.js — exits 1 on the first failure it lists. No network.
+
+   The open items of the site editor's user test (5 Dec 2026) and of its redesign (12 Dec 2026), each with its part:
+   1 a tool panel and the keyboard: opened from the tools row it takes the keyboard, Escape and × close it and give
+     the keyboard back to the button that opened it. */
+'use strict';
+var fs = require('fs'), path = require('path');
+var ROOT = path.join(__dirname, '..', '..');
+var failures = [], checks = 0;
+function ok(cond, label, detail) { checks++; if (!cond) failures.push(label + (detail !== undefined ? '\n      ' + String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 600) : '')); }
+function read(p) { return fs.readFileSync(path.join(ROOT, p), 'utf8'); }
+var PAGE = read('custom_editor.html'), UI = read('editor-template-ui.js');
+/* a piece of a source, from one mark up to another */
+function piece(src, from, to) { var a = src.indexOf(from), b = src.indexOf(to, a + from.length); if (a === -1 || b === -1) throw new Error('not found: ' + from); return src.slice(a, b + to.length); }
+
+/* ======================= 1 a tool panel and the keyboard ======================= */
+(function () {
+  var active = null, watchers = [];
+  function el(id, cls) {
+    var e = { id: id, cls: cls || '', hidden: false, attrs: {}, on: {}, shownOnScreen: true, kids: [], tagName: 'DIV',
+      setAttribute: function (k, v) { e.attrs[k] = v; }, addEventListener: function (k, f) { e.on[k] = f; },
+      focus: function () { active = e; }, getClientRects: function () { return e.shownOnScreen ? [1] : []; },
+      closest: function (sel) { return sel.split(',').some(function (s) { s = s.trim(); return s.charAt(0) === '.' ? (' ' + e.cls + ' ').indexOf(' ' + s.slice(1) + ' ') !== -1 : (s.charAt(0) === '#' && (e.id === s.slice(1) || e.inMenu === s.slice(1))); }) ? e : null; },
+      contains: function (x) { return e.kids.indexOf(x) !== -1; } };
+    return e;
+  }
+  var more = el('rail-btn-more', 'rail-btn'), design = el('rail-design', 'rail-btn'), menuItem = el('item'); menuItem.inMenu = 'rail-more-menu';
+  var panels = { design: el('panel-design', 'side-panel'), forms: el('panel-forms', 'side-panel') };
+  var doc = { getElementById: function (id) { return id === 'rail-btn-more' ? more : null; } };
+  Object.defineProperty(doc, 'activeElement', { get: function () { return active; } });
+  var win = { MutationObserver: function (f) { this.observe = function (p) { watchers.push({ p: p, f: f }); }; } };
+  function Observer(f) { return new win.MutationObserver(f); }
+  var synced = 0;
+  var make = new Function('panels', 'document', 'window', 'MutationObserver', 'syncRail', piece(PAGE, 'var panelKeys = (function(){', '\n  })();') + '\nreturn panelKeys;');
+  var keys = make(panels, doc, win, win.MutationObserver, function () { synced++; });
+  function show(p, on) { p.hidden = !on; watchers.forEach(function (w) { if (w.p === p) w.f(); }); }
+  function press(p, key, target) { var e = { key: key, target: target || p, defaultPrevented: false, stopped: false, stopPropagation: function () { e.stopped = true; } }; p.on.keydown(e); return e; }
+
+  ok(panels.design.attrs.tabindex === '-1', '1 a panel can hold the keyboard');
+  show(panels.design, false); show(panels.forms, false);
+
+  active = design; show(panels.design, true);
+  ok(active === panels.design, '1 a panel opened from its button in the tools row takes the keyboard');
+  var e = press(panels.design, 'Escape');
+  ok(panels.design.hidden && active === design && e.stopped && synced === 1, '1 Escape closes the panel and the keyboard is back on its button');
+
+  active = design; show(panels.design, true);
+  var box = { tagName: 'INPUT', type: 'text' };
+  active = box; press(panels.design, 'Escape', box);
+  ok(!panels.design.hidden && active === panels.design, '1 Escape in a box being typed in only leaves the box');
+  press(panels.design, 'Escape');
+  ok(panels.design.hidden && active === design, '1 and a second Escape closes the panel');
+  active = design; show(panels.design, true);
+  press(panels.design, 'Escape', { tagName: 'INPUT', type: 'checkbox' });
+  ok(panels.design.hidden, '1 a tick box is not a box being typed in');
+
+  active = design; show(panels.design, true);
+  panels.design.hidden = true; keys.back(panels.design);
+  ok(active === design, '1 the panel\'s own × gives the keyboard back too');
+
+  active = menuItem; show(panels.forms, true);
+  press(panels.forms, 'Escape');
+  ok(active === more, '1 a panel opened from the More menu gives the keyboard back to More');
+  active = design; show(panels.design, true); design.shownOnScreen = false;
+  press(panels.design, 'Escape');
+  ok(active === more, '1 as does one whose button has been folded away meanwhile');
+  design.shownOnScreen = true;
+
+  var page = el('page'); active = page; show(panels.design, true);
+  ok(active === page, '1 a panel shown by anything else leaves the keyboard where it is');
+  press(panels.design, 'Escape');
+  ok(panels.design.hidden && active === page, '1 and closing it moves the keyboard nowhere');
+  active = design; show(panels.design, true); show(panels.design, false); active = page; keys.back(panels.design);
+  ok(active === page, '1 a panel closed by another way forgets its button');
+  var kept = press(panels.design, 'Enter');
+  ok(!kept.stopped, '1 every other key is left alone');
+  ok(/panel\.hidden = true;\s*syncRail\(\);\s*panelKeys\.back\(panel\);/.test(PAGE), '1 the × of a panel is wired to it');
+})();
+
+/* ======================= the browser files still parse, as ES5 ======================= */
+(function () {
+  var esbuild = null;
+  try { esbuild = require('esbuild'); } catch (e) { /* the checks above still run */ }
+  var inline = [], re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g, m;
+  while ((m = re.exec(PAGE))) inline.push(m[1]);
+  [['editor-template-ui.js', UI], ['editor-content.js', read('editor-content.js')]].concat(inline.map(function (s, i) { return ['custom_editor.html (script ' + (i + 1) + ')', s]; })).forEach(function (f) {
+    var parses = (function () { try { new Function(f[1]); return true; } catch (e) { return String(e.message); } })();
+    ok(parses === true, f[0] + ' parses', parses);
+    if (!esbuild) return;
+    var es5 = (function () { try { esbuild.transformSync(f[1], { loader: 'js', target: 'es5' }); return true; } catch (e) { return String(e.message).split('\n').slice(0, 3).join(' '); } })();
+    ok(es5 === true, f[0] + ' is ES5', es5);
+  });
+})();
+
+if (failures.length) { console.error(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - ')); process.exit(1); }
+console.log('editor-open-items: all ' + checks + ' checks passed');
