@@ -236,7 +236,7 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
     }
     return '';
   }
-  var names = ['fetchMapContent', 'noteMapEmpty', 'avatarAddress', 'drawEventFacts', 'fillEmptyNote'];
+  var names = ['fetchMapContent', 'noteMapEmpty', 'avatarAddress', 'drawEventFacts', 'fillEmptyNote', 'isOwnList', 'tabOfKind'];
   var missing = names.filter(function (n) { return !fnSrc(n); });
   check('5.0 the editor\'s functions are found', !missing.length, missing);
   var vm = require('vm'), ctx = { window: { console: console } };
@@ -244,7 +244,7 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
   vm.runInContext(read('editor-fill.js'), ctx);
   var RR = require('../../templates/_shared/rv-records.js');
   var make = new Function('window', 'RevampDraw', 'RevampFill', 'RevampRecords', 'RevampCore', 'canvas', 'eventId', 'currentEvent', 'templateId',
-    names.map(fnSrc).join('\n') + '\nreturn { fetchMapContent: fetchMapContent, noteMapEmpty: noteMapEmpty, avatarAddress: avatarAddress, drawEventFacts: drawEventFacts };');
+    'var ownLists = {};\n' + names.map(fnSrc).join('\n') + '\nreturn { fetchMapContent: fetchMapContent, noteMapEmpty: noteMapEmpty, avatarAddress: avatarAddress, drawEventFacts: drawEventFacts };');
   async function editorDraw(tpl, html, rows, ev) {
     var doc = docOf(html), template = JSON.parse(read('templates/' + tpl + '/template.json'));
     var canvas = { doc: doc, template: template, retag: function () {} };

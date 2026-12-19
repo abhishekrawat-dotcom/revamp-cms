@@ -59,7 +59,7 @@ check('4.1 the console loads the file', /<script src="edit-event-lists\.js"><\/s
 check('4.2 Lists is a tab of Content only when the event has one', /t\.id !== 'lists' \|\| hasOwnLists\(\) \|\| cur\.tab === 'lists'/.test(CONSOLE) && /function hasOwnLists\(\)\{ return !!\(window\.EditEventLists && window\.EditEventLists\.has\(\)\); \}/.test(CONSOLE));
 check('4.3 its address, its section and its wiring', /'content\/lists':\s+viewLists/.test(CONSOLE) && /'content\/lists': 'content'/.test(CONSOLE) && /r === 'content\/lists' && window\.EditEventLists\) window\.EditEventLists\.wire\(CTX\)/.test(CONSOLE));
 check('4.4 the lists are read as the console opens, and the strip drawn again', /window\.EditEventLists\.load\(CTX\)\.then\(refreshTabStrip/.test(CONSOLE));
-check('4.5 the bar that says where a change is stands above the tab', /r === 'content\/testimonials' \|\| r === 'content\/lists' \? siteBarHTML\(\)/.test(CONSOLE));
+check('4.5 the bar that says where a change is stands above the tab', /\(r === 'content\/lists' \? siteBarHTML\(\) : ''\)/.test(CONSOLE));
 check('4.6 a change tells the site', /CTX\.lists = \{[\s\S]{0,200}contentChanged: function\(\)\{ contentChanged\(\); \}/.test(CONSOLE));
 var SRC = fs.readFileSync(path.join(ROOT, 'edit-event-lists.js'), 'utf8');
 check('4.7 the limits are the server\'s', /MAX_ROWS = 200, MAX_FIELDS = 8, MAX_VALUE = 300, MAX_LABEL = 60/.test(SRC) &&

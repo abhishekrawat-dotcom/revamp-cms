@@ -5568,9 +5568,9 @@ function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, o
 
    The event's records, by console resource, as GET /api/event/<resource> lists them -> Promise<rows> (the sponsors'
    tiers too: a real template lists its sponsors tier by tier) */
-var RECORD_RESOURCES = ['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery',
-  /* the event's own lists (Content › Lists): a block marked "list:<id>" shows one's rows */
-  'lists'];
+var RECORD_RESOURCES = ['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery'];
+/* …and the event's own lists (Content › Lists): a block marked "list:<id>" shows one's rows */
+RECORD_RESOURCES.push('lists');
 function readRecordRows(fb, eventId) {
   return Promise.all(RECORD_RESOURCES.map(function (name) {
     return RESOURCES[name].col(fb, eventId).get().then(function (snap) {

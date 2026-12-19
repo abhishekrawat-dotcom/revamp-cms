@@ -6883,7 +6883,7 @@
     /* the view that is about to be replaced has been left; the new one registers itself if it
        has a form to guard */
     LEAVE = NOT_DIRTY;
-    $('view').innerHTML = tabsHTML() + (SUB_ROUTE_KEY[r] || r === 'content/basics' || r === 'content/testimonials' || r === 'content/lists' ? siteBarHTML() : '') + fn();
+    $('view').innerHTML = tabsHTML() + (SUB_ROUTE_KEY[r] || r === 'content/basics' || r === 'content/testimonials' ? siteBarHTML() : '') + (r === 'content/lists' ? siteBarHTML() : '') + fn();
     wireSiteBar();
 
     /* [data-tab] and [data-goto] are handled by the one listener boot() puts on #view, so they also work on

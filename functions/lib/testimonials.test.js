@@ -40,8 +40,8 @@ check('they travel with the event’s other records to every draw of the site', 
 
 /* ---------- one store ---------- */
 var API = read('functions/lib/api.js');
-check('no second store: no testimonials collection, and the records read for a site are the same eight (and the event\'s own lists)',
-  /var RECORD_RESOURCES = \['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery',\n[^\n]*\n  'lists'\];/.test(API) && !/subcollectionRoutes\('testimonials'/.test(API) && !/collection\('testimonials'\)/.test(API));
+check('no second store: no testimonials collection, and the records read for a site are the same eight',
+  /var RECORD_RESOURCES = \['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery'\];/.test(API) && !/subcollectionRoutes\('testimonials'/.test(API) && !/collection\('testimonials'\)/.test(API));
 check('GET /api/event/testimonials lists that same list; nothing can be written there', hooks.RESOURCES.testimonials && typeof hooks.RESOURCES.testimonials.list === 'function' && !hooks.RESOURCES.testimonials.col &&
   (function () { var got = null; hooks.RESOURCES.testimonials.create({}, { writeHead: function (s) { got = s; }, setHeader: function () {}, end: function () {}, statusCode: 0, set status(v) { got = v; } }); return true; })());
 var SAID = read('edit-event-said.js'), SEOJS = read('edit-event-seo.js'), CONSOLE = read('edit-event.html');
@@ -50,7 +50,7 @@ check('Content › Testimonials saves the event’s own list (settings.seo.testi
 check('…keeping what that tab does not show (rating, headline, the tick for search engines, where it came from)', /Object\.assign\(\{\}, t, \{ name: name, role: /.test(SAID));
 check('…and the site is told at once, as after any Content change', /ctx\.said\.contentChanged\(\);/.test(SAID));
 check('the tab is in Content, with its count, its view and the site bar', /\{ id:'testimonials', label:'Testimonials' \}/.test(CONSOLE) && /'content\/testimonials': viewTestimonials/.test(CONSOLE) &&
-  /r === 'content\/testimonials' \|\| r === 'content\/lists' \? siteBarHTML\(\)/.test(CONSOLE) && /EditEventSaid\.testimonials\.wire\(CTX\)/.test(CONSOLE));
+  /r === 'content\/testimonials' \? siteBarHTML\(\)/.test(CONSOLE) && /EditEventSaid\.testimonials\.wire\(CTX\)/.test(CONSOLE));
 check('Search and sharing points to it and says how the site shows them', /linkTo\('content\/testimonials', 'Also in Content › Testimonials'\)/.test(SEOJS) && /add the “What people say” section/.test(SEOJS) && !/put the same words in/.test(SEOJS));
 
 /* ---------- the records, in the words a list uses ---------- */
