@@ -6942,17 +6942,38 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
         return { label: (same && AWARD_TAB_LABELS[pg.slug]) || pg.title, page: pg.slug };
       });
     }
-    var nav = etNav.sectionFor(Object.assign({}, meta, { designPlan: plan }), navOpts);
     function firstOf(kind) { return planned.filter(function (x) { return x.kind === kind; })[0]; }
     var contact = firstOf('contact'), partners = firstOf('partners');
     var buttons = ownerBrief.buttons(owner, { register: contact ? contact.id : 'footer', partner: partners ? partners.id : '' });
     var place = [meta.venue, meta.city].filter(function (v, i, list) { return v && list.indexOf(v) === i; }).join(', ') || meta.location || '';
-    return (eventsOf || footerEvents)(portal.portal).then(function (list) {
+    return Promise.all([(eventsOf || footerEvents)(portal.portal), actionFormIds(ref, owner)]).then(function (got) {
+      var list = got[0];
+      /* a main action whose choices each have a form of their own (api-forms.js createActionForms): the bar's and the
+         footer's button opens its form, as generation made them */
+      if (Object.keys(got[1]).length && !navOpts.cta && navOpts.cta !== false) {
+        buttons.primary = genDesign.withActionForm(buttons.primary, got[1]);
+        navOpts.cta = buttons.primary;
+      }
+      var nav = etNav.sectionFor(Object.assign({}, meta, { designPlan: plan }), navOpts);
       var footer = siteFooter({ portal: portal.portal, series: portal.series, events: list, design: design, eventName: meta.name,
         date: meta.dateLabel || meta.date || genDesign.dateLabel(data.start, data.end), place: place, button: buttons.primary });
       return { nav: { html: nav.html, css: nav.css }, footer: { html: footer.html, css: footer.css } };
     });
   });
+}
+/* The forms the main action's choices open (api-forms.js createActionForms), by ownerBrief.buttonKey of the button's
+   words -> { key: formId }; {} for a main action without two such choices, and whenever the forms cannot be read
+   (the buttons then open the event's main form, as before) */
+function actionFormIds(ref, owner) {
+  var keys = ownerBrief.signUpChoices(owner).map(ownerBrief.buttonKey);
+  if (keys.length < 2) return Promise.resolve({});
+  try {
+    return ref.collection('forms').get().then(function (snap) {
+      var list = snap.docs.map(function (d) { return formsLib.storedForm(d.id, d.data()); }).sort(formsLib.byOrder), ids = {};
+      formsLib.findActionForms(list, keys, ownerBrief.buttonKey).forEach(function (f, i) { if (f) ids[keys[i]] = f.id; });
+      return ids;
+    }).then(null, function () { return {}; });
+  } catch (e) { return Promise.resolve({}); }
 }
 function pageNameOf(p) { return [p.slug, p.title]; }
 /* the ids of a page's sections, in page order */

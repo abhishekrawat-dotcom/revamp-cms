@@ -126,6 +126,15 @@ ok(/<button class="btn btn-red" data-register-cta="">Get on the team sheet/.test
 ok(/<button class="arrow" data-rv-carousel-next>/.test(boxFixed.html) && /<button class="faq-q">What is the format/.test(boxFixed.html),
   'a button with a job (a slider\'s), and one in a section with no stripped form, are left alone', boxFixed.html);
 ok(SC.repair(boxFixed.html, kit, {}).html === boxFixed.html, 'repairing the box again changes nothing');
+/* one form per choice (owner's point 7, 18 Dec 2026): a button that opens a form of its own keeps it on the live page */
+var CHOICES = page('<section id="hero"><a class="hero-btn" data-register-cta data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise">Own a franchise</a>' +
+  '<a class="hero-btn" data-register-cta data-rv-form="play-as-a-ciso" href="#rv-form-play-as-a-ciso">Play as a CISO</a></section>' +
+  '<section id="join"><a class="btn" data-register-cta data-rv-form="play-as-a-ciso" href="#rv-form-play-as-a-ciso">Register as a player</a><a class="btn" href="#gone">Register now</a></section>');
+var choicesFixed = SC.repair(CHOICES, kit, { forms: { forms: [{ id: 'register', name: 'Register now' }, { id: 'own-a-franchise', name: 'Own a franchise' }, { id: 'play-as-a-ciso', name: 'Play as a CISO' }] } });
+ok((choicesFixed.html.match(/data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise"/g) || []).length === 1 &&
+  (choicesFixed.html.match(/data-rv-form="play-as-a-ciso" href="#rv-form-play-as-a-ciso"/g) || []).length === 2 && !/<a[^>]*href="#register"[^>]*>(?:Own|Play|Register as)/.test(choicesFixed.html),
+  'the live pass never turns a button\'s own form back into the main form, even one that says Register', choicesFixed.html);
+ok(/<a class="btn" href="#register" data-register-cta="">Register now<\/a>/.test(choicesFixed.html), 'a Register link leading nowhere still opens the main form', choicesFixed.html);
 
 /* ---------- 4. an imported (Lovable) page: test-event-5, cio-awards ---------- */
 var LOVABLE = page(
@@ -560,6 +569,22 @@ pending.push(hooks.etChromeFor(chromeFb, 'agentic-summit-2027', Object.assign({}
   ok(/et-business-verticals-on-dark\.svg/.test(built.nav.html) && !/img\/portals\//.test(built.nav.html), 'no portal yet: the ET Business Verticals bar', built.nav.html.slice(0, 400));
   ok(!/data-rv-et-footer="brandequity"/.test(built.footer.html), 'and not the sources\' ET BrandEquity footer', built.footer.html.slice(0, 200));
 }, function (err) { ok(false, 'the header and footer were built with no portal', err && err.stack); }));
+
+/* one form per choice (owner's point 7, 18 Dec 2026): ET's bar and footer put back on a site whose main action's choices
+   each have a form of their own keep the button on its form — however the organiser has renamed it since */
+var cplFb = fakeFb({}, { docs: { 'events/cpl-2027': {},
+  'events/cpl-2027/forms/register': { name: 'Register now', purpose: 'register', order: 0, fields: [] },
+  'events/cpl-2027/forms/own-a-franchise': { name: 'Franchise owners', purpose: 'action', action: 'Own a franchise', order: 1, fields: [] },
+  'events/cpl-2027/forms/play-as-a-ciso': { name: 'Play as a CISO', purpose: 'action', action: 'Play as a CISO', order: 2, fields: [] } } });
+var CPL_EVENT = Object.assign({}, CHROME_EVENT, { name: 'Cyber Premier League 2027',
+  designPlan: Object.assign({}, CHROME_EVENT.designPlan, { owner: { action: { kind: 'custom', label: 'Own a franchise' }, secondAction: { kind: 'custom', label: 'Play as a CISO' } } }) });
+pending.push(hooks.etChromeFor(cplFb, 'cpl-2027', CPL_EVENT, AGENTIC, function () { return Promise.resolve([]); }).then(function (built) {
+  ok(/data-register-cta data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise"/.test(built.nav.html), 'the bar\'s "Own a franchise" opens its own form', built.nav.html.slice(0, 600));
+  ok(/data-register-cta data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise"/.test(built.footer.html), 'and the footer\'s', built.footer.html.slice(0, 600));
+}, function (err) { ok(false, 'the header and footer were built for a site with a form per choice', err && err.stack); }));
+pending.push(hooks.etChromeFor(chromeFb, 'agentic-summit-2027', CHROME_EVENT, AGENTIC, function () { return Promise.resolve([]); }).then(function (built) {
+  ok(!/data-rv-form=/.test(built.nav.html + built.footer.html), 'one main action: the bar and the footer open the main form, as before');
+}));
 
 /* ---------- 10. the sitemap leaves out a page that is still the template ---------- */
 var sfb = fakeFb({ 'events/cio/published/index.html': CIO, 'events/bws/published/index.html': CLEAN });

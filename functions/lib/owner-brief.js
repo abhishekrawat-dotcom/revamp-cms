@@ -15,6 +15,8 @@
      splitFilled(text, filledText)  -> { own, filled, ownText, filledText }   the lines the owner wrote, apart from the
                                        ones still as picking the previous edition filled them in from ETB2B's records
      buttons(owner, targets)        -> { primary, secondary }   the hero's two buttons
+     signUpChoices(owner)           -> [label]   the main action's choices that each open a form of their own (2+), else []
+     buttonKey(words)               -> 'words'   a button's words as they are compared (case, spacing, marks aside)
      planLines(owner) / copyLines(owner)  -> [string]   the rules the plan and the writing are given
      noBannerLogo(text, …)          -> boolean   the owner's own words plainly ask for a banner without the logo
 
@@ -275,6 +277,31 @@ function buttons(owner, targets) {
   return { primary: primary, secondary: secondary };
 }
 
+/* ---------- one form per choice ----------
+   The owner, 18 Dec 2026 (point 7): when the main action offers two different sign-ups ("Own a franchise, or play
+   as a CISO"; "Request an invite or apply"), each button opens a form of its own, so the answers to one are never
+   mixed with the other's (lib/api-forms.js createActionForms makes them while the site is written). A plain
+   Register, a partner button, or one choice alone keeps the event's one form, as before: nothing new to set up. */
+var SIGN_UP_KINDS = ['request-invite', 'apply', 'nominate', 'custom'];
+/* a button's words as they are compared: case, spacing and the marks around them do not count ("Own a Franchise →"
+   and "own a franchise." are one button) */
+function buttonKey(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
+}
+/* -> [label]: the main action's choices that each get a form of their own — two or more different sign-ups (not
+   Register, not a partner button) — else [] */
+function signUpChoices(owner) {
+  var out = [], seen = [];
+  [owner && owner.action, owner && owner.secondAction].forEach(function (a) {
+    if (!a || SIGN_UP_KINDS.indexOf(a.kind) === -1) return;
+    var key = buttonKey(a.label);
+    if (!key || seen.indexOf(key) !== -1) return;
+    seen.push(key);
+    out.push(String(a.label).replace(/\s+/g, ' ').trim());
+  });
+  return out.length >= 2 ? out : [];
+}
+
 /* How each point STEERS the site. None of them is content: a visitor never sees "Level: pan-India", "Tone:
    energetic" or "Expected: delegates" as words on the page. Only three reach the page as such: the tagline
    (the hero line), the main action (the wording of the buttons) and real numbers of the expected scale. */
@@ -364,4 +391,4 @@ function noBannerLogo() {
   });
 }
 
-module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords, noBannerLogo };
+module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords, noBannerLogo, buttonKey, signUpChoices, SIGN_UP_KINDS };

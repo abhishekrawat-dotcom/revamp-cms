@@ -52,7 +52,7 @@
   var LOCK_NOTE = 'Every form asks for an email address, always required: it is how one response is told from another';
   var LOCK_BADGE = 'Always required';
   /* the words for a form's purpose (the server's PURPOSES); the choices themselves come from its templates */
-  var PURPOSE_WORDS = { register: 'Registration', interest: 'Expression of interest', partner: 'Partnership enquiry', vip: 'VIP invitation request', speaker: 'Speaker application', nomination: 'Award nomination', custom: 'Other' };
+  var PURPOSE_WORDS = { register: 'Registration', interest: 'Expression of interest', partner: 'Partnership enquiry', vip: 'VIP invitation request', speaker: 'Speaker application', nomination: 'Award nomination', action: 'Main action', custom: 'Other' };
   /* a Long text field's word limit (the server's forms.WORDS) */
   var WORDS = { min: 10, max: 1000 };
   /* a File upload field's one choice: what visitors can attach (the server's forms.FILE_ACCEPTS, FILE_ACCEPT_LABELS
@@ -379,7 +379,7 @@
         seen[f.purpose] = 1;
         out.push({ value: f.purpose, label: PURPOSE_WORDS[f.purpose] || f.name || f.purpose });
       });
-      if (draft && draft.purpose && !seen[draft.purpose]) out.push({ value: draft.purpose, label: draft.purpose });
+      if (draft && draft.purpose && !seen[draft.purpose]) out.push({ value: draft.purpose, label: PURPOSE_WORDS[draft.purpose] || draft.purpose });
       return out;
     }
     function purposeLabel(p) {

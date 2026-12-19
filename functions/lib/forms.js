@@ -7,7 +7,10 @@
 //   events/<eventId>/forms/<formId>
 //     { id, name, title, intro, purpose, fields: [Field], submitLabel, successMessage,
 //       countsAsRegistration, needsApproval, open, duplicates, order, template, rev,
-//       createdAt, createdBy, updatedAt, updatedBy }
+//       createdAt, createdBy, updatedAt, updatedBy, action? }
+//     action        on a form made for one of the main action's choices (actionForm): that button's words, kept by
+//                   the server (never an organiser's setting) so a site written again finds its form however it
+//                   has been renamed since (lib/api-forms.js createActionForms)
 //   Field { id, type, label, required, placeholder, help, options?, maxWords?, requiredWhen?, accept? }
 //     options       select / radio / multiselect only
 //     accept        File upload (file) only: what a visitor may attach — 'documents' (PDF, Word, PowerPoint, Excel;
@@ -90,7 +93,7 @@ var FILE_TOKEN_RE = /^[a-f0-9]{32}$/;
 function fileAccept(f) { return FILE_ACCEPTS.indexOf(f && f.accept) !== -1 ? f.accept : FILE_ACCEPT_DEFAULT; }
 function fileAgainMessage(f) { return 'Please attach the file for ' + f.label + ' again.'; }
 var OPTION_TYPES = ['select', 'radio', 'multiselect'];
-var PURPOSES = ['register', 'interest', 'partner', 'vip', 'speaker', 'nomination', 'custom'];
+var PURPOSES = ['register', 'interest', 'partner', 'vip', 'speaker', 'nomination', 'action', 'custom'];
 /* a registration's own columns: their values are stored as reg[MAPPED_KEY[id] || id], every other answer
    under answers.<id> */
 var MAPPED_FIELDS = ['name', 'first_name', 'last_name', 'email', 'phone', 'company', 'designation', 'city', 'location', 'consent'];
@@ -404,7 +407,7 @@ var FIELD_PRESETS = [
 var FORM_KEYS = ['id', 'name', 'title', 'intro', 'purpose', 'fields', 'submitLabel', 'successMessage', 'countsAsRegistration',
   'needsApproval', 'open', 'duplicates', 'template'];
 /* what the server itself keeps on a form, and a builder may send back as it was given: ignored, never refused */
-var SERVER_KEYS = ['rev', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'order', 'submissions', 'pending'];
+var SERVER_KEYS = ['rev', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'order', 'submissions', 'pending', 'action'];
 var FIELD_KEYS = ['id', 'type', 'label', 'required', 'placeholder', 'help', 'options', 'maxWords', 'requiredWhen', 'accept'];
 var CONDITION_TYPES = ['select', 'radio'];
 
@@ -684,6 +687,38 @@ function awardInterestForm(opts) {
     countsAsRegistration: false, needsApproval: false, open: true, duplicates: 'reject', template: 'interest'
   };
 }
+/* ---------- the main action's forms (lib/api-forms.js createActionForms stores them) ----------
+   A main action that offers two different sign-ups (owner-brief.js signUpChoices: "Own a franchise" and "Play as a
+   CISO") gives each choice a form of its own, so their answers are kept apart. An ordinary form: an organiser edits
+   it in either builder like any other, and its responses are in Reporting under its name. It counts as a
+   registration, as the event's one form did for those buttons before. opts: { label } -> FormInput (no id) */
+var ACTION_SUCCESS = 'Thank you. Your response has been received, and the organisers will be in touch.';
+function actionForm(opts) {
+  opts = opts || {};
+  var label = line(opts.label, TEXT.name) || 'Sign up';
+  return {
+    name: label, title: label, intro: '', purpose: 'action', fields: withConsent(defaultFields()),
+    submitLabel: label.length <= TEXT.submitLabel ? label : 'Submit', successMessage: ACTION_SUCCESS,
+    countsAsRegistration: true, needsApproval: false, open: true, duplicates: 'reject', template: 'blank'
+  };
+}
+
+/* Which of an event's forms (stored forms, in order) the main action's choices open -> [form | null], one per key:
+   the form made for those words (its `action`, however it has been renamed since), else one named so; never one form
+   for two choices. keys: the buttons' words as keyOf (owner-brief.js buttonKey) reads them. */
+function findActionForms(list, keys, keyOf) {
+  list = Array.isArray(list) ? list : [];
+  var used = [], out = (keys || []).map(function () { return null; });
+  function take(i, test) {
+    if (out[i]) return;
+    var f = list.filter(function (x) { return x && used.indexOf(x.id) === -1 && test(x); })[0];
+    if (f) { out[i] = f; used.push(f.id); }
+  }
+  out.forEach(function (n, i) { take(i, function (x) { return !!x.action && keyOf(x.action) === keys[i]; }); });
+  out.forEach(function (n, i) { take(i, function (x) { return keyOf(x.name) === keys[i]; }); });
+  return out;
+}
+
 /* Which of an event's forms (stored forms, in order) are its award forms -> { nominate, interest } (null when
    it has none): the first form made for nominations, and the first expression-of-interest form. */
 function findAwardForms(list) {
@@ -851,7 +886,7 @@ function storedForm(id, d) {
     copyExtras(f, out);
     return out;
   }));
-  return {
+  var out = {
     id: id, name: String(d.name || id), title: String(d.title || ''), intro: String(d.intro || ''),
     purpose: PURPOSES.indexOf(d.purpose) !== -1 ? d.purpose : 'custom', fields: fields,
     submitLabel: String(d.submitLabel || 'Submit'), successMessage: String(d.successMessage || DEFAULT_SUCCESS),
@@ -860,6 +895,10 @@ function storedForm(id, d) {
     template: STORED_TEMPLATE_IDS.indexOf(d.template) !== -1 ? d.template : 'blank', rev: Number(d.rev) || 0,
     createdAt: isoOf(d.createdAt), createdBy: String(d.createdBy || ''), updatedAt: isoOf(d.updatedAt), updatedBy: String(d.updatedBy || '')
   };
+  /* the button a form was made for (actionForm), only on such a form */
+  var action = typeof d.action === 'string' ? line(d.action, TEXT.name) : '';
+  if (action) out.action = action;
+  return out;
 }
 function byOrder(a, b) {
   return (a.order - b.order) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : (a.id < b.id ? -1 : 1));
@@ -1352,5 +1391,5 @@ module.exports = {
   AWARD_NOMINATION_NAME, AWARD_INTEREST_NAME, ENTRY_SUMMARY_WORDS,
   FILE_ACCEPTS, FILE_ACCEPT_DEFAULT, FILE_ACCEPT_LABELS, FILE_MAX_BYTES, FILE_HINTS, FILE_WRONG_KIND, FILE_TOO_LARGE, FILE_EMPTY,
   FILE_UPLOAD_FAILED, FILE_TOKEN_RE, fileAccept, fileAgainMessage,
-  awardCategoryOptions, awardNominationForm, awardInterestForm, findAwardForms, withCategoryOptions
+  awardCategoryOptions, awardNominationForm, awardInterestForm, findAwardForms, withCategoryOptions, actionForm, findActionForms, ACTION_SUCCESS
 };
