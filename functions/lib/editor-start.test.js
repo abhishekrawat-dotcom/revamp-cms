@@ -66,8 +66,9 @@ var S = require(path.join(ROOT, 'editor-start.js'));
   check('1 a site ETB2B AI wrote: read what it wrote; picture boxes still empty are counted', /^ETB2B AI wrote this from your brief: read it, and click any text to correct it\.$/.test(gen[0].text) && gen[0].state === '' &&
     gen[1].state === '2 left' && /2 picture boxes are still empty, with a dashed amber outline\./.test(gen[1].text) && gen[4].state === 'Not saved yet');
   var phone = S.steps({ kind: 'template', samples: { words: 3 }, phone: true });
-  check('1 on a phone: tap, ETB2B AI at the bottom, the menu in Myself, and Forms is on a computer', /^Tap any text/.test(phone[0].text) && /Or ask ETB2B AI, at the bottom, to change it for you\./.test(phone[0].text) &&
-    /switch to Myself to see it/.test(phone[2].text) && /Forms is in the tools row on a computer\. Here, ask ETB2B AI to change the form\./.test(phone[3].text) &&
+  check('1 on a phone (the one editor there too, 19 Dec 2026): tap, ETB2B AI\'s round button, the event\'s menu above the page, Forms in the tools along the bottom; no "Myself"', /^Tap any text/.test(phone[0].text) && /Or ask ETB2B AI, the round button above the tools, to change it for you\./.test(phone[0].text) &&
+    /in the event’s menu above the page, open/.test(phone[2].text) && phone[3].text === 'Forms, in the tools along the bottom, shows the form visitors fill in and lets you change it.' &&
+    !/Myself|on a computer/.test(phone.map(function (x) { return x.text; }).join(' ')) &&
     /^Save keeps your changes/.test(phone[4].text));
   check('1 titles: the brief\'s welcome, the first time, and from Help', S.stepsTitle({ first: true, generated: true }) === 'Your site is ready to review' &&
     S.stepsTitle({ first: true }) === 'Your site is ready: what to do next' && S.stepsTitle({ first: false, generated: true }) === 'How to finish your site');
@@ -399,8 +400,8 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
   var phone = []; var re = /@media \(max-width: 720px\)\{([\s\S]*?)\n  \}/g, m;
   while ((m = re.exec(PAGE))) phone.push(m[1]);
   var blk = phone.join('\n');
-  check('9 the phone\'s switch (it is on a phone only now) says "AI" and "Myself" in words (the words take the icons\' place)', /\.mode-toggle \.mt-short\{ display:inline; \}/.test(blk) && /\.mode-toggle button svg\{ display:none; \}/.test(blk) &&
-    /<span class="mt-short" aria-hidden="true">AI<\/span>/.test(PAGE) && /<span class="mt-short" aria-hidden="true">Myself<\/span>/.test(PAGE));
+  check('9 a phone has no "AI | Myself" switch any more (19 Dec 2026): neither its markup nor its styles', PAGE.indexOf('id="ed-mode-toggle"') === -1 && PAGE.indexOf('mt-short') === -1 && !/\.mode-toggle\b/.test(PAGE));
+  check('9 … its tools are a bar along the bottom, an icon over a short name', /\.ed-rail \.rail-tools\{ position:fixed; left:0; right:0; bottom:0;/.test(blk) && /\.ed-rail \.rail-tools \.rail-btn \.rail-word\{ display:inline !important; \}/.test(blk));
   check('9 Help is a 40px tap on a phone', /\.rail-help\{ height:40px; min-width:40px; justify-content:center; \}/.test(blk));
 })();
 

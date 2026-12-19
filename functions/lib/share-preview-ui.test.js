@@ -354,9 +354,10 @@ async function main() {
     // the old editor-only icon rule ("#ed-mode-toggle ~ [data-share-preview]") must not reach the menu item: in the
     // editor Share is no longer a sibling of the mode switch, and the console has no mode switch
     if (pg[0] === 'custom_editor.html') {
-      var tAt = html.indexOf('id="ed-mode-toggle"'), tEnd = html.indexOf('</div>', html.indexOf('data-mode="manual"', tAt)) + '</div>'.length;
+      /* the mode switch is gone (a phone too, 19 Dec 2026): Share sits inside Preview's group, the first thing of the bar's right side */
+      var tEnd = html.indexOf('<span class="topbar-acts">');
       var gap2 = html.slice(tEnd, html.indexOf(b)).replace(/<!--[^]*?-->/g, '');
-      check('U.2 custom_editor.html: Share sits inside Preview\'s group, not beside the mode switch', tAt > 0 && /<span class="pv-split" id="pv-split">/.test(gap2));
+      check('U.2 custom_editor.html: Share sits inside Preview\'s group; there is no mode switch', tEnd > 0 && html.indexOf('ed-mode-toggle') === -1 && /<span class="pv-split" id="pv-split">/.test(gap2));
     } else {
       check('U.2 edit-event.html: no #ed-mode-toggle', html.indexOf('ed-mode-toggle') === -1);
     }

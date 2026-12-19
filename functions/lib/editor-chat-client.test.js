@@ -614,14 +614,15 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
     /console\.info\('\[editor-ai-mode\] the preview could not be prepared/.test(MODE_SRC) && MODE_SRC.indexOf('ai-mode-hint') === -1 && PAGE.indexOf('ai-mode-hint') === -1);
   /* ONE editor (the owner, 12 Dec 2026): above a phone's width "ai" is never another view — the canvas and its
      tools stay, ETB2B AI's panel opens beside them and the section asked for is selected; nothing is remembered */
-  check('E.1 one editor: above a phone\'s width setMode("ai") opens the panel beside the canvas instead of the live view',
-    /if \(next === 'ai' && mode !== 'ai' && !narrow\(\)\) \{ beside\(opts\.section \|\| ''\); return; \}/.test(MODE_SRC) &&
+  check('E.1 one editor: on every width (a phone too, 19 Dec 2026) setMode("ai") opens the panel with the canvas instead of the live view',
+    /if \(next === 'ai' && mode !== 'ai' && !\(opts\.liveView === true && narrow\(\)\)\) \{ beside\(opts\.section \|\| ''\); return; \}/.test(MODE_SRC) &&
+    /function startMode\(asked, isNarrow\) \{[^}]*return 'manual';\s*\}/.test(MODE_SRC.replace(/\/\*[\s\S]*?\*\//g, '')) &&
     /function beside\(section\) \{[\s\S]*?if \(sec\) UI\.selectSection\(sec\);[\s\S]*?if \(A && !A\.isOpen\(\)\) A\.open\(\);/.test(MODE_SRC));
   check('E.1 one editor: an old ?mode=ai link opens the editor with the panel open beside the page', /else if \(asked === 'ai' && aiAllowed\(\)\) beside\(section\);/.test(MODE_SRC));
   check('E.1 one editor: a live view left showing on a window made wider goes back to the canvas by itself',
     /function widened\(\) \{ if \(isReady && mode === 'ai' && !narrow\(\)\) setMode\('manual'\); \}/.test(MODE_SRC) && /window\.addEventListener\('resize', widened\);/.test(MODE_SRC));
   check('E.1 one editor: the mode is not remembered any more (nobody lands in an editor without tools)', !/localStorage|revamp\.editorMode|remember\(/.test(MODE_SRC));
-  check('E.1 one editor: ETB2B AI still only for someone given it (the safety check stays)', /if \(next === 'ai' && !aiAllowed\(\)\) return;/.test(MODE_SRC) && /if \(!c \|\| !aiAllowed\(\)\) return;/.test(MODE_SRC) && /if \(!aiAllowed\(\)\) return 'manual';/.test(MODE_SRC));
+  check('E.1 one editor: ETB2B AI still only for someone given it (the safety check stays)', /if \(next === 'ai' && !aiAllowed\(\)\) return;/.test(MODE_SRC) && /if \(!c \|\| !aiAllowed\(\)\) return;/.test(MODE_SRC));
   check('E.1 the modes open the one panel (RevampAssistant), never a #chat-launcher click', /A\.open\(\)/.test(MODE_SRC) && !/launcher\.click\(\)/.test(MODE_SRC));
 
   /* ======== E.2 the pure parts ======== */
@@ -1148,8 +1149,19 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
   await opened(lv);
   var vpEl = lv.doc.querySelector('.ai-live-viewport');
   vpEl.clientWidth = 1440; vpEl.clientHeight = 804; vpEl._rect = R(0, 96, 1440, 804);
+  /* a phone has the one editor too (the owner, 19 Dec 2026): it opens on the canvas, and "ai" is the panel, a sheet */
+  var lvFrames = lv.frames.length;
+  check('E.11 a phone opens on the canvas: no live view, the mode is "manual"', LM.mode() === 'manual' && lv.frames.length === lvFrames && !lv.doc.body.classList.contains('ed-mode-ai') &&
+    lv.auth.fetches.indexOf('/api/event/live-view') === -1, [LM.mode(), lv.frames.length]);
+  LM.setMode('ai', { section: 'agenda' });
+  await runFor(lv, 400);
+  check('E.11 a phone, setMode("ai"): still the canvas, and ETB2B AI\'s panel opens over it as a sheet (not a docked column)', LM.mode() === 'manual' && lv.frames.length === lvFrames &&
+    !lv.doc.body.classList.contains('ed-mode-ai') && lv.chat().isOpen() && !lv.chat().isDocked(), [LM.mode(), lv.frames.length, lv.chat().isOpen()]);
+  lv.A.close();
+  await settle(4);
+  /* the live view's own code is kept, and opened here by name (nothing in the product does) */
   lv.seam.select({ sectionId: 'agenda', name: 'Agenda' });       // a selected section: its outline is drawn on every live view
-  LM.setMode('ai');
+  LM.setMode('ai', { liveView: true });
   function onScreen(env) { var f = env.frames[env.frames.length - 1]; return !!f && !!f.contentDocument && f.isConnected && f.style.visibility === ''; }
   var firstAt = await runUntil(lv, function () { return onScreen(lv); }, 3000);
   check('E.11 a phone\'s live view: the first one is on screen, from the preview\'s own page', firstAt >= 0 && lv.auth.fetches.indexOf('/api/event/live-view') !== -1, firstAt);
@@ -1203,7 +1215,7 @@ function peekUndo(env) { var p = env.$('peek'); return p ? byClass(p, 'rvc-undo'
     window: { console: { error: function (e) { lv.thrown.push(String(e)); } } } };
   vm.createContext(acx);
   vm.runInContext(acsSrc + '\nthis.aiChangeShown = aiChangeShown;', acx);
-  LM.setMode('ai');
+  LM.setMode('ai', { liveView: true });
   await runUntil(lv, function () { return onScreen(lv); }, 3000);
   lv.chat().open();
   await settle(4);

@@ -100,9 +100,10 @@ var M = loadModes();
 var startMode = M && M._test && M._test.startMode;
 check('editor-ai-mode.js offers startMode for this test', typeof startMode === 'function');
 if (typeof startMode === 'function') {
-  check('a phone opens in the live view with ETB2B AI',
-    startMode('', true) === 'ai' && startMode(null, true) === 'ai' && startMode('ai', true) === 'ai' && startMode('bogus', true) === 'ai');
-  check('the address still asks for the canvas on a phone (?mode=manual)', startMode('manual', true) === 'manual');
+  /* THE PHONE SWITCH IS GONE (the owner, 19 Dec 2026): a phone opens the same one editor, never the live view */
+  check('a phone opens the one editor too, the canvas with its tools — whatever the address asks (no live view, no "AI | Myself" switch)',
+    startMode('', true) === 'manual' && startMode(null, true) === 'manual' && startMode('ai', true) === 'manual' && startMode('bogus', true) === 'manual' && startMode('manual', true) === 'manual');
+  check('… and the switch is neither in the page nor shown by the script', read('custom_editor.html').indexOf('id="ed-mode-toggle"') === -1 && !/\.mode-toggle\b/.test(read('custom_editor.html')) && !/toggle\.hidden = false/.test(MODE_SRC));
   check('a bigger screen always opens the one editor, the canvas with its tools — whatever the address asks',
     startMode('', false) === 'manual' && startMode('ai', false) === 'manual' && startMode('manual', false) === 'manual' && startMode('bogus', false) === 'manual');
 }
@@ -125,8 +126,15 @@ function mediaBlocks(src, q) {
   }
 }
 var phone = mediaBlocks(EDITOR, '720px').join('\n'), narrowBar = mediaBlocks(EDITOR, '900px').join('\n');
-check('editor, below 720px: the tools row, the pills and their pop-ups are put away in both modes',
-  /\.ed-rail \.rail-tools, \.ed-rail \.rail-scroll, #rail-more-menu, #panel-add, #panel-layers, #panel-design, #panel-forms, #lyr-ctx-menu,\s*\.tpl-sel-toolbar, \.tpl-sec-toolbar, \.tpl-pop, #gt-style-pop\{ display:none !important; \}/.test(phone), phone.slice(0, 400));
+check('editor, below 720px: nothing of the tools is put away any more — the tools row is a bar along the bottom, the panels are sheets, the element\'s and the section\'s tools are docked above the bar',
+  !/\.ed-rail \.rail-tools(,[^{]*)?\{ display:none/.test(phone) && !/\.tpl-sel-toolbar[^{]*\{ display:none !important; \}/.test(phone) && !/#panel-(add|layers|design|forms|content)[^{]*\{ display:none/.test(phone) &&
+  /\.ed-rail \.rail-tools\{ position:fixed; left:0; right:0; bottom:0;/.test(phone) && /\.ed-body > \.side-panel\{ position:fixed; left:0; right:0; bottom:0;/.test(phone) &&
+  /\.tpl-sel-toolbar\{ bottom:var\(--ph-bar\) !important;/.test(phone) && /\.tpl-tb-menu\{ position:fixed !important;/.test(phone) && phone.indexOf(':has(') === -1, phone.slice(0, 400));
+check('editor, on a phone: the page takes the whole width, no phone drawn round it (editor-canvas.js phoneOwn)',
+  /\.tpl-viewport\[data-device="mobile"\]::before\{ content:none; \}/.test(phone) && /if \(onOwnPhone\(\)\) box = phoneOwn\(viewport\.clientWidth, viewport\.clientHeight\);/.test(read('editor-canvas.js')));
+check('editor, on a phone: what is open is said by classes on <body> (editor-ai-mode.js phoneMarks), which the styles use',
+  /b\.classList\.toggle\('ph-has-sel', shown\('\.tpl-sel-toolbar'\)\);/.test(MODE_SRC) && /b\.classList\.toggle\('ph-sheet-open', shown\(SHEETS\)\);/.test(MODE_SRC) &&
+  /body\.ph-sheet-open \.rvc-launcher\{ display:none !important; \}/.test(phone) && /body\.ph-has-sel\.ph-has-sec \.stage\{/.test(phone));
 check('editor, below 900px (a phone, or a tablet held upright): the top bar wraps onto two rows, Save and Publish in the second with their words and an icon',
   /\.topbar\{ height:auto; flex-wrap:wrap;/.test(narrowBar) && /\.topbar \.topbar-acts\{ display:contents; \}/.test(narrowBar) &&
   /\.topbar::after\{ content:''; order:5; flex-basis:100%; height:0; \}/.test(narrowBar) && /\.topbar #btn-save, \.topbar #btn-publish\{ order:7;/.test(narrowBar) &&
@@ -186,13 +194,13 @@ function exactBlocks(src, q) {
    alone only below 900px as before, and where the site stands is never cut into a chip again. */
 check('editor, from 901px: Publish keeps its whole words (only publish-flow.js shortens it, below 600px)',
   EDITOR.indexOf('content:attr(data-rvpf-short)') === -1 && EDITOR.indexOf('(min-width: 901px)') === -1);
-check('editor: no mode switch above a phone\'s width (one editor: the page with its tools, ETB2B AI beside it)',
-  /@media \(min-width: 720\.02px\)\{ \.mode-toggle\{ display:none !important; \} \}/.test(EDITOR) && EDITOR.indexOf('@media (max-width: 1000px)') === -1);
+check('editor: no mode switch on any width (one editor: the page with its tools, ETB2B AI beside it)',
+  !/\.mode-toggle\b/.test(EDITOR) && EDITOR.indexOf('@media (max-width: 1000px)') === -1);
 check('editor: no rule treats where the site stands as a chip in the bar (it is words under the name)',
   EDITOR.indexOf('.topbar .site-state:not([hidden])') === -1 && EDITOR.indexOf('.topbar .site-state::before') === -1);
 var sideways = exactBlocks(EDITOR, '@media (max-width: 900px) and (max-height: 500px)').join('\n');
-check('editor, a phone held sideways: smaller padding, the second row (Preview\'s group, Save, Publish) closer and level, the mode switch without its ring (87px, was 109px: 28% of a 390px-tall screen)',
-  /\.topbar\{ padding-top:2px; padding-bottom:2px; \}/.test(sideways) && /\.topbar \.mode-toggle\{ padding:0; border-width:0; \}/.test(sideways) &&
+check('editor, a phone held sideways: smaller padding, the second row (Preview\'s group, Save, Publish) closer and level (87px, was 109px: 28% of a 390px-tall screen)',
+  /\.topbar\{ padding-top:2px; padding-bottom:2px; \}/.test(sideways) &&
   /\.topbar \.pv-split, \.topbar #btn-save, \.topbar #btn-publish\{ margin-top:2px; \}/.test(sideways), sideways);
 check('editor, a phone held sideways: nothing aimed at parts no longer in the bar\'s rows (Share preview is in Preview\'s menu, where the site stands under the name; Preview itself sits in its group)',
   !/#btn-share-preview|\.site-state|#btn-preview\b/.test(sideways), sideways);
