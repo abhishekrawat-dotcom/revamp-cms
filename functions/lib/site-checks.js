@@ -29,7 +29,7 @@
                                           (places: [{ key, section }], the sections it is in, for a link to each)
      recordPlaceholders(siteData)       -> [{ kind, label, items: [text] }]        sample entries in Content
      looksLikeTest(event)               -> bool   an event named as a test ("test event 5", "… (test)")
-     noindexReason(event, html, kit)    -> 'owner' | 'test' | 'template' | ''
+     noindexReason(event, html, kit)    -> 'owner' | 'dummy' | 'test' | 'template' | ''
      robots(html, kit, noindex)         -> html   the live page's robots meta, noindex when told so
      repair(html, kit, opts)            -> { html, changes: [{ what, label, section, how }] }
         opts = { eventId, homeHref ('/e/<id>'; false leaves a home link alone), portal (an et-footer slug or ''),
@@ -503,12 +503,21 @@ function looksLikeTest(event) {
   var name = clean(event && event.name || '');
   return !!name && (TEST_LABEL.test(name) || TEST_SAID.test(name));
 }
+/* A dummy event: one the owner has marked as not a real event (`dummy: true` on the event's record — only the
+   owner's tool writes it: tools/mark-dummy-event.js), or one of the QA harness's own ("qa-…", which no real event can
+   be given: http.js isReservedEventId). Its site stays live for anyone with the address, as a test's does; search
+   engines are asked not to list it and the sitemap leaves it out (deep test, 5 Dec 2026: the dummy events were in
+   /sitemap.xml). */
+function isDummy(event) {
+  return !!event && (event.dummy === true || /^qa-/.test(String(event.id || '')));
+}
 /* 'owner' when the team keeps the site out of search: the published copy of Settings › URL & SEO says so (seo-fields.js
    seoFor — turning it on or off reaches the live site with the next publish or approval, like every SEO value), or,
    for a site published before that copy existed, its settings do, as they always did */
 function noindexReason(event, html, kit) {
   var seo = seoFields.seoFor(event, 'live');
   if (seo && seo.noindex === true) return 'owner';
+  if (isDummy(event)) return 'dummy';
   if (looksLikeTest(event)) return 'test';
   if (html && placeholderHits(html, kit).some(function (h) { return h.strong; })) return 'template';
   return '';
@@ -1444,7 +1453,7 @@ function enclosing(s, k, name) {
 module.exports = {
   inspect: inspect, placeholderHits: placeholderHits, recordPlaceholders: recordPlaceholders, looksLikeTest: looksLikeTest,
   samplesOf: samplesOf, sampleHits: sampleHits, hasSamples: hasSamples,
-  noindexReason: noindexReason, robots: robots, isNoindexPage: isNoindexPage, repair: repair, storageRefs: storageRefs,
+  noindexReason: noindexReason, isDummy: isDummy, robots: robots, isNoindexPage: isNoindexPage, repair: repair, storageRefs: storageRefs,
   nearBucket: nearBucket, yearsIn: yearsIn, sectionName: sectionName, ENQUIRY: ENQUIRY, REGISTER_RE: REGISTER_RE,
   PARTNER_RE: PARTNER_RE, PAYMENT_RE: PAYMENT_RE,
   /* before Publish (advisory): lib/site-advisory.js. read(html, kit): one reading of a page that each of these

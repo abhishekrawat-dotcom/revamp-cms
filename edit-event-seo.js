@@ -358,6 +358,7 @@
        page's one switch style, .seo2-switch, as the Advanced panels' switches) */
     var why = a.indexing && a.indexing.reason;
     var idxNote = F.noindex ? 'Google is asked not to list it. Anyone with the address can still open it.'
+      : why === 'dummy' ? 'Not listed: this is marked as a dummy event, not a real one.'
       : why === 'test' ? 'Not listed yet: the event’s name says it is a test.'
       : why === 'template' ? 'Not listed yet: the site still shows template text.'
       : why === 'not-live' ? 'Listed once the site is live.' : '';

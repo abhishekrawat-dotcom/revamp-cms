@@ -205,7 +205,7 @@ function section(req, eventId, data, x) {
   var portal = etFooter.isKnown && etFooter.isKnown(data.portal) ? etFooter.info(data.portal) : null;
   var why = siteChecks.noindexReason(Object.assign({ id: eventId }, simulated), nextPage, H.TOKEN_KIT);
   var indexing = { on: !why && data.published === true, reason: why || (data.published === true ? '' : 'not-live'),
-    text: why === 'owner' ? 'Off: the team keeps this site out of search engines.' : why === 'test' ? 'Off: its name says it is a test, so search engines are asked not to list it.'
+    text: why === 'owner' ? 'Off: the team keeps this site out of search engines.' : why === 'dummy' ? 'Off: this is marked as a dummy event, so search engines are asked not to list it.' : why === 'test' ? 'Off: its name says it is a test, so search engines are asked not to list it.'
       : why === 'template' ? 'Off: the site still shows template text, so search engines are asked not to list it until it is filled in.'
       : data.published === true ? 'On: search engines may list it.' : 'On once the site is live (nothing is listed before).' };
   var luLogo = '';
