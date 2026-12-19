@@ -13,12 +13,13 @@
        panel open beside the page, at ?section=<data-rv-key> with that section selected.
      - setMode('ai') and openAt(key) do the same on such a window: the panel opened, the section selected.
 
-   A phone (a window of 720 px or less) keeps what it had, because the tools row and the element and section
-   pills need a big screen and are put away there (custom_editor.html, the 720 px rules): it opens in the LIVE VIEW,
-   the site as its draft preview shows it (/preview/<id>?draft=1) at the phone's own width, with ETB2B AI as a
-   sheet along the bottom, and a small "AI | Myself" switch in the top bar, shown on a phone only, still leads to
-   the canvas and back. A window made wider than a phone's while the live view shows goes back to the canvas by
-   itself, so the tools are never out of sight where they fit.
+   A phone (a window of 720 px or less) has the same one editor (the owner, 19 Dec 2026): the canvas with
+   tap-to-select, the tools row as a bar along the bottom, its panels as sheets, the selected element's tools docked
+   above the bar, and ETB2B AI opened from its round button as a sheet over the page (custom_editor.html, the 720 px
+   rules). There is no "AI | Myself" switch and the editor no longer opens in the live view there: startMode() is
+   "manual" whatever is asked, and setMode('ai') opens ETB2B AI's panel on every width. The live view's code below
+   is kept but nothing in the product opens it any more (setMode('ai', { liveView: true }) on a phone's width still
+   does, for its tests).
 
    The live view: the page in it is a throw-away copy, the
    editor's page (canvas.serialize()) put through the preview's own transform (POST /api/event/live-view ->
@@ -50,7 +51,7 @@
 
    window.RevampEditorMode
      ready()           custom_editor.html calls it once the site is on the canvas
-     mode()            "manual" (the canvas: always, above a phone's width) | "ai" (the phone's live view)
+     mode()            "manual" (the canvas: always, on every width since 19 Dec 2026)
      setMode(m, opts)  opts.section: the section to show. "ai" on a window wider than a phone's: the canvas stays,
                        ETB2B AI's panel opens beside it and that section is selected
      onModeChange(fn)  fn(mode) after a switch
@@ -92,19 +93,19 @@
     return sizes[deviceName()] || sizes.desktop;
   }
   function narrow() { return window.innerWidth <= MOBILE_MAX; }
-  /* What the editor opens with. Above a phone's width there is one editor, the canvas with its tools, whatever the
-     address asks (?mode=ai opens ETB2B AI's panel beside it: ready). A phone opens in the live view with ETB2B AI's
-     sheet along the bottom: the tools need a big screen, while those two are made for a phone (UX-002); there
-     ?mode=manual still asks for the canvas. Nothing is remembered: an editor without tools is never come back to. */
+  /* What the editor opens with: the canvas with its tools, on every width, whatever the address asks (?mode=ai opens
+     ETB2B AI's panel: ready). Nothing is remembered: an editor without tools is never come back to. */
   /* ETB2B AI not given to this person (Settings › Access): the canvas only, and no panel */
   function aiAllowed() { return !(window.RevampAuth && RevampAuth.sectionOk && !RevampAuth.sectionOk('ai')); }
   function startMode(asked, isNarrow) {
-    if (!aiAllowed()) return 'manual';
-    if (!isNarrow) return 'manual';
-    return asked === 'manual' ? 'manual' : 'ai';
+    /* A phone has the one editor too (the owner, 19 Dec 2026): the canvas with tap-to-select, the tools as a bar
+       along the bottom, their panels and ETB2B AI as sheets (custom_editor.html, the 720 px rules). It no longer
+       opens in the live view, and there is no "AI | Myself" switch: whatever is asked, on any width, the canvas. */
+    return 'manual';
   }
 
-  /* ---------- the phone's switch ("AI | Myself": custom_editor.html shows it at 720 px or less only) ---------- */
+  /* ---------- the phone's old switch ("AI | Myself"): its markup is gone from custom_editor.html (19 Dec 2026), so
+     buildToggle finds nothing and does nothing ---------- */
   function buildToggle() {
     toggle = document.getElementById('ed-mode-toggle');
     if (!toggle) return;
@@ -123,7 +124,8 @@
         setMode(radios[to].getAttribute('data-mode'));
       });
     });
-    toggle.hidden = false;
+    /* never shown any more (19 Dec 2026): a phone has the one editor, with nothing to switch */
+    toggle.hidden = true;
     drawToggle();
   }
   function drawToggle() {
@@ -609,8 +611,10 @@
     if (next === 'ai' && !aiAllowed()) return;
     var c = UI && UI.canvas();
     if (!isReady || !c) return;
-    /* the live view is the phone's: anywhere wider "ai" is ETB2B AI's panel beside the canvas, never another view */
-    if (next === 'ai' && mode !== 'ai' && !narrow()) { beside(opts.section || ''); return; }
+    /* "ai" is ETB2B AI's panel with the canvas, on every width, never another view (a phone too since 19 Dec 2026).
+       The live view is left only for opts.liveView on a phone's width, which nothing in the product asks for (its
+       tests do: functions/lib/editor-chat-client.test.js E.11) */
+    if (next === 'ai' && mode !== 'ai' && !(opts.liveView === true && narrow())) { beside(opts.section || ''); return; }
     if (next === mode) {
       if (next === 'ai' && opts.section) {
         if (!goToPlace(current && current.contentWindow, { key: opts.section, frac: 0 })) render({ key: opts.section, frac: 0 });
@@ -656,6 +660,35 @@
   function widened() { if (isReady && mode === 'ai' && !narrow()) setMode('manual'); }
   window.addEventListener('resize', widened);
 
+  /* ---------- a phone: what is open, said to the page's styles ----------
+     custom_editor.html lays the one editor out for a phone (its 720 px rules): the selected element's tools and the
+     section's are docked above the bottom bar, and panels, menus and pop-ups are sheets. The page keeps clear of the
+     docked rows, and ETB2B AI's round button gives way to a sheet, by these classes on <body> (a class, not :has(),
+     which some browsers lack): ph-has-sel, ph-has-sec, ph-sheet-open. They are kept on every width and used on a
+     phone only. */
+  var SHEETS = '.side-panel, .tpl-pop, .tpl-tb-menu, #gt-style-pop, #rail-more-menu, #rail-pages-menu, #lyr-ctx-menu';
+  function shown(sel) {
+    var list = document.querySelectorAll(sel);
+    for (var i = 0; i < list.length; i++) if (!list[i].hidden) return true;
+    return false;
+  }
+  var marksFrame = 0;
+  function phoneMarks() {
+    if (marksFrame) return;
+    marksFrame = requestAnimationFrame(function () {
+      marksFrame = 0;
+      var b = document.body;
+      b.classList.toggle('ph-has-sel', shown('.tpl-sel-toolbar'));
+      b.classList.toggle('ph-has-sec', shown('.tpl-sec-toolbar'));
+      b.classList.toggle('ph-sheet-open', shown(SHEETS));
+    });
+  }
+  function watchPhoneMarks() {
+    if (!window.MutationObserver) return;
+    new MutationObserver(phoneMarks).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    phoneMarks();
+  }
+
   function ready() {
     if (isReady) return;
     UI = window.RevampTemplateUI;
@@ -663,6 +696,7 @@
     isReady = true;
     buildLayer();
     buildToggle();
+    watchPhoneMarks();
     UI.onChange(function () { if (mode === 'ai') scheduleRender(); });
     /* a form made or edited (the chat, the Forms panel): the live view is drawn again, with the forms as they are
        now (POST /api/event/live-view puts the event's forms in the page) */

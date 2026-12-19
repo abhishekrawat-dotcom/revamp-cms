@@ -68,7 +68,7 @@
       ? 'ETB2B AI wrote this from your brief: read it, and ' + (st.phone ? 'tap' : 'click') + ' any text to correct it.'
       : click + ' any text on the page and type over it.';
     if (words) wordsText += ' ' + cap(plural(words, 'text is', 'texts are')) + ' still the design’s sample, with a dashed amber outline: replace ' + (words === 1 ? 'it' : 'them') + ' with your event’s own, or hide ' + (words === 1 ? 'its' : 'their') + ' section.';
-    if (st.phone) wordsText += ' Or ask ETB2B AI, at the bottom, to change it for you.';
+    if (st.phone) wordsText += ' Or ask ETB2B AI, the round button above the tools, to change it for you.';
     out.push({ key: 'words', title: 'Change the words', text: wordsText,
       state: words ? TEXT.left(words) : (st.kind === 'template' ? TEXT.done : ''), done: !words && st.kind === 'template' });
 
@@ -81,12 +81,12 @@
     out.push({ key: 'pictures', title: 'Change the pictures', text: picText, state: pictures + photos ? TEXT.left(pictures + photos) : '', done: false });
 
     out.push({ key: 'content', title: 'Add speakers, agenda and sponsors',
-      text: (st.phone ? 'Speakers, Agenda and Sponsors, in the event’s menu (switch to Myself to see it), open' : 'Speakers, Agenda and Sponsors, in the left bar, open') +
+      text: (st.phone ? 'Speakers, Agenda and Sponsors, in the event’s menu above the page, open' : 'Speakers, Agenda and Sponsors, in the left bar, open') +
         ' the event console (marked ↗). Each shows on the site in its own section; if this design has none for it yet, the site editor adds one the next time it opens (press Save to keep it).',
       state: '', done: false });
 
     out.push({ key: 'form', title: 'Check the registration form',
-      text: st.phone ? 'Forms is in the tools row on a computer. Here, ask ETB2B AI to change the form.' : 'Forms, in the tools row above the page, shows the form visitors fill in and lets you change it.',
+      text: st.phone ? 'Forms, in the tools along the bottom, shows the form visitors fill in and lets you change it.' : 'Forms, in the tools row above the page, shows the form visitors fill in and lets you change it.',
       state: '', done: false });
 
     out.push({ key: 'send', title: 'Save, preview, then send for approval',

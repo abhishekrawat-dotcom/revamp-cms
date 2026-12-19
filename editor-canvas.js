@@ -710,6 +710,14 @@
     var shown = Math.max(160, Math.min(vh - 2 * room, PHONE.height * scale));
     return { scale: scale, left: Math.max(0, Math.round((vw - PHONE.width * scale) / 2)), top: room, width: PHONE.width, height: Math.round(shown / scale) };
   }
+  /* On a phone itself (a window of 720 px or less: the one editor there, 19 Dec 2026) no phone is drawn round the
+     page: the page takes the whole width of the stage, at the phone's own width, and all the height there is. */
+  var OWN_PHONE_MAX = 720;
+  function phoneOwn(vw, vh) {
+    var scale = Math.max(0.25, Math.min(1, vw / PHONE.width));
+    return { scale: scale, left: Math.max(0, Math.round((vw - PHONE.width * scale) / 2)), top: 0, width: PHONE.width, height: Math.round(Math.max(160, vh) / scale) };
+  }
+  function onOwnPhone() { try { return window.innerWidth <= OWN_PHONE_MAX; } catch (e) { return false; } }
 
   /* ---------- mounting ---------- */
   var LOAD_TIMEOUT_MS = 20000;
@@ -1331,6 +1339,7 @@
       frame.classList.toggle('is-phone', device === 'mobile');
       if (device === 'mobile') {
         var box = phoneBox(viewport.clientWidth, viewport.clientHeight);
+        if (onOwnPhone()) box = phoneOwn(viewport.clientWidth, viewport.clientHeight);
         scale = box.scale;
         iframe.style.width = box.width + 'px';
         iframe.style.height = box.height + 'px';

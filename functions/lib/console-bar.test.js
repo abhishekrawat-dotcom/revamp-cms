@@ -125,9 +125,9 @@ var ED = fs.readFileSync(path.join(ROOT, 'custom_editor.html'), 'utf8'), EDUI = 
 var edHead = strip(ED.slice(ED.indexOf('<header class="topbar">'), ED.indexOf('</header>', ED.indexOf('<header class="topbar">'))));
 var edActs = edHead.slice(edHead.indexOf('<span class="topbar-acts">')), edTitle = edHead.slice(0, edHead.indexOf('<span class="topbar-acts">'));
 var edButtons = (edActs.match(/<(button|a)\b[^>]*>/g) || []).filter(function(t){ return !/class="ev-menu-item"/.test(t) && !/role="radio"/.test(t); });
-check('6 editor: the right side has Preview, its arrow, Save and Publish as its only buttons (plus the mode switch)',
+check('6 editor: the right side has Preview, its arrow, Save and Publish as its only buttons, and no mode switch (one editor, a phone too: 19 Dec 2026)',
   edButtons.length === 4 && /id="btn-preview"/.test(edButtons[0]) && /id="btn-preview-more"/.test(edButtons[1]) && /id="btn-save"/.test(edButtons[2]) && /id="btn-publish"/.test(edButtons[3]) &&
-  /id="ed-mode-toggle"/.test(edActs), edButtons);
+  !/id="ed-mode-toggle"/.test(ED) && !/role="radio"[^>]*data-mode=/.test(ED), edButtons);
 check('6 editor: the arrow is a menu button that follows Preview (disabled until the canvas has mounted)',
   /id="btn-preview-more" hidden disabled data-topbar-menu data-follows="btn-preview" aria-expanded="false" aria-controls="pv-menu"/.test(edActs));
 check('6 editor: Preview\'s menu holds just Live site and Share preview link, each saying who it is for',

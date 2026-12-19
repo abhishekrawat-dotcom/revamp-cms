@@ -243,11 +243,9 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   check('5 its meta line is in its tooltip when cut', /metaEl\.title = meta/.test(SRC));
   check('5 the page switcher is in the tools row', /document\.querySelector\('\.ed-rail \.rail-fixed'\)/.test(body('renderPageSwitch')));
   /* ONE editor (the owner, 12 Dec 2026): no mode switch in the top bar above a phone's width. The switch is kept
-     for a phone alone, where the tools row is put away: its short words, and its whole names for screen readers */
-  check('5 no mode switch in the top bar above a phone\'s width; on a phone it keeps short words and its names for screen readers',
-    /@media \(min-width: 720\.02px\)\{ \.mode-toggle\{ display:none !important; \} \}/.test(PAGE) &&
-    /aria-label="Edit with AI"/.test(top) && /aria-label="Edit myself"/.test(top) && /class="mt-short"[^>]*>AI</.test(top) && /class="mt-short"[^>]*>Myself</.test(top) &&
-    /\.mode-toggle \.mt-long\{ display:none; \}/.test(PAGE) && !/\.mode-toggle button span\{ position:absolute; width:1px/.test(PAGE));
+     for nobody: a phone has the same one editor since 19 Dec 2026 */
+  check('5 no mode switch in the top bar, on any width (a phone too: the owner, 19 Dec 2026)',
+    !/id="ed-mode-toggle"/.test(PAGE) && !/aria-label="Edit with AI"/.test(top) && !/aria-label="Edit myself"/.test(top) && !/class="mt-short"/.test(PAGE) && !/\.mode-toggle\b/.test(PAGE));
   check('5 the AI markers switch is in Layers', /id="lyr-ai-markers"/.test(MARKUP) && /getElementById\('ai-markers-toggle'\)/.test(body('initAiProvenanceToggle', INLINE)));
 
   /* the tools row with a side panel open on a multi-page site: moving the page switch into the row cut "⋯ More"

@@ -311,24 +311,11 @@
   .side-panel-head h3{ font-size: 15px; }
   .side-panel-body{ flex:1; overflow-y:auto; padding: 12px 14px 20px; display:flex; flex-direction:column; gap: 16px; }
 
-  /* ============ ONE EDITOR; THE PHONE'S LIVE VIEW (editor-ai-mode.js) ============
-     Above a phone's width there is one editor: the canvas with the tools row, always, and ETB2B AI as a column
-     beside it. There is no switch in the top bar there (the owner, 12 Dec 2026): .mode-toggle shows at 720px or
-     less only, where the tools row is put away anyway and the editor opens in the live view — the site full width
-     as its draft preview shows it (#ai-live, over the canvas, which stays laid out underneath, out of sight, so
-     every tool that measures it still works), with ETB2B AI as a sheet along the bottom. body.ed-mode-ai is that
-     live view: it exists on a phone only (editor-ai-mode.js goes back to the canvas when the window is made wider). */
-  .mode-toggle{ display:inline-flex; align-items:center; gap:2px; padding:3px; border-radius:10px; background: var(--surface-2); border:1px solid var(--border); flex-shrink:0; }
-  .mode-toggle button{ display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 11px; border:0; border-radius:7px; background:transparent;
-    color: var(--text-muted); font: inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
-  .mode-toggle button:hover{ color: var(--text); }
-  .mode-toggle button[aria-checked="true"]{ background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
-  .mode-toggle button[data-mode="ai"][aria-checked="true"]{ color: var(--review); }
-  .mode-toggle button:focus-visible{ outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* a phone only: its two short names, "AI" and "Myself" (the 720px rules below); each button keeps its whole name
-     for screen readers (aria-label). Wider than a phone there is nothing to switch, and no switch. */
-  .mode-toggle .mt-long{ display:none; }
-  @media (min-width: 720.02px){ .mode-toggle{ display:none !important; } }
+  /* ============ ONE EDITOR (editor-ai-mode.js) ============
+     There is one editor on every width: the canvas with its tools, always, and ETB2B AI opened beside it (a column,
+     or on a phone a sheet). There is no switch (the owner, 12 Dec 2026; a phone too since 19 Dec 2026: the 720px
+     rules below lay the same tools out for a phone). body.ed-mode-ai was the phone's live view (#ai-live, over the
+     canvas): nothing opens it any more, and its rules stay only for the code that could still ask for it. */
 
   /* a site with internal pages: which page the canvas shows (editor-template-ui.js renderPageSwitch; hidden otherwise) */
   .ed-page-switch{ display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 4px 0 11px; border-radius:10px; background: var(--surface-2); border:1px solid var(--border); flex-shrink:0;
@@ -876,7 +863,6 @@
   #panel-content{ width: 340px; max-width: 100%; }
   #panel-content .side-panel-body{ gap: 12px; padding-top: 10px; }
   body.ed-mode-ai #panel-content{ display:none; }
-  @media (max-width: 720px){ #panel-content{ display:none !important; } }
   .ecp-tabs{ display:flex; gap:2px; padding:3px; border:1px solid var(--border); border-radius:9px; background: var(--surface-2); }
   .ecp-tabs button{ flex:1; min-width:0; height:30px; padding:0 4px; border:0; border-radius:7px; background:none; color: var(--text-muted); font-size:12.5px; font-weight:700; white-space:nowrap; }
   .ecp-tabs button:hover{ color: var(--text); }
@@ -1560,15 +1546,14 @@
 
   /* ---------- a phone or a narrow window (UX-002) ----------
      Below 900px the top bar takes two rows, so nothing is pushed off the screen (a tablet held upright laid it out
-     856px wide): the way back, the event's name, (on a phone) the "AI | Myself" switch, the light/dark switch and the
+     856px wide): the way back, the event's name, the light/dark switch and the
      account above (order 4, the default for the bar's own parts; where the site stands is under the name); Preview
      with its arrow, Save and Publish below, Save and Publish with an icon beside their words. Every control there is a
      40px tap target.
-     Below 720px, a phone: the editor opens in the live view (editor-ai-mode.js startMode), the site at the phone's own
-     width and ETB2B AI as a sheet along the bottom; the "AI | Myself" switch, on a phone only, leads to the canvas
-     and back. What needs a big screen is put away in both: the tools row (Add section, Add element, Design, Pages,
-     Sections, Forms, Speakers and content, More) with the panels it opens, and the element and section pills with
-     their pop-ups; the device switch and Undo / Redo stay. The event's sections lie in one row along the top, as in
+     Below 720px, a phone: the same one editor (the owner, 19 Dec 2026; see "THE ONE EDITOR ON A PHONE" below): the
+     tools row is a bar along the bottom, its panels and menus are sheets, the selected element's tools are docked
+     above the bar, and the device switch and Undo / Redo stay above the page. The event's sections lie in one row
+     along the top, as in
      the console. */
   @media (max-width: 900px){
     .topbar{ height:auto; flex-wrap:wrap; row-gap:0; column-gap:6px; padding:6px 10px 8px; }
@@ -1580,7 +1565,6 @@
     .topbar .site-state .ss-hint{ display:none; }
     .ed-sub .meta:not(:empty) + .site-state::before{ content:none; }
     .topbar .topbar-acts > *{ order:4; }
-    .topbar #ed-mode-toggle{ order:3; }
     .topbar::after{ content:''; order:5; flex-basis:100%; height:0; }
     .topbar .pv-split{ order:6; margin-top:6px; margin-right:auto; }
     .topbar .pv-split .ev-menu{ right:auto; left:0; }
@@ -1588,7 +1572,6 @@
     .topbar .btn{ min-height:40px; }
     .topbar #btn-preview{ min-width:40px; padding-left:10px; padding-right:10px; }
     .topbar .pv-more{ min-width:40px; }
-    .mode-toggle button{ height:40px; min-width:40px; justify-content:center; }
     #btn-save::before, #btn-publish::before{ content:''; width:15px; height:15px; flex-shrink:0; background:currentColor;
       -webkit-mask:var(--btn-ic) center / contain no-repeat; mask:var(--btn-ic) center / contain no-repeat; }
     /* a disk for Save, a paper plane for Publish (Send for approval) */
@@ -1605,18 +1588,68 @@
   @media (max-width: 900px) and (max-height: 500px){
     .topbar{ padding-top:2px; padding-bottom:2px; }
     .topbar .pv-split, .topbar #btn-save, .topbar #btn-publish{ margin-top:2px; }
-    .topbar .mode-toggle{ padding:0; border-width:0; }
   }
   @media (max-width: 720px){
-    /* the mode switch says its two modes in words on a phone, "AI" and "Myself" (NU-036): two bare icons did not say
-       which mode the editor was in; the words take the icons' place, so the event's name keeps its room */
-    .mode-toggle .mt-short{ display:inline; }
-    .mode-toggle button svg{ display:none; }
-    .mode-toggle button{ padding:0 10px; }
-    .ed-rail .rail-tools, .ed-rail .rail-scroll, #rail-more-menu, #panel-add, #panel-layers, #panel-design, #panel-forms, #lyr-ctx-menu,
-    .tpl-sel-toolbar, .tpl-sec-toolbar, .tpl-pop, #gt-style-pop{ display:none !important; }
+    /* ---- THE ONE EDITOR ON A PHONE (the owner, 19 Dec 2026) ----
+       No "AI | Myself" switch and no live view (editor-ai-mode.js startMode): the canvas with tap-to-select, and
+         - the tools row as a bar along the bottom (an icon over its short name; it scrolls sideways);
+         - each tool's panel, and the tools' menus, as a sheet from the bottom, closed with its ×;
+         - the selected element's tools (with More) docked just above that bar, the section's above them;
+         - ETB2B AI opened from its round button as a sheet over the page (etb2b-chat.css .rvc-phone);
+         - Undo / Redo and the device switch in the row above the page, Save and Publish in the top bar.
+       --ph-bar is the bottom bar's height. */
+    body{ --ph-bar:calc(58px + env(safe-area-inset-bottom, 0px)); }
+    .ed-rail .rail-scroll{ display:none !important; }
+    .ed-rail .rail-tools{ position:fixed; left:0; right:0; bottom:0; z-index:58; height:var(--ph-bar); padding:4px 6px env(safe-area-inset-bottom, 0px);
+      gap:2px; align-items:stretch; background:var(--surface); border-top:1px solid var(--border); box-shadow:0 -4px 16px rgba(0,0,0,.10);
+      -webkit-mask-image:none !important; mask-image:none !important; }
+    .ed-rail .rail-tools .rail-btn, .ed-rail.is-snugger .rail-tools .rail-btn:not(.rail-btn-primary):not(.active){ flex:0 0 auto; width:auto; min-width:62px; height:auto; padding:0 6px; flex-direction:column; gap:3px;
+      border-color:transparent; box-shadow:none; font-size:11px; font-weight:700; }
+    .ed-rail .rail-tools .rail-btn svg{ width:20px; height:20px; }
+    .ed-rail .rail-tools .rail-btn .rail-word{ display:inline !important; }
+    .ed-rail .rail-tools .rail-btn .rail-word-long{ display:none !important; }
+    .ed-rail .rail-tools .rail-btn .rail-word-short{ display:inline !important; }
+    /* the sheets: a tool's panel, over the page and the bar, as tall as it needs up to most of the screen */
+    .ed-body > .side-panel{ position:fixed; left:0; right:0; bottom:0; top:auto; width:auto !important; max-width:none !important; max-height:76vh; z-index:70; border-right:0; border-top:1px solid var(--border);
+      border-radius:16px 16px 0 0; box-shadow:0 -12px 36px rgba(0,0,0,.28); padding-bottom:env(safe-area-inset-bottom, 0px); }
+    .ed-body > .side-panel[hidden]{ display:none !important; }
+    .ed-body > .side-panel .side-panel-head .icon-btn{ min-width:40px; min-height:40px; }
+    /* the tools' menus (More, Pages, a section's menu in Sections) */
+    #rail-more-menu, #rail-pages-menu, #lyr-ctx-menu{ position:fixed !important; left:8px !important; right:8px !important; top:auto !important; bottom:calc(var(--ph-bar) + 8px) !important;
+      width:auto !important; max-width:none !important; max-height:60vh; overflow-y:auto; z-index:72; }
+    #rail-more-menu button, #rail-pages-menu button, #lyr-ctx-menu button{ min-height:44px; }
+    /* the selected element's tools: docked above the bar, one row that scrolls sideways; the section's tools above them */
+    .tpl-sel-toolbar, .tpl-sec-toolbar{ position:fixed !important; left:0 !important; right:0 !important; top:auto !important; width:auto !important; max-width:none !important;
+      flex-wrap:nowrap; overflow-x:auto; border-radius:0; border-left:0; border-right:0; padding:5px 8px; scrollbar-width:none; }
+    .tpl-sel-toolbar::-webkit-scrollbar, .tpl-sec-toolbar::-webkit-scrollbar{ display:none; }
+    .tpl-sel-toolbar{ bottom:var(--ph-bar) !important; z-index:57; }
+    .tpl-sec-toolbar{ bottom:calc(var(--ph-bar) + 46px) !important; z-index:56; }
+    .tpl-sel-toolbar[hidden] ~ .tpl-sec-toolbar, .tpl-sec-toolbar:first-child{ bottom:var(--ph-bar) !important; }
+    .tpl-sel-toolbar button, .tpl-sec-toolbar button{ flex:0 0 auto; min-height:36px; padding:4px 10px; font-size:13px; }
+    .tpl-sel-toolbar .tpl-tb-hint{ display:none; }
+    /* what a tool opens (More, Look, a link's box): a sheet above the bar */
+    .tpl-pop, #gt-style-pop{ position:fixed !important; left:8px !important; right:8px !important; top:auto !important; bottom:calc(var(--ph-bar) + 52px) !important;
+      width:auto !important; max-width:none !important; max-height:58vh; overflow-y:auto; z-index:59; }
+    .tpl-pop button, .tpl-tb-menu button{ min-height:40px; }
+    /* More: the rest of the tools as a sheet above the docked row (the row scrolls, so the list cannot hang from it) */
+    .tpl-tb-menu{ position:fixed !important; left:8px !important; right:8px !important; top:auto !important; bottom:calc(var(--ph-bar) + 52px) !important;
+      min-width:0; max-width:none; max-height:58vh !important; z-index:59; }
+    .tpl-tb-menu button{ font-size:14px; }
     .tpl-sample-tag{ display:none !important; }
-    #rail-pages-menu{ display:none !important; }
+    /* the page keeps clear of the bar and the docked tools; ETB2B AI's round button sits above them */
+    .stage{ padding:0 0 var(--ph-bar); }
+    body.ph-has-sel .stage, body.ph-has-sec .stage{ padding-bottom:calc(var(--ph-bar) + 46px); }
+    body.ph-has-sel.ph-has-sec .stage{ padding-bottom:calc(var(--ph-bar) + 84px); }
+    /* no phone is drawn round the page on a phone (editor-canvas.js phoneOwn): the page has the whole width */
+    #stage.stage .frame{ width:100%; max-width:none; border-radius:0; box-shadow:none; outline:0; }
+    .tpl-viewport{ border-radius:0; }
+    .tpl-viewport[data-device="mobile"]::before{ content:none; }
+    .rvc.rvc-phone .rvc-launcher{ bottom:calc(var(--ph-bar) + 100px) !important; }
+    /* a message ("Press Save…", "Deleted — Undo") shows at the top of the page, never over the tools at the bottom */
+    .rv-toasts{ bottom:auto !important; top:220px; }
+    /* … and gives way while a sheet is open, so it never lies over what the sheet offers. body.ph-has-sel, .ph-has-sec
+       and .ph-sheet-open are kept by editor-ai-mode.js (phoneMarks): a class, as some browsers lack the “has” selector */
+    body.ph-sheet-open .rvc-launcher{ display:none !important; }
     .ed-rail{ height:48px; padding:0 10px; }
     .ed-rail .rail-fixed{ margin-left:auto; }
     .device-toggle button{ width:40px; height:40px; }
@@ -1658,21 +1691,8 @@
          switcher is in the tools row. The light/dark switch and the account end the bar, as on every page (UX-007):
          as a 32px icon it leaves the event's name its room (measured at 1024 to 1440 px). -->
     <span class="topbar-acts">
-      <!-- A PHONE ONLY (720px or less; the CSS hides it on anything wider, where there is one editor: the page with
-           its tools, and ETB2B AI beside it — the owner, 12 Dec 2026). On a phone the tools row is put away, so the
-           editor opens in the live view (editor-ai-mode.js: the site as its draft preview shows it, ETB2B AI as a
-           sheet along the bottom) and this small switch leads to the page itself and back. Shown once the site is on
-           the canvas. data-keep-selection: switching keeps the selected section (the chat's reference). -->
-      <div class="mode-toggle" id="ed-mode-toggle" role="radiogroup" aria-label="What the phone shows" data-keep-selection hidden>
-        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="ai" aria-label="Edit with AI" title="See the site as its preview does and change it by asking ETB2B AI">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>
-          <span class="mt-long" aria-hidden="true">Edit with AI</span><span class="mt-short" aria-hidden="true">AI</span>
-        </button>
-        <button type="button" role="radio" aria-checked="true" tabindex="0" data-mode="manual" aria-label="Edit myself" title="Click any text, picture or section on the page to change it yourself">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-          <span class="mt-long" aria-hidden="true">Edit myself</span><span class="mt-short" aria-hidden="true">Myself</span>
-        </button>
-      </div>
+      <!-- No mode switch, on any width (the owner, 12 Dec 2026; a phone too since 19 Dec 2026): one editor, the page
+           with its tools, and ETB2B AI opened from its own button (editor-ai-mode.js). -->
       <!-- Preview (the site as it is now), and beside it a small arrow for the two other ways to see the site, each
            saying who it is for: the live site, and a link for people without an ET login (owner decision 13, as in
            the console). topbar-menu.js opens the menu and wakes the arrow with Preview; share-preview.js wires Share -->
