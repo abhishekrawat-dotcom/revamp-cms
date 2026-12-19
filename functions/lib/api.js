@@ -2805,10 +2805,17 @@ function whenInIndia(iso) {
 
 /* 409 for a save made on top of a version that somebody has since replaced. The caller passed the
    `updatedAt` it last saw as `ifUpdatedAt`; without it a save is not checked (older pages). */
+/* Who a stored record names as its last editor, as text to show: a name or an email. Anything that is not a
+   real name — not text, or the "[object Object]" older list records were stamped with — is nobody ('') */
+function storedPersonText(v) {
+  if (typeof v !== 'string') return '';
+  v = v.trim();
+  return /^\[object [A-Za-z]+\]$/.test(v) ? '' : v;
+}
 function staleError(what, stored) {
-  var when = whenInIndia(stored.updatedAt);
-  return httpError(409, 'This ' + what + ' was changed by ' + (stored.updatedBy || 'someone else') + (when ? ' at ' + when : '') +
-    '. Reload to see the latest version.', { code: 'stale', current: { updatedAt: stored.updatedAt || null, updatedBy: stored.updatedBy || null } });
+  var when = whenInIndia(stored.updatedAt), who = storedPersonText(stored.updatedBy);
+  return httpError(409, 'This ' + what + ' was changed by ' + (who || 'someone else') + (when ? ' at ' + when : '') +
+    '. Reload to see the latest version.', { code: 'stale', current: { updatedAt: stored.updatedAt || null, updatedBy: who || null } });
 }
 function checkIfUpdatedAt(body) {
   return (body.ifUpdatedAt == null || (typeof body.ifUpdatedAt === 'string' && body.ifUpdatedAt.length <= 40)) ? '' : '"ifUpdatedAt" must be the updatedAt value you last received.';
@@ -8774,6 +8781,8 @@ module.exports._testHooks = {
 /* the event's fields as PATCH /api/event reads them: Content › Basics' three details for posts and mailers among them
    (promo-details.test.js) */
 module.exports._testHooks.cleanEventBody = cleanEventBody;
+module.exports._testHooks.staleError = staleError;
+module.exports._testHooks.storedPersonText = storedPersonText;
 module.exports._testHooks.attrUrlQuotes = attrUrlQuotes;
 module.exports._testHooks.sanitizeGeneratedSectionHtml = sanitizeGeneratedSectionHtml;
 /* the safety steps for markup this server did not write, and the checks of the AI steps (security-fixes.test.js) */

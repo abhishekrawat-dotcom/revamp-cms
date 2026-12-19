@@ -875,6 +875,14 @@ function otherPortalError(eventPortal, pagePortal) {
    first). Until then an award site is its home page: no page sections, no page links; the words written for
    the pages are kept on the event (awardPages) for when they come. */
 var SITE_PAGES = true;   // merged 28 Oct 2026 (the internal-pages work): an award site has its pages
+/* Who a record seeded at generation is stamped with: the person's email (or uid), as actorOf() names them on
+   every other record. `by` is the decoded sign-in of the person who asked (an object) — String(by) stored the
+   text "[object Object]" as createdBy/updatedBy. A plain name is kept as given; nobody is 'platform'. */
+function seedActor(by) {
+  if (typeof by === 'string') return by.trim().slice(0, 200) || 'platform';
+  if (by && typeof by === 'object' && (by.email || by.uid)) return String(actorOf(by)).slice(0, 200);
+  return 'platform';
+}
 /* events/<id>/faqs from an award's FAQs (writeAwardPages: written for this edition; else the previous
    edition's record), only when the event has no FAQ yet — never over the owner's own. Never fails the run. */
 function seedAwardFaqs(fb, eventId, got, by) {
@@ -884,7 +892,7 @@ function seedAwardFaqs(fb, eventId, got, by) {
   var col = fb.db.collection('events').doc(eventId).collection('faqs');
   return col.limit(1).get().then(function (snap) {
     if (!snap.empty) return;
-    var batch = fb.db.batch(), now = new Date().toISOString(), who = String(by || 'platform');
+    var batch = fb.db.batch(), now = new Date().toISOString(), who = seedActor(by);
     list.forEach(function (f, i) {
       batch.set(col.doc(), { question: String(f.q).slice(0, 300), answer: String(f.a).slice(0, 3000), order: i + 1, createdAt: now, updatedAt: now, createdBy: who, updatedBy: who });
     });
@@ -899,7 +907,7 @@ function seedAwardFaqs(fb, eventId, got, by) {
 function seedOwnLists(fb, eventId, lists, by) {
   lists = (lists || []).filter(function (l) { return l && l.id && l.fields && l.fields.length; });
   if (!lists.length) return Promise.resolve();
-  var col = fb.db.collection('events').doc(eventId).collection('lists'), now = new Date().toISOString(), who = String(by || 'platform');
+  var col = fb.db.collection('events').doc(eventId).collection('lists'), now = new Date().toISOString(), who = seedActor(by);
   return Promise.all(lists.map(function (l, i) {
     var ref = col.doc(l.id);
     return ref.get().then(function (snap) {
@@ -930,7 +938,7 @@ function seedAwardJury(fb, eventId, jury, by) {
   var ref = fb.db.collection('events').doc(eventId);
   return Promise.all([ref.collection('speakers').limit(1).get(), ref.collection('speakerGroups').limit(1).get()]).then(function (snaps) {
     if (!snaps[0].empty || !snaps[1].empty) return;
-    var batch = fb.db.batch(), now = new Date().toISOString(), who = String(by || 'platform'), n = 0;
+    var batch = fb.db.batch(), now = new Date().toISOString(), who = seedActor(by), n = 0;
     var stamp = { createdAt: now, updatedAt: now, createdBy: who, updatedBy: who };
     groups.forEach(function (g, gi) {
       if (n >= JURY_SEED_MAX) return;
@@ -5285,6 +5293,7 @@ module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSo
 module.exports._testHooks = { drawMissingPictures, splitForDrawn, DRAWN_SPLIT, DRAWN_PICTURE_SHOWS, plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
 /* (gen-markup.test.js: the lists a written site follows, kept as the event's own) */
 module.exports._testHooks.seedOwnLists = seedOwnLists;
+module.exports._testHooks.seedActor = seedActor;
 module.exports._testHooks.plannedWrittenSections = plannedWrittenSections;
 module.exports._testHooks.writtenSectionMarks = writtenSectionMarks;
 module.exports._testHooks.readOwnLists = readOwnLists;
