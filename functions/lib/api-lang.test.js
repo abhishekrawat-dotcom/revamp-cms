@@ -174,7 +174,9 @@ var LANG_ROUTES = [['GET', '/api/event/site/languages?eventId=A'], ['POST', '/ap
   AL.LIMITS.rateMax = 1000;
 
   /* ---------- 1: OFF ---------- */
-  check('1.1 the switch is off as shipped', SL.on() === false);
+  /* on as shipped since 19 Dec 2026 (the owner's yes): the off state is set by the test */
+  SL._set(false);
+  check('1.1 the switch can be off', SL.on() === false);
   for (i = 0; i < LANG_ROUTES.length; i++) {
     r = await call(LANG_ROUTES[i][0], LANG_ROUTES[i][1].replace('eventId=A', 'eventId=' + A), { token: 'asha', body: LANG_ROUTES[i][0] === 'GET' ? null : { eventId: A, lang: 'hi' } });
     check('1.2 off: ' + LANG_ROUTES[i][0] + ' ' + LANG_ROUTES[i][1].split('?')[0] + ' does not exist', r.status === 404 && /^No such endpoint/.test((r.body && r.body.error) || ''), r.status + ' ' + r.text.slice(0, 120));

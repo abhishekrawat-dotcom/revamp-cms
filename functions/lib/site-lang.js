@@ -44,7 +44,7 @@
 
 /* THE SWITCH (as SITE_PAGES in api-generate.js: one constant). OFF: no route, no page, no byte of any answer
    changes. To turn the feature on, make this true, or set SITE_LANGUAGES=1 in the server's environment. */
-var SITE_LANGUAGES = false;
+var SITE_LANGUAGES = true;    // on: the owner said yes on 19 Dec 2026
 var forced = null;                                         // a test's own setting (_set)
 function on() { return forced != null ? forced : (SITE_LANGUAGES === true || process.env.SITE_LANGUAGES === '1'); }
 

@@ -31,12 +31,13 @@ function keysOf(ex) { return ex.keys.map(function (k) { return k.key; }); }
 function fake(key) { return 'हि ' + key; }
 
 /* ---------- 1 ---------- */
-check('1.1 the switch is off unless someone turns it on', SL.on() === false);
-process.env.SITE_LANGUAGES = '1';
+/* the switch is on as shipped since 19 Dec 2026 (the owner's yes); a test turns it off to see the off state */
+check('1.1 the switch is on as shipped; a test can turn it off', SL.on() === true && (SL._set(false), SL.on() === false));
+process.env.SITE_LANGUAGES = '1'; SL._set(null);
 check('1.2 SITE_LANGUAGES=1 in the environment turns it on', SL.on() === true);
 delete process.env.SITE_LANGUAGES;
 SL._set(true); check('1.3 a test can set it', SL.on() === true); SL._set(null);
-check('1.4 and it is off again', SL.on() === false);
+check('1.4 and it is as shipped again', SL.on() === true);
 check('1.5 a language by its code', SL.langOf('hi').name === 'Hindi' && SL.langOf('hi').font === 'Noto Sans Devanagari' && SL.langOf('hi').dir === 'ltr');
 check('1.6 by its name as a person types it', SL.langOf(' french ').code === 'fr' && SL.langOf('हिन्दी').code === 'hi' && SL.langOf('Bangla').code === 'bn');
 check('1.7 right to left', SL.langOf('ar').dir === 'rtl' && SL.langOf('Urdu').dir === 'rtl');
