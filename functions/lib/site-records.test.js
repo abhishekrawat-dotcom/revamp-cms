@@ -581,6 +581,16 @@ function addFaq(id, fid, q, a) { FB.docs['events/' + id + '/faqs/' + fid] = { qu
   r = await call('PUT', '/api/event/site', { token: 'owner', body: { eventId: ID5, templateId: 'gen-cr-catchup', baseVersion: 2, snapshot: { nodes: ['v1', 'faq drawn'] }, html: staged5 } });
   check('2.37 a person\'s Save of the same page and state after it: "nothing new"', r.status === 200 && r.body.unchanged === true && changes(ID5).length === before5, r.text);
 
+  /* QA 19 Dec 2026: the event's date typed in a section that holds nothing else following Basics is marked too
+     (rv-draw.js bindDates), and follows the date when it changes */
+  var DATED = '<!DOCTYPE html><html><body><section data-rv-section="hero" id="hero"><h1>T</h1></section>' +
+    '<section data-rv-section="why" id="why"><p>Doors open Sat 30 Jan 2027 for all guests.</p></section></body></html>';
+  var d1 = SR.renderRecords(DATED, {}, { templateId: 'gen-x', event: { name: 'T', start: '2027-01-30T09:00', end: '2027-01-30T18:00' } });
+  check('3.1 the event\'s date in a line of a section with nothing else from Basics is marked to follow them',
+    d1.html.indexOf('Doors open <span data-rv-bind="event.date" data-rv-bind-style="weekday">Sat 30 Jan 2027</span> for all guests.') !== -1, d1.html);
+  var d2 = SR.renderRecords(d1.html, {}, { templateId: 'gen-x', event: { name: 'T', start: '2027-02-12T09:00', end: '2027-02-12T18:00' } });
+  check('3.2 and reads the new date once Basics change', d2.html.indexOf('>Fri 12 Feb 2027</span> for all guests.') !== -1, d2.html);
+
   if (failures.length) { console.error('site-records: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - ')); process.exit(1); }
   console.log('site-records: all ' + checks + ' checks passed');
 })().catch(function (e) { console.error(e); process.exit(1); });
