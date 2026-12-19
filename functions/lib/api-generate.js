@@ -2304,6 +2304,42 @@ function classifyGlimpses(fb, eventId, urls, deadlineAt) {
   }).then(null, function () { return null; });
 }
 
+/* A planned section picture that was refused or never came is DRAWN BY CODE instead (drawn-picture.js: an abstract
+   composition in the site's own colours — no words, no people, no logo can be in it), stored with the made pictures
+   and handed to its section exactly like one, so the layout stays a picture layout (the owner, 19 Dec 2026: sites
+   were text only apart from the banner). The plan keeps why the made one was lost (pictureTaken), that this one is
+   code-drawn (pictureDrawn, its composition in pictureDrawnAs) and what was first asked for (imageWanted); the
+   section's picture is from here on an illustration of no particular thing, which is what its code is told it shows.
+   A people section falls back to it as well: a drawn picture has no people, so the people rules hold. Neighbouring
+   sections never get the same composition. One that cannot be drawn (no sharp, Storage down) loses its picture as
+   before (dropPicture). missing: [{ section, why }] in page order. -> Promise (never rejects) */
+var DRAWN_PICTURE_SHOWS = 'an abstract composition of soft shapes in the site\'s own colours: no words, no people, no objects';
+function drawMissingPictures(fb, eventId, sections, missing, design, stamp) {
+  var drawnPicture = require('./drawn-picture'), chain = Promise.resolve();
+  (missing || []).forEach(function (m) {
+    var s = m.section, why = String(m.why || 'it could not be made').slice(0, 200);
+    chain = chain.then(function () {
+      /* the compositions already beside it on the page: the nearest drawn pictures before and after */
+      var at = sections.indexOf(s), avoid = [];
+      for (var i = at - 1; i >= 0 && avoid.length < 2; i--) if (sections[i].pictureDrawnAs) avoid.push(sections[i].pictureDrawnAs);
+      for (var j = at + 1; j < sections.length && j <= at + 2; j++) if (sections[j].pictureDrawnAs) avoid.push(sections[j].pictureDrawnAs);
+      var shape = pictureShape.shapeForLayout(s.layout);
+      return drawnPicture.draw({ eventId: eventId, sectionId: s.id, design: design, shape: shape, avoid: avoid }).then(function (drawn) {
+        return storeGenerated(fb, eventId, stamp + '-' + s.id + '-drawn.jpg', drawn.bytes).then(function (kept) {
+          console.warn('plan-structure: the picture planned for "' + s.id + '" of ' + eventId + ' was drawn by code (' + drawn.composition + ') — ' + why);
+          s.imageWanted = String(s.image || '').slice(0, 300);
+          s.pictureTaken = why; s.pictureDrawn = true; s.pictureDrawnAs = drawn.composition;
+          s.image = DRAWN_PICTURE_SHOWS; s.imageKind = 'graphic'; s.imageUrl = kept.url; s.imageShape = shape;
+        });
+      }).then(null, function (err) {
+        console.error('plan-structure: the picture for "' + s.id + '" of ' + eventId + ' could not be drawn either — ' + (err && err.message));
+        dropPicture(s, why);
+      });
+    });
+  });
+  return chain;
+}
+
 /* A section's picture taken away: its layout is told so too, or the section is written around a picture box
    that stays empty (Healthcare Leaders 2027's "Why join us": half the band a blank 560px box) */
 function dropPicture(s, why) {
@@ -3096,6 +3132,7 @@ function handlePlanStructure(req, res) {
           var runOn = heroImage.heroBottom && !keepDeckGround ? genDesign.pageColoursFrom(heroImage.heroBottom, design.mode, design.textColor) : null;
           if (runOn) { design.backgroundColor = runOn.backgroundColor; design.surfaceColor = runOn.surfaceColor; design.pageFromHero = true; }
           var images = made.slice(1).filter(Boolean);
+          var missing = [];
           sections.forEach(function (s) {
             /* a real photo: the previous edition's (etPictureRules, newStandardPictures) or the owner's presentation's */
             if (!s.image && (s.imageSource === 'previous-edition' || s.imageSource === 'owner-deck')) return;
@@ -3107,8 +3144,11 @@ function handlePlanStructure(req, res) {
             /* a planned picture that did not come back: its layout is told, so no empty picture box is written (F4) */
             /* one refused twice and made as an illustration (checkedPicture) is an illustration from here on */
             if (img && img.kind === 'graphic') s.imageKind = 'graphic';
-            if (planned && !img) { console.warn('plan-structure: the picture planned for "' + s.id + '" of ' + eventId + ' did not come; laid out without one'); dropPicture(s, notMade[s.id] || 'it could not be made'); }
+            delete s.pictureDrawn; delete s.pictureDrawnAs; delete s.imageWanted;
+            /* … and one that did not come at all, or was refused to the end, is drawn by code (drawMissingPictures) */
+            if (planned && !img) missing.push({ section: s, why: notMade[s.id] || 'it could not be made' });
           });
+          var drawing = drawMissingPictures(fb, eventId, sections, missing, design, stamp);
           /* A lock-up on a light banner gets a copy for a dark one (only the black lettering made white: ET's logo
              rule). A dark site's banner is then dark as the site is — never a pale banner on a dark site; a light
              site's banner shows it when a dark theme turns the banner dark (gen-base.css, the owner, 28 Oct 2026). */
@@ -3119,7 +3159,7 @@ function handlePlanStructure(req, res) {
           var onDark = !wantsDark ? Promise.resolve(null)
             : unit.source === 'generated' ? Promise.resolve(unit.darkUrl ? { url: unit.darkUrl, storagePath: unit.darkStoragePath } : { why: 'failed' })
             : storeOnDarkUnit(fb, eventId, stamp, unit);
-          return onDark.then(function (dark) {
+          return drawing.then(function () { return onDark; }).then(function (dark) {
           if (dark && dark.url) { design.logoUnitDarkUrl = dark.url; design.logoUnitDarkStoragePath = dark.storagePath; design.logoUnitDarkOf = unit.url; }
           /* and the owner is told when there is none, on the unit's note like anything else about the logo */
           else if (wantsDark) design.logoUnitNote = [design.logoUnitNote, darkCopyNote(dark && dark.why, design.mode === 'dark')].filter(Boolean).join(' ');
@@ -5163,7 +5203,7 @@ function watchEvent(fb, eventId) {
 
 module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSource, handlePlanStructure, handleGenerateContent, handleGenerateStatus, handleGenerateCancel, handleRedesignSection, handleGetDraft, handleGeneratedTemplate, handleGeneratedSection };
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
-module.exports._testHooks = { plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
+module.exports._testHooks = { drawMissingPictures, DRAWN_PICTURE_SHOWS, plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
 /* (gen-markup.test.js: the lists a written site follows, kept as the event's own) */
 module.exports._testHooks.seedOwnLists = seedOwnLists;
 module.exports._testHooks.readOwnLists = readOwnLists;
