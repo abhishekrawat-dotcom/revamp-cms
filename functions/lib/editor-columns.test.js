@@ -1,8 +1,10 @@
 /* node functions/lib/editor-columns.test.js — exits 1 on the first failure it lists. No network.
 
-   A tool of the site editor (the owner, 19 Dec 2026), on stand-in elements:
+   Two tools of the site editor (the owner, 19 Dec 2026), on stand-in elements:
    A "Columns 1 2 3 4": how many of a row's cards stand side by side on a computer — one class on the row, rv-cols-N,
-     which the live page's stylesheet and the editor's both know; a phone keeps the design's own layout. */
+     which the live page's stylesheet and the editor's both know; a phone keeps the design's own layout;
+   B "To column ← →": a thing in one column of a row moves to the column beside it, placed at its end; the column it
+     left closes up; nothing moves into a record, a picture or ETB2B's own parts. */
 'use strict';
 var fs = require('fs'), path = require('path');
 var ROOT = path.join(__dirname, '..', '..');
@@ -62,7 +64,8 @@ function env(over) {
   var names = Object.keys(base);
   var src = piece(UI, '  var COLS_MAX = 4, COLS_CLASS', '\n  /* ---------- copy and paste');
   var api = new Function(names.join(','), src.replace(/\n  \/\* ---------- copy and paste$/, '') +
-    '\nreturn { isCardRow: isCardRow, rowOf: columnsRowOf, now: columnsNow, buttons: columnsButtons, set: setColumns };').apply(null, names.map(function (k) { return base[k]; }));
+    '\nreturn { isCardRow: isCardRow, rowOf: columnsRowOf, now: columnsNow, buttons: columnsButtons, set: setColumns,' +
+    ' columnOf: columnOf, beside: columnBeside, end: columnEnd, moveButtons: columnMoveButtons, move: moveToColumn };').apply(null, names.map(function (k) { return base[k]; }));
   api.log = log;
   return api;
 }
@@ -134,6 +137,62 @@ ok(/\.tpl-tb-pair button\[aria-pressed="true"\]/.test(read('custom_editor.html')
   var out = S.sanitizeHtml('<section data-rv-section="why"><div class="cards rv-cols-2"><div>One</div><div>Two</div></div></section>', { profile: 'generated' }).html;
   ok(/class="cards rv-cols-2"/.test(out), 'A the save keeps the class', out);
 })();
+
+/* ======================= B. To column ← → ======================= */
+function columns() {
+  var title = E('h2', { attrs: { 'data-editable': 'text' } }), words = E('p', { attrs: { 'data-editable': 'text' } });
+  var left = card(0, 0, [title, words]);
+  var inner = E('div', {}, [E('p', { attrs: { 'data-editable': 'text' } })]);
+  var right = card(500, 0, [inner]);
+  var row = E('div', { css: { display: 'grid' }, box: { top: 0, left: 0, width: 1000, height: 300 } }, [left, right]);
+  var sec = E('section', { attrs: { 'data-rv-section': 'about' }, box: { top: 0, left: 0, width: 1000, height: 400 } }, [row]);
+  return { sec: sec, row: row, left: left, right: right, inner: inner, title: title, words: words };
+}
+(function () {
+  var P = columns(), C = env();
+  ok(C.columnOf(P.title) === P.left, 'B a heading’s column is the box of the row it stands in');
+  ok(C.beside(P.title, 1) === P.right && C.beside(P.title, -1) === null, 'B the left column has a neighbour on the right only');
+  var html = C.moveButtons(P.title);
+  ok(/data-action="column-left"[^>]* disabled>/.test(html) && /data-action="column-right"[^>]*aria-label="Move to the column on the right">/.test(html) && !/data-action="column-right"[^>]* disabled/.test(html),
+    'B "To column": the arrow with no column beside it is off', html);
+  ok(C.end(P.right) === P.inner, 'B it lands inside the column’s one plain wrapper');
+  ok(C.move(P.title, 1) === true, 'B the move is made');
+  ok(P.inner.children[P.inner.children.length - 1] === P.title && P.left.children.indexOf(P.title) === -1, 'B … to the END of the column beside', P.inner.children.length);
+  ok(C.log.commits === 1 && C.log.closed.length === 1 && C.log.closed[0][0] === P.left && C.log.closed[0][1] === false, 'B one recorded step, and the column it left closes up if empty');
+  ok(C.move(P.title, -1) === true && P.left.children[P.left.children.length - 1] === P.title, 'B and back, to the end of the left column');
+  ok(C.move(P.title, -1) === false && C.log.commits === 2, 'B no column further left: nothing happens, nothing recorded');
+})();
+(function () {
+  var P = columns(), C = env();
+  P.right.card = true;
+  var cardInner = P.inner; cardInner.card = true;
+  ok(C.end(P.right) === P.right, 'B never inside a card that fills the column: after it');
+  P.right.record = { kind: 'speakers' };
+  ok(C.beside(P.title, 1) === null, 'B nothing moves into a record');
+  P.right.record = null; P.right.tagName = 'IMG';
+  ok(C.beside(P.title, 1) === null, 'B nothing moves into a picture');
+  P.right.tagName = 'DIV'; P.right.mark = 'bound';
+  ok(C.beside(P.title, 1) === null, 'B nothing moves into what the event’s details fill in');
+  P.right.mark = '';
+  P.title.mark = 'keep';
+  ok(C.columnOf(P.title) === null && C.moveButtons(P.title) === '', 'B the logo unit does not move');
+  P.title.mark = '';
+  P.title.record = { kind: 'speakers' };
+  ok(C.columnOf(P.title) === null, 'B a record does not move');
+  P.title.record = null;
+  P.left.text = 'words beside it';
+  ok(C.columnOf(P.title) === null, 'B a link inside a sentence stays in its sentence');
+  P.left.text = '';
+  P.left.column = false; P.right.column = false;
+  ok(C.columnOf(P.title) === null, 'B a thing that is in no column is not offered it');
+  ok(env({ groupSel: [1, 2] }).columnOf(columns().title) === null, 'B not while several things are selected');
+  var nav = columns(); nav.sec.attrs['data-rv-section'] = 'nav';
+  ok(C.columnOf(nav.title) === null, 'B nothing in the top bar moves');
+})();
+ok(/var toColumn = columnMoveButtons\(el\);\s*if \(toColumn\) more\.push\(toColumn\);/.test(UI), 'B "To column" is under More');
+ok(/action === 'column-left' \|\| action === 'column-right'\) \{\s*moveToColumn\(selectedEl, action === 'column-left' \? -1 : 1\);/.test(UI), 'B the click moves it');
+var mv = piece(UI, '  function moveToColumn(el, dir) {', '\n  }\n');
+ok(/columnEnd\(to\)\.appendChild\(el\);\s*closeUpAfter\(from, sec, false\);\s*clearAiGenerated\(el\);\s*commitNow\(\);/.test(mv), 'B moved, closed up, recorded — in that order');
 
 if (failures.length) { console.log('FAILED ' + failures.length + ' of ' + checks + '\n  - ' + failures.join('\n  - ')); process.exit(1); }
 console.log('editor-columns: ' + checks + ' checks passed');

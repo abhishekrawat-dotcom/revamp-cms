@@ -2947,9 +2947,11 @@
     if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) main.push(alignGroup('box'));
     var move = moveButtons(el);
     if (move) main.push(move);
-    /* a row of cards, or a card in it: how many stand in a row */
+    /* a row of cards, or a card in it: how many stand in a row; anything in a column: into the column beside */
     var cols = columnsButtons(el);
     if (cols) (type || main.length > 3 ? more : main).push(cols);
+    var toColumn = columnMoveButtons(el);
+    if (toColumn) more.push(toColumn);
     if (parentBoxOf(el)) more.push('<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Select the box around it</button>');
     var copy = '<button data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '">' + TB_ICON.duplicate + 'Duplicate</button>';
     if (main.length <= 3) main.push(copy); else more.push(copy);
@@ -3243,6 +3245,8 @@
       moveElement(selectedEl, action === 'move-earlier' ? -1 : 1);
     } else if (action.indexOf('columns-') === 0) {
       setColumns(selectedEl, action.slice(8));
+    } else if (action === 'column-left' || action === 'column-right') {
+      moveToColumn(selectedEl, action === 'column-left' ? -1 : 1);
     } else if (action === 'select-parent') {
       var around = parentBoxOf(selectedEl);
       if (around) { if (editingEl) exitEdit(editingEl); selectElement(around); }
@@ -5133,6 +5137,65 @@
     clearAiGenerated(row);
     commitNow();
     if (selectedEl === el) buildToolbar(el);
+    positionToolbars();
+    return true;
+  }
+
+  /* ---------- into the column beside (the owner, 19 Dec 2026) ----------
+     A heading, a text, a button, a picture or a box that stands in one column of a row moves to the column on its
+     left or right, placed at the end of it: "To column ← →" under More. A column left empty closes up as after a
+     delete (closeUpAfter). What never moves: as with Move up and down (the top bar, footer, logo, records, list
+     items, a link inside a sentence), and nothing moves into a record or a picture. One undo step. */
+  var COLUMN_BOX = /^(DIV|SECTION|ARTICLE|ASIDE|LI|FIGURE|HEADER|FOOTER|MAIN)$/i;
+  function columnOf(el) {
+    if (!el || !el.isConnected || groupSel.length || recordOf(el)) return null;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || el === sec || pinnedSection(sec) || el.closest(PLAIN_KEEP) || el.closest(HIDE_KEEP)) return null;
+    if (repeatItemOf(el) === el || el.hasAttribute('data-rv-form-embed') || basicsFactOf(el)) return null;
+    /* a link inside a sentence stays in its sentence */
+    if (Array.prototype.some.call(el.parentElement.childNodes, function (c) { return c.nodeType === 3 && !!c.nodeValue.trim(); })) return null;
+    for (var n = el.parentElement; n && n !== sec; n = n.parentElement) {
+      if (recordOf(n) || n.classList.contains('hero-root')) return null;
+      if (isColumn(n)) return n;
+    }
+    return null;
+  }
+  /* the column beside (dir -1 left, 1 right) that can take it, or null */
+  function columnBeside(el, dir) {
+    var col = columnOf(el);
+    if (!col) return null;
+    var around = moveKids(col.parentElement), other = around[around.indexOf(col) + (dir < 0 ? -1 : 1)];
+    /* a column as wide as a column: never the small box an icon sits in beside its words */
+    if (!other || !isColumn(other) || !COLUMN_BOX.test(other.tagName) || other.hasAttribute('data-editable') || other.hasAttribute('data-rv-form-embed')) return null;
+    if (recordOf(other) || other.closest(PLAIN_KEEP) || other.closest(HIDE_KEEP) || other.querySelector('[data-rv-repeat-template]')) return null;
+    return other;
+  }
+  /* where in that column it lands: inside the one plain wrapper a column often has, never inside a card */
+  function columnEnd(col) {
+    for (var i = 0; i < 3; i++) {
+      var kids = visibleKids(col), only = kids.length === 1 ? kids[0] : null;
+      if (!only || only.tagName !== 'DIV' || only.hasAttribute('data-editable') || only.hasAttribute('data-rv-form-embed') || recordOf(only) || showsSelf(only) || !only.children.length) break;
+      col = only;
+    }
+    return col;
+  }
+  function columnMoveButtons(el) {
+    if (!columnOf(el)) return '';
+    return toolGroup('To column', 'Move to the column beside',
+      '<button class="icon-only" data-action="column-left" title="Move this to the column on the left, at its end" aria-label="Move to the column on the left"' + (columnBeside(el, -1) ? '' : ' disabled') + '>&#8592;</button>' +
+      '<button class="icon-only" data-action="column-right" title="Move this to the column on the right, at its end" aria-label="Move to the column on the right"' + (columnBeside(el, 1) ? '' : ' disabled') + '>&#8594;</button>');
+  }
+  function moveToColumn(el, dir) {
+    var to = columnBeside(el, dir);
+    if (!to) return false;
+    if (editingEl) exitEdit(editingEl);
+    var sec = el.closest('[data-rv-section]'), from = el.parentElement;
+    columnEnd(to).appendChild(el);
+    closeUpAfter(from, sec, false);
+    clearAiGenerated(el);
+    commitNow();
+    if (selectedEl === el) buildToolbar(el);
+    el.scrollIntoView({ block: 'nearest' });
     positionToolbars();
     return true;
   }
