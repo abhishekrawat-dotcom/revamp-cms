@@ -636,7 +636,7 @@ var IMAGE_KINDS = ['people', 'place', 'subject', 'graphic'];
 var NO_PEOPLE_RULES = 'NO PEOPLE: this picture is of the place or the things themselves — no people in it; at most a few small figures far in the distance, no face visible.';
 /* the banner's key visual: no person, no word (the site sets the name over it) */
 var KEY_VISUAL_RULES = 'STRICT: no people and no faces; no readable text, letters or numbers anywhere — no event name, date, labels or captions — no logos, no brand names, no watermarks, no flags. Crisp and premium, like the key visual of a major industry conference.';
-var IMAGE_TAIL = ' No readable text, letters or numbers anywhere (screens, signs, badges and banners are blank, blurred or abstract light), no logos, no brand names, no watermarks, no flags. Photographic and believable: correct anatomy, no distorted hands or faces, no surreal or abstract objects.';
+var IMAGE_TAIL = ' No readable text, letters or numbers anywhere (screens, signs, badges, jerseys, trophies and banners are blank — plain surfaces or soft abstract light, never blurred, partial or made-up writing), no logos, no brand names, no watermarks, no flags. Photographic and believable: correct anatomy, no distorted hands or faces, no surreal or abstract objects.';
 var IMAGE_RULES = 'STRICT: ' + PEOPLE_RULES + IMAGE_TAIL;
 
 /* text the model wrote, at most `max` characters, cut at the end of a sentence (else of a word), ending in a
@@ -700,6 +700,23 @@ function scrubScene(scene, rules) {
   return { scene: /[.!?]$/.test(text.trim()) && !/[.!?]$/.test(out) ? out + '.' : out, removed: removed };
 }
 
+/* Things that come out of the picture model with lettering, numbers or an emblem on them (the owner, 19 Dec 2026: a
+   league site's five section pictures were all refused for words and logos — jerseys, scoreboards, trophies). The
+   scene keeps them (they are what the picture is about) and the prompt says outright that each is plain and unmarked.
+   -> the line, or '' when the scene names none */
+var MARKED_THINGS = [
+  [/\bjerseys?\b|\buniforms?\b|\bkits?\b|\bshirts?\b|\bcaps?\b|\bhelmets?\b|\bbibs?\b/i, 'clothing and kit'],
+  [/\bscore-?boards?\b|\bleader-?boards?\b|\bscreens?\b|\bmonitors?\b|\bdisplays?\b|\bdashboards?\b|\blaptops?\b|\bphones?\b|\btablets?\b|\bconsoles?\b|\bwhiteboards?\b|\bvideo walls?\b/i, 'screens and boards'],
+  [/\btroph(?:y|ies)\b|\bcups?\b|\bmedals?\b|\bplaques?\b|\bshields?\b|\bawards?\b|\bcertificates?\b|\bpodiums?\b|\blecterns?\b/i, 'trophies and podiums'],
+  [/\bbadges?\b|\blanyards?\b|\bname ?tags?\b|\bplacards?\b|\btickets?\b|\bpasses\b|\bbanners?\b|\bbackdrops?\b|\bstandees?\b|\bbooths?\b|\bstalls?\b|\bstage\b/i, 'badges and backdrops'],
+  [/\bbooks?\b|\bdocuments?\b|\bpapers?\b|\bnewspapers?\b|\bmagazines?\b|\breports?\b|\bcharts?\b|\bmaps?\b|\bkeyboards?\b|\bpackag(?:es?|ing)\b|\bboxes\b|\bproducts?\b|\bvehicles?\b|\bcars?\b|\bbuildings?\b|\bshop ?fronts?\b|\bstorefronts?\b/i, 'pages and products']
+];
+function unmarkedLine(scene) {
+  var text = String(scene || ''), named = MARKED_THINGS.filter(function (m) { return m[0].test(text); }).map(function (m) { return m[1]; });
+  if (!named.length) return '';
+  return 'Unmarked: the ' + (named.length > 1 ? named.slice(0, -1).join(', the ') + ' and the ' + named[named.length - 1] : named[0]) + ' in this picture are plain and unmarked — bare material in flat colour, with no numbers, names, letters, crests, emblems or sponsor marks on them; a screen or board shows only soft abstract light, a page only blank paper.';
+}
+
 /* opts: { hero, about, context, level: 'global'|…  (an owner's "global" event shows an international mix),
    graphic: true (the owner asked for graphics, not photographs), place: { city, cues } (where it happens; else
    design.place, which plan-structure sets), kind: a section picture's IMAGE_KINDS entry ('people' when not
@@ -746,6 +763,8 @@ function imagePrompt(subject, design, opts) {
     'Palette: ' + (design.mode === 'dark' ? 'dark and moody' : 'bright and airy') + ', with ' + (design.themeColor || 'the brand colour') + ' and ' + (design.accentColor || 'a warm accent') + ' present as accents' + (graphic ? '.' : ' in the lighting.'),
     'Every picture on this site shares this one style, so that they read as a set.',
     /* the model paints the event's name into a hero it is told the name will sit over: said outright */
+    /* what the scene names that the model letters or badges: said to be plain (a section's picture; the banner has its own line) */
+    opts.hero ? '' : unmarkedLine(subject),
     opts.hero ? 'The picture itself carries no words at all — never the event\'s name, its date or its place, no title card, no lettering on stage screens or banners: the site sets the name and the buttons over it. Landscape, 16:9.' : 'Landscape, 4:3.',
     keyVisual ? KEY_VISUAL_RULES : graphic ? GRAPHIC_RULES : 'STRICT: ' + (peopleIn ? (opts.level === 'global' ? PEOPLE_RULES_GLOBAL : PEOPLE_RULES) : NO_PEOPLE_RULES) + IMAGE_TAIL
   ];
@@ -757,5 +776,5 @@ module.exports = {
   MIN_LABEL_PX, BASE_TEXT_PX, ART_DIRECTIONS, MODE_DEFAULTS,
   markupSkeleton, fontFamilies, pageTone, artDirectionFor, normaliseMode, palette, clampFontSizes, capHeadingSizes, headingClasses: rvType.headingClasses,
   keepsOwnSizes: rvType.keepsOwnSizes, capsPage: rvType.capsPage, ownSizedSections: rvType.ownSizedSections, HEADING_SCALE, MOBILE_RULES,
-  ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, withActionForm, linkActionForms, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
+  ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, unmarkedLine, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, withActionForm, linkActionForms, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
 };

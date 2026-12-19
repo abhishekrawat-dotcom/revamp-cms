@@ -400,7 +400,9 @@ function byId(list, id) { return (list || []).filter(function (s) { return s.id 
   ok(near(cj) && near(cw), '7 F6: the run-on colour is read from a JPEG and a WebP banner too', [cj, cw]);
   ok(G.dropPicture && /NO PICTURE/.test((function () { var s = { image: 'x', layout: 'photo left, text right' }; G.dropPicture(s); return s.layout; })()), '7 F4: a dropped picture tells its layout');
   var API = fs.readFileSync(path.join(__dirname, 'api-generate.js'), 'utf8');
-  ok(/if \(planned && !img\) \{[^}]*dropPicture\(s, [^;]*\); \}/.test(API), '7 F4: a planned picture that did not come back is dropped from its layout');
+  /* 19 Dec 2026: it is first drawn by code (drawMissingPictures, drawn-picture.test.js), and dropped from its layout only when that fails too */
+  ok(/if \(planned && !img\) missing\.push\(/.test(API) && /drawMissingPictures\(fb, eventId, sections, missing, design, stamp\)/.test(API) && /could not be drawn either[^]{0,80}dropPicture\(s, why\)/.test(API),
+    '7 F4: a planned picture that did not come back is drawn by code, and dropped from its layout only when it cannot be');
   /* ======================= 8. design families (design-families.js), through the real routes ======================= */
   var FAM = require('./design-families');
   var EV8 = 'qa-pdeck-fam', RUN8 = 'run-fam-1';
