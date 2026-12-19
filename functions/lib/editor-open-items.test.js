@@ -3,7 +3,8 @@
    The open items of the site editor's user test (5 Dec 2026) and of its redesign (12 Dec 2026), each with its part:
    1 a tool panel and the keyboard: opened from the tools row it takes the keyboard, Escape and × close it and give
      the keyboard back to the button that opened it;
-   2 the red "Could not save" goes away once a later save has gone through. */
+   2 the red "Could not save" goes away once a later save has gone through;
+   3 Undo, Redo and Save name their keys as this computer writes them. */
 'use strict';
 var fs = require('fs'), path = require('path');
 var ROOT = path.join(__dirname, '..', '..');
@@ -102,6 +103,20 @@ function piece(src, from, to) { var a = src.indexOf(from), b = src.indexOf(to, a
   ok(!shown[1].open, '2 run: the save that goes through closes it');
   run.went();
   ok(shown.length === 2, '2 run: and a later save has nothing to close');
+})();
+
+/* ======================= 3 the keys as this computer writes them ======================= */
+(function () {
+  var keysHere = new Function(piece(UI, 'function keysHere(text, mac) {', '\n  }') + '\nreturn keysHere;')();
+  function titleOf(id) { var m = new RegExp('id="' + id + '" title="([^"]*)"').exec(PAGE); return m ? m[1] : ''; }
+  var undo = titleOf('btn-tpl-undo'), redo = titleOf('btn-tpl-redo'), save = titleOf('btn-save');
+  ok(keysHere(undo, true) === 'Undo (⌘Z)' && keysHere(undo, false) === 'Undo (Ctrl+Z)', '3 Undo: ⌘Z on a Mac, Ctrl+Z elsewhere', [keysHere(undo, true), keysHere(undo, false)]);
+  ok(keysHere(redo, true) === 'Redo (⇧⌘Z)' && keysHere(redo, false) === 'Redo (Ctrl+Shift+Z)', '3 Redo: ⇧⌘Z on a Mac, Ctrl+Shift+Z elsewhere', [keysHere(redo, true), keysHere(redo, false)]);
+  ok(/^Save \(⌘S\): /.test(keysHere(save, true)) && /^Save \(Ctrl\+S\): /.test(keysHere(save, false)), '3 Save names one way of writing its keys', [keysHere(save, true), keysHere(save, false)]);
+  ok(keysHere(null, true) === '' && keysHere('Delete', true) === 'Delete', '3 a title with no keys is left as it is');
+  var HIST = piece(UI, 'function updateHistoryButtons() {', '\n  }');
+  ok(/setAttribute\('data-title', keysHere\(b\.title, ON_MAC\)\)/.test(HIST), '3 Undo and Redo keep the title in this computer\'s words (it comes back after ETB2B AI was busy)');
+  ok(/!sv\.hasAttribute\('data-keys'\)/.test(HIST) && /sv\.title = keysHere\(sv\.title, ON_MAC\)/.test(HIST), '3 Save\'s title is rewritten once');
 })();
 
 /* ======================= the browser files still parse, as ES5 ======================= */
