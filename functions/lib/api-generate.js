@@ -2323,7 +2323,21 @@ function classifyGlimpses(fb, eventId, urls, deadlineAt) {
    section's picture is from here on an illustration of no particular thing, which is what its code is told it shows.
    A people section falls back to it as well: a drawn picture has no people, so the people rules hold. Neighbouring
    sections never get the same composition. One that cannot be drawn (no sharp, Storage down) loses its picture as
-   before (dropPicture). missing: [{ section, why }] in page order. -> Promise (never rejects) */
+   before (dropPicture).
+   ALWAYS A FRAMED PICTURE BESIDE THE WORDS (19 Dec 2026): a drawn picture across the page (1083x609 over a closing
+   headline) or alone above a row of cards (752x564) looked like a placeholder that was never filled, while a small
+   4:3 one beside the words looked meant. So the section keeps its picture, and a layout that had it across, as a
+   band, behind the words or alone above the content becomes a split: the picture is drawn 4:3 and the layout is told
+   so (splitForDrawn), as dropPicture tells a layout it has lost its picture. A layout that was a split already is
+   left as written. missing: [{ section, why }] in page order. -> Promise (never rejects) */
+var DRAWN_SPLIT = 'SPLIT LAYOUT after all';
+function splitForDrawn(s) {
+  var layout = String(s.layout || '');
+  if (layout.indexOf(DRAWN_SPLIT) !== -1) return;
+  if (pictureShape.besideWords(layout)) return;
+  s.layoutWanted = layout.slice(0, 300);
+  s.layout = (layout ? layout.replace(/[.\s]*$/, '') + '. ' : '') + DRAWN_SPLIT + ': this section\'s picture is an abstract illustration, so it stands beside the words in a framed 4:3 box (rounded corners, a thin border) that takes at most half the width — heading and text in the other column. It is never across the full width, never a band, never behind the words and never alone above the content; cards or a list go under the split.';
+}
 var DRAWN_PICTURE_SHOWS = 'an abstract composition of soft shapes in the site\'s own colours: no words, no people, no objects';
 function drawMissingPictures(fb, eventId, sections, missing, design, stamp) {
   var drawnPicture = require('./drawn-picture'), chain = Promise.resolve();
@@ -2334,13 +2348,15 @@ function drawMissingPictures(fb, eventId, sections, missing, design, stamp) {
       var at = sections.indexOf(s), avoid = [];
       for (var i = at - 1; i >= 0 && avoid.length < 2; i--) if (sections[i].pictureDrawnAs) avoid.push(sections[i].pictureDrawnAs);
       for (var j = at + 1; j < sections.length && j <= at + 2; j++) if (sections[j].pictureDrawnAs) avoid.push(sections[j].pictureDrawnAs);
-      var shape = pictureShape.shapeForLayout(s.layout);
+      /* always the shape of a picture beside the words: the layout becomes a split once it is drawn (splitForDrawn) */
+      var shape = pictureShape.shapeForLayout('picture and text side by side');
       return drawnPicture.draw({ eventId: eventId, sectionId: s.id, design: design, shape: shape, avoid: avoid }).then(function (drawn) {
         return storeGenerated(fb, eventId, stamp + '-' + s.id + '-drawn.jpg', drawn.bytes).then(function (kept) {
           console.warn('plan-structure: the picture planned for "' + s.id + '" of ' + eventId + ' was drawn by code (' + drawn.composition + ') — ' + why);
           s.imageWanted = String(s.image || '').slice(0, 300);
           s.pictureTaken = why; s.pictureDrawn = true; s.pictureDrawnAs = drawn.composition;
           s.image = DRAWN_PICTURE_SHOWS; s.imageKind = 'graphic'; s.imageUrl = kept.url; s.imageShape = shape;
+          splitForDrawn(s);
         });
       }).then(null, function (err) {
         console.error('plan-structure: the picture for "' + s.id + '" of ' + eventId + ' could not be drawn either — ' + (err && err.message));
@@ -3155,7 +3171,7 @@ function handlePlanStructure(req, res) {
             /* a planned picture that did not come back: its layout is told, so no empty picture box is written (F4) */
             /* one refused twice and made as an illustration (checkedPicture) is an illustration from here on */
             if (img && img.kind === 'graphic') s.imageKind = 'graphic';
-            delete s.pictureDrawn; delete s.pictureDrawnAs; delete s.imageWanted;
+            delete s.pictureDrawn; delete s.pictureDrawnAs; delete s.imageWanted; delete s.layoutWanted;
             /* … and one that did not come at all, or was refused to the end, is drawn by code (drawMissingPictures) */
             if (planned && !img) missing.push({ section: s, why: notMade[s.id] || 'it could not be made' });
           });
@@ -3597,11 +3613,17 @@ function buildSectionCodePrompt(payload) {
     /* made in a shape of its own and cut to it (owner, 16 Nov 2026: "AI has created a square image for a rectangular
        placeholder"): its frame keeps that shape at every screen width */
     var css = pictureShape.SITE_SHAPES.indexOf(s.imageShape) !== -1 ? pictureShape.cssRatio(s.imageShape) : '';
+    /* one drawn by code (drawMissingPictures): an abstract illustration, always framed beside the words — large and
+       alone it reads as a placeholder (19 Dec 2026) */
+    if (s.pictureDrawn) {
+      lines.push('- Section "' + s.id + '" has a picture, already made: an abstract illustration in the site\'s colours. Its address is exactly ' + genDesign.pictureToken(s.id) + '. Use it with <img src="' + genDesign.pictureToken(s.id) + '" alt="" loading="lazy"> in a SPLIT: the picture in one column, the section\'s heading and text in the other (the picture\'s column 40% to 50% of the container on desktop; under the heading on a phone). Its frame is exactly ' + (css ? s.imageShape + ' at every screen width (aspect-ratio: ' + css + ', sized by its width, with no height, min-height or max-height of its own)' : '4:3 at every screen width (aspect-ratio: 4 / 3)') + ', with the site\'s corner radius, overflow: hidden and a 1px border at 12% of the text colour, and the picture fills it (width: 100%; height: 100%; object-fit: cover). NEVER across the full container or page, never a band, never a background behind words, never alone above or below the section\'s content: cards or a list go under the split.');
+      return;
+    }
     lines.push('- Section "' + s.id + '" has a picture, already made. Its address is exactly ' + genDesign.pictureToken(s.id) + ' (it shows: ' + s.image + '). Use it with <img src="' + genDesign.pictureToken(s.id) + '" alt="…" loading="lazy"> and give it real presence — half the section\'s width or more in a split, or the full container width (or the full width of the page) as a plate or band' +
       (css ? ' — placed as that section\'s layout says. It was made ' + s.imageShape + ': its frame is exactly that shape at every screen width (aspect-ratio: ' + css + ', sized by its width, with no height, min-height or max-height of its own), and the picture fills it (width: 100%; height: 100%; object-fit: cover).'
         : ', at least 460px tall on desktop, object-fit: cover — placed as that section\'s layout says.'));
   });
-  lines.push('- Make the pictures you are given large — tall splits, full-width bands — never thumbnails: about half of the page\'s sections carry one.');
+  lines.push('- Make the pictures you are given large — tall splits, full-width bands — never thumbnails: about half of the page\'s sections carry one.' + (pictured.some(function (s) { return s.pictureDrawn; }) ? ' (An abstract illustration is the exception: always the framed split described on its own line above.)' : ''));
   /* ET's award sites (seven read on 28 Oct 2026): the sections the model writes match the ones the server builds */
   if (designPlan.siteMode === 'award') {
     lines.push('', 'THIS IS AN ET AWARD SITE — premium and ceremonial, never an article page. The key dates, categories, jury, how-it-works, the calls to act and the FAQs are built by the server in this design; write yours to sit beside them:',
@@ -4056,6 +4078,25 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
           return null;
         })
       : Promise.resolve(null);
+    /* THE BANNER'S PARTNER BUTTON ("Join as Partner") OPENS A FORM as well (the owner, 19 Dec 2026: it only jumped to
+       the footer): the form made for its words, else the event's own partner enquiry form, else a new one
+       (createActionForms partners). Not on an award site, whose second button leads to its categories. Made only once
+       every planned section has come back whole (partnerRead below is called then): a generation that fails leaves
+       the event as it was (BE-030, BE-031). Never a reason to lose the site: when it cannot be made the button opens
+       the main form as a partner enquiry (genDesign.withPartnerForm). */
+    var partnerLabels = designPlan.siteMode === 'award' ? [] : ownerBrief.partnerButtons(designPlan.owner || (brief && brief.owner));
+    function partnerRead(answers) {
+      if (!partnerLabels.length || answers.some(function (r) { return !r || r.error || !r.parsed; })) return Promise.resolve(null);
+      var came = [{ id: 'hero', html: '<section></section>' }];
+      answers.forEach(function (r) { (Array.isArray(r.parsed.sections) ? r.parsed.sections : []).forEach(function (s) { if (s) came.push({ id: slugifyId(s.id), html: s.html }); }); });
+      if (missingSectionIds(came, designPlan).length) return Promise.resolve(null);
+      try {
+        return Promise.resolve(require('./api-forms').createActionForms(fb, eventId, { labels: partnerLabels, partners: partnerLabels, by: by })).then(null, function (err) {
+          console.error('generate-content: the form for the partner button of ' + eventId + ' was not made, so it opens the main form as an enquiry — ' + (err && err.message));
+          return null;
+        });
+      } catch (e) { return Promise.resolve(null); }
+    }
     return writingMarked.then(function () {
       haltIfStopped();
       return Promise.all(batches.map(function (ids) {
@@ -4122,7 +4163,11 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
           .then(function () { return r.answers; });
       });
     }).then(function (answers) {
-      return Promise.all([footerRead, awardRead, actionRead]).then(function (both) { return { answers: answers, footerList: both[0], award: both[1], actionForms: both[2] }; });
+      return Promise.all([footerRead, awardRead, actionRead]).then(function (both) {
+        return partnerRead(answers).then(function (partnerForms) {
+          return { answers: answers, footerList: both[0], award: both[1], actionForms: partnerForms ? Object.assign({}, both[2] || {}, partnerForms) : both[2] };
+        });
+      });
     }).then(function (got) {
       var answers = got.answers;
       var failed = answers.filter(function (r) { return r.error; })[0];
@@ -4180,6 +4225,10 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
       if (!got.award && got.actionForms) Object.keys(got.actionForms).forEach(function (label) { if (got.actionForms[label]) actionIds[ownerBrief.buttonKey(label)] = got.actionForms[label]; });
       var ownForms = Object.keys(actionIds).length > 0;
       if (ownForms) heroButtons = { primary: genDesign.withActionForm(heroButtons.primary, actionIds), secondary: genDesign.withActionForm(heroButtons.secondary, actionIds) };
+      /* a partner button whose form could not be made (or an award site's) still opens a form — the event's main
+         one, as a partner enquiry: never a plain link to the footer or to the partners' logos */
+      var partnerKeys = ownerBrief.partnerButtons(designPlan.owner || (brief && brief.owner)).map(ownerBrief.buttonKey);
+      heroButtons = { primary: genDesign.withPartnerForm(heroButtons.primary, partnerKeys), secondary: genDesign.withPartnerForm(heroButtons.secondary, partnerKeys) };
       heroOpts.primary = heroButtons.primary; heroOpts.secondary = heroButtons.secondary;
       written.push({ id: 'hero', html: genDesign.heroHtml(heroOpts), css: genDesign.heroCss(heroOpts) });
       /* the banner's layout in the site's design family (design-families.js): nothing for "classic" or none */
@@ -4294,7 +4343,7 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
          when the key is there ('' gives none), and works one out of the sources only for callers that send none */
       navFor.portal = footerOf.portal;
       /* the bar's button is the hero's first, with its own form */
-      if (ownForms && heroButtons.primary) navFor.cta = heroButtons.primary;
+      if (ownForms && heroButtons.primary && heroButtons.primary.formId) navFor.cta = heroButtons.primary;
       /* An award site: a link to each of its internal pages, and no button at the right of the bar. That place is
          the portal's sign-in on ET's own sites; with no sign-in for the portals here, the owner had the bar's
          "Express Interest" taken away (28 Oct 2026) — the hero and the footer keep the award's button. */
@@ -5223,7 +5272,7 @@ function watchEvent(fb, eventId) {
 
 module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSource, handlePlanStructure, handleGenerateContent, handleGenerateStatus, handleGenerateCancel, handleRedesignSection, handleGetDraft, handleGeneratedTemplate, handleGeneratedSection };
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
-module.exports._testHooks = { drawMissingPictures, DRAWN_PICTURE_SHOWS, plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
+module.exports._testHooks = { drawMissingPictures, splitForDrawn, DRAWN_SPLIT, DRAWN_PICTURE_SHOWS, plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
 /* (gen-markup.test.js: the lists a written site follows, kept as the event's own) */
 module.exports._testHooks.seedOwnLists = seedOwnLists;
 module.exports._testHooks.plannedWrittenSections = plannedWrittenSections;

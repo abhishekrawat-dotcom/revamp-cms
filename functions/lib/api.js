@@ -7021,8 +7021,9 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
       /* a main action whose choices each have a form of their own (api-forms.js createActionForms): the bar's and the
          footer's button opens its form, as generation made them */
       if (Object.keys(got[1]).length && !navOpts.cta && navOpts.cta !== false) {
-        buttons.primary = genDesign.withActionForm(buttons.primary, got[1]);
-        navOpts.cta = buttons.primary;
+        var withForm = genDesign.withActionForm(buttons.primary, got[1]);
+        /* only a first button that has a form of its own: a plain Register beside a partner button is left to the bar */
+        if (withForm !== buttons.primary) { buttons.primary = withForm; navOpts.cta = buttons.primary; }
       }
       var nav = etNav.sectionFor(Object.assign({}, meta, { designPlan: plan }), navOpts);
       var footer = siteFooter({ portal: portal.portal, series: portal.series, events: list, design: design, eventName: meta.name,
@@ -7036,11 +7037,18 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
    (the buttons then open the event's main form, as before) */
 function actionFormIds(ref, owner) {
   var keys = ownerBrief.signUpChoices(owner).map(ownerBrief.buttonKey);
-  if (keys.length < 2) return Promise.resolve({});
+  if (keys.length < 2) keys = [];
+  /* a partner button first in the banner ("Become a Partner") opens its form in the bar and the footer too: the one
+     made for its words, else the event's own partner enquiry form (api-forms.js createActionForms partners) */
+  var partnerKeys = ownerBrief.partnerButtons(owner).map(ownerBrief.buttonKey);
+  partnerKeys.forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); });
+  if (!keys.length) return Promise.resolve({});
   try {
     return ref.collection('forms').get().then(function (snap) {
       var list = snap.docs.map(function (d) { return formsLib.storedForm(d.id, d.data()); }).sort(formsLib.byOrder), ids = {};
       formsLib.findActionForms(list, keys, ownerBrief.buttonKey).forEach(function (f, i) { if (f) ids[keys[i]] = f.id; });
+      var partnerForm = formsLib.findPartnerForm(list);
+      if (partnerForm) partnerKeys.forEach(function (k) { if (!ids[k]) ids[k] = partnerForm.id; });
       return ids;
     }).then(null, function () { return {}; });
   } catch (e) { return Promise.resolve({}); }

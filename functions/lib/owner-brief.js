@@ -16,6 +16,7 @@
                                        ones still as picking the previous edition filled them in from ETB2B's records
      buttons(owner, targets)        -> { primary, secondary }   the hero's two buttons
      signUpChoices(owner)           -> [label]   the main action's choices that each open a form of their own (2+), else []
+     partnerButtons(owner)          -> [label]   the banner's partner or sponsor buttons, each opening a form
      buttonKey(words)               -> 'words'   a button's words as they are compared (case, spacing, marks aside)
      planLines(owner) / copyLines(owner)  -> [string]   the rules the plan and the writing are given
      noBannerLogo(text, …)          -> boolean   the owner's own words plainly ask for a banner without the logo
@@ -277,6 +278,19 @@ function buttons(owner, targets) {
   return { primary: primary, secondary: secondary };
 }
 
+/* The banner's partner buttons, by their words -> [label]: "Join as Partner" when the owner named no second button,
+   or the owner's own partner or sponsor button ("Become a Partner"). Each opens a form (api-forms.js
+   createActionForms, gen-design.js withPartnerForm): the owner, 19 Dec 2026 — "Join as Partner" only jumped to the
+   footer. The same reading of the owner's points as buttons() above. */
+function partnerButtons(owner) {
+  var first = owner && owner.action, second = owner && owner.secondAction, out = [];
+  function add(l) { l = String(l || '').replace(/\s+/g, ' ').trim(); if (buttonKey(l) && out.map(buttonKey).indexOf(buttonKey(l)) === -1) out.push(l); }
+  if (first && first.kind === 'sponsor') add(first.label);
+  if (second) { if (second.kind === 'sponsor') add(second.label); }
+  else if (!first || first.kind !== 'sponsor') add('Join as Partner');
+  return out;
+}
+
 /* ---------- one form per choice ----------
    The owner, 18 Dec 2026 (point 7): when the main action offers two different sign-ups ("Own a franchise, or play
    as a CISO"; "Request an invite or apply"), each button opens a form of its own, so the answers to one are never
@@ -391,4 +405,4 @@ function noBannerLogo() {
   });
 }
 
-module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords, noBannerLogo, buttonKey, signUpChoices, SIGN_UP_KINDS };
+module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords, noBannerLogo, buttonKey, signUpChoices, partnerButtons, SIGN_UP_KINDS };

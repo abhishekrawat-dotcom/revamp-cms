@@ -438,6 +438,9 @@ function ctaAttrs(btn) {
   var a = btn.award;
   if (!a) {
     if (ownFormOf(btn)) return ' data-register-cta data-rv-form="' + ownFormOf(btn) + '"';
+    /* a request through the event's main form (withPartnerForm): the pop-up says what it is for, and the response
+       is recorded as that request, never a registration (lib/forms.js ENQUIRIES, templates/_shared/rv-forms.js) */
+    if (btn.enquiry && btn.enquiry.source) return ' data-register-cta data-rv-form-title="' + escAttr(btn.enquiry.title) + '" data-rv-form-note="' + escAttr(btn.enquiry.note) + '" data-rv-form-source="' + escAttr(btn.enquiry.source) + '"';
     return btn.register === false ? '' : ' data-register-cta';
   }
   function day(v) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v || '')); return m ? m[1] : ''; }
@@ -459,6 +462,19 @@ function ctaAttrs(btn) {
 function withActionForm(btn, ids) {
   var id = btn && ids ? ids[require('./owner-brief').buttonKey(btn.label)] : '';
   return id && FORM_ID.test(id) ? Object.assign({}, btn, { formId: id, href: '#rv-form-' + id }) : btn;
+}
+/* A PARTNER BUTTON ALWAYS OPENS A FORM (the owner, 19 Dec 2026: the banner's "Join as Partner" only jumped to the
+   footer, or to the partners' logos). keys: the buttons' words that are partner buttons (owner-brief.js
+   partnerButtons, each through buttonKey). Such a button with a form of its own (withActionForm) is left as it is;
+   without one — the form could not be made, an award site — it opens the event's main form as a partner enquiry
+   (lib/forms.js ENQUIRIES.partner). Never a plain link. A button that leads to a page, or follows an award, is
+   not a partner button. -> the button, or btn as it was */
+function withPartnerForm(btn, keys) {
+  if (!btn || !btn.label || btn.award || btn.page || ownFormOf(btn)) return btn;
+  if (!Array.isArray(keys) || keys.indexOf(require('./owner-brief').buttonKey(btn.label)) === -1) return btn;
+  var out = Object.assign({}, btn, { href: '#register', enquiry: require('./forms').ENQUIRIES.partner });
+  delete out.register;
+  return out;
 }
 /* The same in a section the AI wrote: a link or a button whose words are one of those choices (case, spacing and
    the marks around them aside) opens that choice's form — data-register-cta data-rv-form="<id>", and a link's
@@ -491,8 +507,9 @@ function heroHtml(o) {
   if (o.place) facts += '<span class="hero-fact" data-rv-bind="event.venue">' + HERO_ICONS.place + '<span>' + escAttr(o.place) + '</span></span>';
   var buttons = '';
   if (o.primary && o.primary.label) buttons += '<a class="hero-btn hero-btn-primary"' + ctaAttrs(o.primary) + ' href="' + escAttr(o.primary.href || '#') + '">' + escAttr(o.primary.label) + '</a>';
-  /* the second button is a plain link (the partners section, a page), unless it has a form of its own */
-  if (o.secondary && o.secondary.label) buttons += '<a class="hero-btn hero-btn-secondary"' + (ownFormOf(o.secondary) ? ctaAttrs(o.secondary) : '') + (o.secondary.page ? ' data-rv-page-link="' + escAttr(o.secondary.page) + '"' : '') + ' href="' + escAttr(o.secondary.href || '#') + '">' + escAttr(o.secondary.label) + '</a>';
+  /* the second button is a plain link (a page, a section), unless it has a form of its own or opens the main form
+     as an enquiry (a partner button: withPartnerForm) */
+  if (o.secondary && o.secondary.label) buttons += '<a class="hero-btn hero-btn-secondary"' + (ownFormOf(o.secondary) || o.secondary.enquiry ? ctaAttrs(o.secondary) : '') + (o.secondary.page ? ' data-rv-page-link="' + escAttr(o.secondary.page) + '"' : '') + ' href="' + escAttr(o.secondary.href || '#') + '">' + escAttr(o.secondary.label) + '</a>';
   /* noLogo: the owner asked for a banner without the logo (owner-brief.js noBannerLogo). The unit is left out and the
      banner says so (data-rv-no-logo), as the site editor marks it when a person takes the logo out: the check before
      publishing does not ask for it, and nothing puts it back by itself. */
@@ -776,5 +793,5 @@ module.exports = {
   MIN_LABEL_PX, BASE_TEXT_PX, ART_DIRECTIONS, MODE_DEFAULTS,
   markupSkeleton, fontFamilies, pageTone, artDirectionFor, normaliseMode, palette, clampFontSizes, capHeadingSizes, headingClasses: rvType.headingClasses,
   keepsOwnSizes: rvType.keepsOwnSizes, capsPage: rvType.capsPage, ownSizedSections: rvType.ownSizedSections, HEADING_SCALE, MOBILE_RULES,
-  ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, unmarkedLine, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, withActionForm, linkActionForms, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
+  ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, unmarkedLine, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, withActionForm, withPartnerForm, linkActionForms, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
 };

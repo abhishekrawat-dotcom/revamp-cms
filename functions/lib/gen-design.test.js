@@ -141,6 +141,24 @@ var heroTwo = g.heroHtml({ unit: '', tagline: 't', primary: ownBtn, secondary: p
 ok(/<a class="hero-btn hero-btn-primary" data-register-cta data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise">Own a franchise<\/a>/.test(heroTwo) &&
   /<a class="hero-btn hero-btn-secondary" data-register-cta data-rv-form="play-as-a-ciso" href="#rv-form-play-as-a-ciso">Play as a CISO<\/a>/.test(heroTwo), 'the hero\'s two buttons each open their own form', heroTwo);
 ok(/<a class="hero-btn hero-btn-secondary" href="#sponsors">/.test(g.heroHtml({ primary: { label: 'Register Now', href: '#contact' }, secondary: { label: 'Join as Partner', href: '#sponsors' } })), 'a second button without a form of its own stays a plain link');
+/* the banner's partner button always opens a form (owner, 19 Dec 2026: "Join as Partner" only jumped to the footer) */
+var PARTNER_IDS = { 'join as partner': 'join-as-partner' }, PARTNER_KEYS = ['join as partner'];
+var joinBtn = g.withActionForm({ label: 'Join as Partner', href: '#footer' }, PARTNER_IDS);
+ok(joinBtn.formId === 'join-as-partner' && joinBtn.href === '#rv-form-join-as-partner' && g.withPartnerForm(joinBtn, PARTNER_KEYS) === joinBtn, 'a partner button with a form of its own opens it', JSON.stringify(joinBtn));
+var heroJoin = g.heroHtml({ unit: '', tagline: 't', primary: { label: 'Register Now', href: '#footer', register: true }, secondary: joinBtn });
+ok(/<a class="hero-btn hero-btn-secondary" data-register-cta data-rv-form="join-as-partner" href="#rv-form-join-as-partner">Join as Partner<\/a>/.test(heroJoin) && !/href="#footer"[^>]*>Join as Partner/.test(heroJoin), 'the banner\'s "Join as Partner" opens its form, not the footer', heroJoin.slice(heroJoin.indexOf('hero-btn-secondary') - 20, heroJoin.indexOf('hero-btn-secondary') + 200));
+var F_ENQ = require('./forms').ENQUIRIES.partner;
+var bare = g.withPartnerForm({ label: 'Join as Partner', href: '#footer' }, PARTNER_KEYS);
+ok(bare.href === '#register' && bare.enquiry === F_ENQ && !bare.formId, 'without a form of its own it opens the main form as a partner enquiry', JSON.stringify(bare));
+ok(g.ctaAttrs(bare) === ' data-register-cta data-rv-form-title="Partner with us" data-rv-form-note="' + F_ENQ.note + '" data-rv-form-source="partner-enquiry"', 'the enquiry button says what the form is for and what it is recorded as', g.ctaAttrs(bare));
+var heroBare = g.heroHtml({ unit: '', tagline: 't', primary: { label: 'Register Now', href: '#footer', register: true }, secondary: bare });
+ok(/<a class="hero-btn hero-btn-secondary" data-register-cta data-rv-form-title="Partner with us" data-rv-form-note="[^"]+" data-rv-form-source="partner-enquiry" href="#register">Join as Partner<\/a>/.test(heroBare), 'the banner writes it so: never a plain link', heroBare.slice(heroBare.indexOf('hero-btn-secondary') - 20, heroBare.indexOf('hero-btn-secondary') + 300));
+var firstPartner = g.withPartnerForm({ label: 'Become a Partner', href: '#sponsors', register: false }, ['become a partner']);
+ok(/<a class="hero-btn hero-btn-primary" data-register-cta data-rv-form-title="Partner with us"[^>]* href="#register">Become a Partner<\/a>/.test(g.heroHtml({ unit: '', tagline: 't', primary: firstPartner, secondary: { label: 'Register Now', href: '#contact' } })), 'a partner button first in the banner: the same');
+var regBtn = { label: 'Register Now', href: '#contact', register: true }, pageBtn = { label: 'Join as Partner', href: 'partners', page: 'partners' }, awardBtn = { label: 'Join as Partner', href: '#hero', award: {} };
+ok(g.withPartnerForm(regBtn, PARTNER_KEYS) === regBtn && g.withPartnerForm(pageBtn, PARTNER_KEYS) === pageBtn && g.withPartnerForm(awardBtn, PARTNER_KEYS) === awardBtn && g.withPartnerForm(null, PARTNER_KEYS) === null &&
+  g.withPartnerForm(partnerBtn, []) === partnerBtn && g.withPartnerForm(partnerBtn) === partnerBtn, 'any other button, a page link and an award button are left as they are');
+ok(/data-register-cta data-rv-form="join-as-partner" href="#rv-form-join-as-partner"/.test(g.linkActionForms('<section><a class="b" href="#footer">Join as Partner →</a></section>', PARTNER_IDS)), 'a written section\'s "Join as Partner" opens the same form');
 var written = '<section id="join"><a class="btn" href="#contact" data-register-cta data-rv-form-title="T">Own a Franchise &rarr;</a> <a href="#about">About the league</a>' +
   '<button type="button" class="cta" data-register-cta="">Play as a CISO!</button><a hreflang="en" href="https://example.com/x" target="_blank"><span>Play&nbsp;as a  CISO</span></a>' +
   '<a href="#contact" data-register-cta>Join the league</a><a href="#teams">Own a franchise team</a></section>';
