@@ -112,6 +112,10 @@ function editor(o) {
     moveUnitOf: function (el) { return el.unit || null; },
     movesSideways: function (unit) { return !!unit.sideways; },
     moveKids: function () { return []; },
+    /* hide one element, and its section's list of what is hidden (editor-hide-element.test.js) */
+    canHideElement: function (el) { return !!el.canHide; }, hiddenListItems: function (sec) { return sec.hiddenItems || []; },
+    /* "Columns 1 2 3 4" and "To column" (editor-columns.test.js): the stand-in says what it is offered */
+    columnsButtons: function (el) { return el.cols || ''; }, columnMoveButtons: function (el) { return el.toColumn || ''; },
     /* the section's side */
     canvas: { backgroundHost: function (sec) { return sec.bgHost || null; }, canRedesign: function (sec) { return !!sec.redesign; } },
     moveTarget: function (sec, dir) { return dir < 0 ? (sec.first ? undefined : null) : (sec.last ? undefined : null); },
@@ -194,6 +198,18 @@ KINDS.forEach(function (k) {
   var noStyle = tools(KINDS[0].el, { noStyle: true });
   check('1 a page with no style pop-over: Duplicate takes the free place', JSON.stringify(controls(noStyle.main).map(function (c) { return c.word.replace(/^B(?=B)/, ''); })) === JSON.stringify(['Move', 'Bold', 'Link', 'Duplicate', 'Delete', 'More']) ||
     actions(noStyle.main).indexOf('duplicate') !== -1, controls(noStyle.main).map(function (c) { return c.word; }));
+  var hideable = El({ 'data-editable': 'text' }, { unit: UNIT }); hideable.canHide = true;
+  var hm = tools(hideable);
+  check('1 "Hide" is under More, just before Close, where the element may be hidden', actions(hm.more).slice(-2).join() === 'hide-element,deselect' && actions(hm.main).indexOf('hide-element') === -1 && />Hide<\/button>/.test(hm.more), actions(hm.more));
+  check('1 … and not offered where it may not (a record’s part, the logo, ETB2B’s bars)', actions(t.more).indexOf('hide-element') === -1);
+  var COLS = '<span class="tpl-tb-pair" role="group" aria-label="How many in a row"><span class="tpl-tb-word" aria-hidden="true">Columns</span><button class="icon-only" data-action="columns-2" title="2 in a row" aria-label="2 in a row">2</button></span>';
+  var TOCOL = '<span class="tpl-tb-pair" role="group" aria-label="Move to the column beside"><span class="tpl-tb-word" aria-hidden="true">To column</span><button class="icon-only" data-action="column-right" title="Move this to the column on the right" aria-label="Move to the column on the right">&#8594;</button></span>';
+  var rowBox = El({}, { unit: UNIT }); rowBox.cols = COLS;
+  var rb = tools(rowBox);
+  check('1 a row of cards: "Columns" is in the row of tools, before Move', actions(rb.main).indexOf('columns-2') !== -1 && actions(rb.main).indexOf('columns-2') < actions(rb.main).indexOf('move-earlier') && controls(rb.main).length <= 7, actions(rb.main));
+  var inCard = El({ 'data-editable': 'text' }, { unit: UNIT }); inCard.cols = COLS; inCard.toColumn = TOCOL;
+  var ic = tools(inCard);
+  check('1 a text in a list item or a column: "Columns" and "To column" are under More', actions(ic.more).indexOf('columns-2') !== -1 && actions(ic.more).indexOf('column-right') !== -1 && actions(ic.main).indexOf('columns-2') === -1 && actions(ic.main).indexOf('column-right') === -1, actions(ic.more));
   var alone = tools(El({ 'data-editable': 'image' }, {}));
   check('1 a picture with nothing beside it and no link: Replace image, Duplicate, Delete, More', JSON.stringify(controls(alone.main).map(function (c) { return c.word; })) === JSON.stringify(['Replace image', 'Duplicate', 'Delete', 'More']) &&
     actions(alone.more).indexOf('move-in-frame') === -1 && actions(alone.more).indexOf('select-parent') === -1);

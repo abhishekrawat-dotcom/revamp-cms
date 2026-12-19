@@ -2945,12 +2945,18 @@
     }
     /* a plain box (a column, a card, the banner's content): it and what it holds line up together */
     if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) main.push(alignGroup('box'));
+    /* a row of cards, or a card in it: how many stand in a row; anything in a column: into the column beside */
+    var cols = columnsButtons(el);
+    if (cols) (type || main.length > 2 ? more : main).push(cols);
+    var toColumn = columnMoveButtons(el);
+    if (toColumn) more.push(toColumn);
     var move = moveButtons(el);
     if (move) main.push(move);
     if (parentBoxOf(el)) more.push('<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Select the box around it</button>');
     var copy = '<button data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '">' + TB_ICON.duplicate + 'Duplicate</button>';
     if (main.length <= 3) main.push(copy); else more.push(copy);
     main.push('<button class="danger" data-action="delete" title="Delete' + keyTip('delete') + '. ' + MULTI_KEYS + '-click other things to select several and delete or align them together">' + TB_ICON.trash + 'Delete</button>');
+    if (canHideElement(el)) more.push('<button data-action="hide-element" title="Keep this but leave it off the site. “Hidden” in the section’s tools shows it again">Hide</button>');
     more.push('<button data-action="deselect" title="Close these tools (Esc)">Close</button>');
     selToolbar.innerHTML = (fact ? basicsPill(fact) + '<span class="tpl-tb-sep"></span>' : '') + main.join('') +
       '<span class="tpl-tb-sep"></span>' + moreMenu(more, 'More', 'More actions');
@@ -3233,8 +3239,14 @@
       setVideoLink(selectedEl, (videoBox() || {}).value);
     } else if (action === 'delete') {
       deleteElement(selectedEl);
+    } else if (action === 'hide-element') {
+      hideElement(selectedEl);
     } else if (action === 'move-earlier' || action === 'move-later') {
       moveElement(selectedEl, action === 'move-earlier' ? -1 : 1);
+    } else if (action.indexOf('columns-') === 0) {
+      setColumns(selectedEl, action.slice(8));
+    } else if (action === 'column-left' || action === 'column-right') {
+      moveToColumn(selectedEl, action === 'column-left' ? -1 : 1);
     } else if (action === 'select-parent') {
       var around = parentBoxOf(selectedEl);
       if (around) { if (editingEl) exitEdit(editingEl); selectElement(around); }
@@ -4958,6 +4970,67 @@
     offerUndo(what + ' deleted.');
   }
 
+  /* ---------- hide one thing, keep it (the owner, 19 Dec 2026) ----------
+     "Hide" under More leaves a heading, a text, a button, a picture or a box off the site without deleting it. The
+     mark is on the element itself: the hidden attribute, which every reader of a page already takes as "not shown",
+     and data-rv-el-hidden, which the page's own stylesheet hides (templates/_shared/rv-live.css, and
+     editor-canvas.css here) even where the design gives the element a display of its own. What is hidden is listed
+     in its section's tools ("Hidden (2)"), each with "Show". ETB2B's top bar, footer and logo, the event's records
+     and what the event's details fill in are never hidden this way. One undo step each way. */
+  var EL_HIDDEN = 'data-rv-el-hidden';
+  var HIDE_KEEP = '[data-rv-repeat], [data-rv-bind], [data-rv-et-logo], [data-rv-et-footer]';
+  function canHideElement(el) {
+    if (!el || !el.isConnected || recordOf(el) || el.hasAttribute('data-rv-section')) return false;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || pinnedSection(sec) || el.closest(PLAIN_KEEP) || el.closest(HIDE_KEEP) || el.classList.contains('hero-root')) return false;
+    return !basicsFactOf(el);
+  }
+  function hiddenElementsOf(sec) {
+    return Array.prototype.slice.call(sec.querySelectorAll('[' + EL_HIDDEN + ']'));
+  }
+  /* what a hidden thing is called in the list: its first words, or what it is */
+  function hiddenLabel(el) {
+    var type = el.getAttribute('data-editable'), img = /^(IMG|PICTURE|SVG|VIDEO)$/i.test(el.tagName);
+    var words = String((type === 'image' || img ? el.getAttribute('alt') : el.textContent) || '').replace(/\s+/g, ' ').trim();
+    if (words.length > 28) words = words.slice(0, 27) + '…';
+    var kind = type === 'image' || img ? 'Picture' : KIND_NAMES[type] || (el.hasAttribute('data-rv-form-embed') ? 'Form' : 'Box');
+    return words ? kind + ': “' + words + '”' : kind;
+  }
+  function setElementHidden(el, hide) {
+    if (hide) { el.setAttribute('hidden', ''); el.setAttribute(EL_HIDDEN, ''); }
+    else { el.removeAttribute('hidden'); el.removeAttribute(EL_HIDDEN); }
+  }
+  function hideElement(el) {
+    if (!canHideElement(el)) return;
+    var sec = el.closest('[data-rv-section]'), what = KIND_NAMES[el.getAttribute('data-editable')] || 'Box';
+    if (editingEl) exitEdit(editingEl);
+    clearElementSelection();
+    setElementHidden(el, true);
+    commitNow();
+    offerUndo(what + ' hidden. It is not on the site; “Hidden” in this section’s tools shows it again.');
+    /* its section stays selected, so "Hidden (1)" is on screen right where the way back is */
+    setActiveSection(sec);
+    if (activeSectionEl === sec) buildSecToolbar(sec);
+    positionToolbars();
+  }
+  function showHiddenElement(sec, at) {
+    var el = hiddenElementsOf(sec)[at];
+    if (!el) return;
+    setElementHidden(el, false);
+    commitNow();
+    if (activeSectionEl === sec) { buildSecToolbar(sec); positionToolbars(); }
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    showToast('Shown on the site again.');
+  }
+  /* the section's list of what is hidden in it, for its More menu: a label, then one "Show" per thing */
+  function hiddenListItems(sec) {
+    var list = hiddenElementsOf(sec);
+    if (!list.length) return [];
+    return ['<span class="tpl-tb-menu-label">Hidden in this section</span>'].concat(list.map(function (el, i) {
+      return '<button data-action="show-element" data-at="' + i + '" title="Show this on the site again">Show ' + escHtml(hiddenLabel(el)) + '</button>';
+    }));
+  }
+
   /* ---------- one place up or down (the owner's rule: fewer steps) ----------
      A heading, a text, a button, a picture, a divider, a form or a box moves one place among what stands beside it,
      inside its own section or column: "Move up" and "Move down" in its tools, and the arrow keys. Putting a text
@@ -5001,6 +5074,124 @@
     if (!unit) return false;
     if (editingEl) exitEdit(editingEl);
     if (!KEYS.moveBy(unit, dir, moveKids)) return false;
+    clearAiGenerated(el);
+    commitNow();
+    if (selectedEl === el) buildToolbar(el);
+    el.scrollIntoView({ block: 'nearest' });
+    positionToolbars();
+    return true;
+  }
+
+  /* ---------- how many in a row (the owner, 19 Dec 2026) ----------
+     A row of cards or columns (a grid, or a line of boxes side by side) gets "Columns 1 2 3 4" in its tools, and so
+     does a card selected in it: that many stand in a row on a computer and a tablet; a phone keeps the design's own
+     stacking. It is one class on the row, rv-cols-N, which the page's own stylesheet knows (rv-live.css on the site,
+     editor-canvas.css here), so nothing is written into the page's styles. One undo step. */
+  var COLS_MAX = 4, COLS_CLASS = /^rv-cols-\d+$/;
+  function colsClasses(box) { return String(box.getAttribute('class') || '').split(/\s+/).filter(function (c) { return COLS_CLASS.test(c); }); }
+  function isCardRow(box, sec) {
+    if (!box || box === sec || !sec.contains(box) || box.closest(PLAIN_KEEP) || box.classList.contains('hero-root')) return false;
+    var cs = canvas.win.getComputedStyle(box);
+    var set = colsClasses(box).length > 0;
+    if (!set && !(/grid/.test(cs.display) || (/flex/.test(cs.display) && !/column/.test(cs.flexDirection)))) return false;
+    var kids = visibleKids(box);
+    if (kids.length < 2) return false;
+    /* a line of buttons, or a date beside its icon, is not a row of cards */
+    if (kids.some(function (k) { var t = k.getAttribute('data-editable'); return t === 'button' || t === 'text' || /^(SPAN|BUTTON|LABEL|INPUT|I|B|SVG)$/i.test(k.tagName); })) return false;
+    return box.getBoundingClientRect().width >= sec.getBoundingClientRect().width * 0.45;
+  }
+  /* the row a selection's "Columns" speaks of: itself, the row it is a card of, or the row of the list item it is in */
+  function columnsRowOf(el) {
+    if (!el || !el.isConnected || groupSel.length) return null;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || el === sec || pinnedSection(sec)) return null;
+    var item = repeatItemOf(el);
+    var tries = [el, el.parentElement, item && item.parentElement];
+    for (var i = 0; i < tries.length; i++) if (isCardRow(tries[i], sec)) return tries[i];
+    return null;
+  }
+  /* how many stand in its first line now */
+  function columnsNow(row) {
+    var kids = visibleKids(row);
+    if (!kids.length) return 0;
+    var top = kids[0].getBoundingClientRect().top;
+    return kids.filter(function (k) { return Math.abs(k.getBoundingClientRect().top - top) < 4; }).length;
+  }
+  function columnsButtons(el) {
+    var row = columnsRowOf(el);
+    if (!row) return '';
+    var now = columnsNow(row), out = '';
+    for (var n = 1; n <= COLS_MAX; n++) {
+      var t = n === 1 ? 'One in a row' : n + ' in a row';
+      out += '<button class="icon-only" data-action="columns-' + n + '" aria-pressed="' + (n === now) + '" title="' + t + ' on a computer; a phone keeps its own layout" aria-label="' + t + '">' + n + '</button>';
+    }
+    return toolGroup('Columns', 'How many in a row', out);
+  }
+  function setColumns(el, n) {
+    var row = columnsRowOf(el);
+    n = Math.round(Number(n));
+    if (!row || !(n >= 1 && n <= COLS_MAX)) return false;
+    if (editingEl) exitEdit(editingEl);
+    colsClasses(row).forEach(function (c) { row.classList.remove(c); });
+    row.classList.add('rv-cols-' + n);
+    clearAiGenerated(row);
+    commitNow();
+    if (selectedEl === el) buildToolbar(el);
+    positionToolbars();
+    return true;
+  }
+
+  /* ---------- into the column beside (the owner, 19 Dec 2026) ----------
+     A heading, a text, a button, a picture or a box that stands in one column of a row moves to the column on its
+     left or right, placed at the end of it: "To column ← →" under More. A column left empty closes up as after a
+     delete (closeUpAfter). What never moves: as with Move up and down (the top bar, footer, logo, records, list
+     items, a link inside a sentence), and nothing moves into a record or a picture. One undo step. */
+  var COLUMN_BOX = /^(DIV|SECTION|ARTICLE|ASIDE|LI|FIGURE|HEADER|FOOTER|MAIN)$/i;
+  function columnOf(el) {
+    if (!el || !el.isConnected || groupSel.length || recordOf(el)) return null;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || el === sec || pinnedSection(sec) || el.closest(PLAIN_KEEP) || el.closest(HIDE_KEEP)) return null;
+    if (repeatItemOf(el) === el || el.hasAttribute('data-rv-form-embed') || basicsFactOf(el)) return null;
+    /* a link inside a sentence stays in its sentence */
+    if (Array.prototype.some.call(el.parentElement.childNodes, function (c) { return c.nodeType === 3 && !!c.nodeValue.trim(); })) return null;
+    for (var n = el.parentElement; n && n !== sec; n = n.parentElement) {
+      if (recordOf(n) || n.classList.contains('hero-root')) return null;
+      if (isColumn(n)) return n;
+    }
+    return null;
+  }
+  /* the column beside (dir -1 left, 1 right) that can take it, or null */
+  function columnBeside(el, dir) {
+    var col = columnOf(el);
+    if (!col) return null;
+    var around = moveKids(col.parentElement), other = around[around.indexOf(col) + (dir < 0 ? -1 : 1)];
+    /* a column as wide as a column: never the small box an icon sits in beside its words */
+    if (!other || !isColumn(other) || !COLUMN_BOX.test(other.tagName) || other.hasAttribute('data-editable') || other.hasAttribute('data-rv-form-embed')) return null;
+    if (recordOf(other) || other.closest(PLAIN_KEEP) || other.closest(HIDE_KEEP) || other.querySelector('[data-rv-repeat-template]')) return null;
+    return other;
+  }
+  /* where in that column it lands: inside the one plain wrapper a column often has, never inside a card */
+  function columnEnd(col) {
+    for (var i = 0; i < 3; i++) {
+      var kids = visibleKids(col), only = kids.length === 1 ? kids[0] : null;
+      if (!only || only.tagName !== 'DIV' || only.hasAttribute('data-editable') || only.hasAttribute('data-rv-form-embed') || recordOf(only) || showsSelf(only) || !only.children.length) break;
+      col = only;
+    }
+    return col;
+  }
+  function columnMoveButtons(el) {
+    if (!columnOf(el)) return '';
+    return toolGroup('To column', 'Move to the column beside',
+      '<button class="icon-only" data-action="column-left" title="Move this to the column on the left, at its end" aria-label="Move to the column on the left"' + (columnBeside(el, -1) ? '' : ' disabled') + '>&#8592;</button>' +
+      '<button class="icon-only" data-action="column-right" title="Move this to the column on the right, at its end" aria-label="Move to the column on the right"' + (columnBeside(el, 1) ? '' : ' disabled') + '>&#8594;</button>');
+  }
+  function moveToColumn(el, dir) {
+    var to = columnBeside(el, dir);
+    if (!to) return false;
+    if (editingEl) exitEdit(editingEl);
+    var sec = el.closest('[data-rv-section]'), from = el.parentElement;
+    columnEnd(to).appendChild(el);
+    closeUpAfter(from, sec, false);
     clearAiGenerated(el);
     commitNow();
     if (selectedEl === el) buildToolbar(el);
@@ -6097,6 +6288,12 @@
       if (canAddToGallery(sec)) more.push('<button data-action="gallery-add" title="Save this section’s design to the template gallery, where anyone on the team can add it to another site">Add to gallery</button>');
       more.push('<button data-action="duplicate-section" title="Duplicate section' + (pinnedSection(sec) ? '' : keyTip('duplicate')) + '">Duplicate section</button>');
       more.push(del);
+      /* what is hidden inside it (hideElement): counted on the pill, listed under More with a "Show" each */
+      var hiddenEls = hiddenListItems(sec);
+      if (hiddenEls.length) {
+        if (!tab) main.push('<button data-action="hidden-elements" aria-haspopup="true" title="Things hidden in this section: open the list to show one again">Hidden (' + (hiddenEls.length - 1) + ')</button>');
+        more = more.concat(hiddenEls);
+      }
     }
     secToolbar.classList.remove('has-more-open');
     secToolbar.classList.toggle('is-tab', tab);
@@ -6164,7 +6361,11 @@
       return;
     }
     closeLookPop();
-    if (action === 'duplicate-section') {
+    if (action === 'hidden-elements') {
+      if (!moreOpen(secToolbar)) openMore(secToolbar, e.detail === 0);
+    } else if (action === 'show-element') {
+      showHiddenElement(sec, Number(btn.getAttribute('data-at')));
+    } else if (action === 'duplicate-section') {
       duplicateSection(sec);
     } else if (action === 'toggle-hide') {
       setSectionHidden(sec, !sec.classList.contains('is-hidden-sec'));
@@ -6945,7 +7146,7 @@
   var BARE_SKIP = /^(?:head|script|style|template|noscript|title|textarea|svg|select|iframe|object)$/;
   var BARE_RUNTIME = ['data-rv-form-embed', 'data-rv-hv', 'data-rv-award-cta', 'data-register-cta', 'data-nominate-form', 'data-interest-form', 'data-rv-countdown'];
   var BARE_HIDDEN = ['hidden', 'data-rv-empty', 'data-rv-hidden-empty', 'data-rv-bind-empty', 'data-rv-nav-empty', 'data-rv-editor', 'data-rv-empty-state',
-    'data-rv-preview-ribbon', 'data-rv-removed', 'data-rv-form-preview', 'data-rv-hv-preview', 'data-rv-ai-mark', ED_NOTE];
+    'data-rv-preview-ribbon', 'data-rv-removed', 'data-rv-form-preview', 'data-rv-hv-preview', 'data-rv-ai-mark', 'data-rv-el-hidden', ED_NOTE];
   var BARE_SHOWN_AT = /^(?:sm|md|lg|xl|2xl):(?:block|flex|grid|inline|inline-block|inline-flex|table|contents|flow-root)$/;
   var BARE_WORDS_MAX = 30;
   function bareClean(s) { return String(s == null ? '' : s).replace(/[\s ]+/g, ' ').trim(); }
