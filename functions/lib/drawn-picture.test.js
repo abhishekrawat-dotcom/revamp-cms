@@ -55,6 +55,15 @@ check('… and no longer takes lights, texture or a blank surface for writing', 
 check('… nor a plain trophy, jersey or shape for a logo', /a plain trophy, cup, medal, shield, jersey, lanyard, name badge or ball with no emblem or mark drawn on it/.test(chk) && /are not logos/.test(chk));
 check('the second try says what the first had', /had words or letters and a logo in it/.test(cp.againLine(['text', 'logos'])) && /not one letter, word, number or glyph anywhere/.test(cp.againLine(['text'])));
 
+/* the check is exact about what does not count, and site generation's check says what it saw (19 Dec 2026) */
+check('tiny far-away figures pass a place or subject picture; any human shape still fails a graphic', /players far across a field, walkers far down a street or across a square[^]*do not count/.test(chk) && !/players far across a field/.test(cp.checkPrompt('none')) && /however small, distant, faceless/.test(cp.checkPrompt('none')));
+check('marks too small to be characters are not writing; writing a visitor would notice always is', /marks too small to be told apart as characters at the size a web page shows the picture/.test(chk) && /Writing a visitor would notice[^]*always counts/.test(chk));
+var chkSeen = cp.checkPrompt('distant', { seen: true });
+check('asked to, the check names what it saw; every other caller\'s check is as it was', /First fill "seen"/.test(chkSeen) && !/"seen"/.test(chk) && cp.checkPrompt('distant', {}) === chk && cp.CHECK_SCHEMA_SEEN.required.join() === 'seen,people,text,logos' && cp.CHECK_SCHEMA.required.join() === 'people,text,logos' && Object.keys(cp.CHECK_SCHEMA_SEEN.properties)[0] === 'seen');
+check('what it saw is one plain line, and nothing is nothing', cp.seenText(' a menu of words\non the "laptop" screen; ') === 'a menu of words on the laptop screen' && cp.seenText('Nothing.') === '' && cp.seenText(null) === '' && cp.seenText(new Array(200).join('word ')).length <= 240);
+var again = cp.againLine(['text'], 'a menu of words on the laptop screen');
+check('the next try is told the very things the check saw', /What was wrong in it: a menu of words on the laptop screen\. In this one, each of those things is either left out of the view or shown bare/.test(again) && again.indexOf(cp.againLine(['text'])) === 0 && cp.againLine(['text'], 'nothing') === cp.againLine(['text']) && !/What was wrong/.test(cp.againLine(['text'])));
+
 /* ---------- 4. a refused picture ends with a drawn one ---------- */
 var realCheck = cp.checkPicture, PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 (async function () {

@@ -1469,33 +1469,44 @@ function checkedPicture(fb, eventId, make, prompt, rule, deadlineAt, label, grap
   return make(prompt).then(function (got) {
     if (!got || got.error || !CHECK_CREATE_PICTURES) return got;
     var cp = require('./chat-picture'), ruleGiven = rule;
+    /* one look -> { flags, seen } (what the check pointed to, in its words), or null when it could not look */
     function look(bytes, as) {
       var rule = as || ruleGiven;
-      return cp.checkPicture(bytes, sniffPicture(bytes), rule, { eventId: eventId, deadlineAt: deadlineAt, record: aiUsageRecorder(fb, eventId, 'picture-check') })
-        .then(function (found) { return found ? cp.refusedFor(found, rule) : null; }, function () { return null; });
+      return cp.checkPicture(bytes, sniffPicture(bytes), rule, { eventId: eventId, deadlineAt: deadlineAt, seen: true, record: aiUsageRecorder(fb, eventId, 'picture-check') })
+        .then(function (found) { return found ? { flags: cp.refusedFor(found, rule), seen: String(found.seen || '') } : null; }, function () { return null; });
     }
-    return look(got.bytes).then(function (flags) {
-      if (!flags || !flags.length) { got.checked = !!flags; return got; }
-      if (deadlineAt && deadlineAt - Date.now() < REMAKE_NEEDS_MS) return { error: label + ' had ' + flags.join(' and ') + ' in it, and there was no time to make it again', refused: flags };
-      console.warn('plan-structure: ' + label + ' of ' + eventId + ' had ' + flags.join(' and ') + ' in it; made once more');
-      return make(prompt + ' ' + cp.againLine(flags)).then(function (again) {
+    function sawIt(l) { return l.seen ? ' (the check saw: ' + l.seen + ')' : ''; }
+    /* a later try is told everything the earlier ones had, not only the last (19 Dec 2026: a picture refused for
+       people, then for words, then for a logo — each try was told of one and brought back another) */
+    function allOf(a, b) { return ['people', 'text', 'logos'].filter(function (f) { return a.indexOf(f) !== -1 || b.indexOf(f) !== -1; }); }
+    return look(got.bytes).then(function (l1) {
+      var flags = l1 && l1.flags;
+      if (!flags || !flags.length) { got.checked = !!l1; return got; }
+      if (deadlineAt && deadlineAt - Date.now() < REMAKE_NEEDS_MS) return { error: label + ' had ' + flags.join(' and ') + ' in it, and there was no time to make it again', refused: flags, seen: l1.seen };
+      console.warn('plan-structure: ' + label + ' of ' + eventId + ' had ' + flags.join(' and ') + ' in it' + sawIt(l1) + '; made once more');
+      return make(prompt + ' ' + cp.againLine(flags, l1.seen)).then(function (again) {
         if (!again || again.error) return again || { error: 'not made' };
-        return look(again.bytes).then(function (flags2) {
+        return look(again.bytes).then(function (l2) {
+          var flags2 = l2 && l2.flags;
           if (flags2 && flags2.length) {
-            var twice = { error: label + ' had ' + flags2.join(' and ') + ' in it twice', refused: flags2 };
+            var twice = { error: label + ' had ' + flags2.join(' and ') + ' in it twice', refused: flags2, seen: l2.seen };
             if (!graphicPrompt || ruleGiven === 'allowed') return twice;
             if (deadlineAt && deadlineAt - Date.now() < REMAKE_NEEDS_MS) { twice.error += ', and there was no time to make it as an illustration'; return twice; }
-            console.warn('plan-structure: ' + label + ' of ' + eventId + ' had ' + flags2.join(' and ') + ' in it twice; made a last time as an illustration');
-            return make(graphicPrompt + ' ' + cp.againLine(flags2)).then(function (third) {
+            console.warn('plan-structure: ' + label + ' of ' + eventId + ' had ' + flags2.join(' and ') + ' in it twice' + sawIt(l2) + '; made a last time as an illustration');
+            return make(graphicPrompt + ' ' + cp.againLine(allOf(flags, flags2), l2.seen)).then(function (third) {
               if (!third || third.error) return third || { error: 'not made' };
-              return look(third.bytes, 'none').then(function (flags3) {
-                if (flags3 && flags3.length) return { error: label + ' had ' + flags3.join(' and ') + ' in it three times, the last as an illustration', refused: flags3 };
-                third.checked = !!flags3; third.asGraphic = true;
+              return look(third.bytes, 'none').then(function (l3) {
+                var flags3 = l3 && l3.flags;
+                if (flags3 && flags3.length) {
+                  if (l3.seen) console.warn('plan-structure: ' + label + ' of ' + eventId + ' as an illustration: the check saw: ' + l3.seen);
+                  return { error: label + ' had ' + flags3.join(' and ') + ' in it three times, the last as an illustration', refused: flags3, seen: l3.seen };
+                }
+                third.checked = !!l3; third.asGraphic = true;
                 return third;
               });
             });
           }
-          again.checked = !!flags2;
+          again.checked = !!l2;
           return again;
         });
       });

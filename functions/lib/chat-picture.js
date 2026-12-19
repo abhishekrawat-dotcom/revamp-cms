@@ -2406,19 +2406,37 @@ function madeBody(np) {
    counts in the person's day. A check that cannot be made (both providers down) does not hold a picture
    back: it is placed as before, and the turn records that it was not checked. */
 var CHECK_SCHEMA = { type: 'OBJECT', properties: { people: { type: 'BOOLEAN' }, text: { type: 'BOOLEAN' }, logos: { type: 'BOOLEAN' } }, required: ['people', 'text', 'logos'] };
+/* Site generation's check also says WHAT it saw (o.seen: true; owner, 19 Dec 2026: about half of a new site's pictures
+   were refused, and nothing recorded what the check had seen). A probe that day — a trophy, folded jerseys, a laptop and
+   a scoreboard on a cricket ground — showed both halves of it: the picture model HAD written a menu on the laptop's
+   screen, characters on the scoreboard and lettering on the boundary boards, under a prompt that forbade each of them
+   (the check was right), and the check counted the few players a few pixels tall, far across the field, as people the
+   place does not allow (the check was wrong). So: the words of the check are exact about distant figures and about
+   marks too small to be characters; and what it saw is named, logged, and handed to the next try (againLine), which
+   until now was only told "words or letters". The three yes/no answers stay as they were for every other caller. */
+var CHECK_SCHEMA_SEEN = { type: 'OBJECT', properties: { seen: { type: 'STRING' }, people: { type: 'BOOLEAN' }, text: { type: 'BOOLEAN' }, logos: { type: 'BOOLEAN' } }, required: ['seen', 'people', 'text', 'logos'] };
+var SEEN_LINE = 'First fill "seen": in at most 30 words, name each thing you will answer true for and where in the picture it is ("a menu of words on the laptop screen; lettering on the boards round the field; a crest on the folded shirt") — only what you can point to, and only what makes an answer true: leave out what is allowed (tiny far-away figures, marks too small to be characters); write "nothing" when all three answers are false. Then give the three answers, in keeping with it.';
+var SEEN_MAX = 240;
+/* what the check saw, as one plain line fit to be put in a prompt and a log: '' when it saw nothing */
+function seenText(v) {
+  var t = String(v == null ? '' : v).replace(/[\u0000-\u001f"<>{}`]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.;,\s]+$/, '');
+  if (!t || /^(?:nothing|none|n\/a|no)$/i.test(t)) return '';
+  return t.length > SEEN_MAX ? t.slice(0, SEEN_MAX).replace(/\s+\S*$/, '') : t;
+}
 var CHECK_PEOPLE = {
   none: 'true if any person or human shape can be seen anywhere in it, however small, distant, faceless, see-through, shadowy or symbolic — a figure, a silhouette, an outline, a mannequin, a statue of a person, a body part, a human icon or a pictogram; false only if there is none at all. Figures carved into a building\'s stone or wood — a temple\'s sculpted walls, friezes, reliefs and carved panels — are part of the architecture and do not count (owner, 10 Nov 2026: the Konark Sun Temple is covered in them)',
-  distant: 'true if any person can be seen who is more than a tiny figure far in the distance — someone in the foreground or the middle, a face that can be made out, a group or a crowd — or any silhouette, outline, mannequin, body part, human icon or pictogram; false if there is nobody, or only a few tiny figures far away with no face to be seen',
+  distant: 'true if any person can be seen who is more than a tiny figure far in the distance — someone in the foreground or the middle, a face that can be made out, a group or a crowd — or any silhouette, outline, mannequin, body part, human icon or pictogram; false if there is nobody, or only a few tiny figures far away with no face to be seen — players far across a field, walkers far down a street or across a square, each a small fraction of the picture\'s height, are such distant figures and do not count',
   allowed: 'true if any person can be seen in it; false if there is none'
 };
-function checkPrompt(rule) {
+function checkPrompt(rule, o) {
   return [
     'You check one picture before it is put on an event website. An image model made it, and image models sometimes draw what they were told not to. Look at the whole picture closely — the background, the edges, small and distant details, screens, signs and surfaces — and answer three questions, each true or false:',
     '- people: ' + (CHECK_PEOPLE[rule] || CHECK_PEOPLE.none) + '.',
-    '- text: true if any letters, words, numbers or writing can be seen anywhere — on a sign, a screen, a banner, a building, a page or as a caption — even blurred, partial or made-up lettering, or glyphs that look like writing; false if there is none. Only what can be made out as characters counts: soft out-of-focus lights, far-away lit windows, texture, stripes, dots, grids and plain lines that are no letter or number are not writing, and a blank screen, sign, page or surface has none.',
+    '- text: true if any letters, words, numbers or writing can be seen anywhere — on a sign, a screen, a banner, a building, a page or as a caption — even blurred, partial or made-up lettering, or glyphs that look like writing; false if there is none. Only what can be made out as characters counts: soft out-of-focus lights, far-away lit windows, texture, stripes, dots, grids and plain lines that are no letter or number are not writing, and a blank screen, sign, page or surface has none. Nor do marks too small to be told apart as characters at the size a web page shows the picture count: specks and dashes on a far-away board or hoarding, the keys of a keyboard, the fine lines and dots of a small or distant screen, the grain of a printed page seen from afar. Writing a visitor would notice — a word, a number, a row of menu items or made-up letters on a screen, a sign, a shirt or a board near enough to see — always counts.',
     '- logos: true if any logo, brand mark, company or team emblem, crest, badge, flag or watermark can be seen — a mark that stands for a company, a brand, an organisation, a team or a product; false if there is none. Carved ornaments, temple or wheel carvings, architectural motifs, leaf and line patterns and abstract shapes that stand for no one are decoration, not logos (owner, 10 Nov 2026). A thing is not a logo for what it is: a plain trophy, cup, medal, shield, jersey, lanyard, name badge or ball with no emblem or mark drawn on it, and a plain geometric shape or pattern that is nobody\'s mark, are not logos.',
+    o && o.seen ? SEEN_LINE : '',
     'Answer from what is in the picture only.'
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 /* a yes or a no, as strict mode gives it (true / false) or as a lenient answer may write it; undefined otherwise */
 function yesNo(v) {
@@ -2427,13 +2445,14 @@ function yesNo(v) {
   return s === 'true' || s === 'yes' ? true : s === 'false' || s === 'no' ? false : undefined;
 }
 /* One look at a made picture. o: { eventId, deadlineAt, record (its usage, as every model call's) }.
+   o.seen: true — the check also names what it saw (CHECK_SCHEMA_SEEN): found.seen, a short line, only when it named something.
    -> Promise<{ people, text, logos } | null>; null when it could not look (too large, no answer, an answer
    without the three). Never rejects. */
 function checkPicture(bytes, type, rule, o) {
   o = o || {};
   if (!bytes || !bytes.length || bytes.length > CHECK_MAX_BYTES) return Promise.resolve(null);
   return Promise.resolve().then(function () {
-    return llm.callJson(checkPrompt(rule), CHECK_SCHEMA, {
+    return llm.callJson(checkPrompt(rule, { seen: !!o.seen }), o.seen ? CHECK_SCHEMA_SEEN : CHECK_SCHEMA, {
       route: 'picture-check', eventId: o.eventId, images: [{ mimeType: type, data: bytes.toString('base64') }],
       timeoutMs: CHECK_TIMEOUT_MS, maxOutputTokens: 2000, deadlineAt: o.deadlineAt, onUsage: o.record
     });
@@ -2444,6 +2463,8 @@ function checkPicture(bytes, type, rule, o) {
       console.error('chat-picture: the picture of ' + o.eventId + ' could not be checked — ' + (r && r.code ? r.code : 'the answer was not three yes/no answers'));
       return null;
     }
+    var seen = o.seen ? seenText(p.seen) : '';
+    if (seen) found.seen = seen;
     return found;
   }, function (err) {
     console.error('chat-picture: the picture of ' + o.eventId + ' could not be checked — ' + (err && err.message));
@@ -2471,9 +2492,13 @@ var AGAIN = {
   text: 'not one letter, word, number or glyph anywhere — every sign, screen, banner and surface is blank',
   logos: 'no logo, emblem, crest, badge, flag or watermark anywhere'
 };
-function againLine(flags) {
+/* seen (site generation; checkPicture's found.seen): what the check pointed to, so the next try is told the very things
+   — "a menu of words on the laptop screen" — and to leave each out or bare, not only "words or letters" */
+function againLine(flags, seen) {
+  var saw = seenText(seen);
   return 'SECOND TRY, STRICT: the picture first made from these words had ' + joinAnd(flags.map(function (f) { return FOUND_WORDS[f]; })) +
-    ' in it, which this place does not allow. This one must have ' + flags.map(function (f) { return AGAIN[f]; }).join('; ') + '.';
+    ' in it, which this place does not allow. This one must have ' + flags.map(function (f) { return AGAIN[f]; }).join('; ') + '.' +
+    (saw ? ' What was wrong in it: ' + saw + '. In this one, each of those things is either left out of the view or shown bare — a dark, switched-off screen, a board or hoarding of one flat colour, cloth and metal with nothing on them.' : '');
 }
 /* Why a made picture is not put on the page, plainly. flags: what the picture kept has; why: 'tries' (every try was
    made and each had it: 'twice' and 'thrice' say how many), 'limit' (another would go past the person's day), 'time'
@@ -3039,7 +3064,7 @@ module.exports = {
   answerOf: answerOf, turnRecord: turnRecord, historyFields: historyFields, historyLine: historyLine, readLeft: readLeft,
   quotaId: quotaId, promptFor: promptFor, ownerPlace: ownerPlace, make: make, NO_FIGURES: NO_FIGURES, NO_FIGURE_SHAPES: NO_FIGURE_SHAPES,
   peopleRule: peopleRule, wideOf: wideOf, decorative: decorative, calmCues: calmCues, DECOR: DECOR, EMPTY_PLACES: EMPTY_PLACES, WIDE_ASPECT: WIDE_ASPECT,
-  checkPicture: checkPicture, checkPrompt: checkPrompt, CHECK_SCHEMA: CHECK_SCHEMA, refusedFor: refusedFor, againLine: againLine, heldSentence: heldSentence,
+  checkPicture: checkPicture, checkPrompt: checkPrompt, CHECK_SCHEMA: CHECK_SCHEMA, CHECK_SCHEMA_SEEN: CHECK_SCHEMA_SEEN, seenText: seenText, refusedFor: refusedFor, againLine: againLine, heldSentence: heldSentence,
   /* the advanced picture assistant's Critic (lib/picture-critic.js decide) words the third try with it */
   strictLine: strictLine, HELD_PLAIN: HELD_PLAIN,
   RETRY_NEEDS_MS: RETRY_NEEDS_MS, CHECK_RESERVE_MS: CHECK_RESERVE_MS,

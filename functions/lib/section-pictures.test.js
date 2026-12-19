@@ -215,6 +215,16 @@ sp.classify(withImages, function (prompt, schema, images) {
     return run([WORDS, CLEAN], 'distant', 'GRAPHIC');
   }).then(function (r) {
     check('clean on the second try: the photograph is kept, no illustration', r.made.length === 2 && r.got.bytes && !r.got.asGraphic, r.got);
+    return run([{ people: true, seen: 'two players near the rope' }, { text: true, seen: 'a menu of words on the laptop screen' }, CLEAN], 'distant', 'GRAPHIC');
+  }).then(function (r) {
+    check('the second try is told what the check saw in the first', r.made[1] === 'PHOTO ' + cp.againLine(['people'], 'two players near the rope') && /What was wrong in it: two players near the rope\./.test(r.made[1]), r.made[1]);
+    check('the illustration is told everything the two tries had, and what the check saw last', r.made[2] === 'GRAPHIC ' + cp.againLine(['people', 'text'], 'a menu of words on the laptop screen') && /had people and words or letters in it/.test(r.made[2]), r.made[2]);
+    var opts = [];
+    cp.checkPicture = function (bytes, type, rule, o) { opts.push(o); return Promise.resolve({ text: true, seen: 'a number on the board' }); };
+    return gen.checkedPicture(null, 'e1', function () { return Promise.resolve({ bytes: PX }); }, 'PHOTO', 'allowed', 0, 'the picture', '').then(function (got) {
+      check('site generation asks the check what it saw, and a refusal carries it', opts.length === 2 && opts.every(function (o) { return o.seen === true; }) && got.seen === 'a number on the board' && /twice/.test(got.error), [opts.length, got]);
+    });
+  }).then(function () {
     var n = 0, realNow = Date.now, t0 = realNow.call(Date);
     /* time runs out after the second try: no third */
     cp.checkPicture = function () { n++; if (n === 2) Date.now = function () { return t0 + 200000; }; return Promise.resolve(WORDS); };
