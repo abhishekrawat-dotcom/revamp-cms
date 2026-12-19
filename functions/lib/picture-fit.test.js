@@ -59,6 +59,29 @@ var URL0 = 'https://storage.googleapis.com/test-bucket/events/' + EV + '/generat
   check((await fit.fitStep({}, {})).status === 400, 'nothing given: refused');
   check(fit.ownPath(URL0, 'test-bucket', EV) && !fit.ownPath(URL0.replace('generated', 'logos'), 'test-bucket', EV) && !fit.ownPath(URL0.replace('chat-place', 'logo-unit'), 'test-bucket', EV),
     'only this event\'s own made pictures, never a logo');
+
+  /* a photo taken out of a document and put on the page: cut to its frame (eval of 16 Nov 2026, R1: a 16:9 deck photo in
+     a 1.457 banner), from this event's own stored document photos only, the document's copy untouched */
+  var DOCP = 'events/' + EV + '/chat-docs/20261116101500-abc123/p3-0123456789ab-full.jpg', DOCU = 'https://storage.googleapis.com/test-bucket/' + DOCP;
+  var jpg = await sharp({ create: { width: 1600, height: 900, channels: 3, background: { r: 30, g: 90, b: 160 } } }).jpeg().toBuffer();
+  fb.files[DOCP] = { bytes: jpg };
+  var od = { fb: fb, eventId: EV, turnRef: fb.ref(T), doc: DOCU, frame: '1440:988' };
+  var d = await fit.fitDocStep({}, od);
+  var dPath = d.body && d.body.url ? d.body.url.replace('https://storage.googleapis.com/test-bucket/', '') : '';
+  var dMeta = fb.files[dPath] ? await sharp(fb.files[dPath].bytes).metadata() : {};
+  check(d.status === 200 && new RegExp('^events/' + EV + '/generated/doc-[0-9a-f]{16}-fit1440x988\\.jpg$').test(dPath) && d.body.doc === DOCU && !d.body.same &&
+    dMeta.height === 900 && Math.abs(dMeta.width / dMeta.height - 1440 / 988) < 0.01 && fb.files[dPath].public === true && fb.files[dPath].type === 'image/jpeg' && fb.files[DOCP].bytes === jpg,
+    'a 16:9 document photo in a 1.457 banner: cut to the banner, kept with the event\'s pictures, the document\'s copy untouched', [d, dMeta.width, dMeta.height]);
+  var again = await fit.fitDocStep({}, od);
+  check(again.status === 200 && again.body.url === d.body.url, 'asked again: the same address', again);
+  var sameD = await fit.fitDocStep({}, Object.assign({}, od, { frame: '1600:880' }));
+  check(sameD.status === 200 && sameD.body.same === true && sameD.body.url === DOCU, 'a document photo already in its frame\'s shape: nothing stored', sameD);
+  check((await fit.fitDocStep({}, Object.assign({}, od, { doc: DOCU.replace(EV, 'other-event') }))).body.code === 'not-own' &&
+    (await fit.fitDocStep({}, Object.assign({}, od, { doc: URL0 }))).body.code === 'not-own' &&
+    (await fit.fitDocStep({}, Object.assign({}, od, { doc: 'https://evil.example/a.jpg' }))).body.code === 'not-own', 'another event\'s photo, a made picture or another site\'s address: never read');
+  check((await fit.fitDocStep({}, Object.assign({}, od, { turnRef: fb.ref(T + 'x') }))).status === 404, 'not within one of the caller\'s own changes: refused');
+  check((await fit.fitDocStep({}, Object.assign({}, od, { frame: '' }))).status === 400 && (await fit.fitDocStep({}, {})).status === 400, 'no frame, or nothing given: refused');
+  check((await fit.fitDocStep({}, Object.assign({}, od, { doc: DOCU.replace('p3-', 'p9-') }))).status === 502, 'a photo no longer kept: said, nothing stored');
 })().then(function () {
   if (failures.length) { console.log('picture-fit: ' + failures.length + ' of ' + checks + ' checks FAILED'); failures.forEach(function (f) { console.log('  - ' + f); }); process.exit(1); }
   console.log('picture-fit: all ' + checks + ' checks passed');

@@ -1256,6 +1256,8 @@ function handleChatPictureJobStep(fb, decoded, payload, res) {
       var o = { fb: fb, eventId: eventId, uid: uid, turnRef: chatUserRef(fb, eventId, uid).collection('turns').doc(turnId),
         eventData: snap.data() || {}, decoded: decoded, now: Date.now(), switches: sw };
       if (step === 'brief') return require('./picture-brief').briefStep({ record: aiUsageRecorder(fb, eventId, 'picture-brief') || function () {}, logActivity: logActivity }, o);
+      /* a photo taken out of a document, put on the page by this change: cut to its frame (picture-fit.js fitDocStep) */
+      if (typeof payload.doc === 'string' && payload.doc) return require('./picture-fit').fitDocStep({ logActivity: logActivity }, Object.assign(o, { doc: payload.doc.slice(0, 400), frame: String(payload.frame || '').slice(0, 20) }));
       return require('./picture-fit').fitStep({ logActivity: logActivity }, Object.assign(o, { job: chatPictureJob(payload.job), frame: String(payload.frame || '').slice(0, 20) }));
     });
   }).then(function (out) {

@@ -9419,6 +9419,10 @@
     /* set before makeNewPicture() runs: the function's `return formsMade…` below comes before any later var (eval of 16 Nov 2026:
        with `plan` on no picture was ever started, and the card said Stop was pressed) */
     var AI_PICTURES_AT_ONCE = 2, AI_BRIEF_WAIT_MS = 60000;
+    /* the fit check's numbers, and the document photos this change put in (placeDocPicture) for fitDocPlaced. Set here,
+       before this function returns: set beside fitPlaced, below the return, they were never given a value (the 5% rule
+       was not applied, so every placed picture asked the server; the wait was the default 20 s, not 12) */
+    var FIT_OFF = Math.log(1.05), FIT_WAIT_MS = 12000, docPlaced = [];
     var pictureMade = np ? makeNewPicture() : Promise.resolve();
     var formsMade = pictureMade.then(function () {
       if (t.stopAsked) throw STOPPED;
@@ -9619,7 +9623,6 @@
        would not take the shape it was made in) is cut again on the server from the picture as first made — POST step
        'fit', sharp, no AI — and swapped in inside this change, so the change's Undo takes it back. -> Promise, never
        rejected. done: the change's list of what took effect. */
-    var FIT_OFF = Math.log(1.05), FIT_WAIT_MS = 12000;
     function fitPlaced(done) {
       if (!Array.isArray(result.pictureJobs) || !result.pictureJobs.length || !canvas || !canvas.doc) return Promise.resolve();
       var placed = [];
@@ -9644,6 +9647,41 @@
           done.push('“' + p.label + '”: the new picture cut again to fit the frame it is shown in');
         });
       })).then(null, function (err) { if (window.console) console.error('[ETB2B AI] the fit check could not be done:', err); });
+    }
+    /* The same check for the photos taken out of a document that this change put in (placeDocPicture): one whose shape
+       is more than 5% off the frame it is shown in is cut to that frame on the server (POST step 'fit' with `doc`, sharp,
+       no AI: the owner's photo is cropped about its centre, never redrawn) and put in again inside this change, so the
+       change's Undo takes it back. Before, a deck photo put in the banner kept its own shape (eval of 16 Nov 2026, R1:
+       16:9 in a 1.457 banner) while a made picture was cut. One of a section's pictures is fitted either way; a
+       background or the banner only when the photo is WIDER than its frame — its sides are cut, which every narrower
+       screen cuts anyway — never when it is taller (a phone's taller banner would then show less of it).
+       -> Promise, never rejected. */
+    function fitDocPlaced(done) {
+      if (!docPlaced.length || !canvas || !canvas.doc || !t.turnId) return Promise.resolve();
+      return Promise.all(docPlaced.map(function (p) {
+        var seen = null;
+        if (!p.size || !(p.size.w > 0 && p.size.h > 0) || !p.tg || !p.tg.el) return null;
+        try {
+          seen = onDesktop(function () {
+            if (!p.tg.el.isConnected) return null;
+            var r = p.tg.el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 ? { w: Math.round(r.width), h: Math.round(r.height) } : null;
+          });
+        } catch (err) { seen = null; }
+        if (!seen) return null;
+        var off = Math.log((p.size.w / p.size.h) / (seen.w / seen.h));     // above 0: the photo is wider than its frame
+        if (Math.abs(off) <= FIT_OFF || (p.tg.how !== 'picture' && off < 0)) return null;
+        return requestStep({ eventId: eventId, step: 'fit', turnId: t.turnId, doc: p.url, frame: seen.w + ':' + seen.h }, FIT_WAIT_MS).then(function (r) {
+          var url = r && r.ok && r.body && typeof r.body.url === 'string' && r.body.same !== true ? r.body.url : '';
+          var sec = canvas.sectionByKey(p.sectionId);
+          /* only while the place still shows that photo, and never if the logo unit would read differently */
+          if (!url || !madeHere(url) || !p.tg.el.isConnected || !isLive(sec) || !sec.contains(p.tg.el) || sec.outerHTML.indexOf(p.url) === -1) return;
+          var kept = keepPictureEls(p.touched), unitBefore = P.unitState(canvas.doc), put = false;
+          try { put = P.place(p.tg, url, p.alt, aiPictureHelpers()) === true; } catch (err) { if (window.console) console.error(err); }
+          if (!put || !sameLogoUnit(unitBefore, P.unitState(canvas.doc))) { putPictureElsBack(kept); return; }
+          done.push('“' + p.label + '”: the photo cut to fit the frame it is shown in');
+        });
+      })).then(null, function (err) { if (window.console) console.error('[ETB2B AI] the fit check of a document photo could not be done:', err); });
     }
     /* The last line of a message of several pictures (picture-facts.js): what happened to each, from the page itself */
     function pictureFactsLine() {
@@ -9865,6 +9903,7 @@
       /* the place keeps its frame; the picture fills it by cropping (the server let through only a picture close to its
          shape: lib/doc-pictures.js cleanSwaps) */
       keepSwapFrame(tg, frameBefore, sizes[s.picture] || null);
+      docPlaced.push({ tg: tg, touched: touched, url: attached[s.picture - 1], alt: s.alt, label: label, sectionId: s.sectionId, size: sizes[s.picture] || null });
       changedEls.push(tg.el);
       done.push('“' + label + '”: ' + words + ' put in' + swapWhere(s));
       step.set('done');
@@ -10060,7 +10099,7 @@
           said.push('“' + job.label + '” was not ' + (job.edit ? 'changed' : 'added') + ': ' + why + '.' + (kept ? ' ' + kept : ''));
           job.step.set('fail', why);
         });
-      })).then(function () { return t.stopped || t.stopAsked ? null : untilStopped(fitPlaced(done)); }).then(function () {
+      })).then(function () { return t.stopped || t.stopAsked ? null : untilStopped(fitPlaced(done).then(function () { return fitDocPlaced(done); })); }).then(function () {
         /* the editor is being left and the change was reported as not finished (stopAiTurn): nothing more is
            recorded or reported — the requests cut off by leaving would otherwise say "Failed to fetch" over it */
         if (t.stopped) return t;
