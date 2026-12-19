@@ -5,7 +5,8 @@
      the keyboard back to the button that opened it;
    2 the red "Could not save" goes away once a later save has gone through;
    3 Undo, Redo and Save name their keys as this computer writes them;
-   4 "Use this picture" is greyed, with the reason, while a picture is being uploaded or an address checked. */
+   4 "Use this picture" is greyed, with the reason, while a picture is being uploaded or an address checked;
+   5 an award's speakers are called its jury in the Speakers and content panel, as the event console calls them. */
 'use strict';
 var fs = require('fs'), path = require('path');
 var ROOT = path.join(__dirname, '..', '..');
@@ -135,6 +136,33 @@ function piece(src, from, to) { var a = src.indexOf(from), b = src.indexOf(to, a
   ok((DLG.match(/setBusy\(false\);/g) || []).length === 3 && (DLG.match(/setBusy\(true, '/g) || []).length === 2, '4 an upload (done or failed) and a checked address each end the wait');
   ok(/handle\.el\.querySelector\('\.btn-primary'\)/.test(DLG) && /\{ label: 'Use this picture', kind: 'primary'/.test(DLG), '4 the button greyed is the dialog\'s "Use this picture"');
   ok(/\{ label: 'Cancel', kind: 'secondary' \}/.test(DLG), '4 Cancel stays');
+})();
+
+/* ======================= 5 an award's jury ======================= */
+(function () {
+  var E = require(path.join(ROOT, 'editor-content.js'));
+  var lists = { speakers: [{ id: 's1', name: '', status: 'invited', order: 1 }], 'speaker-groups': [] };
+  ok(E.isAward({ category: 'Awards' }) && E.isAward({ category: 'awards' }) && !E.isAward({ category: 'conference' }) && !E.isAward(null), '5 an award is told by the event\'s category, as the console tells it');
+  ok(E.TABS.speakers.label === 'Speakers' && /No speakers yet/.test(E.listHtml('speakers', {}, {})), '5 any other event keeps "Speakers"');
+  E.setAward(true);
+  var T = E.TABS.speakers;
+  ok(T.label === 'Jury' && T.one === 'jury member' && T.many === 'jury members' && T.firstGroup === 'Jury', '5 an award: Jury, jury member, jury members');
+  ok(T.id === 'speakers' && T.res === 'speakers' && T.kind === 'speakers' && T.route === 'content/speakers', '5 the records and their addresses stay the speakers\'');
+  ok(/>Jury/.test(E.tabsHtml('speakers', ['speakers', 'agenda'], {})), '5 the tab is named Jury', E.tabsHtml('speakers', ['speakers', 'agenda'], {}));
+  ok(/No jury members yet/.test(E.listHtml('speakers', {}, {})), '5 the empty list speaks of jury members');
+  ok(E.rowsOf('speakers', lists)[0].title === 'Unnamed jury member', '5 a jury member without a name is not called a speaker');
+  ok(/only Confirmed jury members are on the site/.test(E.offLine('speakers', lists)), '5 the line about Invited ones too', E.offLine('speakers', lists));
+  ok(E.blank('speakers', {}, null).newGroup === 'Jury', '5 the first group offered is "Jury"');
+  ok(/Add a jury member/.test(E.formHtml({ tab: 'speakers', id: '', v: E.blank('speakers', {}, null), errs: [], err: '', busy: '', more: false }, {})), '5 the form adds a jury member');
+  ok(/jury member/i.test(E.askLine('speakers', '')) && !/speaker/i.test(E.askLine('speakers', '')), '5 the question before deleting one says jury member', E.askLine('speakers', ''));
+  ok(/No jury members yet\. Add them in the Jury tab/.test(E.formHtml({ tab: 'agenda', id: '', v: E.blank('agenda', {}, null), errs: [], err: '', busy: '', more: false }, {})), '5 a session points to the Jury tab for its people');
+  ok(E.TABS.sponsors.label === 'Sponsors' && E.TABS.agenda.label === 'Agenda', '5 the other tabs keep their names');
+  E.setAward(false);
+  ok(T.label === 'Speakers' && T.one === 'speaker' && T.many === 'speakers' && T.firstGroup === 'Speakers', '5 and back, for an event that is no award');
+  var SRC = read('editor-content.js'), FACTS = piece(SRC, 'function eventFacts() {', '\n  }');
+  ok(/st\.eventStart !== ''/.test(FACTS) && (FACTS.match(/fetchEvent\(/g) || []).length === 1, '5 the event is asked for once, with its first day');
+  ok(/if \(!st\.form\) draw\(\);/.test(FACTS), '5 a form being filled in is not drawn again under the person');
+  ok(/st\.asking = '';\s*if \(!o\.keepSaid\) say\(''\);\s*eventFacts\(\);/.test(SRC), '5 whichever tab opens first');
 })();
 
 /* ======================= the browser files still parse, as ES5 ======================= */

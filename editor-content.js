@@ -157,7 +157,7 @@
     return sorted.map(function (x, n) {
       var r = x.r, g = T.gid ? byId[r[T.gid]] : null, row = { id: String(r.id), gid: g ? String(g.id) : '', group: headed && g ? groupLabel(tab, g) : '', off: false, pos: n };
       if (tab === 'speakers') {
-        row.title = str(r.name) || 'Unnamed speaker';
+        row.title = str(r.name) || 'Unnamed ' + T.one;
         row.line = [str(r.desig), str(r.comp)].filter(Boolean).join(' · ');
         row.thumb = { url: r.photoUrl || '', text: initials(r.name), shape: 'face' };
         row.off = !onSite(r);
@@ -223,7 +223,7 @@
   function problems(tab, v) {
     var errs = [], T = TABS[tab];
     if (tab === 'speakers') {
-      if (!str(v.name)) errs.push(['name', 'Enter the speaker’s name.']);
+      if (!str(v.name)) errs.push(['name', 'Enter the ' + TABS.speakers.one + '’s name.']);
       if (str(v.email) && !isEmail(v.email)) errs.push(['email', 'This is not an email address. Check it, or leave it empty.']);
       if (str(v.li) && (cleanWebUrl(v.li) == null || !/(^|\.)linkedin\.com\//i.test(cleanWebUrl(v.li) + '/'))) errs.push(['li', 'Paste the link to a LinkedIn profile (linkedin.com/in/…), or leave it empty.']);
     } else if (tab === 'sponsors') {
@@ -323,7 +323,7 @@
   /* the delete question, in the row itself */
   function askLine(tab, name) {
     var T = TABS[tab];
-    return 'Delete “' + oneLine(name, 60) + '”? ' + (tab === 'speakers' ? 'This speaker leaves the page, Content and the sessions they speak in.'
+    return 'Delete “' + oneLine(name, 60) + '”? ' + (tab === 'speakers' ? 'This ' + T.one + ' leaves the page, Content and the sessions they ' + (T.one === 'speaker' ? 'speak in.' : 'are in.')
       : 'This ' + T.one + ' leaves the page and Content.') + ' This cannot be undone.';
   }
 
@@ -429,7 +429,7 @@
         main = field('name', 'Name', text('name', v, errs), errs) + field('desig', 'Designation <span>(optional)</span>', text('desig', v, errs), errs) +
           field('comp', 'Company <span>(optional)</span>', text('comp', v, errs), errs) + picture;
         more = field('status', 'Status', select('status', v.status || 'confirmed', STATUSES), errs) + groupPick('speakers', v, lists, errs) +
-          field('li', 'LinkedIn', text('li', v, errs, ' placeholder="linkedin.com/in/…"'), errs) + field('bio', 'About', area('bio', v, errs, 4), errs, 'Shown when a visitor opens the speaker.') +
+          field('li', 'LinkedIn', text('li', v, errs, ' placeholder="linkedin.com/in/…"'), errs) + field('bio', 'About', area('bio', v, errs, 4), errs, 'Shown when a visitor opens the ' + TABS.speakers.one + '.') +
           field('email', 'Email', text('email', v, errs), errs, 'For your team only: never shown on the site.') + field('phone', 'Phone', text('phone', v, errs), errs);
       } else {
         main = field('name', 'Company name', text('name', v, errs), errs) + picture + groupPick('sponsors', v, lists, errs) +
@@ -441,9 +441,9 @@
       var people = ((lists && lists.speakers) || []).slice().sort(byOrder), picked = {};
       (v.speakerIds || []).forEach(function (id) { picked[id] = 1; });
       var who = people.length ? '<div class="ecp-people" role="group" aria-label="Speakers of this session">' + people.map(function (p) {
-        return '<label><input type="checkbox" data-ecp-person value="' + esc(p.id) + '"' + (picked[p.id] ? ' checked' : '') + '><span>' + esc(str(p.name) || 'Unnamed speaker') +
+        return '<label><input type="checkbox" data-ecp-person value="' + esc(p.id) + '"' + (picked[p.id] ? ' checked' : '') + '><span>' + esc(str(p.name) || 'Unnamed ' + TABS.speakers.one) +
           (str(p.comp) ? ' <small>' + esc(str(p.comp)) + '</small>' : '') + (onSite(p) ? '' : ' <small>· not on the site</small>') + '</span></label>';
-      }).join('') + '</div>' : '<span class="hint">No speakers yet. Add them in the Speakers tab, then pick them here.</span>';
+      }).join('') + '</div>' : '<span class="hint">No ' + TABS.speakers.many + ' yet. Add them in the ' + TABS.speakers.label + ' tab, then pick them here.</span>';
       main = field('title', 'Title', text('title', v, errs), errs) + groupPick('agenda', v, lists, errs) +
         '<div class="ecp-two">' + field('start', 'Starts', '<input class="inp' + bad('start', errs) + '" id="ecp-start" data-f="start" type="time" value="' + esc(v.start) + '">', errs) +
         field('end', 'Ends <span>(optional)</span>', '<input class="inp' + bad('end', errs) + '" id="ecp-end" data-f="end" type="time" value="' + esc(v.end) + '">', errs) + '</div>' +
@@ -506,12 +506,29 @@
     st.loading[tab] = job;
     return job;
   }
-  /* the event's first day, for the date of a first agenda day (as the console offers it); asked once, never needed */
-  function eventStart() {
+  /* An award's speakers are its jury, and the event console's Content says so ("Jury", "Add a jury member"): the
+     panel says the same, so one list is not called two things. The words of the Speakers tab are the only thing that
+     changes: the records, their addresses and the tab's id stay "speakers". */
+  var SPEAKER_WORDS = { label: 'Speakers', one: 'speaker', many: 'speakers', firstGroup: 'Speakers' };
+  var JURY_WORDS = { label: 'Jury', one: 'jury member', many: 'jury members', firstGroup: 'Jury' };
+  function isAward(ev) { return str(ev && ev.category).toLowerCase() === 'awards'; }
+  function setAward(on) {
+    var words = on ? JURY_WORDS : SPEAKER_WORDS, k;
+    for (k in words) if (Object.prototype.hasOwnProperty.call(words, k)) TABS.speakers[k] = words[k];
+    st.award = !!on;
+  }
+  /* what the panel needs of the event itself, asked once and never needed: its first day, for the date of a first
+     agenda day (as the console offers it), and whether it is an award */
+  function eventFacts() {
     var C = core();
     if (st.eventStart !== '' || !C || typeof C.fetchEvent !== 'function') return;
     st.eventStart = null;
-    C.fetchEvent(ctx.eventId).then(function (ev) { st.eventStart = str(ev && ev.start).slice(0, 10) || null; }, function () { st.eventStart = null; });
+    C.fetchEvent(ctx.eventId).then(function (ev) {
+      st.eventStart = str(ev && ev.start).slice(0, 10) || null;
+      if (isAward(ev) === !!st.award) return;
+      setAward(isAward(ev));
+      if (!st.form) draw();          // a form being filled in is not drawn again under the person: its words follow at the next step
+    }, function () { st.eventStart = null; });
   }
 
   function draw() {
@@ -753,7 +770,7 @@
     if (st.form) { dropPreview(st.form); st.form = null; }
     st.tab = tab; st.asking = '';
     if (!o.keepSaid) say('');
-    if (tab === 'agenda') eventStart();
+    eventFacts();
     draw();
     return load(tab).then(function (ok) {
       if (!ok || st.tab !== tab) return ok;
@@ -892,7 +909,7 @@
     open: open, close: close, handles: handles, init: init, panelShown: panelShown,
     /* the parts that need no page (functions/lib/editor-content.test.js) */
     TABS: TABS, ORDER: ORDER, NEW: NEW, VIEWER_LINE: VIEWER_LINE, tabOf: tabOf, byOrder: byOrder, nextOrder: nextOrder, cleanWebUrl: cleanWebUrl, isEmail: isEmail, isPhone: isPhone,
-    rowsOf: rowsOf, offLine: offLine, blank: blank, valuesOf: valuesOf, problems: problems, bodyOf: bodyOf, createExtras: createExtras, groupFor: groupFor, movePlan: movePlan,
+    isAward: isAward, setAward: setAward, rowsOf: rowsOf, offLine: offLine, blank: blank, valuesOf: valuesOf, problems: problems, bodyOf: bodyOf, createExtras: createExtras, groupFor: groupFor, movePlan: movePlan,
     doneLine: doneLine, askLine: askLine, whyNot: whyNot, listHtml: listHtml, formHtml: formHtml, tabsHtml: tabsHtml,
     /* for the test's stubbed journey: the panel's state, and its steps by name */
     _state: function () { return st; }, _save: saveForm, _remove: removeRecord, _move: moveRecord, _openForm: openForm, _showTab: showTab
