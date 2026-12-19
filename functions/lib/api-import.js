@@ -203,7 +203,7 @@ function processLovableImport(fb, importId, html, getCss, getAsset, findImageRef
     return importMedia.copyMedia({
       html: bodyHtml, sheets: fetched.filter(Boolean), pageUrl: pageUrl, kit: TOKEN_KIT,
       load: typeof getAsset === 'function' ? getAsset : function () { return Promise.resolve(null); },
-      store: storeAsset, folder: importStore.folderOf(importId) + 'assets/', ownPrefix: bucketPrefix,
+      store: storeAsset, folder: importStore.folderOf(importId) + 'assets/', ownPrefix: bucketPrefix, sourcePrefix: bucketPrefix + 'imports-src/',
       shrink: function (buffer) { return pictures.shrinkPicture(buffer); }
     });
   }).then(function (media) {

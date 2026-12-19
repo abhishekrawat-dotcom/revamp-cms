@@ -310,6 +310,18 @@ function shown(message) { sandbox.e = { said: message }; return vm.runInContext(
     load: function (u) { return Promise.resolve(u === media.ZIP_BASE + 'images/a.png' ? PNG : null); }, store: function (p) { return Promise.resolve('https://s/' + p); } });
   ok(/src="https:\/\/s\/f\/[0-9a-f]{16}\.png"/.test(zipped.html) && zipped.html.indexOf('src="images/missing.png"') !== -1, 'a ZIP export: its picture copied, a missing one left as written', zipped.html);
 
+  /* a design brought in as a file sits in this bucket (imports-src/): its pictures are copied, not taken for copies
+     of ours and left relative (QA 19 Dec 2026: the picture given with the file did not load in the editor) */
+  var OWN = 'https://storage.googleapis.com/bkt/', SRC_PAGE = OWN + 'imports-src/imp-1/index.html';
+  var fromFile = await media.copyMedia({ html: '<img src="img/a.png"><img src="' + OWN + 'events/import-x/assets/kept.png">', sheets: [{ href: 'css/site.css', text: '.h{background:url(../img/b.png)}' }],
+    pageUrl: SRC_PAGE, kit: H.TOKEN_KIT, folder: 'f/', ownPrefix: OWN, sourcePrefix: OWN + 'imports-src/',
+    load: function (u) { return Promise.resolve(u === OWN + 'imports-src/imp-1/img/a.png' || u === OWN + 'imports-src/imp-1/img/b.png' ? PNG : null); }, store: function (p) { return Promise.resolve('https://s/' + p); } });
+  ok(/<img src="https:\/\/s\/f\/[0-9a-f]{16}\.png">/.test(fromFile.html) && /url\("?https:\/\/s\/f\/[0-9a-f]{16}\.png"?\)/.test(fromFile.sheets[0].text) && fromFile.summary.copied === 2 &&
+    fromFile.html.indexOf('src="' + OWN + 'events/import-x/assets/kept.png"') !== -1, 'a design from a file: its pictures copied (page and stylesheet), a copy of ours left alone', [fromFile.html, fromFile.sheets[0].text, fromFile.summary]);
+  var noSource = await media.copyMedia({ html: '<img src="img/a.png">', sheets: [], pageUrl: SRC_PAGE, kit: H.TOKEN_KIT, folder: 'f/', ownPrefix: OWN,
+    load: function () { return Promise.resolve(PNG); }, store: function (p) { return Promise.resolve('https://s/' + p); } });
+  ok(noSource.summary.found === 0, 'without sourcePrefix the bucket is all ours, as before', noSource.summary);
+
   /* ================= lib/picture-cdn.js: an import's fonts from our address ================= */
   ok(cdn.objectPathOf('/img/' + font) === font && cdn.pictureType(font, 'font/woff2') === 'font/woff2' && cdn.pictureType(font, 'application/octet-stream') === 'font/woff2',
     'an import\'s font: served from /img/, as a font');
