@@ -65,6 +65,11 @@ html.rv-motion:not([data-rv-editing]) [data-rv-reveal].rv-in{opacity:1;translate
 .rv-lu-plate-dark{background:rgba(13,16,23,.9);box-shadow:0 10px 40px rgba(0,0,0,.25)}
 @media (max-width:640px){.rv-lu-img{max-height:min(220px,32vh)}}
 
+/* A dark banner's second (outline) button keeps a ground of its own: with the Light theme the banner's foot fades
+   into a light page right behind that button, and its white words washed out (19 Dec 2026). The same ground as
+   gen-design.js heroCss writes for new sites; here for the sites built before. White on it is 4.5:1 even over white. */
+.hero-root.hero-on-dark .hero-btn.hero-btn-secondary{background-color:rgba(8,10,16,.62)}
+
 /* A dark theme turns a light hero dark too: the owner found the banner "giving the experience of light" after
    switching to dark (28 Oct 2026). The theme sets <body data-rv-mode> (rv-theme.js apply; the template sets it for
    the theme the site opens in). A hero built light carries its logo for a dark ground beside its own (.rv-lu-dark,

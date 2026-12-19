@@ -197,6 +197,26 @@ var noted = g.logoUnitImageHtml({ url: 'https://x.example/u.png', mode: 'light',
 ok(noted.indexOf('data-rv-logo-note="It still shows 2026 &quot;as drawn&quot; &lt;b&gt;"') !== -1 && noted.indexOf('<span class="rv-lu-plate rv-lu-plate-dark"><img') !== -1 && noted.indexOf('rv-lu-on-light') !== -1 && !/width=/.test(noted), 'the note travels on the unit, escaped; a plate when asked; no size when none is known', noted);
 ok(g.logoUnitImageHtml({ url: 'https://x.example/u.png', plate: 'purple' }).indexOf('rv-lu-plate') === -1, 'an unknown plate is no plate');
 
+/* a dark banner's second button under the Light theme: the banner's foot fades into a light page behind it, so the
+   button carries its own ground, on which its white words hold 4.5:1 even over white (19 Dec 2026) */
+(function () {
+  function lum(c) { var v = c.map(function (x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+  function worst(css) {   /* white words on the button's ground laid over a white page */
+    var m = /\.hero-btn-secondary\{background(?:-color)?:rgba\((\d+),(\d+),(\d+),(\.\d+)\)/.exec(css);
+    if (!m) return 0;
+    var a = +m[4], over = [1, 2, 3].map(function (i) { return a * +m[i] + (1 - a) * 255; });
+    return 1.05 / (lum(over) + 0.05);
+  }
+  var darkCss = g.heroCss({ mode: 'dark', image: 'https://x.example/h.jpg', themeColor: '#186bf9' });
+  var lightCss = g.heroCss({ mode: 'light', image: 'https://x.example/h.jpg', themeColor: '#186bf9' });
+  ok(worst(darkCss) >= 4.5 && /\.hero-btn-secondary\{[^}]*border-color:#ffffff;color:#ffffff\}/.test(darkCss), 'a dark banner\'s second button has a ground that keeps its white words at 4.5:1 on a light page', String(worst(darkCss)));
+  ok(/\.hero-btn-secondary\{background:rgba\(255,255,255,\.7\);border-color:#14161b;color:#14161b\}/.test(lightCss), 'a light banner\'s second button is as it was');
+  ok(/\.hero-btn-primary\{background:var\(--rv-theme-fill,var\(--theme-color\)\);border-color:var\(--rv-theme-fill,var\(--theme-color\)\);color:var\(--rv-on-theme,/.test(darkCss), 'the Register button is not changed');
+  var base = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'templates', '_shared', 'gen-base.css'), 'utf8');
+  var rule = (/\.hero-root\.hero-on-dark \.hero-btn(\.hero-btn-secondary\{background-color:rgba\([^)]+\))\}/.exec(base) || [])[1] || '';
+  ok(worst(rule) >= 4.5, 'gen-base.css gives the same ground to dark banners built before, on the banner itself (no leading body[…])', rule);
+})();
+
 /* a light hero carries its logo's copy for a dark ground, for a dark theme (gen-base.css; the owner, 28 Oct 2026) */
 var withDark = g.logoUnitImageHtml({ url: 'https://x.example/u.png', darkUrl: 'https://x.example/u-on-dark.png', width: 400, height: 200, mode: 'light' });
 ok(/^<div class="rv-lu rv-lu-pic rv-lu-on-light"[^>]*><img class="rv-lu-img" src="https:\/\/x\.example\/u\.png"[^>]*><img class="rv-lu-img rv-lu-dark" src="https:\/\/x\.example\/u-on-dark\.png" alt="" aria-hidden="true" width="400" height="200"/.test(withDark),

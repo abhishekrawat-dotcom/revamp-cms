@@ -554,6 +554,7 @@ function pageColoursFrom(bottomRgb, mode, textColor) {
   return { backgroundColor: pcToHex(bg), surfaceColor: pcToHex(surface) };
 }
 
+var HERO_SECONDARY_DARK_GROUND = 'rgba(8,10,16,.62)';
 function heroCss(o) {
   o = o || {};
   var dark = o.mode === 'dark';
@@ -581,7 +582,11 @@ function heroCss(o) {
     '.hero-btn:hover{transform:translateY(-3px);box-shadow:0 14px 30px -14px rgba(0,0,0,.55)}',
     /* the page's readable button ground and words (rv-theme.js derivedVars, 4.5:1), this colour's own ink as the fallback */
     '.hero-btn-primary{background:var(--rv-theme-fill,var(--theme-color));border-color:var(--rv-theme-fill,var(--theme-color));color:var(--rv-on-theme,' + rvTheme.inkOn(o.themeColor || '#186bf9') + ')}',
-    '.hero-btn-secondary{background:' + (dark ? 'transparent' : 'rgba(255,255,255,.7)') + ';border-color:' + ink + ';color:' + ink + '}',
+    /* the second button carries its own ground in both tones: a dark banner keeps its white words when the site is
+       switched to the Light theme, and its foot then fades into a light page right behind this button — on a clear
+       button the words washed out (3.2 to 4.4:1). .62 of near-black holds white words at 4.5:1 even on white
+       (HERO_SECONDARY_DARK_GROUND; gen-base.css carries the same rule for sites built before, 19 Dec 2026) */
+    '.hero-btn-secondary{background:' + (dark ? HERO_SECONDARY_DARK_GROUND : 'rgba(255,255,255,.7)') + ';border-color:' + ink + ';color:' + ink + '}',
     '@media (max-width:820px){.hero-root{min-height:76vh}.hero-btn{min-width:0;width:100%;max-width:340px}.hero-facts{font-size:.9375rem;letter-spacing:.1em}}'
   ].join(' ');
 }
