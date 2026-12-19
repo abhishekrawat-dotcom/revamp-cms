@@ -5110,12 +5110,14 @@
     for (var i = 0; i < tries.length; i++) if (isCardRow(tries[i], sec)) return tries[i];
     return null;
   }
-  /* how many stand in its first line now */
+  /* how many stand in its first line now. By the place the layout gives each (offsetTop), not where it is drawn: a
+     card that lifts a few pixels under the pointer is still in its line */
+  function lineTop(k) { return typeof k.offsetTop === 'number' ? k.offsetTop : k.getBoundingClientRect().top; }
   function columnsNow(row) {
     var kids = visibleKids(row);
     if (!kids.length) return 0;
-    var top = kids[0].getBoundingClientRect().top;
-    return kids.filter(function (k) { return Math.abs(k.getBoundingClientRect().top - top) < 4; }).length;
+    var top = lineTop(kids[0]);
+    return kids.filter(function (k) { return Math.abs(lineTop(k) - top) < 4; }).length;
   }
   function columnsButtons(el) {
     var row = columnsRowOf(el);
