@@ -293,6 +293,12 @@ async function theRepairAndTheTool() {
   var REPAIR = API.slice(API.indexOf('function handleSiteRepair'), API.indexOf('function replaceSiteSection'));
   assert.ok(/siteSection\.writeSite\(fb, eventId, token, data, \{ page: before, snapText: snapText, sections: storedSections \}/.test(REPAIR), 'the site check’s repair writes through the one writer');
   assert.ok(!/saveObject\(|restoreObject\(|commitSiteLock\(|recordSave\(/.test(REPAIR), 'and writes no place by hand');
+  /* the line in the activity log: the command-line tool ends as soon as the change is written, so the writer asks the
+     save's record to wait for that line (found 19 Dec 2026: the first real run left the history line and no activity) */
+  var WRITER = require('fs').readFileSync(path.join(__dirname, 'site-section.js'), 'utf8');
+  assert.ok(/pagesKept: true, awaitLog: true/.test(WRITER), 'the writer waits for its line in the activity log');
+  var RECORD = API.slice(API.indexOf('function recordSave'), API.indexOf('function recordSave') + 4000);
+  assert.ok(/var logged = logActivity\(/.test(RECORD) && /opts && opts\.awaitLog \? Promise\.resolve\(logged\)\.then\(/.test(RECORD), 'and the record waits when asked');
   /* the writer as the repair calls it: a whole new page, with other fields of the event */
   var t = site(), token = 'tok';
   var H = require('./api').siteSectionHelpers();

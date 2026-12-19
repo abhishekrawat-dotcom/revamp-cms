@@ -138,6 +138,18 @@ async function copiesCheckedFirst() {
   assert.strictEqual(t.events[ID].site.version, 1);
 }
 
+/* the new import's page could not be built: the staged page of the design from before is not left for the preview */
+async function noPageNoOldPreview() {
+  var ev = { createdAt: '2026-12-01T00:00:00Z', templateId: 'imported-imp-old', site: { version: 1 } };
+  var t = makeFb({ 'events/qa-reimport/site/page.html': '<old page>', 'events/qa-reimport/staging/index.html': '<old staged>' }, { 'qa-reimport': JSON.parse(JSON.stringify(ev)) });
+  var out = await R.useImport(t.fb, ID, ev, 'imported-imp-new', { who: 'test', fieldDelete: function () { return DEL; } });
+  assert.strictEqual(text(t.store, 'events/qa-reimport/staging/index.html'), undefined, 'the old design is not what the preview falls back on');
+  assert.strictEqual(text(t.store, R.keptPrefix(ID, out.kept) + 'event-staging.html'), '<old staged>', 'and its copy is kept');
+  var back = await R.restoreSite(t.fb, ID, JSON.parse(JSON.stringify(t.events[ID])), out.kept, { who: 'test', fieldDelete: function () { return DEL; } });
+  assert.strictEqual(back.templateId, 'imported-imp-old');
+  assert.strictEqual(text(t.store, 'events/qa-reimport/staging/index.html'), '<old staged>', 'put back with the site');
+}
+
 async function refusals() {
   var t = makeFb({}, { 'qa-reimport': { createdAt: 'x', templateId: 'imported-imp-old' } });
   await assert.rejects(R.useImport(t.fb, ID, t.events[ID], 'gen-abc', {}), /not an imported design/);
@@ -173,7 +185,7 @@ async function refusals() {
 }
 
 (async function () {
-  var steps = [['keep, then replace', keepThenReplace], ['put back', null], ['copies checked before anything is removed', copiesCheckedFirst], ['refused', refusals]];
+  var steps = [['keep, then replace', keepThenReplace], ['put back', null], ['copies checked before anything is removed', copiesCheckedFirst], ['no new page: the old design is not left for the preview', async function () { await noPageNoOldPreview(); }], ['refused', refusals]];
   var prev = null, n = 0;
   for (var i = 0; i < steps.length; i++) {
     var name = steps[i][0];
