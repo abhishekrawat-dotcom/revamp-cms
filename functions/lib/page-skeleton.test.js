@@ -85,7 +85,7 @@ Object.keys(HEADS).forEach(function (rel) {
 /* ---------- 3. what the editor opens with ----------
    ONE editor (the owner, 12 Dec 2026): above a phone's width there is the canvas with its tools and nothing else to
    open in — not what the address asks, and nothing remembered (people who had chosen "Edit with AI" once kept landing
-   in an editor with no tools). A phone, where the tools row is put away, still opens in the live view. */
+   in an editor with no tools). A phone has the same one editor; the live view is gone (19 Dec 2026). */
 var MODE_SRC = read('editor-ai-mode.js');
 function loadModes() {
   var listeners = {};
@@ -107,11 +107,11 @@ if (typeof startMode === 'function') {
   check('a bigger screen always opens the one editor, the canvas with its tools — whatever the address asks',
     startMode('', false) === 'manual' && startMode('ai', false) === 'manual' && startMode('manual', false) === 'manual' && startMode('bogus', false) === 'manual');
 }
-check('ready() opens with what startMode gives; nothing is remembered, nothing read back',
-  /var start = startMode\(asked, narrow\(\)\);/.test(MODE_SRC) && /if \(start === 'ai'\) setMode\('ai', \{ section: section \}\);/.test(MODE_SRC) &&
+check('the editor is always the canvas (mode() is "manual", no live view left); nothing is remembered, nothing read back',
+  M.mode() === 'manual' && !/ai-live|ed-mode-ai|live-view|liveView/.test(MODE_SRC) &&
   !/localStorage|remembered\(|remember\(/.test(MODE_SRC));
 check('an old ?mode=ai link on a bigger screen: the one editor, with ETB2B AI\'s panel open beside the page',
-  /else if \(asked === 'ai' && aiAllowed\(\)\) beside\(section\);/.test(MODE_SRC));
+  /if \(asked === 'ai' && aiAllowed\(\)\) beside\(section\);/.test(MODE_SRC));
 
 /* ---------- 4. the phone rules ---------- */
 var EDITOR = read('custom_editor.html'), CSS = read('edit-event.css'), CONSOLE = read('edit-event.html');

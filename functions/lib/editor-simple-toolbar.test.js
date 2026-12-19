@@ -363,7 +363,7 @@ check('4 several selected: the hint gives way before the bar runs over the Page 
 check('4 the styles: the element\'s toolbar in front, the menu a list inside its toolbar, hidden when closed, the tab quiet', /\.tpl-sel-toolbar\{ z-index:41; flex-wrap:wrap; max-width:calc\(100% - 12px\); \}/.test(PAGE) &&
   /\.tpl-sel-toolbar\.has-more-open, \.tpl-sec-toolbar\.has-more-open\{ z-index:43; \}/.test(PAGE) && /\.tpl-tb-menu\{ position:absolute;[^}]*flex-direction:column;[^}]*overflow-y:auto;/.test(PAGE) &&
   /\.tpl-tb-menu\[hidden\]\{ display:none; \}/.test(PAGE) && /\.tpl-sec-toolbar\.is-tab\{[^}]*box-shadow:none;/.test(PAGE) && /\.tpl-tb-menu > button\{ width:100%; justify-content:flex-start;/.test(PAGE));
-check('4 … still away in Edit with AI and on a phone-size editor, with their menus (they are inside the toolbars)', /body\.ed-mode-ai \.tpl-sel-toolbar, body\.ed-mode-ai \.tpl-sec-toolbar,/.test(PAGE) && !/id="tpl-more/.test(PAGE));
+check('4 … never put away by a live view any more (its rules are gone), and no menu of their own outside the toolbars', !/body\.ed-mode-ai/.test(PAGE) && !/id="tpl-more/.test(PAGE));
 /* every word a person reads in the two toolbars: no old name, no bare "ET" */
 var words = FNS.map(body).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/[^\n]*/g, '$1');
 check('4 the words: no "Revamp CMS", no bare "ET"', !/Revamp CMS|\bET\b/.test(words), (words.match(/.{0,40}(Revamp CMS|\bET\b).{0,40}/) || [])[0]);

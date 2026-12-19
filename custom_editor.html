@@ -291,7 +291,6 @@
   .rail-scroll:hover{ color: var(--text); background: var(--surface-2); }
   .rail-scroll[disabled]{ opacity:.3; cursor:default; }
   .ed-rail.has-more .rail-scroll{ display:block; }
-  body.ed-mode-ai .rail-scroll{ display:none !important; }
   .rail-tools.more-end{ -webkit-mask-image:linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
   .rail-tools.more-start:not(.more-end){ -webkit-mask-image:linear-gradient(90deg, transparent, #000 28px); mask-image:linear-gradient(90deg, transparent, #000 28px); }
   .rail-tools.more-start.more-end{ -webkit-mask-image:linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image:linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
@@ -314,8 +313,8 @@
   /* ============ ONE EDITOR (editor-ai-mode.js) ============
      There is one editor on every width: the canvas with its tools, always, and ETB2B AI opened beside it (a column,
      or on a phone a sheet). There is no switch (the owner, 12 Dec 2026; a phone too since 19 Dec 2026: the 720px
-     rules below lay the same tools out for a phone). body.ed-mode-ai was the phone's live view (#ai-live, over the
-     canvas): nothing opens it any more, and its rules stay only for the code that could still ask for it. */
+     rules below lay the same tools out for a phone). The phone's live view and its rules were
+     taken out on 19 Dec 2026: nothing opened it. */
 
   /* a site with internal pages: which page the canvas shows (editor-template-ui.js renderPageSwitch; hidden otherwise) */
   .ed-page-switch{ display:inline-flex; align-items:center; gap:7px; height:34px; padding:0 4px 0 11px; border-radius:10px; background: var(--surface-2); border:1px solid var(--border); flex-shrink:0;
@@ -328,40 +327,6 @@
   .ed-rail .ed-page-switch{ align-self:center; height:30px; padding:0 3px 0 9px; margin-right:2px; }
   .ed-rail .ed-page-switch select{ height:24px; }
 
-  body.ed-mode-ai #rail-pages-menu{ display:none !important; }
-  body.ed-mode-ai .rail-tools,
-  body.ed-mode-ai #rail-more-menu,
-  body.ed-mode-ai #panel-add, body.ed-mode-ai #panel-layers, body.ed-mode-ai #panel-design, body.ed-mode-ai #panel-forms, body.ed-mode-ai #lyr-ctx-menu,
-  body.ed-mode-ai .ed-workspace > .rail,
-  body.ed-mode-ai .tpl-sel-toolbar, body.ed-mode-ai .tpl-sec-toolbar, body.ed-mode-ai .tpl-pop, body.ed-mode-ai .tpl-sample-tag, body.ed-mode-ai .tpl-rz,
-  body.ed-mode-ai .ed-notice[data-notice="samples"],
-  body.ed-mode-ai #gt-style-pop{ display:none !important; }
-  body.ed-mode-ai .stage{ padding:0; }
-  body.ed-mode-ai #stage.stage .frame{ width:100%; max-width:none; border-radius:0; box-shadow:none; outline:0; background:transparent; }
-  body.ed-mode-ai #frame > .tpl-viewport{ visibility:hidden; }
-  /* the room around a narrower page (the Mobile width) is the stage's own, in either editor theme */
-  .ai-live{ position:absolute; inset:0; z-index:30; overflow:hidden; background:transparent; }
-  .ai-live-viewport{ position:absolute; inset:0; overflow:hidden; }
-  .ai-live-frame{ position:absolute; top:0; left:0; display:block; border:0; transform-origin: top left; background:#fff; }
-  /* these lie over the site, not the CMS, so they keep the same colours in both editor themes */
-  .ai-live-hover, .ai-live-pick{ position:absolute; pointer-events:none; border-radius:3px; }
-  .ai-live-hover{ outline: 2px dashed rgba(138,90,158,.75); outline-offset:-2px; background: rgba(138,90,158,.05); }
-  .ai-live-pick{ outline: 2px solid #8A5A9E; outline-offset:-2px; }
-  .ai-live-tag{ position:absolute; right:10px; top:8px; display:inline-flex; align-items:center; gap:6px; max-width:calc(100% - 20px);
-    padding:5px 10px; border-radius:999px; background:#241B1A; color:#fff; font:700 12px/1.3 Inter, Arial, sans-serif; white-space:nowrap;
-    overflow:hidden; text-overflow:ellipsis; box-shadow:0 6px 18px rgba(0,0,0,.25); }
-  .ai-live-pick .ai-live-tag{ background:#8A5A9E; }
-  .ai-live-status{ position:absolute; left:50%; top:12px; transform:translateX(-50%); padding:6px 12px; border-radius:999px; background:#241B1A; color:#fff;
-    font:600 12px/1.3 Inter, Arial, sans-serif; box-shadow:0 6px 18px rgba(0,0,0,.25); pointer-events:none; }
-  /* ETB2B AI is a half sheet along the bottom of the phone's live view (editor-chat-client.js), and the live view
-     keeps the window above it, uncovered */
-  @media (max-width: 720px){
-    body.ed-mode-ai.ai-chat-open .stage{ padding-bottom:56vh; }
-  }
-  /* what ETB2B AI just changed, outlined for a moment on the live view (editor-ai-mode.js show) — over the site, so
-     the same colours in both editor themes */
-  .ai-live-flash{ outline:3px solid #16794F; outline-offset:-3px; }
-  .ai-live-flash .ai-live-tag{ background:#16794F; }
   /* ---------- developer zone: one section's HTML, CSS and JS ---------- */
   .modal.dev-zone{ max-width: 1180px; width: 100%; height: min(86vh, 900px); display:flex; flex-direction:column; text-align:left; }
   .dev-head{ display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
@@ -423,7 +388,7 @@
   @media (min-width: 1100px){ html.rvc-docked .ed-main > :not(.ed-rail){ margin-right:400px; } }
   @media (max-width: 1099.98px){
     .rvc.rvc-is-docked{ --rvc-panel-w:340px; }
-    html.rvc-docked body:not(.ed-mode-ai) .ed-main > :not(.ed-rail){ margin-right:340px; }
+    html.rvc-docked body .ed-main > :not(.ed-rail){ margin-right:340px; }
   }
   /* floating (not docked, not a phone's sheet): the open panel's top stays below the tools rail, so the device switch
      and Undo / Redo at its right end are never under it on a short window (editor-chat-client.js sets --rvc-ed-top to
@@ -862,7 +827,6 @@
      speaker. As wide as the Forms panel; put away with the other tool panels in "Edit with AI" and on a phone. */
   #panel-content{ width: 340px; max-width: 100%; }
   #panel-content .side-panel-body{ gap: 12px; padding-top: 10px; }
-  body.ed-mode-ai #panel-content{ display:none; }
   .ecp-tabs{ display:flex; gap:2px; padding:3px; border:1px solid var(--border); border-radius:9px; background: var(--surface-2); }
   .ecp-tabs button{ flex:1; min-width:0; height:30px; padding:0 4px; border:0; border-radius:7px; background:none; color: var(--text-muted); font-size:12.5px; font-weight:700; white-space:nowrap; }
   .ecp-tabs button:hover{ color: var(--text); }
@@ -1149,8 +1113,7 @@
     .tpl-add-gap .tpl-add-gap-line{ display:none; }
     .tpl-add-gap .tpl-add-gap-pill{ pointer-events:auto; height:28px; }
   }
-  /* not while ETB2B AI edits the page for the person, and not on a phone, where the page is looked at, not built */
-  body.ed-mode-ai .tpl-add-gaps{ display:none !important; }
+  /* not on a phone */
   @media (max-width: 720px){ .tpl-add-gaps{ display:none !important; } }
   @media print{ .tpl-add-gaps{ display:none !important; } }
 

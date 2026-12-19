@@ -469,7 +469,7 @@ function g(email, extra) { return Object.assign({ email: email, email_verified: 
   var EAM6 = read('editor-ai-mode.js'), API6 = read('functions/lib/api.js');
   check('6 the pages: the assistant and Redesign with AI hidden; the editor stays on the canvas, no live view, no panel; no Edit with AI on the preview',
     /ai: \['\.rvc', '#ed-mode-toggle', '\[data-action="redesign-section"\]'/.test(AUTH6) && /function aiAllowed\(\)/.test(EAM6) && /if \(!c \|\| !aiAllowed\(\)\) return;/.test(EAM6) &&
-    /if \(next === 'ai' && !aiAllowed\(\)\) return;/.test(EAM6) && /accessControl\.sectionOk\(user\.access, 'ai'\)/.test(API6) && /group\('ai', 'Assistant'\)/.test(SA6));
+    /if \(!aiAllowed\(\)\) return;/.test(EAM6) && !/ai-live|ed-mode-ai/.test(EAM6) && /accessControl\.sectionOk\(user\.access, 'ai'\)/.test(API6) && /group\('ai', 'Assistant'\)/.test(SA6));
   check('6 Settings › Access: sections they can open, All sections, the presets', /Sections they can open/.test(SA6) && /All sections/.test(SA6) && /data-preset/.test(SA6) &&
     /In each event/.test(SA6) && /Main pages/.test(SA6));
 

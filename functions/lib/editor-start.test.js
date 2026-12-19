@@ -295,9 +295,9 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
   var place = body('placeSampleTag');
   check('5 … under the element while it is selected (its toolbar is above), never while it is typed in or ETB2B AI is busy', /el === selectedEl \|\| above < 4 \? below : above/.test(place) && /el === editingEl/.test(place) && /aiWorking/.test(place));
   check('5 … placed again with the toolbars as the page scrolls', /function positionToolbars\(\) \{\s*\n\s*positionBusyPills\(\);\s*\n\s*placeSampleTag\(\);/.test(SRC));
-  check('5 the tag is put away in Edit with AI and on a phone, and its white words read on its amber (6:1)', /body\.ed-mode-ai \.tpl-sample-tag,/.test(PAGE) && /\.tpl-sample-tag\{ display:none !important; \}/.test(PAGE) &&
+  check('5 the tag is put away on a phone, and its white words read on its amber (6:1)', /\.tpl-sample-tag\{ display:none !important; \}/.test(PAGE) &&
     /\.tpl-sample-tag\{ position:absolute;[^}]*background:#845B10; color:#fff;/.test(PAGE));
-  check('5 the line about the samples is put away in Edit with AI (the live view has no outlines)', /body\.ed-mode-ai \.ed-notice\[data-notice="samples"\]/.test(PAGE));
+  check('5 no rule of the old live view is left to put the line about the samples away', !/body\.ed-mode-ai/.test(PAGE));
 })();
 
 /* ======================= 6 Save says it is waiting (NU-035) ======================= */
@@ -396,7 +396,7 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
 (function () {
   check('9 a phone opens with the Mobile device chosen', /window\.matchMedia\('\(max-width: 720px\)'\)\.matches\)\{\s*\n\s*var phoneBtn = document\.querySelector\('\.device-toggle button\[data-device="mobile"\]'\);\s*\n\s*if \(phoneBtn && !phoneBtn\.classList\.contains\('active'\)\) phoneBtn\.click\(\);/.test(INLINE) &&
     INLINE.indexOf('phoneBtn.click()') < INLINE.indexOf('window.RevampEditorMode.ready();'));
-  check('9 … and the live view lays a Mobile page out at the phone\'s width, while Desktop or Tablet chosen there shows that page', /if \(narrow\(\) && w > vw && deviceName\(\) === 'mobile'\) w = vw;/.test(AIMODE));
+  check('9 … and there is no live view left in the script or the page', !/ai-live|ed-mode-ai|live-view/.test(AIMODE) && !/ai-live|body\.ed-mode-ai/.test(PAGE));
   var phone = []; var re = /@media \(max-width: 720px\)\{([\s\S]*?)\n  \}/g, m;
   while ((m = re.exec(PAGE))) phone.push(m[1]);
   var blk = phone.join('\n');

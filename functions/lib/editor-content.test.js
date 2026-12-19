@@ -319,7 +319,7 @@ step('6', function () {
     /RevampEditorContent\.init\(\{ eventId: editorEventId, body: document\.getElementById\('content-panel-body'\)/.test(EDITOR));
   check('6 the event rail\'s Speakers, Agenda and Sponsors open it instead of leaving', /if \(contentPanelHas\(section\)\)\{ window\.RevampEditorContent\.open\(section\); return; \}\s*window\.RevampTemplateUI\.leave\(/.test(EDITOR));
   check('6 …and are not marked as leaving', /if \(contentPanelHas\(section\)\)\{[\s\S]{0,400}?return;\s*\}\s*item\.setAttribute\('data-leaves', ''\);/.test(EDITOR));
-  check('6 on a phone it is a sheet like the other panels, no longer put away (the one editor on a phone, 19 Dec 2026)', /body\.ed-mode-ai #panel-content\{ display:none; \}/.test(EDITOR) && !/@media \(max-width: 720px\)\{ #panel-content\{ display:none !important; \} \}/.test(EDITOR) &&
+  check('6 on a phone it is a sheet like the other panels, no longer put away (the one editor on a phone, 19 Dec 2026)', !/body\.ed-mode-ai/.test(EDITOR) && !/@media \(max-width: 720px\)\{ #panel-content\{ display:none !important; \} \}/.test(EDITOR) &&
     /\.ed-body > \.side-panel\{ position:fixed; left:0; right:0; bottom:0;/.test(EDITOR));
   var hook = (UI.match(/function redrawRecords\(o\) \{[\s\S]*?\n  \}\n/) || [''])[0];
   check('6 the editor exposes redrawRecords', /redrawRecords: redrawRecords,/.test(UI) && hook.length > 200);

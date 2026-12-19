@@ -231,7 +231,7 @@ check('1 thinking: "still working on your request"', W.busyLine('thinking') === 
   var sync = body('syncBusyControls');
   check('7 UX-089: Publish changes too, and every change of ETB2B AI\'s state reaches them', /pub\.disabled = !!line/.test(sync) && /renderSiteState\(\);/.test(sync) && /updateHistoryButtons\(\);/.test(sync) &&
     /aiState = state === 'thinking' \|\| state === 'working' \? state : 'ready';\s*syncBusyControls\(\);/.test(body('setChatStatus')));
-  check('7 UX-089: Ctrl/Cmd+S says why it waits (page and live view)', /window\.RevampTemplateUI\.busyLine\(\)\) window\.RevampTemplateUI\.save\(\)/.test(PAGE) && /UI\.busyLine && UI\.busyLine\(\)\) UI\.save\(\)/.test(AIMODE));
+  check('7 UX-089: Ctrl/Cmd+S says why it waits (the page; the live view is gone)', /window\.RevampTemplateUI\.busyLine\(\)\) window\.RevampTemplateUI\.save\(\)/.test(PAGE) && !/ai-live/.test(AIMODE));
 
   var step = body('step');
   check('7 UX-090: Undo and Redo return early while ETB2B AI applies a change', /if \(aiWorking\) \{ busyToast\(\); return; \}/.test(step) && step.indexOf('aiWorking') < step.indexOf('deselect()'));

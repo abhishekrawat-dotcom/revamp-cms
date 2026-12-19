@@ -347,13 +347,12 @@ check('1 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
     /if \(C\)\{ C\.open\(\); return; \}\s*window\.RevampTemplateUI\.leave\(window\.RevampRail\.href\('content', eventId\)\);/.test(INLINE) && /if \(section === 'content'\)\s+return '\/edit-event\.html\?event=' \+ ev \+ '#content\/basics';/.test(SIDEBAR));
   check('5 the names stay while there is room: the icons alone are the last step before the row scrolls, "Add section" and the open tool keep their words',
     /\.ed-rail\.is-snugger \.rail-btn:not\(\.rail-btn-primary\):not\(\.active\) \.rail-word\{ display:none; \}/.test(PAGE) && /@container railtools \(max-width: \d+px\)\{\s*\.ed-rail\.is-snug \.rail-btn \.rail-word-long\{ display:none; \}/.test(PAGE));
-  /* the tools are never put away for ETB2B AI: the live view's rules (body.ed-mode-ai) are a phone's, where the 720px
-     rules put the row away in any case, and the live view goes back to the canvas on a wider window */
-  check('5 the tools are on screen with ETB2B AI open: nothing but the phone\'s live view puts them away',
+  /* the tools are never put away for ETB2B AI (the live view and its rules, body.ed-mode-ai, are gone) */
+  check('5 the tools are on screen with ETB2B AI open: nothing puts them away',
     !/rvc-docked[^{}]*\.rail-tools[^{}]*\{[^}]*display:\s*none/.test(PAGE) && !/ai-chat-open[^{}]*\.rail-tools/.test(PAGE));
   check('5 the arrows are out of the tab order (Tab reaches every tool) and only shown while the row scrolls',
     /id="rail-scroll-back" data-dir="-1" tabindex="-1" aria-hidden="true"/.test(MARKUP) && /id="rail-scroll-fwd" data-dir="1" tabindex="-1" aria-hidden="true"/.test(MARKUP) &&
-    /\.rail-scroll\{ display:none;/.test(PAGE) && /\.ed-rail\.has-more \.rail-scroll\{ display:block; \}/.test(PAGE) && /body\.ed-mode-ai \.rail-scroll\{ display:none !important; \}/.test(PAGE));
+    /\.rail-scroll\{ display:none;/.test(PAGE) && /\.ed-rail\.has-more \.rail-scroll\{ display:block; \}/.test(PAGE) && !/body\.ed-mode-ai/.test(PAGE));
   check('5 a page name cut by the narrower switch is in full on hover', /select\.title = shown \? shown\.title : '';/.test(body('renderPageSwitch')));
 
   // the account menu's Dark mode (auth.js, for a page that asks for it): the editor's switch is in its top bar now (UX-007)

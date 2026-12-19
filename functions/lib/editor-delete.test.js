@@ -88,7 +88,7 @@ check('…never wider than its box, still fits a phone, a picture keeps its shap
   /w = Math\.max\(16, Math\.min\(room, w\)\);/.test(ED) && /n\.style\.maxWidth = '100%';/.test(ED) && /n\.style\.aspectRatio = String\(\+ratio\.toFixed\(4\)\);/.test(ED) &&
   /\} else if \(changed\) \{\n        clearAiGenerated\(el\);\n        commitNow\(\);/.test(ED) && /if \(ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); ev\.stopPropagation\(\); end\(true\); \}/.test(ED));
 var HTML = fs.readFileSync(path.join(__dirname, '..', '..', 'custom_editor.html'), 'utf8');
-check('the handles are styled, and hidden while editing with ETB2B AI', /\.tpl-rz\{ position:absolute;/.test(HTML) && /body\.ed-mode-ai \.tpl-rz,/.test(HTML));
+check('the handles are styled (the live view that hid them is gone: no rule of its is left)', /\.tpl-rz\{ position:absolute;/.test(HTML) && !/body\.ed-mode-ai/.test(HTML));
 check('…the group\'s bar takes the place of the tools row (Add element … More), and a press on it keeps the group',
   /function dockGroupBar\(on\)/.test(ED) && /rail\.classList\.add\('has-group'\);/.test(ED) && /selToolbar\.setAttribute\('data-keep-selection', ''\);/.test(ED) &&
   /\.ed-rail\.has-group \.rail-tools, \.ed-rail\.has-group \.rail-scroll\{ visibility:hidden; \}/.test(HTML) && /\.tpl-sel-toolbar\.is-docked\{ position:fixed;/.test(HTML));

@@ -99,7 +99,7 @@ check('1 always there where there is no pointer to bring near (a touch screen)',
   /@media \(hover: none\)\{\s*\.tpl-add-gap\{ opacity:\.92; \}[\s\S]{0,200}\.tpl-add-gap \.tpl-add-gap-pill\{ pointer-events:auto;/.test(CSS));
 check('1 not while ETB2B AI changes the page, not while a text is typed in, not in "Edit with AI", not on a phone',
   /var off = !canvas \|\| remounting \|\| aiWorking \|\| !!editingEl \|\| !host \|\| !host\.pickSection;/.test(GAP) &&
-  /body\.ed-mode-ai \.tpl-add-gaps\{ display:none !important; \}/.test(CSS) && /@media \(max-width: 720px\)\{ \.tpl-add-gaps\{ display:none !important; \} \}/.test(CSS));
+  !/body\.ed-mode-ai/.test(CSS) && /@media \(max-width: 720px\)\{ \.tpl-add-gaps\{ display:none !important; \} \}/.test(CSS));
 check('1 the tools row\'s "Add section" and the section pill\'s "+ Section" open the same dialog as before',
   /data-panel="predefined" aria-haspopup="dialog" title="Add a new section to the page">.*<span class="rail-word">Add section<\/span>/.test(PAGE) && /if \(name === 'predefined'\)\{ openSectionPicker\(null\); return; \}/.test(INLINE) &&
   /pickSection: openSectionPicker,/.test(INLINE) && /\} else if \(action === 'add-section'\) \{\n      host\.pickSection\(sec\);/.test(ED));
