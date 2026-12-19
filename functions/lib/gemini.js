@@ -121,7 +121,8 @@ function logCall(kind, opts, started, attempts, promptChars, outcome, model) {
   if (outcome.code) {
     if (outcome.upstreamStatus) line.upstreamStatus = outcome.upstreamStatus;
     if (outcome.detail) line.detail = outcome.detail;
-    console.error(JSON.stringify(line));
+    /* an answer that was not JSON: how it began, in the server's log only — never in the record of calls (ledger) */
+    console.error(JSON.stringify(outcome.answerStart ? Object.assign({}, line, { answerStart: String(outcome.answerStart).slice(0, 300) }) : line));
   } else {
     console.log(JSON.stringify(line));
   }
@@ -236,7 +237,7 @@ function callGeminiJson(prompt, schema, opts) {
       .map(function (p) { return p.text; }).join('');
     if (!text.trim()) return { code: 'ai-bad-output', detail: 'the candidate had no text' };
     var parsed;
-    try { parsed = JSON.parse(text); } catch (e) { return { code: 'ai-bad-output', detail: 'the model text was not JSON (' + text.length + ' characters)' }; }
+    try { parsed = JSON.parse(text); } catch (e) { return { code: 'ai-bad-output', detail: 'the model text was not JSON (' + text.length + ' characters)', answerStart: String(text).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, 300) }; }
     if (!parsed || typeof parsed !== 'object') return { code: 'ai-bad-output', detail: 'the model text was JSON but not an object' };
     return { parsed: fromGemini(parsed) };
   });
