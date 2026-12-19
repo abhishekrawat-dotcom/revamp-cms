@@ -951,15 +951,21 @@ function seedAwardJury(fb, eventId, jury, by) {
 
 /* The words of an award site's internal pages (award-site.js): one reading, beside the sections. Rewritten for
    this edition from the previous edition's own pages when its award record has them; with no categories on
-   record (an award made from a brief), the categories are proposed here too — free, never with a fee.
+   record (an award made from a brief), the categories are the ones the owner's deck lists, as they are, and only
+   when it lists none are they proposed here too — free, never with a fee.
    -> Promise<{ award: AWARD with its categories, pages: { guidelines, judging, tnc, faq }, record }>, never
    rejecting: a failed reading leaves the pages it would have written out of the site. */
 function writeAwardPages(fb, eventId, stored, sourceDocs, brief, eventMeta) {
   var award = awardForSite(sourceDocs, stored);
   var rec = (sourceDocs || []).filter(function (d) { return d && d.type === 'previousEdition' && d.award; }).map(function (d) { return d.award; })[0] || null;
   var recPages = rec && rec.pages ? rec.pages : {};
+  /* the owner's deck lists the categories: those, as they are — nothing is proposed, nothing of the model's is mixed in
+     (award-site.js categoriesFromBrief). The previous edition's own, when on record, stay first as before. */
+  var fromDeck = award.categories.length ? [] : awardSite.categoriesFromBrief(brief);
+  if (fromDeck.length) award.categories = fromDeck;
   var needCategories = !award.categories.length;
   var prompt = awardSite.buildPagesPrompt({
+    categoryNames: fromDeck.map(function (c) { return c.name; }),
     event: { name: stored.name || eventMeta.name, dates: award.dates, venue: [stored.venue, stored.city].filter(Boolean).join(', '), description: eventMeta.description },
     brief: brief || null,
     previousPages: { guidelines: recPages.guidelines, judging: recPages.judging, tnc: recPages.tnc, faq: (recPages.faq && recPages.faq.length ? recPages.faq : (rec && rec.faq) || []) },
