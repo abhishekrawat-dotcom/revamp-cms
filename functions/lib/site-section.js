@@ -109,6 +109,28 @@ function builtFor(change, current, place, id, opts) {
   return { html: html, css: css };
 }
 
+/* What only the editor's saved state keeps on a section's own tag, never the saved page: the "written by AI, not
+   yet checked" marks, the section's name and page (its key is kept by replaceSiteSection). A section changed here is not a person's check and not a
+   rename, so the state's section keeps each of them it had and the new markup does not give. */
+var STATE_MARKS = ['data-ai-generated', 'data-ai-skipped', 'data-ai-media-skipped', 'data-sec-name', 'data-rv-page'];
+function firstTag(html) {
+  var tokens = wired().tokenizeHtml(html);
+  for (var i = 0; i < tokens.length; i++) if (tokens[i].t === 'open') return tokens[i];
+  return null;
+}
+function keepStateMarks(html, own) {
+  var h = wired(), was = firstTag(own), tag = firstTag(html);
+  if (!was || !tag || !Array.isArray(was.attrs)) return html;
+  var kept = was.attrs.filter(function (a) { return STATE_MARKS.indexOf(String(a.name).toLowerCase()) !== -1 && h.attrValue(tag, a.name) == null; });
+  if (!kept.length) return html;
+  /* the section as the saved page holds it (the state's, less these marks): the state's own markup stays as it is */
+  var bare = own.slice(was.s, was.e);
+  kept.forEach(function (a) { bare = bare.replace(' ' + a.raw, ''); });
+  if (own.slice(0, was.s) + bare + own.slice(was.e) === html) return own;
+  var close = html.slice(tag.s, tag.e).replace(/\s*\/?>$/, ''), tail = html.slice(tag.s + close.length, tag.e);
+  return html.slice(0, tag.s) + close + kept.map(function (a) { return ' ' + a.raw; }).join('') + tail + html.slice(tag.e);
+}
+
 /* The saved site as it is: its page, the editor's state, the staged page and the stored sections */
 function readSite(fb, eventId, data) {
   var h = wired();
@@ -157,6 +179,7 @@ function workOut(was, id, change, opts) {
     if (at === -1) throw h.httpError(409, 'The section “' + id + '” is in the saved page but not in the editor’s saved state. Open the site editor, save it once, and try again.', { code: 'section-missing' });
     var forState = builtFor(change, { html: own.html, css: sheetAt !== -1 ? sheetCss : own.css }, 'state', id, opts);
     if (forState) {
+      forState = { html: keepStateMarks(forState.html, own.html), css: forState.css };
       var top = own.html === nodes[at].trim();
       if (top) {
         /* a node of its own: the element and its stylesheet node, as the site check's repair changes them */

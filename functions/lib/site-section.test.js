@@ -322,6 +322,49 @@ async function theRepairAndTheTool() {
   assert.ok(run.status === 2 && /^usage:/.test(run.stderr), 'the usage');
 }
 
+/* The marks only the editor's state keeps on a section (written by AI and not yet checked, its name): a change by
+   the tool is not a person's check, so they stay, and the count of unchecked sections with them */
+async function theStateKeepsItsMarks() {
+  var marks = ' data-sec-name="Banner &amp; time" data-ai-generated="true"';
+  var heroState = HERO.replace('><h1>', marks + '><h1>'), aboutState = ABOUT.replace('><h2>', ' data-ai-generated="true"><h2>');
+  function marked(wrap) {
+    var t = site({ site: { version: 3, snapshotVersion: 3, stateVersion: 3, templateId: 'gen-' + ID, aiUnchecked: 2 } });
+    var nodes = wrap ? [sheet('hero', HERO_CSS), '<div class="rv-page">' + heroState + aboutState + '</div>', sheet('about', ABOUT_CSS)]
+      : [sheet('hero', HERO_CSS), heroState, sheet('about', ABOUT_CSS), aboutState];
+    t.fb.bucket.file(E + '/site/snapshot.json').save(JSON.stringify({ templateId: 'gen-' + ID, nodes: nodes }));
+    return t;
+  }
+  /* the file is the section as the saved page holds it: the state is already as asked, nothing is written */
+  var t = marked(false), before = t.text(E + '/site/snapshot.json');
+  var out = await S.changeSection(t.fb, ID, 'hero', HERO, { who: 'tools/change-section.js', why: 'the section as it stands' });
+  assert.deepStrictEqual(out.places.filter(function (p) { return p.place === 'page' || p.place === 'state'; }).map(function (p) { return p.place + ':' + p.state; }),
+    ['page:same', 'state:same'], 'the page’s own section changes neither the page nor the state');
+  assert.strictEqual(t.text(E + '/site/snapshot.json'), before, 'the state keeps its bytes');
+  assert.strictEqual(t.docs[E].site.aiUnchecked, 2, 'nobody checked the section');
+  assert.strictEqual(t.docs[E].site.version, 3, 'no version');
+
+  /* new words, in markup without the marks: the state's section takes the words and keeps its marks and its name */
+  for (var wrap = 0; wrap < 2; wrap++) {
+    t = marked(wrap === 1);
+    out = await S.changeSection(t.fb, ID, 'hero', NEW_HERO, { who: 'tools/change-section.js', why: 'the banner’s time is 10:30' });
+    assert.strictEqual(out.version, 4);
+    var snap = JSON.parse(t.text(E + '/site/snapshot.json')), text = snap.nodes.join('');
+    var hero = S.sectionIn(text, 'hero').html;
+    assert.ok(hero.indexOf('10:30 AM') !== -1 && hero.indexOf('9:00 AM') === -1, 'the state has the new words');
+    assert.ok(/^<section [^>]*data-ai-generated="true"/.test(hero), 'still marked as written by AI, not yet checked: ' + hero);
+    assert.ok(/^<section [^>]*data-sec-name="Banner &amp; time"/.test(hero), 'the section keeps its name: ' + hero);
+    assert.ok(/^<section [^>]*data-rv-key="hero"/.test(hero) && hero.split('data-ai-generated').length === 2, 'each mark once: ' + hero);
+    assert.ok(text.indexOf(aboutState) !== -1, 'the other section keeps its bytes');
+    assert.strictEqual(t.docs[E].site.aiUnchecked, wrap ? 0 : 2, 'the count of unchecked sections is not lowered by the tool');
+    assert.ok(t.text(E + '/site/page.html').indexOf('data-ai-generated') === -1 && t.text(E + '/site/page.html').indexOf('data-sec-name') === -1, 'the page never gets the editor’s marks');
+  }
+  /* a mark the new markup gives itself is left as given */
+  t = marked(false);
+  await S.changeSection(t.fb, ID, 'hero', NEW_HERO.replace('<section ', '<section data-sec-name="Top" '), { who: 'tools/change-section.js', why: 'renamed' });
+  hero = S.sectionIn(JSON.parse(t.text(E + '/site/snapshot.json')).nodes.join(''), 'hero').html;
+  assert.ok(/data-sec-name="Top"/.test(hero) && hero.split('data-sec-name').length === 2 && /data-ai-generated="true"/.test(hero), hero);
+}
+
 (async function () {
   var quiet = console.error;
   console.error = function () {};          // the failures made on purpose are logged by the code under test
@@ -332,6 +375,7 @@ async function theRepairAndTheTool() {
     await refusedWithNothingWritten();
     await onlyTheStoredSectionOutOfLine();
     await theRepairAndTheTool();
+    await theStateKeepsItsMarks();
   } finally { console.error = quiet; }
   console.log('site-section: all checks passed');
 })().catch(function (e) { console.error(e.stack || e); process.exit(1); });
