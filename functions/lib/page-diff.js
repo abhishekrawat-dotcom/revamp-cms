@@ -198,7 +198,7 @@ function recordsIn(node, sectionKey, place) {
   var out = [];
   domutils.findAll(function (e) {
     var kind = attr(e, 'data-rv-repeat-template') || attr(e, 'data-rv-item');
-    if (RR.KINDS.indexOf(kind) === -1) return false;
+    if (RR.KINDS.indexOf(kind) === -1 && !RR.isList(kind)) return false;
     if (attr(e, 'data-rv-repeat-template') ? !('data-rv-filled' in e.attribs) : !attr(e, 'data-rv-id')) return false;
     for (var p = e.parent; p; p = p.parent) {
       if (p.name === 'template' || (p.attribs && 'data-rv-empty' in p.attribs)) return false;
@@ -389,7 +389,8 @@ function diffPages(beforeHtml, afterHtml, opts) {
   return listed(items.concat(diffRecords(A.records, B.records)));
 }
 
-function noun(kind, n) { var t = RR.TABS[kind]; return t ? (n === 1 ? t.one : t.many) : 'record' + (n === 1 ? '' : 's'); }
+/* (a row of one of the event's own lists, Content › Lists: the page carries the list's id, not its name) */
+function noun(kind, n) { var t = RR.TABS[kind] || (RR.isList(kind) ? RR.listTab(null) : null); return t ? (n === 1 ? t.one : t.many) : 'record' + (n === 1 ? '' : 's'); }
 function capital(w) { return w.charAt(0).toUpperCase() + w.slice(1); }
 /* what a record shows, to tell whether it changed */
 function shown(r) { return r.lines.join('\n') + '\u0001' + r.pictures.map(fileName).join('\n') + '\u0001' + r.links.join('\n'); }
@@ -422,8 +423,9 @@ function oneEach(records) {
 /* Each kind of record on its own: a record on both pages is the same record when it has the same id, or — on a
    page saved before records carried their id — when it is named the same. The rest were added or removed. */
 function diffRecords(before, after) {
-  var items = [];
-  RR.KINDS.forEach(function (kind) {
+  var items = [], ownLists = [];
+  before.concat(after).forEach(function (r) { if (RR.isList(r.kind) && ownLists.indexOf(r.kind) === -1) ownLists.push(r.kind); });
+  RR.KINDS.concat(ownLists).forEach(function (kind) {
     var a = oneEach(before.filter(function (r) { return r.kind === kind; })), b = oneEach(after.filter(function (r) { return r.kind === kind; }));
     if (!a.length && !b.length) return;
     var pairs = [], leftA = a.slice(), leftB = b.slice();
@@ -531,7 +533,7 @@ function words(t) {
   if (n.announcement) parts.push('announcement changed');
   if (n.page) parts.push(n.page === 1 ? '1 page change' : n.page + ' page changes');
   var content = [];
-  RR.KINDS.forEach(function (kind) {
+  RR.KINDS.concat(Object.keys(records).filter(RR.isList)).forEach(function (kind) {
     var k = records[kind];
     if (!k) return;
     [['record-added', 'added'], ['record-changed', 'changed'], ['record-removed', 'removed']].forEach(function (w) {

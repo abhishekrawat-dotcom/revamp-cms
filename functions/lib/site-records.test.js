@@ -345,6 +345,35 @@ function rows(extra) {
     /out\[kind\] = \(out\[kind\] \|\| ''\) \+ '\\u0002' \+ pageSeen\(el\);/.test(code('recordsSeen')) && !/data-rv-id/.test(code('recordsSeen')));
 })();
 
+/* ---------- 1L. a list of the event's own (Content › Lists): a block marked "list:<id>" shows its rows ---------- */
+(function () {
+  var TEAMS = { id: 'teams', name: 'Teams', fields: [{ key: 'team', label: 'Team', type: 'text' }, { key: 'logo', label: 'Logo', type: 'image' }, { key: 'site', label: 'Website', type: 'link' }],
+    rows: [{ id: 'r1', team: 'Red Hawks', logo: 'https://x.test/a.png', site: 'https://hawks.test' }, { id: 'r2', team: 'Blue <Owls>', logo: '', site: '' }] };
+  var page = '<section data-rv-section="teams" id="teams"><h2>The teams</h2><ul class="t">' +
+    '<li class="t-i" data-rv-repeat-template="list:teams" data-rv-repeat-keep=""><img data-rv-field="logo" src="typed.png" alt=""><a data-rv-field="site" href="#"><b data-rv-field="team">Typed team</b></a><i data-rv-field="n">not a column</i></li>' +
+    '</ul></section><section data-rv-section="faq"><div><p data-rv-repeat-template="faq"><b data-rv-field="t">Q</b></p></div></section>';
+  var r = SR.renderRecords(page, { lists: [TEAMS] });
+  check('1L.1 the rows are drawn, one item each', r.changed && r.filled.join() === 'list:teams' && (r.html.match(/class="t-i"/g) || []).length === 2 &&
+    r.html.indexOf('Red Hawks') !== -1 && r.html.indexOf('Blue &lt;Owls&gt;') !== -1 && r.html.indexOf('Typed team') === -1, r.html);
+  check('1L.2 a picture column sets the picture, a link column the address; a row without them has neither', /src="https:\/\/x\.test\/a\.png"/.test(r.html) && /href="https:\/\/hawks\.test"/.test(r.html) &&
+    r.html.indexOf('typed.png') === -1 && r.html.indexOf('href="#"') === -1, r.html);
+  check('1L.3 a mark that is not one of the list\'s columns is left as it was', (r.html.match(/not a column/g) || []).length === 2, r.html);
+  check('1L.4 each item carries its row\'s id; nothing is asked for; other kinds are not touched', /data-rv-id="r1"/.test(r.html) && /data-rv-id="r2"/.test(r.html) && !r.unplaced.length && r.html.indexOf('data-rv-repeat-template="faq"><b data-rv-field="t">Q</b>') !== -1, r.html);
+  check('1L.5 drawn twice, nothing changes', SR.renderRecords(r.html, { lists: [TEAMS] }).changed === false);
+  check('1L.6 lists not read: the block is left as it is', SR.renderRecords(page, { faqs: [] }).html.indexOf('Typed team') !== -1 && SR.renderRecords(r.html, {}).changed === false);
+  var none = SR.renderRecords(page, { lists: [Object.assign({}, TEAMS, { rows: [] })] });
+  check('1L.7 no rows yet: the design\'s own items stay as written', !none.changed && none.emptied.indexOf('list:teams') === -1, none.html);
+  var emptied = SR.renderRecords(r.html, { lists: [Object.assign({}, TEAMS, { rows: [] })] });
+  check('1L.8 the rows all taken away: the block leaves the page like any list', emptied.emptied.join() === 'list:teams' && /data-rv-empty="list:teams"/.test(emptied.html), emptied.html);
+  var deleted = SR.renderRecords(r.html, { lists: [] });
+  check('1L.9 the list itself deleted: the same', deleted.emptied.join() === 'list:teams' && /data-rv-empty="list:teams"/.test(deleted.html), deleted.html);
+  var back = SR.renderRecords(emptied.html, { lists: [TEAMS] });
+  check('1L.10 rows again: shown again', back.filled.join() === 'list:teams' && back.html.indexOf('data-rv-empty') === -1 && back.html.indexOf('Red Hawks') !== -1, back.html);
+  var RR = require('../../templates/_shared/rv-records.js');
+  check('1L.11 a list kind is read as one, and nothing else is', RR.isList('list:teams') && RR.listId('list:teams') === 'teams' && !RR.isList('list:') && !RR.isList('list:Teams') && !RR.isList('speakers') && !RR.isList('list:a b'));
+  check('1L.12 a list\'s place in the console', RR.listTab(TEAMS).label === 'Content › Teams' && RR.listTab(TEAMS).route === 'content/lists');
+})();
+
 /* ===================== 2. the routes ===================== */
 var NOW = '2026-02-01T00:00:00.000Z';
 function save(path, text) { return FB.bucket.file(path).save(text); }
