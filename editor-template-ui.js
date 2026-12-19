@@ -7022,6 +7022,9 @@
     var words = editorWords.placeholderAsk(n.words, n.pictures, sample, pub ? pub.textContent.replace(/…$/, '') : '', n.photos);
     ask({ title: words.title, text: words.text, actions: [
       { key: 'anyway', label: words.anyway, kind: 'secondary', aside: true },
+      /* a way out that is on the screen: the question had only its two answers, and Escape or a click outside were
+         the only ways to answer neither (user test, 5 Dec 2026) */
+      { key: 'cancel', label: 'Cancel', kind: 'secondary' },
       { key: 'show', label: words.show, kind: 'primary', autofocus: true }
     ] }).then(function (key) {
       if (key === 'show') showPlaceholders();

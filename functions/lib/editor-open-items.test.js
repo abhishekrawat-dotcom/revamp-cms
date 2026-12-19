@@ -6,7 +6,8 @@
    2 the red "Could not save" goes away once a later save has gone through;
    3 Undo, Redo and Save name their keys as this computer writes them;
    4 "Use this picture" is greyed, with the reason, while a picture is being uploaded or an address checked;
-   5 an award's speakers are called its jury in the Speakers and content panel, as the event console calls them. */
+   5 an award's speakers are called its jury in the Speakers and content panel, as the event console calls them;
+   6 the question about the design's samples, asked before publishing, has a Cancel on the screen. */
 'use strict';
 var fs = require('fs'), path = require('path');
 var ROOT = path.join(__dirname, '..', '..');
@@ -163,6 +164,22 @@ function piece(src, from, to) { var a = src.indexOf(from), b = src.indexOf(to, a
   ok(/st\.eventStart !== ''/.test(FACTS) && (FACTS.match(/fetchEvent\(/g) || []).length === 1, '5 the event is asked for once, with its first day');
   ok(/if \(!st\.form\) draw\(\);/.test(FACTS), '5 a form being filled in is not drawn again under the person');
   ok(/st\.asking = '';\s*if \(!o\.keepSaid\) say\(''\);\s*eventFacts\(\);/.test(SRC), '5 whichever tab opens first');
+})();
+
+/* ======================= 6 the samples question has a Cancel ======================= */
+(function () {
+  var GATE = piece(UI, 'function placeholderGate(go) {', '\n  }');
+  var keys = (GATE.match(/key: '([a-z]+)'/g) || []).map(function (k) { return k.slice(6, -1); });
+  ok(keys.join(',') === 'anyway,cancel,show', '6 its answers: anyway, Cancel, show me', keys);
+  ok(/\{ key: 'cancel', label: 'Cancel', kind: 'secondary' \}/.test(GATE), '6 Cancel is a plain button');
+  ok(/\{ key: 'show', label: words\.show, kind: 'primary', autofocus: true \}/.test(GATE), '6 "Show me" is still the one offered first');
+  /* the answers, run: Cancel neither publishes nor walks the samples */
+  var did = [];
+  var run = new Function('showPlaceholders', 'go', 'return function (key) { ' + piece(GATE, "if (key === 'show')", 'go();') + ' };')(function () { did.push('show'); }, function () { did.push('go'); });
+  run('cancel'); run('');
+  ok(did.length === 0, '6 run: Cancel (and Escape) do nothing', did);
+  run('show'); run('anyway');
+  ok(did.join(',') === 'show,go', '6 run: the two answers do what they did', did);
 })();
 
 /* ======================= the browser files still parse, as ES5 ======================= */
