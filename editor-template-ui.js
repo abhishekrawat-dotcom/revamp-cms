@@ -1127,14 +1127,23 @@
     GENERIC_REPEAT_SOURCES[kind] = { resources: RevampRecords.SOURCES[kind], translate: RevampRecords.translate[kind] };
   });
 
-  // Distinct `kind` values actually present in the mounted canvas, restricted to the 5 known kinds
-  // (anything else is ignored defensively — not this convention's business).
+  /* A list of the event's own (Content › Lists; templates/_shared/rv-records.js listItems): a block marked
+     data-rv-repeat-template="list:<id>" shows its rows, drawn by the same rules as any list below. ownLists: the
+     event's lists as they were last read, by id — for the name of the one an item on the canvas belongs to. */
+  var ownLists = {};
+  function isOwnList(kind) { return RevampRecords.isList(kind); }
+  /* where the console manages a kind: a Content tab's entry (RevampRecords.TABS), or the list's own */
+  function tabOfKind(kind) {
+    return RevampRecords.TABS[kind] || (isOwnList(kind) ? RevampRecords.listTab(ownLists[RevampRecords.listId(kind)]) : null);
+  }
+  // Distinct `kind` values actually present in the mounted canvas, restricted to the known kinds and the
+  // event's own lists (anything else is ignored defensively — not this convention's business).
   function findRepeatKindsInDom(canvas) {
     if (!canvas || !canvas.doc) return [];
     var found = [];
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-repeat-template]'), function (el) {
       var kind = el.getAttribute('data-rv-repeat-template');
-      if (GENERIC_REPEAT_SOURCES[kind] && found.indexOf(kind) === -1) found.push(kind);
+      if ((GENERIC_REPEAT_SOURCES[kind] || isOwnList(kind)) && found.indexOf(kind) === -1) found.push(kind);
     });
     return found;
   }
@@ -1148,9 +1157,9 @@
        contact:  label, name, email, phone
        glimpses: imageUrl (image), caption
      A value the record does not have is never the design's sample: see the comments below. */
-  function setGenericRepeatField(fieldEl, field, value, kind) {
-    var isImage = field === 'photo' || field === 'logo' || field === 'imageUrl';
-    var isLink = (kind === 'partners' && field === 'url') || (kind === 'speakers' && field === 'li');
+  /* types: a row of one of the event's own lists says how each of its columns is shown (RevampRecords.listItems) */
+  function setGenericRepeatField(fieldEl, field, value, kind, types) {
+    var shown = RevampRecords.shows(kind, field, types), isImage = shown === 'image', isLink = shown === 'link';
     if (!value) {
       /* A picture or link the record does not have is taken away, whether the model is the design's sample item or
          a card drawn from an earlier record: either way it is not this record's (a sample person's photo, another
@@ -1205,7 +1214,9 @@
     fields = fields.concat(Array.prototype.slice.call(clone.querySelectorAll('[data-rv-field]')));
     fields.forEach(function (fieldEl) {
       var field = fieldEl.getAttribute('data-rv-field');
-      setGenericRepeatField(fieldEl, field, item[field], kind);
+      /* a list of the event's own shows only its own columns: any other name is not a value of the row's */
+      if (item._types && !Object.prototype.hasOwnProperty.call(item._types, field)) return;
+      setGenericRepeatField(fieldEl, field, item[field], kind, item._types);
     });
     if (kind === 'speakers') setSpeakerProfile(clone, item.profile);
     if (kind === 'sessions') {
@@ -1246,7 +1257,7 @@
   /* With speakers or sponsors in Content but none of them Confirmed (data-rv-empty-waiting: how many), it says so:
      only Confirmed ones are on the site (RevampRecords.isOnSite), as the console's "Not on the site" says. */
   function fillEmptyNote(note, kind, whole) {
-    var tab = RevampRecords.TABS[kind], waiting = +note.getAttribute('data-rv-empty-waiting') || 0;
+    var tab = tabOfKind(kind), waiting = +note.getAttribute('data-rv-empty-waiting') || 0;
     var what = whole ? 'section' : 'list';
     note.textContent = tab && waiting
       ? 'No confirmed ' + tab.many + ' yet: only Confirmed ' + tab.many + ' are on the site, and the ' + (waiting === 1 ? tab.one : waiting + ' ' + tab.many) +
@@ -1269,6 +1280,13 @@
     var listWords = (listParent.innerText || listParent.textContent || '').replace(/\s+/g, ' ').trim().length;
     return words - listWords <= 600 ? sec : listParent;
   }
+  /* A list written in a section of the design's own (RevampRecords.KEEP on its items: functions/lib/gen-markup.js
+     repeatMarks) that no record was ever drawn into: with no record to show it stays as it was written, here and on
+     the server (functions/lib/site-records.js keptAsWritten). */
+  function keptAsWritten(parent, kind) {
+    var items = Array.prototype.filter.call(parent.children, function (c) { return c.getAttribute('data-rv-repeat-template') === kind; });
+    return !!items.length && items.every(function (c) { return c.hasAttribute(RevampRecords.KEEP) && !c.hasAttribute('data-rv-filled'); });
+  }
   /* waiting: records of the kind that are not on the site (Invited or Tentative speakers or sponsors), for the notice */
   function markEmpty(doc, kind, waiting) {
     /* a button that opens a form (Register, or any other form) is never hidden with an empty section (pages
@@ -1276,7 +1294,7 @@
     Array.prototype.forEach.call(doc.querySelectorAll('a[data-register-cta][data-rv-nav-empty], a[data-rv-form][data-rv-nav-empty]'), function (a) { a.removeAttribute('data-rv-nav-empty'); });
     Array.prototype.forEach.call(doc.querySelectorAll('[data-rv-repeat-template="' + kind + '"]'), function (el) {
       var parent = el.parentNode;
-      if (!parent) return;
+      if (!parent || keptAsWritten(parent, kind)) return;
       var had = parent.querySelector(':scope > [data-rv-empty-state]');
       if (had) {
         // the notice already there says it again, with today's count
@@ -1507,7 +1525,7 @@
     if (!kinds.length) return Promise.resolve(null);
     var resourceNames = [];
     kinds.forEach(function (kind) {
-      GENERIC_REPEAT_SOURCES[kind].resources.forEach(function (r) { if (resourceNames.indexOf(r) === -1) resourceNames.push(r); });
+      (isOwnList(kind) ? ['lists'] : GENERIC_REPEAT_SOURCES[kind].resources).forEach(function (r) { if (resourceNames.indexOf(r) === -1) resourceNames.push(r); });
     });
     return Promise.all(resourceNames.map(function (r) {
       return RevampCore.fetchSub(r, eventId).catch(function (err) { noteUnread(unread, r, err); return null; });
@@ -1515,7 +1533,17 @@
       var byResource = {};
       resourceNames.forEach(function (name, i) { byResource[name] = results[i]; });
       var overlay = {};
+      if (Array.isArray(byResource.lists)) {
+        ownLists = {};
+        byResource.lists.forEach(function (l) { if (l && l.id) ownLists[l.id] = l; });
+      }
       kinds.forEach(function (kind) {
+        /* one of the event's own lists: its rows; one the event does not have (deleted since) has none. Lists that
+           could not be read leave the block as it is */
+        if (isOwnList(kind)) {
+          if (Array.isArray(byResource.lists)) overlay[kind] = RevampRecords.listItems(ownLists[RevampRecords.listId(kind)]);
+          return;
+        }
         var cfg = GENERIC_REPEAT_SOURCES[kind];
         var inputs = cfg.resources.map(function (r) { return byResource[r]; });
         if (inputs[0] == null) return;   // the kind's own records could not be fetched — leave it untouched
@@ -2646,10 +2674,10 @@
     if (!el || el.nodeType !== 1 || !el.closest || !window.RevampRecords) return null;
     var TABS = RevampRecords.TABS;
     var note = el.closest('[data-rv-empty-state]');
-    if (note && TABS[note.getAttribute('data-rv-empty-state')]) return { el: note, kind: note.getAttribute('data-rv-empty-state'), state: 'empty', tab: TABS[note.getAttribute('data-rv-empty-state')] };
+    if (note && tabOfKind(note.getAttribute('data-rv-empty-state'))) return { el: note, kind: note.getAttribute('data-rv-empty-state'), state: 'empty', tab: tabOfKind(note.getAttribute('data-rv-empty-state')) };
     var item = el.closest('[data-rv-repeat-template]');
-    if (item && TABS[item.getAttribute('data-rv-repeat-template')]) {
-      return { el: item, kind: item.getAttribute('data-rv-repeat-template'), state: item.hasAttribute('data-rv-filled') ? 'record' : 'sample', tab: TABS[item.getAttribute('data-rv-repeat-template')] };
+    if (item && tabOfKind(item.getAttribute('data-rv-repeat-template'))) {
+      return { el: item, kind: item.getAttribute('data-rv-repeat-template'), state: item.hasAttribute('data-rv-filled') ? 'record' : 'sample', tab: tabOfKind(item.getAttribute('data-rv-repeat-template')) };
     }
     /* a real template's card: drawn from a record when it carries the record's id (or holds cards that do: a
        contact's group, a sponsor tier); a card the wizard wrote is still the owner's text */
@@ -2659,7 +2687,7 @@
     return null;
   }
   function contentHref(kind) {
-    var tab = window.RevampRecords && RevampRecords.TABS[kind];
+    var tab = tabOfKind(kind);
     var href = tab && eventId ? '/edit-event.html?event=' + encodeURIComponent(eventId) + '#' + tab.route : '';
     /* no way to a Content tab this person was not given (Settings › Access sections) */
     return href && window.RevampAuth && RevampAuth.urlOk && !RevampAuth.urlOk(href) ? '' : href;
@@ -2697,7 +2725,10 @@
     var hidden = rec.state === 'empty' || !!rec.el.closest('[data-rv-empty]');
     // speakers or sponsors in Content, none of them Confirmed (fillEmptyNote)
     var waiting = rec.state === 'empty' && rec.el.hasAttribute('data-rv-empty-waiting');
-    var words = rec.state === 'record' ? 'From ' + t.label : 'No ' + (waiting ? 'confirmed ' : '') + t.many + ' yet' + (hidden ? ' · hidden on the live site' : '');
+    /* the design's own items in a list that follows Content (keptAsWritten): they show until the kind has a record */
+    var own = rec.state === 'sample' && !hidden && rec.el.hasAttribute(RevampRecords.KEEP);
+    var words = rec.state === 'record' ? 'From ' + t.label : own ? 'Follows ' + t.label + ' · shown until you add ' + t.many
+      : 'No ' + (waiting ? 'confirmed ' : '') + t.many + ' yet' + (hidden ? ' · hidden on the live site' : '');
     /* edited here, in the side panel, without leaving the editor (editor-content.js; the owner, 12 Dec 2026) */
     var panel = typeof window !== 'undefined' ? window.RevampEditorContent : null;
     var inPanel = panel && typeof panel.handles === 'function' && panel.handles(rec.kind) ? '<button data-action="content-panel" title="Opens beside the page: nothing is left, and the page shows the change at once">' +
@@ -3263,6 +3294,8 @@
       var keptLists = [];
       Array.prototype.forEach.call(copy.querySelectorAll('[data-rv-repeat-template]'), function (item) {
         if (!item.parentNode) return;
+        /* the design's own items, never drawn from a record, are the section's writing: all of them go */
+        if (keptAsWritten(item.parentNode, item.getAttribute('data-rv-repeat-template'))) return;
         if (keptLists.indexOf(item.parentNode) !== -1) { item.remove(); return; }
         keptLists.push(item.parentNode);
         item.removeAttribute('data-rv-filled');
@@ -11821,7 +11854,7 @@
     if (!canvas || !canvas.doc || !window.RevampRecords) return out;
     Array.prototype.forEach.call(canvas.doc.querySelectorAll('[data-rv-repeat-template], [data-rv-item]'), function (el) {
       var kind = el.getAttribute('data-rv-repeat-template') || el.getAttribute('data-rv-item');
-      if (!RevampRecords.TABS[kind]) return;
+      if (!tabOfKind(kind)) return;
       out[kind] = (out[kind] || '') + '\u0002' + pageSeen(el);
     });
     // the previous edition's speakers' profiles, which the same step adds to a page saved before them (refreshPreviousProfiles)
@@ -11832,6 +11865,10 @@
     var after = recordsSeen(), names = [];
     RevampRecords.KINDS.forEach(function (kind) {
       if ((before[kind] || '') !== (after[kind] || '')) names.push(RevampRecords.TABS[kind].many + ' from Content');
+    });
+    /* the event's own lists (Content › Lists), each by its name */
+    Object.keys(before).concat(Object.keys(after)).filter(function (kind, i, all) { return isOwnList(kind) && all.indexOf(kind) === i; }).forEach(function (kind) {
+      if ((before[kind] || '') !== (after[kind] || '')) names.push('“' + tabOfKind(kind).list + '” from Content');
     });
     if (before.previous !== after.previous) names.push('the previous edition’s speaker profiles');
     return names.length ? names : ['the event’s records from Content'];

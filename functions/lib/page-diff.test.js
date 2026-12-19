@@ -224,6 +224,14 @@ ok(summarise(added.concat(moved, design)) === '1 added, 1 moved, site design cha
 ok(summarise([]) === 'no visible change', 'summary of nothing');
 ok(diffPages('', base).filter(function (i) { return i.type === 'added'; }).length === 5 && diffPages(base, '').filter(function (i) { return i.type === 'removed'; }).length === 5, 'from nothing and to nothing');
 
+/* a row of one of the event's own lists (Content › Lists; kind "list:<id>") is a record like any other */
+function teamItem(id, name) { return '<li data-rv-repeat-template="list:teams" data-rv-filled="" data-rv-id="' + id + '"><b data-rv-field="team">' + name + '</b></li>'; }
+function teamsPage(list) { return page(sec('teams', '<h2>The teams</h2><ul>' + list + '</ul>', ' id="teams"')); }
+var rowAdded = diffPages(teamsPage(teamItem('r1', 'Red Hawks')), teamsPage(teamItem('r1', 'Red Hawks') + teamItem('r2', 'Blue Owls')));
+ok(rowAdded.length === 1 && rowAdded[0].type === 'record-added' && rowAdded[0].kind === 'list:teams' && rowAdded[0].name === 'Row' && rowAdded[0].after === 'Blue Owls' && summarise(rowAdded) === 'Content: 1 row added', 'a row added to a list of the event\'s own', JSON.stringify(rowAdded) + ' / ' + summarise(rowAdded));
+var rowChanged = diffPages(teamsPage(teamItem('r1', 'Red Hawks')), teamsPage(teamItem('r1', 'Red Kites')));
+ok(rowChanged.length === 1 && rowChanged[0].type === 'record-changed' && summarise(rowChanged) === 'Content: 1 row changed', 'a row changed', JSON.stringify(rowChanged) + ' / ' + summarise(rowChanged));
+
 if (failures.length) {
   console.log(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - '));
   process.exit(1);

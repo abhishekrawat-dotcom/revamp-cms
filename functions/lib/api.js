@@ -28,7 +28,7 @@
 //                                           ?deleted=1 lists the deleted ones instead (to restore them).
 //   POST/PATCH/DELETE /api/event/leads/bulk import, change or delete up to 500 leads in one request
 //   GET/POST/PATCH/DELETE /api/event/<resource>   the per-event content lists — speakers, speaker-groups,
-//                                           sessions, agenda-groups, partners, partner-tiers, gallery, faqs,
+//                                           sessions, agenda-groups, partners, partner-tiers, gallery, faqs, lists,
 //                                           contacts — and the Promotions pages' leads, promo-templates and
 //                                           promo-audiences. See subcollectionRoutes() / RESOURCES.
 //   GET / PUT /api/event/site               the site as the editor saved it (snapshot + page), versioned;
@@ -2858,6 +2858,9 @@ function subcollectionRoutes(name, spec) {
     if (anyOf && creating && anyOf.every(blank)) {
       return { error: 'A ' + label + ' needs at least one of: ' + anyOf.join(', ') + '.', field: anyOf[0] };
     }
+    /* what one field says about another (a list's rows against its columns): spec.check -> '' | { error, field } */
+    var whole = spec.check ? spec.check(out, stored) : '';
+    if (whole) return whole;
     if (creating && spec.defaults) Object.keys(spec.defaults).forEach(function (k) { if (out[k] == null) out[k] = spec.defaults[k]; });
     if (spec.derive) spec.derive(out);
     return { data: out };
@@ -3042,6 +3045,66 @@ var RESOURCES = {
   'contacts': subcollectionRoutes('contacts', { label: 'contact', anyOf: ['label', 'name'], fields: {
     label: 'text', name: 'text', email: 'email', phone: 'phone', order: 'num' } })
 };
+
+/* ---------- Content › Lists: a list of the event's own (the owner, 19 Dec 2026) ----------
+   A league's teams, fixtures, results; a prize table — repeating facts no other Content tab keeps. One record is one
+   whole list: { name, fields: [{ key, label, type }], rows: [{ id, <key>: value… }], order }. A block on the site
+   follows it (data-rv-repeat-template="list:<id>", data-rv-field="<key>"; templates/_shared/rv-records.js listItems),
+   so a row changed here changes the site as an FAQ does. key and a row's id never change once made: the page's
+   marks and the approval page's "1 row changed" go by them.
+     fields  1 to LIST_LIMITS.fields columns; type one of rv-records.js LIST_TYPES (text | image | link)
+     rows    up to LIST_LIMITS.rows; a value is text of at most LIST_LIMITS.value characters; in a picture or a link
+             column it is an address (checkUrl). A value under a key that is not a column is refused. */
+var LIST_LIMITS = { fields: 8, rows: 200, value: 300, label: 60 };
+var LIST_KEY = /^[a-z0-9][a-z0-9-]{0,39}$/;
+function checkListFields(label, v) {
+  if (v == null) return '';
+  if (!Array.isArray(v) || !v.length || v.length > LIST_LIMITS.fields) return 'A list has 1 to ' + LIST_LIMITS.fields + ' columns.';
+  var seen = {};
+  for (var i = 0; i < v.length; i++) {
+    var f = v[i];
+    if (!isPlainObject(f) || Object.keys(f).some(function (k) { return ['key', 'label', 'type'].indexOf(k) === -1; })) return 'Column ' + (i + 1) + ' is not valid.';
+    if (typeof f.key !== 'string' || !LIST_KEY.test(f.key) || f.key === 'id' || seen[f.key]) return 'Column ' + (i + 1) + ' needs a key of its own (small letters, digits and hyphens).';
+    seen[f.key] = 1;
+    if (typeof f.label !== 'string' || !f.label.trim() || f.label.length > LIST_LIMITS.label) return 'Column ' + (i + 1) + ' needs a name of at most ' + LIST_LIMITS.label + ' characters.';
+    if (siteRecordWords().LIST_TYPES.indexOf(f.type) === -1) return 'Column “' + f.label.trim() + '” must be text, a picture or a link.';
+  }
+  return '';
+}
+function checkListRows(label, v) {
+  if (v == null) return '';
+  if (!Array.isArray(v) || v.length > LIST_LIMITS.rows) return 'A list holds at most ' + LIST_LIMITS.rows + ' rows.';
+  var seen = {};
+  for (var i = 0; i < v.length; i++) {
+    var row = v[i];
+    if (!isPlainObject(row) || !isRecordId(row.id) || row.id.length > 40 || seen[row.id]) return 'Row ' + (i + 1) + ' is not valid.';
+    seen[row.id] = 1;
+  }
+  return '';
+}
+/* the rows against the columns: the ones sent, else the ones stored */
+function checkListWhole(out, stored) {
+  var fields = out.fields || (stored && stored.fields) || [], rows = out.rows || (has(out, 'fields') && stored && stored.rows) || [];
+  if (!stored && !out.fields) return { error: 'A list needs its columns.', field: 'fields' };
+  var typeOf = {};
+  fields.forEach(function (f) { typeOf[f.key] = f.type; });
+  for (var i = 0; i < rows.length; i++) {
+    var keys = Object.keys(rows[i]).filter(function (k) { return k !== 'id'; });
+    for (var j = 0; j < keys.length; j++) {
+      var k = keys[j], value = rows[i][k], column = (fields.filter(function (f) { return f.key === k; })[0] || {}).label;
+      /* the columns alone were sent: a value left under a column taken away is never shown (rv-records.js listItems) */
+      if (!typeOf[k]) { if (has(out, 'fields') && !has(out, 'rows')) continue; return { error: 'Row ' + (i + 1) + ' has a value for a column the list does not have.', field: 'rows' }; }
+      var what = 'Row ' + (i + 1) + ', “' + column + '”';
+      var problem = typeOf[k] === 'text' ? checkText(what, value, LIST_LIMITS.value, false) : (typeof value === 'string' && /^\s*data:/i.test(value) ? what + ' must be uploaded as a file first.' : checkUrl(what, value));
+      if (problem) return { error: problem, field: 'rows' };
+    }
+  }
+  return '';
+}
+function siteRecordWords() { return require('../../templates/_shared/rv-records.js'); }
+RESOURCES['lists'] = subcollectionRoutes('lists', { label: 'list', required: ['name'], maxBody: MB, check: checkListWhole,
+  fields: { name: 'text:' + LIST_LIMITS.label, fields: checkListFields, rows: checkListRows, order: 'num' },
+  defaults: { rows: [] } });
 
 /* ---------- Promotions: message / post / banner templates, saved audiences, leads ----------
    The Promotions pages' own records. Templates and audiences are ordinary resources; leads are too,
@@ -5506,6 +5569,8 @@ function recordSave(fb, eventId, decoded, version, beforeHtml, pageHtml, note, o
    The event's records, by console resource, as GET /api/event/<resource> lists them -> Promise<rows> (the sponsors'
    tiers too: a real template lists its sponsors tier by tier) */
 var RECORD_RESOURCES = ['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery'];
+/* …and the event's own lists (Content › Lists): a block marked "list:<id>" shows one's rows */
+RECORD_RESOURCES.push('lists');
 function readRecordRows(fb, eventId) {
   return Promise.all(RECORD_RESOURCES.map(function (name) {
     return RESOURCES[name].col(fb, eventId).get().then(function (snap) {

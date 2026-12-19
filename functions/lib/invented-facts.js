@@ -22,7 +22,8 @@
    unmistakable placeholder ETB2B AI is told to use, which the check before publishing holds back
    (site-checks.js placeholderHits) until the event's own is written in. The rest is never cut out of a sentence — that
    would leave broken copy — but flagged: logged when the site is made, and listed in the console's site check as
-   facts to check while they are still on the page. A placeholder, a record drawn from Content (data-rv-repeat-template,
+   facts to check while they are still on the page. A placeholder, a record drawn from Content (data-rv-repeat-template; not
+   the design's own items in a list no record was drawn into yet, data-rv-repeat-keep: those are read),
    data-rv-item, data-rv-field) and what the server builds from the event's record (the banner, the top bar, the
    footer, the sections made from the previous edition's records) are never read.
 
@@ -172,14 +173,17 @@ var RECORD_MARKS = ['data-rv-repeat-template', 'data-rv-item', 'data-rv-field', 
 /* the page's text in runs a visitor reads together (a paragraph, a card's title), with the text tokens of each, and
    its links; what is not read is left out */
 function readPage(html, kit, skip) {
-  var s = siteChecks.read(html, kit), runs = [], links = [], cur = null, skipTo = -1;
+  var s = siteChecks.read(html, kit), runs = [], links = [], cur = null, skipTo = -1, ownTo = -1;
   function flush() { if (cur && cur.parts.length) runs.push(cur); cur = null; }
   for (var i = 0; i < s.tokens.length; i++) {
     var t = s.tokens[i], c = s.ctx[i];
     if (i <= skipTo) continue;
     if (c.skip || c.hidden || skip.has(c.section)) { if (t.t === 'open') { flush(); skipTo = s.ends[i]; } continue; }
     if (t.t === 'open') {
-      if (RECORD_MARKS.some(function (a) { return kit.attrOf(t, a); })) { flush(); skipTo = s.ends[i]; continue; }
+      /* an item of a list in a section of the design's own that no record was drawn into (data-rv-repeat-keep,
+         gen-markup.js repeatMarks) is what the AI wrote, and what the page shows: read like the rest */
+      if (i > ownTo && kit.attrOf(t, 'data-rv-repeat-keep') && !kit.attrOf(t, 'data-rv-filled')) ownTo = s.ends[i];
+      if (i > ownTo && RECORD_MARKS.some(function (a) { return kit.attrOf(t, a); })) { flush(); skipTo = s.ends[i]; continue; }
       if (t.name === 'a') links.push({ i: i, tag: t, section: c.section, key: c.key });
       if (!INLINE[t.name]) flush();
       else if (t.name === 'br' && cur) cur.parts.push({ i: -1, text: ' ' });

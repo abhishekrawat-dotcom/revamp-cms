@@ -19,6 +19,23 @@
      EMPTY_PLACE_CHARS          an empty list takes its section off the page when the rest of the section has at most
                                 this many characters of text (a heading and a line or two)
      LABEL_LINE_CHARS           a line left holding only a label ("Speakers" over nothing) goes when it has at most this
+     FIELDS[kind]               the data-rv-field names an item of the kind can carry (the Items below, less the id and
+                                what the page's own runtimes read); any other name is not a field of the kind
+     KEEP                       'data-rv-repeat-keep': on the items of a list written in a section of the design's own
+                                (an order-of-play timeline, a strip of partner names — functions/lib/gen-markup.js
+                                repeatMarks). The list follows Content like any other; only, while the kind has no
+                                record to show and none was ever drawn into it, its items stay as they were written
+                                instead of leaving the page (a standard list's one sample item is hidden)
+     A LIST OF THE EVENT'S OWN (Content › Lists; the owner, 19 Dec 2026: a league's teams, fixtures, results). The
+     event keeps it as one record of the console resource "lists": { id, name, fields: [{ key, label, type }], rows:
+     [{ id, <key>: value… }] }, type one of LIST_TYPES. A block on the site follows it with the same marks as any
+     list, its kind being "list:<id>" and its fields the list's keys:
+     isList(kind), listId(kind), listKind(id)
+     listItems(list)            its rows as list items -> [{ id, <key>: value…, _types: { key: type } }]; a row with
+                                nothing in it is left out
+     listTab(list)              where the console manages it, shaped like a TABS entry
+     shows(kind, field, types)  how an item's field is shown: 'image' | 'link' | 'text' (types: a list item's _types;
+                                without it, isImageField and isLinkField)
      MANY                       a long list of speakers: { over: 12, attr: 'data-rv-many', kind: 'speakers' }. A list
                                 showing more than `over` people is marked data-rv-many="speakers" where it is drawn
                                 (rv-draw.js markMany); a visitor then sees the first 12 with "View all" and a search
@@ -67,6 +84,16 @@
     glimpses: ['gallery'],
     testimonials: ['testimonials']
   };
+  var FIELDS = {
+    speakers: ['n', 'r', 'c', 'photo', 'bio', 'li'],
+    sessions: ['title', 'time', 'desc', 'room', 'speakers'],
+    partners: ['name', 'url', 'logo'],
+    glimpses: ['imageUrl', 'caption'],
+    faq: ['t', 'd'],
+    contact: ['label', 'name', 'email', 'phone'],
+    testimonials: ['text', 'name', 'role', 'company', 'photo']
+  };
+  var KEEP = 'data-rv-repeat-keep';
   var EMPTY_PLACE_CHARS = 600;
   var LABEL_LINE_CHARS = 30;
   var MANY = { over: 12, attr: 'data-rv-many', kind: 'speakers' };
@@ -89,6 +116,30 @@
 
   function isImageField(field) { return field === 'photo' || field === 'logo' || field === 'imageUrl'; }
   function isLinkField(kind, field) { return (kind === 'partners' && field === 'url') || (kind === 'speakers' && field === 'li'); }
+
+  /* a list of the event's own (Content › Lists): see the head of this file */
+  var LIST_KIND = /^list:([A-Za-z0-9-]{1,40})$/, LIST_TYPES = ['text', 'image', 'link'];
+  function isList(kind) { return LIST_KIND.test(String(kind == null ? '' : kind)); }
+  function listId(kind) { var m = LIST_KIND.exec(String(kind == null ? '' : kind)); return m ? m[1] : ''; }
+  function listKind(id) { return 'list:' + id; }
+  function listItems(list) {
+    var fields = (list && Array.isArray(list.fields) ? list.fields : []).filter(function (f) { return f && f.key; }), types = {};
+    fields.forEach(function (f) { types[f.key] = LIST_TYPES.indexOf(f.type) === -1 ? 'text' : f.type; });
+    /* a row with nothing in it (just added in the console, not typed into yet) is not on the site */
+    return (list && Array.isArray(list.rows) ? list.rows : []).filter(Boolean).map(function (row, i) {
+      var item = { id: row.id != null ? String(row.id) : 'r' + (i + 1), _types: types };
+      fields.forEach(function (f) { item[f.key] = row[f.key] == null ? '' : String(row[f.key]); });
+      return item;
+    }).filter(function (item) { return fields.some(function (f) { return !!item[f.key].trim(); }); });
+  }
+  function listTab(list) {
+    var name = String((list && list.name) || 'List');
+    return { tab: 'lists', route: 'content/lists', label: 'Content › ' + name, one: 'row', many: 'rows', list: name };
+  }
+  function shows(kind, field, types) {
+    if (types) return types[field] === 'image' || types[field] === 'link' ? types[field] : 'text';
+    return isImageField(field) ? 'image' : isLinkField(kind, field) ? 'link' : 'text';
+  }
 
   function idOf(r) { return r && r.id != null ? String(r.id) : ''; }
   function byOrder(a, b) { return (a.order || 0) - (b.order || 0); }
@@ -221,8 +272,9 @@
   }
 
   return {
-    KINDS: KINDS, OPTIONAL: OPTIONAL, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
+    KINDS: KINDS, OPTIONAL: OPTIONAL, TABS: TABS, SOURCES: SOURCES, FIELDS: FIELDS, KEEP: KEEP, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
     isOnSite: isOnSite, onSite: onSite, isImageField: isImageField, isLinkField: isLinkField, clockLabel: clockLabel,
+    LIST_TYPES: LIST_TYPES, isList: isList, listId: listId, listKind: listKind, listItems: listItems, listTab: listTab, shows: shows,
     SESSION_MARKS: SESSION_MARKS, markSession: markSession,
     translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact, testimonials: testimonials }
   };

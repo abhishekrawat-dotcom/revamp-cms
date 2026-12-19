@@ -50,6 +50,12 @@ ok(!r.flagged.some(function (x) { return /example\.com|\+00 00000|made-up|ghost|
 ok(!r.flagged.some(function (x) { return /1800|indiatimes|99,999/.test(x.text); }), '1 the footer and the banner (the server\'s own) are not read', kinds(r.flagged));
 ok(r.flagged.every(function (x) { return x.section === 'overview'; }), '1 each says the section it is in', r.flagged.map(function (x) { return x.section; }));
 
+/* the design's own items in a list that follows Content (data-rv-repeat-keep, gen-markup.js repeatMarks) are what the AI
+   wrote and what the page shows until Content has records: read. Once records are drawn into it, never. */
+var OWN = '<section data-rv-section="play" data-rv-key="play"><ul><li data-rv-repeat-template="sessions" data-rv-repeat-keep=""><span data-rv-field="title">Final before 9,000+ fans</span></li></ul></section>';
+ok(has(F.check(OWN, g, kit).flagged, 'figure', '9,000+'), '1 the design\'s own list items are read', kinds(F.check(OWN, g, kit).flagged));
+ok(!F.check(OWN.replace('data-rv-repeat-keep=""', 'data-rv-repeat-keep="" data-rv-filled=""'), g, kit).flagged.length, '1 the same list drawn from records is not');
+
 /* ---------- 2. the fix: contacts nobody supplied become the placeholders the check before publishing holds back ---------- */
 var fixed = F.check(PAGE, g, kit, { fix: true });
 ok(fixed.html.indexOf('partners@agenticsummit.in') === -1 && fixed.html.indexOf('hello@agenticsummit.in') === -1 && fixed.html.indexOf('+91 99999 88888') === -1 && fixed.html.indexOf('tel:+919999988888') === -1,

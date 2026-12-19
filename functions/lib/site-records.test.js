@@ -224,7 +224,7 @@ function rows(extra) {
   function code(name) { return body(name).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''); }
   var field = code('setGenericRepeatField');
   check('1b.1 the editor, like the server, takes away a picture or link the record lacks, from the sample item as from a drawn card (no "refill")',
-    /function setGenericRepeatField\(fieldEl, field, value, kind\)/.test(field) && !/\brefill\b/.test(field + code('fillGenericRepeatClone') + code('applyGenericRepeat')) && code('applyGenericRepeat').length > 0 &&
+    /function setGenericRepeatField\(fieldEl, field, value, kind, types\)/.test(field) && /RevampRecords\.shows\(kind, field, types\)/.test(field) && !/\brefill\b/.test(field + code('fillGenericRepeatClone') + code('applyGenericRepeat')) && code('applyGenericRepeat').length > 0 &&
     /if \(isLink && fieldEl\.tagName === 'A'\) fieldEl\.removeAttribute\('href'\);/.test(field) &&
     /if \(fieldEl\.tagName === 'IMG'\) fieldEl\.removeAttribute\('src'\); else fieldEl\.style\.backgroundImage = '';/.test(field) &&
     field.indexOf("removeAttribute('src')") < field.indexOf("setAttribute('hidden', '')"));
@@ -343,6 +343,35 @@ function rows(extra) {
     /undoStack\[undoPtr\] = snap;\s*if \(asSaved && pageSeen\(canvas\.doc && canvas\.doc\.body\) === seen\) writeMark\(\{ version: savedMark\.version, hash: snapHash\(snap\) \}\);\s*return persist\(snap\);/.test(draw) &&
     /!\(savedMark && savedMark\.hash === snapHash\(undoStack\[undoPtr\]\)\)\) \{[\s\S]{0,200}?noteAuto\(recordsNamed\(seen\)\);/.test(opened) &&
     /out\[kind\] = \(out\[kind\] \|\| ''\) \+ '\\u0002' \+ pageSeen\(el\);/.test(code('recordsSeen')) && !/data-rv-id/.test(code('recordsSeen')));
+})();
+
+/* ---------- 1L. a list of the event's own (Content › Lists): a block marked "list:<id>" shows its rows ---------- */
+(function () {
+  var TEAMS = { id: 'teams', name: 'Teams', fields: [{ key: 'team', label: 'Team', type: 'text' }, { key: 'logo', label: 'Logo', type: 'image' }, { key: 'site', label: 'Website', type: 'link' }],
+    rows: [{ id: 'r1', team: 'Red Hawks', logo: 'https://x.test/a.png', site: 'https://hawks.test' }, { id: 'r2', team: 'Blue <Owls>', logo: '', site: '' }] };
+  var page = '<section data-rv-section="teams" id="teams"><h2>The teams</h2><ul class="t">' +
+    '<li class="t-i" data-rv-repeat-template="list:teams" data-rv-repeat-keep=""><img data-rv-field="logo" src="typed.png" alt=""><a data-rv-field="site" href="#"><b data-rv-field="team">Typed team</b></a><i data-rv-field="n">not a column</i></li>' +
+    '</ul></section><section data-rv-section="faq"><div><p data-rv-repeat-template="faq"><b data-rv-field="t">Q</b></p></div></section>';
+  var r = SR.renderRecords(page, { lists: [TEAMS] });
+  check('1L.1 the rows are drawn, one item each', r.changed && r.filled.join() === 'list:teams' && (r.html.match(/class="t-i"/g) || []).length === 2 &&
+    r.html.indexOf('Red Hawks') !== -1 && r.html.indexOf('Blue &lt;Owls&gt;') !== -1 && r.html.indexOf('Typed team') === -1, r.html);
+  check('1L.2 a picture column sets the picture, a link column the address; a row without them has neither', /src="https:\/\/x\.test\/a\.png"/.test(r.html) && /href="https:\/\/hawks\.test"/.test(r.html) &&
+    r.html.indexOf('typed.png') === -1 && r.html.indexOf('href="#"') === -1, r.html);
+  check('1L.3 a mark that is not one of the list\'s columns is left as it was', (r.html.match(/not a column/g) || []).length === 2, r.html);
+  check('1L.4 each item carries its row\'s id; nothing is asked for; other kinds are not touched', /data-rv-id="r1"/.test(r.html) && /data-rv-id="r2"/.test(r.html) && !r.unplaced.length && r.html.indexOf('data-rv-repeat-template="faq"><b data-rv-field="t">Q</b>') !== -1, r.html);
+  check('1L.5 drawn twice, nothing changes', SR.renderRecords(r.html, { lists: [TEAMS] }).changed === false);
+  check('1L.6 lists not read: the block is left as it is', SR.renderRecords(page, { faqs: [] }).html.indexOf('Typed team') !== -1 && SR.renderRecords(r.html, {}).changed === false);
+  var none = SR.renderRecords(page, { lists: [Object.assign({}, TEAMS, { rows: [] })] });
+  check('1L.7 no rows yet: the design\'s own items stay as written', !none.changed && none.emptied.indexOf('list:teams') === -1, none.html);
+  var emptied = SR.renderRecords(r.html, { lists: [Object.assign({}, TEAMS, { rows: [] })] });
+  check('1L.8 the rows all taken away: the block leaves the page like any list', emptied.emptied.join() === 'list:teams' && /data-rv-empty="list:teams"/.test(emptied.html), emptied.html);
+  var deleted = SR.renderRecords(r.html, { lists: [] });
+  check('1L.9 the list itself deleted: the same', deleted.emptied.join() === 'list:teams' && /data-rv-empty="list:teams"/.test(deleted.html), deleted.html);
+  var back = SR.renderRecords(emptied.html, { lists: [TEAMS] });
+  check('1L.10 rows again: shown again', back.filled.join() === 'list:teams' && back.html.indexOf('data-rv-empty') === -1 && back.html.indexOf('Red Hawks') !== -1, back.html);
+  var RR = require('../../templates/_shared/rv-records.js');
+  check('1L.11 a list kind is read as one, and nothing else is', RR.isList('list:teams') && RR.listId('list:teams') === 'teams' && !RR.isList('list:') && RR.isList('list:aB3xYz') && !RR.isList('speakers') && !RR.isList('list:a b'));
+  check('1L.12 a list\'s place in the console', RR.listTab(TEAMS).label === 'Content › Teams' && RR.listTab(TEAMS).route === 'content/lists');
 })();
 
 /* ===================== 2. the routes ===================== */
@@ -580,6 +609,62 @@ function addFaq(id, fid, q, a) { FB.docs['events/' + id + '/faqs/' + fid] = { qu
   check('2.36 the next opening gets that state, as version 2, saved by whoever last saved', r.status === 200 && r.body.version === 2 && r.body.snapshot && r.body.snapshot.nodes.join() === 'v1,faq drawn' && r.body.updatedBy === 'editor@timesinternet.in', r.text.slice(0, 300));
   r = await call('PUT', '/api/event/site', { token: 'owner', body: { eventId: ID5, templateId: 'gen-cr-catchup', baseVersion: 2, snapshot: { nodes: ['v1', 'faq drawn'] }, html: staged5 } });
   check('2.37 a person\'s Save of the same page and state after it: "nothing new"', r.status === 200 && r.body.unchanged === true && changes(ID5).length === before5, r.text);
+
+  /* ---------- 3. Content › Lists: the routes, and a row reaching the staged copy ---------- */
+  var IDL = 'cr-lists';
+  var LPAGE = sitePage({}).replace('</body>', '<section data-rv-section="teams" data-rv-key="teams" id="teams"><h2>The teams</h2><ul>' +
+    '<li data-rv-repeat-template="list:LISTID" data-rv-repeat-keep=""><b data-rv-field="team">Typed team</b></li></ul></section></body>');
+  FB.docs['events/' + IDL] = { name: 'League', createdAt: NOW, templateId: 'gen-cr-lists', site: { version: 1, snapshotVersion: 1, templateId: 'gen-cr-lists', updatedAt: NOW, updatedBy: 'owner@timesinternet.in' } };
+  var COLS = [{ key: 'team', label: 'Team', type: 'text' }, { key: 'logo', label: 'Logo', type: 'image' }];
+  r = await call('POST', '/api/event/lists', { token: 'owner', body: { eventId: IDL, name: 'Teams', fields: COLS, rows: [{ id: 'r1', team: 'Red Hawks', logo: '' }] } });
+  check('3.1 a list is made', r.status === 200 && !!r.body.id, r.text);
+  var LID = r.body && r.body.id;
+  await save('events/' + IDL + '/site/page.html', LPAGE.replace('LISTID', LID));
+  await save('events/' + IDL + '/site/versions/1/page.html', LPAGE.replace('LISTID', LID));
+  await save('events/' + IDL + '/site/snapshot.json', '{"nodes":[]}');
+  r = await call('GET', '/api/event/lists?eventId=' + IDL, { token: 'owner' });
+  check('3.2 and listed whole: its name, columns and rows', r.status === 200 && r.body.items.length === 1 && r.body.items[0].name === 'Teams' && r.body.items[0].fields.length === 2 && r.body.items[0].rows[0].team === 'Red Hawks', r.text);
+  var bad = [
+    ['no columns', { name: 'X' }],
+    ['no name', { fields: COLS }],
+    ['nine columns', { name: 'X', fields: '123456789'.split('').map(function (n) { return { key: 'c' + n, label: 'C' + n, type: 'text' }; }) }],
+    ['two columns of one key', { name: 'X', fields: [COLS[0], COLS[0]] }],
+    ['a key the page could not carry', { name: 'X', fields: [{ key: 'Team Name', label: 'Team', type: 'text' }] }],
+    ['a column called id', { name: 'X', fields: [{ key: 'id', label: 'Id', type: 'text' }] }],
+    ['a kind of column there is not', { name: 'X', fields: [{ key: 'a', label: 'A', type: 'html' }] }],
+    ['a value for no column', { name: 'X', fields: COLS, rows: [{ id: 'r1', captain: 'A' }] }],
+    ['a row without an id', { name: 'X', fields: COLS, rows: [{ team: 'A' }] }],
+    ['two rows of one id', { name: 'X', fields: COLS, rows: [{ id: 'r1', team: 'A' }, { id: 'r1', team: 'B' }] }],
+    ['a value too long', { name: 'X', fields: COLS, rows: [{ id: 'r1', team: new Array(302).join('x') }] }],
+    ['a picture that is not an address', { name: 'X', fields: COLS, rows: [{ id: 'r1', logo: 'javascript:alert(1)' }] }],
+    ['a picture sent as image text', { name: 'X', fields: COLS, rows: [{ id: 'r1', logo: 'data:image/png;base64,AAAA' }] }]
+  ];
+  for (var bi = 0; bi < bad.length; bi++) {
+    r = await call('POST', '/api/event/lists', { token: 'owner', body: Object.assign({ eventId: IDL }, bad[bi][1]) });
+    check('3.3 refused: ' + bad[bi][0], r.status === 400 && !!r.body.error, r.status + ' ' + r.text);
+  }
+  r = await call('GET', '/api/event/lists?eventId=' + IDL, { token: 'owner' });
+  check('3.4 nothing refused was kept', r.body.items.length === 1, r.text);
+  r = await call('POST', '/api/event/site/records', { token: 'editor', body: { eventId: IDL } });
+  check('3.5 its rows reach the staged copy, as a version of their own', r.status === 200 && r.body.staged === true && /1 row added/.test(r.body.summary) && file('events/' + IDL + '/site/page.html').indexOf('Red Hawks') !== -1 &&
+    file('events/' + IDL + '/site/page.html').indexOf('Typed team') === -1, r.text);
+  r = await call('PATCH', '/api/event/lists', { token: 'editor', body: { eventId: IDL, id: LID, rows: [{ id: 'r1', team: 'Red Kites', logo: 'https://x.test/k.png' }, { id: 'r2', team: 'Blue Owls' }] } });
+  check('3.6 rows are saved again without the columns being sent', r.status === 200, r.text);
+  r = await call('PATCH', '/api/event/lists', { token: 'editor', body: { eventId: IDL, id: LID, rows: [{ id: 'r1', captain: 'A' }] } });
+  check('3.7 and judged against the columns the list has', r.status === 400, r.status + ' ' + r.text);
+  r = await call('POST', '/api/event/site/records', { token: 'editor', body: { eventId: IDL } });
+  check('3.8 a row changed and a row added: said so', r.status === 200 && r.body.staged === true && /1 row added/.test(r.body.summary) && /1 row changed/.test(r.body.summary) &&
+    file('events/' + IDL + '/site/page.html').indexOf('Blue Owls') !== -1, r.text);
+  r = await call('POST', '/api/event/site/records', { token: 'editor', body: { eventId: IDL } });
+  check('3.9 nothing new: no version', r.status === 200 && r.body.staged === false, r.text);
+  r = await call('DELETE', '/api/event/lists?eventId=' + IDL + '&id=' + LID, { token: 'owner' });
+  check('3.10 a list is deleted', r.status === 200, r.text);
+  r = await call('POST', '/api/event/site/records', { token: 'editor', body: { eventId: IDL } });
+  check('3.11 and its block leaves the page', r.status === 200 && r.body.staged === true && /data-rv-empty="list:/.test(file('events/' + IDL + '/site/page.html')), r.text);
+  var AC = require('./access-control');
+  check('3.12 changing a list is Content\'s, as an FAQ is', String(AC.sectionsFor('POST', '/api/event/lists')) === 'content' && String(AC.sectionsFor('POST', '/api/event/faqs')) === 'content',
+    [AC.sectionsFor('POST', '/api/event/lists'), AC.sectionsFor('POST', '/api/event/faqs')]);
+  check('3.13 a copy of the event takes its lists with it', require('./api-events')._shared.CONTENT_COLLECTIONS.indexOf('lists') !== -1);
 
   if (failures.length) { console.error('site-records: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - ')); process.exit(1); }
   console.log('site-records: all ' + checks + ' checks passed');

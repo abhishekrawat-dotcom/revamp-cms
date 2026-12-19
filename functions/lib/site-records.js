@@ -8,7 +8,9 @@
        html   a saved page (site/page.html), as the editor serialised it
        rows   the event's records by console resource, as GET /api/event/<resource> lists them (each with its id,
               in the console's order): { speakers, sessions, 'agenda-groups', faqs, partners, 'partner-tiers',
-              contacts, gallery, testimonials }. A resource left out means "not read": the kinds that need it are left as they are.
+              contacts, gallery, testimonials, lists }. A resource left out means "not read": the kinds that need it are left as they are.
+              lists: the event's own lists (Content › Lists; rv-records.js listItems) — a block marked
+              data-rv-repeat-template="list:<id>" shows that list's rows, its data-rv-field names being the list's columns
        opts   { templateId, event } — with them, also what templates/_shared/rv-draw.js draws (drawOwn below): a
               real template's own record lists (template.json content.map, through editor-fill.js's own rules, run
               here on functions/lib/mini-dom.js) — a kind with no record to show leaves the page, its model card
@@ -18,7 +20,8 @@
        facts  how many of the event's details (Basics) were written
        filled    kinds whose lists now show their records
        emptied   kinds with no records: their place is marked data-rv-empty (the live page hides it, and the menu
-                 links to it)
+                 links to it). A list of the design's own items (data-rv-repeat-keep) that no record was ever
+                 drawn into is not one of them: it stays as written until the kind has a record
        unplaced  kinds that have records but no list on the page: the site editor adds a section for them when it
                  opens (editor-template-ui.js ensureAutoSections), the server does not design sections
      markMany(html) -> html   a list of more than 12 speakers marked data-rv-many="speakers" (renderRecords does it
@@ -116,15 +119,17 @@ function labelOnlyLine(fieldEl) {
   return domutils.textContent(line).replace(/\s+/g, ' ').trim().length <= RR.LABEL_LINE_CHARS ? line : null;
 }
 
-function setField(el, field, value, kind) {
-  var isImage = RR.isImageField(field), nested = !!findOne(el, function (e) { return has(e, 'data-rv-field'); });
+/* types: a row of one of the event's own lists says how each of its fields is shown (RR.listItems) */
+function setField(el, field, value, kind, types) {
+  var shown = RR.shows(kind, field, types), isImage = shown === 'image', isLink = shown === 'link';
+  var nested = !!findOne(el, function (e) { return has(e, 'data-rv-field'); });
   if (!value) {
     /* What the record does not have is taken away, whether the model is the design's sample item or a card drawn
        from an earlier record: the sample's picture or link ("#", "#sponsors", another sponsor's logo) or the
        last record's (another speaker's LinkedIn, kept on a hidden link) is never this record's. Keeping it only
        meant the next draw took it away — a version nobody made, recorded as "1 sponsor changed" (B05 verify).
        Drawing the same records twice now changes nothing. */
-    if (RR.isLinkField(kind, field) && el.name === 'a') delete el.attribs.href;
+    if (isLink && el.name === 'a') delete el.attribs.href;
     if (isImage) {
       if (el.name === 'img') delete el.attribs.src; else setBackground(el, '');
       return;
@@ -142,7 +147,7 @@ function setField(el, field, value, kind) {
     if (el.name === 'img') el.attribs.src = value; else setBackground(el, value);
     return;
   }
-  if (RR.isLinkField(kind, field)) {
+  if (isLink) {
     if (el.name === 'a') el.attribs.href = value; else setText(el, value);
     return;
   }
@@ -182,7 +187,12 @@ function fieldsOf(card) {
   return (has(card, 'data-rv-field') ? [card] : []).concat(findAll(card, function (e) { return has(e, 'data-rv-field'); }));
 }
 function fillClone(clone, item, kind) {
-  fieldsOf(clone).forEach(function (el) { setField(el, attr(el, 'data-rv-field'), item[attr(el, 'data-rv-field')], kind); });
+  fieldsOf(clone).forEach(function (el) {
+    var field = attr(el, 'data-rv-field');
+    /* a list of the event's own shows only its own columns: any other name is not a value of the row's */
+    if (item._types && !Object.prototype.hasOwnProperty.call(item._types, field)) return;
+    setField(el, field, item[field], kind, item._types);
+  });
   if (kind === 'speakers') setProfile(clone, item.profile);
   if (kind === 'sessions') {
     clone.attribs['data-rv-day'] = item.dayKey || '';
@@ -282,12 +292,18 @@ function keepFormSectionsShown(doc, mark) {
   });
 }
 
+/* A list written in a section of the design's own (RR.KEEP on its items, gen-markup.js repeatMarks) that no record
+   was ever drawn into: with no record to show it stays as it was written (the editor's keptAsWritten). */
+function keptAsWritten(list) {
+  return list.standing.every(function (el) { return has(el, RR.KEEP) && !has(el, 'data-rv-filled'); });
+}
+
 /* the lists of each kind on the page: { kind: [ { parent, standing: [items] } ] }, in page order */
 function listsOf(doc) {
   var out = {};
   findAll(doc, function (e) { return has(e, 'data-rv-repeat-template'); }).forEach(function (el) {
     var kind = attr(el, 'data-rv-repeat-template');
-    if (RR.KINDS.indexOf(kind) === -1 || !isEl(el.parent) || inTemplate(el)) return;
+    if ((RR.KINDS.indexOf(kind) === -1 && !RR.isList(kind)) || !isEl(el.parent) || inTemplate(el)) return;
     var lists = out[kind] || (out[kind] = []);
     var list = lists.filter(function (l) { return l.parent === el.parent; })[0];
     if (list) list.standing.push(el); else lists.push({ parent: el.parent, standing: [el] });
@@ -326,6 +342,10 @@ function itemsByKind(rows) {
     if (lists.some(function (l) { return !Array.isArray(l); })) return;
     out[kind] = lists[0].length ? (RR.translate[kind].apply(null, lists) || []) : [];
   });
+  /* the event's own lists (Content › Lists), each a kind of its own: "list:<id>" */
+  if (rows && Array.isArray(rows.lists)) {
+    rows.lists.forEach(function (list) { if (list && RR.isList(RR.listKind(list.id))) out[RR.listKind(list.id)] = RR.listItems(list); });
+  }
   return out;
 }
 
@@ -336,7 +356,11 @@ function drawLists(html, rows) {
   var doc = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false });
   var items = itemsByKind(rows), lists = listsOf(doc), edits = [], tags = [], mark = marker(tags);
 
-  RR.KINDS.forEach(function (kind) {
+  /* the kinds Content keeps, then the event's own lists the page follows — when they were read: one the event does
+     not have (deleted since) has no row to show */
+  var listKinds = rows && Array.isArray(rows.lists) ? Object.keys(lists).filter(RR.isList) : [];
+  listKinds.forEach(function (kind) { if (!(kind in items)) items[kind] = []; });
+  RR.KINDS.concat(listKinds).forEach(function (kind) {
     if (!(kind in items)) return;
     var mine = lists[kind] || [];
     if (!mine.length) {
@@ -344,7 +368,11 @@ function drawLists(html, rows) {
       if (items[kind].length && !placedElsewhere(doc, kind) && !RR.OPTIONAL[kind]) report.unplaced.push(kind);
       return;
     }
-    if (!items[kind].length) { markEmpty(doc, kind, mine, mark); report.emptied.push(kind); return; }
+    if (!items[kind].length) {
+      var gone = mine.filter(function (list) { return !keptAsWritten(list); });
+      if (gone.length) { markEmpty(doc, kind, gone, mark); report.emptied.push(kind); }
+      return;
+    }
     markFilled(doc, kind, mark);
     report.filled.push(kind);
     mine.forEach(function (list) {
@@ -523,4 +551,6 @@ function withAnnouncement(report, html, opts) {
   return report;
 }
 
-module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent };
+module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent,
+  /* a start tag written again in place (gen-markup.js repeatMarks changes a tag's marks the same way) */
+  startTag: startTag, startTagEnd: startTagEnd };

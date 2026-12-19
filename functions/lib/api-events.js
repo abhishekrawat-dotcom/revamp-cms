@@ -560,7 +560,9 @@ function handleEventRestore(req, res) {
      error and the original is untouched throughout (it is only ever read).
    ===================================================================================================== */
 var CONTENT_COLLECTIONS = ['speakers', 'speakerGroups', 'sessions', 'agendaGroups', 'partners', 'partnerTiers',
-  'gallery', 'faqs', 'contacts'];
+  'gallery', 'faqs', 'contacts',
+  /* the event's own lists (Content › Lists): the copy's site follows them under the same ids */
+  'lists'];
 /* The Promotions pages' message, post and banner templates are the event's own wording and are copied
    too, each back to an unsent draft. Its leads and saved audiences are lists of people and are not. */
 var PROMO_TEMPLATES = 'promoTemplates';
