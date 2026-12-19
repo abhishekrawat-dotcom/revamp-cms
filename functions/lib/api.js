@@ -501,6 +501,8 @@ function handleEtEvents(req, res) {
     var kind = String(queryOf(req).get('kind') || 'event');
     if (kind !== 'event' && kind !== 'award') return sendJson(res, 400, { error: 'kind must be "event" or "award".', code: 'bad-kind' });
     (kind === 'award' ? etEvents.listAwards : etEvents.listIpEvents)(portal, etJson).then(function (events) {
+      /* a regional sister portal's event ("CIO Exchange – Middle East" on ETCIO's list) is no previous edition here */
+      events = etEvents.ownEditions(portal, events);
       sendJson(res, 200, { portal: portal, kind: kind, events: events, partial: !!events.partial });
     }, function (err) {
       console.error('et/events: ' + portal + (kind === 'award' ? ' awards' : '') + ' — ' + (err && err.message));

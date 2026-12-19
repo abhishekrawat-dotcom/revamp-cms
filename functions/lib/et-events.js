@@ -24,6 +24,7 @@
                                      alone (active and upcoming come whole on it) — one request, kept 6 hours;
                                      the whole list's entry is used instead while it is fresh. For the ET
                                      footer's "What's Happening" (et-footer.js). o.now() for tests.
+     regionalSisterOf(portal, title), ownEditions(portal, events)  another region's events on a portal's list (below)
      clearCache()
 
    EVENT = { id, kind: 'event' | 'award', title, start, end, dateLabel, link, slug, logo, speakers, action, registrations, past, upcoming }
@@ -222,6 +223,35 @@ function fetchListing(kind, portal, fetchJson) {
   });
 }
 
+/* ---------- another region's events on a portal's list ----------
+   ETB2B's listing for a portal can carry an event of that portal's REGIONAL sister: "CIO Exchange – Middle East" came
+   in ETCIO's list (deep test, 5 Dec 2026), though ETCIO Middle East is a portal of its own on the roster, and its
+   event is no previous edition of an ETCIO (India) event. So, for a portal that has a regional sister on the roster
+   (cio: ciosea, ciome; hr: hrsea, hrme; energy: energymea), a title that names the sister's region is the sister's.
+   Narrow on purpose: a portal with no regional sister keeps every title ("Middle East Mobility Summit" on ETAuto),
+   a regional portal's own list is never cut, and only the region written out — or SEA / MEA in capitals — counts.
+     regionalSisterOf(portal, title) -> the sister portal's slug | ''
+     ownEditions(portal, events)     -> the list without the sisters' events (its `partial` mark kept) */
+var REGION_WORDS = {
+  sea: function (t) { return /\bsouth[\s-]*east[\s-]+asia\b|\bse\s+asia\b/i.test(t) || /\bSEA\b/.test(t); },
+  me: function (t) { return /\bmiddle[\s-]+east\b/i.test(t) || /\bMEA\b/.test(t); },
+  mea: function (t) { return /\bmiddle[\s-]+east\b/i.test(t) || /\bMEA\b/.test(t); }
+};
+function regionalSisterOf(portal, title) {
+  if (!isPortal(portal)) return '';
+  var t = str(title), found = '';
+  Object.keys(REGION_WORDS).forEach(function (region) {
+    var sister = portal + region;
+    if (!found && isPortal(sister) && REGION_WORDS[region](t)) found = sister;
+  });
+  return found;
+}
+function ownEditions(portal, events) {
+  var out = (events || []).filter(function (e) { return !(e && regionalSisterOf(portal, e.title)); });
+  if (events && events.partial) out.partial = true;
+  return out;
+}
+
 /* ---------- the cache: one entry a portal ---------- */
 var cache = {}; // portal -> { at, ttl, events } | { pending: Promise }
 var soonCache = {}; // portal -> { at, events } | { pending: Promise }   (listUpcoming)
@@ -282,4 +312,4 @@ function listUpcoming(portal, fetchJson, o) {
   return pending;
 }
 
-module.exports = { PORTALS, portalList, isPortal, compact, compactAward, fetchIpEvents, fetchAwards, listIpEvents, listAwards, listUpcoming, clearCache, API, TTL_MS, PARTIAL_TTL_MS };
+module.exports = { PORTALS, portalList, isPortal, regionalSisterOf, ownEditions, compact, compactAward, fetchIpEvents, fetchAwards, listIpEvents, listAwards, listUpcoming, clearCache, API, TTL_MS, PARTIAL_TTL_MS };
