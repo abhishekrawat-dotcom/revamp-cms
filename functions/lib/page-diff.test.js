@@ -23,6 +23,9 @@ ok(t[1].before === 'Second line.' && t[1].after === 'A new second line.', 'only 
 var pic = diffPages(base, base.replace('https://x/a.png', 'https://x/events/e/media/new-photo.jpg?v=2'));
 ok(types(pic) === 'pictures:about' && pic[0].before === 'a.png' && pic[0].after === 'new-photo.jpg', 'a replaced picture, by file name', JSON.stringify(pic));
 
+var marked = diffPages(base, base.replace('data-rv-section="about"', 'data-rv-section="about" data-rv-no-logo="1"'));
+ok(base.indexOf('data-rv-section="about"') !== -1 && marked.length === 0, 'the banner\'s "no logo" mark alone is not a change to report (taking the logo out is)', JSON.stringify(marked));
+
 var look = diffPages(base, base.replace('<h2>About</h2>', '<h2 style="color:red">About</h2>'));
 ok(types(look) === 'look:about' && /layout or formatting/.test(look[0].note), 'same words, different markup', JSON.stringify(look));
 

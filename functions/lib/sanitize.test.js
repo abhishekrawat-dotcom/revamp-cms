@@ -283,6 +283,12 @@ BENIGN.forEach(function (row) {
   ok(!/data-register-cta/.test(imp.html) && /data-rv-was-form/.test(imp.html), 'imported: a form stays a plain block as before', imp.html);
 })();
 
+/* the banner's "no logo" mark (the banner logo is a choice) stays through save and publish, on the section and on the banner */
+['generated', 'imported'].forEach(function (profile) {
+  var kept = sanitizeHtml('<section data-rv-section="hero" data-rv-no-logo="1"><section id="hero" class="hero-root" data-rv-no-logo="1"><h1>T</h1></section></section>', { profile: profile });
+  ok((kept.html.match(/data-rv-no-logo="1"/g) || []).length === 2, profile + ': data-rv-no-logo survives sanitising', kept.html);
+});
+
 if (failures.length) {
   console.error(failures.length + ' of ' + checks + ' checks FAILED:\n');
   failures.forEach(function (f) { console.error('  - ' + f + '\n'); });

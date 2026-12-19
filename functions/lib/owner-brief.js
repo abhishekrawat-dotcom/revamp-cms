@@ -16,6 +16,7 @@
                                        ones still as picking the previous edition filled them in from ETB2B's records
      buttons(owner, targets)        -> { primary, secondary }   the hero's two buttons
      planLines(owner) / copyLines(owner)  -> [string]   the rules the plan and the writing are given
+     noBannerLogo(text, …)          -> boolean   the owner's own words plainly ask for a banner without the logo
 
    OWNER = { tagline, usp, audience, industry, scale, mustAvoid,            (the owner's words)
              level: 'india'|'global'|'regional', levelText,
@@ -331,4 +332,36 @@ function copyLines(o) {
   return l;
 }
 
-module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords };
+/* "The banner logo is a choice" (owner, Dec 2026): a site is made with the event's logo in its banner unless the
+   owner's own words plainly say otherwise — "no logo in the banner", "without the logo on the hero", "banner
+   should have no logo", "don't show the logo in the banner"; under "Must avoid", "logo in the banner". Read word
+   for word, no model in between, and narrowly: the event's own logo (not "sponsor logos", not "the ETB2B logo"),
+   and the banner or hero named in the same sentence. Anything less plain leaves the logo where it always was. */
+var LOGO = "(?:(?:the|a|an|any|our|its|event|event's|event’s)\\s+)*logo(?:\\s+unit)?";
+var BANNER = "(?:(?:the|our|its|main|top|home\\s?page|site's|site’s|website's|website’s)\\s+)*(?:banner|hero)\\b";
+var NO_WORD = "(?:no|without|remove|hide|skip|drop|omit|leave\\s+out|take\\s+out|(?:do\\s+not|don't|don’t|dont)\\s+(?:show|put|want|add|use|have|place|keep))";
+var NO_LOGO_RES = [
+  new RegExp('\\b' + NO_WORD + '\\s+' + LOGO + '\\b[^.!?;\\n]{0,20}?\\b(?:in|on|from|at|over|inside|for)\\s+' + BANNER, 'i'),
+  new RegExp('\\b(?:banner|hero)\\b[^.!?;\\n]{0,40}?\\b(?:no|without)\\s+' + LOGO + '\\b(?!\\s+(?:of|from|for)\\b)', 'i')
+];
+var AVOID_LOGO_RE = new RegExp('(?:^|[,;/]|\\band\\b)\\s*' + LOGO + '\\s+(?:in|on|over|inside)\\s+' + BANNER, 'i');
+function saysNoBannerLogo(text) {
+  var t = String(text == null ? '' : text).slice(0, 8000);
+  if (!/logo/i.test(t)) return false;
+  if (NO_LOGO_RES.some(function (re) { return re.test(t); })) return true;
+  /* the "Must avoid" heading's own line: what it lists is what the owner does not want */
+  return t.split(/\r?\n/).some(function (line) {
+    var m = /^\s*(?:must\s+avoid|avoid)\s*[:\-–—]\s*(.+)$/i.exec(line);
+    return !!m && AVOID_LOGO_RE.test(m[1]);
+  });
+}
+/* any of the texts given (the description; the owner's "Look" and "Must avoid" points — mustAvoid: true reads a
+   text as that list). -> boolean */
+function noBannerLogo() {
+  return Array.prototype.some.call(arguments, function (a) {
+    if (a && typeof a === 'object') return !!a.mustAvoid && (saysNoBannerLogo(a.text) || AVOID_LOGO_RE.test(String(a.text || '')));
+    return saysNoBannerLogo(a);
+  });
+}
+
+module.exports = { KEYS, fromText, withoutHeadings, normalise, merge, splitFilled, buttons, planLines, copyLines, buttonWords, noBannerLogo };

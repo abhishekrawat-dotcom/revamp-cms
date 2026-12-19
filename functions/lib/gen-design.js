@@ -456,10 +456,13 @@ function heroHtml(o) {
   var buttons = '';
   if (o.primary && o.primary.label) buttons += '<a class="hero-btn hero-btn-primary"' + ctaAttrs(o.primary) + ' href="' + escAttr(o.primary.href || '#') + '">' + escAttr(o.primary.label) + '</a>';
   if (o.secondary && o.secondary.label) buttons += '<a class="hero-btn hero-btn-secondary"' + (o.secondary.page ? ' data-rv-page-link="' + escAttr(o.secondary.page) + '"' : '') + ' href="' + escAttr(o.secondary.href || '#') + '">' + escAttr(o.secondary.label) + '</a>';
-  return '<section id="hero" class="hero-root hero-on-' + (o.mode === 'dark' ? 'dark' : 'light') + '">' +
+  /* noLogo: the owner asked for a banner without the logo (owner-brief.js noBannerLogo). The unit is left out and the
+     banner says so (data-rv-no-logo), as the site editor marks it when a person takes the logo out: the check before
+     publishing does not ask for it, and nothing puts it back by itself. */
+  return '<section id="hero" class="hero-root hero-on-' + (o.mode === 'dark' ? 'dark' : 'light') + '"' + (o.noLogo ? ' data-rv-no-logo="1"' : '') + '>' +
     '<div class="hero-veil" aria-hidden="true"></div>' +
     '<div class="hero-inner">' +
-    (o.unit || '') +
+    (o.noLogo ? '' : o.unit || '') +
     (o.tagline ? '<h1 class="hero-tagline">' + escAttr(o.tagline) + '</h1>' : '') +
     (facts ? '<div class="hero-facts">' + facts + '</div>' : '') +
     (buttons ? '<div class="hero-actions">' + buttons + '</div>' : '') +

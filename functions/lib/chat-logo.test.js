@@ -115,6 +115,13 @@ function body(o) { return Object.assign({ eventId: EV, instruction: 'x', section
   var c = chatLogo.cleanAsk({ picture: 0, link: '', words: 'Pro' }, ctx);
   ok(c.ask.source === CURRENT && c.ask.from === 'current', 'words alone go into the logo there now', c);
   ok(chatLogo.cleanAsk({ picture: 0, link: '', words: 'Pro' }, Object.assign({}, ctx, { current: '' })).reply === chatLogo.SAY.noPicture, 'a logo set in type: asked for the picture');
+  /* a banner the owner took the logo out of: the tool stays offered so asking puts it back, and says what it needs */
+  var noUnit = { canPlaceLogo: true, eventId: 'e', sections: [{ id: 'hero', logoUnit: { present: false, canHold: true, tone: 'dark' } }, { id: 'about' }] };
+  var hasUnit = { canPlaceLogo: true, eventId: 'e', sections: [{ id: 'hero', logoUnit: { present: true, src: CURRENT, tone: 'dark' } }] };
+  ok(chatLogo.offered(noUnit) && chatLogo.absent(noUnit) && chatLogo.offered(hasUnit) && !chatLogo.absent(hasUnit) && !chatLogo.offered({ canPlaceLogo: true, eventId: 'e', sections: [{ id: 'about' }] }) &&
+    !chatLogo.absent({ sections: [{ id: 'about' }] }) && /Never put one in by yourself/.test(chatLogo.absentLine()), 'a banner with no logo that can hold one: offered, known as absent, never filled unasked');
+  ok(chatLogo.cleanAsk({ picture: 0, link: '', words: 'Pro' }, Object.assign({}, ctx, { current: '', absent: true })).reply === chatLogo.SAY.noLogo &&
+    chatLogo.cleanAsk({ picture: 1, link: '', words: '' }, Object.assign({}, ctx, { current: '', absent: true })).ask.from === 'attached', 'no logo there: an attached logo is put in, words alone are asked for the picture');
   ok(chatLogo.cleanAsk({ picture: 0, link: '', words: '<script>Pro</script> and a very long tail of words' }, ctx).ask.words.indexOf('<') === -1, 'the words are plain, and short');
 
   /* make(), with the tools stubbed: the svg drawn, the file kept with the event */
