@@ -14,6 +14,8 @@
 //   B.7  a run: each request sent in order and answered, no "Save as shortcut" while it runs, a list with Undo per
 //        request and Undo all (newest first, the brains' own Undo say "Undone" with it); a failure goes on, one that
 //        cannot be tried again ends it; Stop ends it
+//   B.10 what this site needs (the check before Publish's findings as chips, in the site editor, this event only), and
+//        a request sent by one click marked as such
 //   B.8  a request that opens a page: Stay here keeps the run here; the page opening carries the rest of the run to
 //        it, which goes on there on the same event only (another event: fail closed, nothing sent)
 // The kit and the file run in a vm over a small DOM (as functions/lib/etb2b-chat.test.js), with a scripted server.
@@ -168,7 +170,7 @@ var AUTO = 'autotech-summit-2026', RETAIL = 'retail-leaders-2026';
 function page(o) {
   o = o || {};
   var doc = makeDoc(), winLs = [];
-  var server = { chips: o.chips || [], shortcuts: o.shortcuts || [], kindName: o.kindName || 'IP events', gets: [], posts: [], fail: null, seq: 0 };
+  var server = { chips: o.chips || [], shortcuts: o.shortcuts || [], kindName: o.kindName || 'IP events', gets: [], posts: [], fail: null, seq: 0, checks: [], check: o.check || null };
   var sandbox = {
     document: doc, setTimeout: setTimeout, clearTimeout: clearTimeout,
     matchMedia: function (q) { return { media: q, matches: false, addEventListener: function () {} }; },
@@ -181,7 +183,10 @@ function page(o) {
     RevampAuth: {
       authedFetch: function (url, opts) {
         var method = (opts && opts.method) || 'GET', body = opts && opts.body ? JSON.parse(opts.body) : undefined, status = 200, out = null;
-        if (method === 'GET' && url.indexOf('/api/ai-habits?') === 0) {
+        if (method === 'GET' && url.indexOf('/api/event/site-check?') === 0) {
+          server.checks.push(url);
+          if (!server.check) { status = 500; out = { error: 'no' }; } else out = server.check;
+        } else if (method === 'GET' && url.indexOf('/api/ai-habits?') === 0) {
           server.gets.push(url);
           out = { chips: server.chips, shortcuts: server.shortcuts, scope: 'event', kind: 'ip', kindName: server.kindName };
         } else if (method === 'POST' && url === '/api/ai-habits/shortcuts') {
@@ -207,12 +212,13 @@ function page(o) {
   vm.runInContext(SRC, sandbox, { filename: 'etb2b-ai-habits.js' });
   var host = doc.createElement('div');
   doc.body.appendChild(host);
-  var log = { sent: [] }, script = [], openFns = [], undos = {}, undoLog = [], habits = null;
+  var log = { sent: [], quick: [] }, script = [], openFns = [], undos = {}, undoLog = [], habits = null;
   var chat = sandbox.RevampChat.mount(host, {
     id: 'ai', title: 'ETB2B AI', quickIdeas: o.quickIdeas || [],
     onOpenChange: function (v) { openFns.forEach(function (f) { f(v); }); },
     send: function (t) {
       log.sent.push(t);
+      log.quick.push(!!(habits && habits.quick && habits.quick(t)));
       var f = script.shift();
       var p = f ? Promise.resolve().then(function () { return f(t); }) : Promise.resolve({ brain: 'dash', r: { kind: 'reply', turnId: 'TurnDefault0001', notes: [] } });
       return p.then(function (x) {
@@ -567,6 +573,78 @@ function page(o) {
     d.attach();
     await tick(60);
     check('B.8 a run carried long ago is forgotten', d.log.sent.length === 0 && s3.getItem('rv.aiHabits.run') === null && !/Going on with/.test(d.thread().textContent));
+  })();
+
+  /* ======== B.10 what this site needs, and one-click requests marked as such ======== */
+  await (async function () {
+    var T = page().H._test;
+    function fixE(key, name) { return { where: 'editor', key: key, label: '“' + name + '” in the site editor', href: '/custom_editor.html?event=' + AUTO + '&section=' + key }; }
+    var CHECK = { eventId: AUTO, of: 'saved', found: true, items: [
+      { code: 'template-text', level: 'block', title: 'Template text', lines: [], hint: '', fix: [fixE('hero', 'Banner')] },
+      { code: 'links', level: 'warn', advisory: true, title: '1 link leads nowhere', lines: [], hint: 'x', fix: [fixE('about', 'About')] },
+      { code: 'empty-sections', level: 'warn', advisory: true, title: '3 sections have nothing in them', lines: [], hint: 'x',
+        fix: [fixE('why-attend', 'Why attend'), fixE('venue', 'Venue & travel'), fixE('faq', 'Questions')] },
+      { code: 'dates', level: 'warn', advisory: true, title: 'A date on the page is not the event’s', lines: [],
+        hint: 'The event is on 25–26 Nov 2026 (Content › Basics). Correct the page in the site editor, or the date in Basics if that is what is out of date.', fix: [] },
+      { code: 'venue', level: 'warn', advisory: true, title: 'A place', lines: [], hint: 'The event is at JW Marriott, Pune (Content › Basics). Correct the page.', fix: [] },
+      { code: 'logo-unit', level: 'warn', advisory: true, title: 'The banner shows no event logo', lines: [], hint: 'x', fix: [fixE('hero', 'Banner')] },
+      { code: 'forms-off', level: 'warn', advisory: true, title: 'A button opens a form that is switched off', lines: [], hint: 'x', fix: [] }
+    ] };
+    var n = T.needsFrom(CHECK, AUTO);
+    check('B.10 needs: empty sections (two at most), the dates and the place with the event\'s own facts; four in all', n.length === 4 && n[0].id === 'empty:why-attend' && n[0].label === 'Fill “Why attend”' &&
+      n[0].text === 'The section “Why attend” has nothing in it. Write what belongs there for this event.' && n[1].label === 'Fill “Venue & travel”' &&
+      n[2].text === 'Correct the dates on the page that are not this event’s: the event is on 25–26 Nov 2026.' && n[3].text === 'Correct the places on the page that are not this event’s: the event is at JW Marriott, Pune.' &&
+      n.every(function (x) { return x.from === 'site'; }), n);
+    check('B.10 needs: what only a person can put right (a dead link, a form switched off) and what blocks are no chip', !n.some(function (x) { return /link|form|Template/i.test(x.label + x.text); }));
+    check('B.10 needs: the banner\'s logo', T.needsFrom({ eventId: AUTO, found: true, items: [CHECK.items[5]] }, AUTO)[0].text === 'Put the event’s logo back on the banner.');
+    check('B.10 FAIL CLOSED: a check of another event, of no event, or of a site never saved gives none', T.needsFrom(Object.assign({}, CHECK, { eventId: 'other-event-2026' }), AUTO).length === 0 &&
+      T.needsFrom(CHECK, '').length === 0 && T.needsFrom(Object.assign({}, CHECK, { found: false }), AUTO).length === 0 && T.needsFrom(null, AUTO).length === 0);
+    check('B.10 needs: a hint in other words, or a link that names no section, gives no chip (never a guess)', T.needsFrom({ eventId: AUTO, found: true, items: [
+      { code: 'dates', advisory: true, hint: 'Dates differ.', fix: [] }, { code: 'empty-sections', advisory: true, hint: '', fix: [{ where: 'editor', key: '', label: 'The site editor' }, { where: 'console', route: 'content/basics', label: 'Content › Basics' }] }] }, AUTO).length === 0);
+    var h4 = [{ label: 'a', from: 'you' }, { label: 'b', from: 'you' }, { label: 'c', from: 'team' }, { label: 'd', from: 'team' }];
+    check('B.10 the row: two needs first, then what is often asked, four in all', T.rowOf(n, h4, {}).map(function (x) { return x.id || x.label; }).join() === 'empty:why-attend,empty:venue,a,b');
+    check('B.10 …more needs where there is room, and one put right is gone', T.rowOf(n, [h4[0]], { 'empty:venue': true }).map(function (x) { return x.id || x.label; }).join() === 'empty:why-attend,dates,a,venue');
+    check('B.10 the row\'s label', T.rowLabel([{ from: 'site' }], 'IP events') === 'This site needs' && T.rowLabel([{ from: 'site' }, { from: 'you' }], '') === 'Suggested');
+
+    /* in the site editor: the check is read for this event, its chips lead the row, a click sends, and a fix that worked takes the chip away */
+    var e = page({ page: 'editor', chips: CHIPS, check: CHECK });
+    e.attach();
+    e.chat.open();
+    await until(function () { return byClass(e.$('chips'), 'rvc-chip-btn').length === 4; });
+    var chips = byClass(e.$('chips'), 'rvc-chip-btn');
+    check('B.10 the editor asks the check for this event\'s saved site, without waiting for other sites', e.server.checks.length === 1 && e.server.checks[0] === '/api/event/site-check?eventId=' + AUTO + '&of=saved&advisory=1&wait=0', e.server.checks);
+    check('B.10 the row in the editor: the site\'s needs, then the person\'s own', chips.map(function (b) { return b.textContent; }).join('|') === 'Fill “Why attend”|Fill “Venue & travel”|Count registrations|Open speakers' &&
+      byClass(e.$('chips'), 'rvc-chiprow-label')[0].textContent === 'Suggested' && /found by the check of this site/.test(chips[0].getAttribute('title')), chips.map(function (b) { return b.textContent; }));
+    e.script.push(e.change('TurnNeedAAAA0001', 'Written.', 'edit'));
+    chips[0].click();
+    await until(function () { return e.log.sent.length === 1 && !e.chat.isBusy(); });
+    check('B.10 one click sends the request, marked as one click while it is answered', e.log.sent[0] === 'The section “Why attend” has nothing in it. Write what belongs there for this event.' && e.log.quick[0] === true);
+    await until(function () { return byClass(e.$('chips'), 'rvc-chip-btn')[0].textContent !== 'Fill “Why attend”'; });
+    check('B.10 put right, its chip is gone and the next need takes its place', byClass(e.$('chips'), 'rvc-chip-btn').map(function (b) { return b.textContent; }).join('|') === 'Fill “Venue & travel”|Correct the dates|Count registrations|Open speakers', byClass(e.$('chips'), 'rvc-chip-btn').map(function (b) { return b.textContent; }));
+    /* a typed message is not one click */
+    await e.chat.ask('Something typed');
+    check('B.10 a typed message is not marked', e.log.quick[1] === false);
+    /* a need answered in words only (nothing changed) keeps its chip */
+    byClass(e.$('chips'), 'rvc-chip-btn')[0].click();
+    await until(function () { return e.log.sent.length === 3 && !e.chat.isBusy(); });
+    check('B.10 a need that was only answered in words keeps its chip', byClass(e.$('chips'), 'rvc-chip-btn')[0].textContent === 'Fill “Venue & travel”');
+
+    /* off the editor nothing is asked of the check; a failed check leaves the row as it was */
+    var c2 = page({ page: 'console', chips: CHIPS, check: CHECK });
+    c2.attach(); c2.chat.open();
+    await until(function () { return byClass(c2.$('chips'), 'rvc-chip-btn').length === 2; });
+    await tick(20);
+    check('B.10 on the console the check is not asked and the row is the usual one', c2.server.checks.length === 0 && byClass(c2.$('chips'), 'rvc-chip-btn').length === 2);
+    var c3 = page({ page: 'editor', chips: CHIPS });
+    c3.attach(); c3.chat.open();
+    await until(function () { return byClass(c3.$('chips'), 'rvc-chip-btn').length === 2 && c3.server.checks.length === 1; });
+    await tick(20);
+    check('B.10 a check that could not be read leaves the usual row', byClass(c3.$('chips'), 'rvc-chip-btn').length === 2);
+    var c4 = page({ page: 'editor', chips: [], check: Object.assign({}, CHECK, { eventId: 'other-event-2026' }) });
+    c4.attach(); c4.chat.open();
+    await until(function () { return c4.server.checks.length === 1; });
+    await tick(20);
+    check('B.10 FAIL CLOSED in the page: an answer about another event draws no chip', byClass(c4.$('chips'), 'rvc-chip-btn').length === 0);
   })();
 
   /* the words a person reads: plain, sentence case, ETB2B never "ET" alone, no old product names */

@@ -377,6 +377,25 @@ function fakeBrain(name, script) {
     editB.sent.length === 1 && dashE.sent.length === 1 && Pe.kit.chat.bubbles.length === nAsk + 1 &&
     Pe.kit.chat.bubbles[nAsk].content === 'Do you want me to undo my last change, or open another page? Say “undo that”, or name the page, for example “go back to the console”.',
     Pe.kit.chat.bubbles.slice(nAsk).map(function (b) { return b.content; }));
+  /* a request sent by one click (a suggestion chip or a shortcut's step, etb2b-ai-habits.js quick()): the brain is told so; a typed one and a handed-over one are not */
+  await (async function () {
+    var eQ = fakeBrain('edit', function (t) { return /handoff/.test(t) ? { kind: 'handoff' } : { kind: 'edit', turnId: 'TurnEdit02' }; });
+    var dQ = fakeBrain('dash', function () { return { kind: 'reply' }; });
+    var Pq = await shellPage({ page: 'editor', path: '/custom_editor.html', search: '?slug=qa-main', brains: { dash: dQ, edit: eQ } });
+    var clicked = '';
+    (Pq.ctx || Pq.win || {}).RevampAiHabits = { attach: function () { return { turn: function () {}, quick: function (t) { return t === clicked; } }; } };
+    Pq.A.registerPlace({ welcome: { heading: 'Hi', text: 'x' } });
+    var qo = Pq.opts();
+    await new Promise(function (r) { setTimeout(r, 20); });
+    clicked = 'Make the title shorter';
+    await qo.send('Make the title shorter', {});
+    await qo.send('Make the banner darker', {});
+    clicked = 'handoff this one, please';
+    await qo.send('handoff this one, please', {});
+    check('S.3 one click is marked quick for the brain; a typed message is not, and a handed-over one never',
+      eQ.sent.length === 3 && eQ.sent[0].opts.quick === true && eQ.sent[1].opts.quick === undefined && eQ.sent[2].opts.quick === true &&
+      dQ.sent.length === 1 && dQ.sent[0].opts.handedFrom === 'edit' && dQ.sent[0].opts.quick === undefined, [eQ.sent.map(function (x) { return x.opts.quick; }), dQ.sent.map(function (x) { return x.opts; })]);
+  })();
   await eo.send('handoff me, please', {});
   check('S.3 the editor hands off once: the dash brain gets it with handedFrom "edit"', editB.sent.length === 2 && dashE.sent.length === 2 && dashE.sent[1].opts.handedFrom === 'edit');
   await eo.send('how many handoff here?', {});

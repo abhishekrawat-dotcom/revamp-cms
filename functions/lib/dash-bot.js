@@ -1,8 +1,11 @@
 /* ETB2B AI on the events dashboard (Event_Listing.html), and since 5 Nov 2026 on every page a team member uses:
    the server half of its "dash brain".
 
-     POST /api/dash-bot          { message, view, place?, attachments?, handedFrom? }
+     POST /api/dash-bot          { message, view, place?, attachments?, handedFrom?, quick? }
                                                           -> one answer, with at most one action
+                                 quick: sent by one click (a suggestion or a shortcut's step); a request the record
+                                 knows as "open this page of this event" is then answered with no model call
+                                 (knownRequest, lib/ai-habits.js quickFor), through the same checks
      POST /api/dash-bot/turn     { turnId, status, note, eventId? }
                                                           -> what became of that action: done, undone, failed or stopped
      GET  /api/dash-bot/history                            -> your own conversation, oldest first
@@ -3051,6 +3054,28 @@ function knownOf(docs) {
   return arr(docs).filter(function (d) { return d && typeof d.id === 'string'; }).map(function (d) { return { id: d.id, name: text(isObj(d.data) ? d.data.name : '') }; });
 }
 
+/* ---------- a known request, answered without the model (lib/ai-habits.js quickFor) ----------
+   Only a message sent by one click (body.quick: a suggestion or a step of a shortcut, dash-bot-client.js), inside an
+   event, with nothing attached and not handed over by another brain. -> Promise<parsed | null>, never rejects: the
+   answer in the model's own shape (SCHEMA), about the event the page is locked to and no other. */
+function knownRequest(fb, ctx, body, docs) {
+  try {
+    var here = ctx.place || {};
+    if (!isObj(body) || body.quick !== true || !here.eventId || ctx.handedFrom || arr(ctx.attachments).length) return Promise.resolve(null);
+    return require('./ai-habits').quickFor(fb, { uid: learn() ? learn().uidOf(ctx.decoded) : '', page: text(here.page), eventId: here.eventId,
+      message: ctx.message, known: knownOf(docs) }).then(function (q) {
+      if (!q || q.kind !== 'open' || !EVENT_TARGETS[q.target]) return null;
+      return { kind: 'open', text: '', events: [here.eventId], open: { target: q.target, tab: text(q.tab), carry: false }, intent: text(q.intent) };
+    }, function () { return null; });
+  } catch (e) { return Promise.resolve(null); }
+}
+/* the checked answer is that one page of this very event: else the model is asked as for a typed message */
+function quickHolds(answer, parsed, eventId) {
+  var a = isObj(answer) && isObj(answer.action) ? answer.action : null;
+  return !!a && answer.kind === 'open' && a.type === 'navigate' && !!eventId && a.eventId === eventId &&
+    a.target === parsed.open.target && typeof a.url === 'string' && !!a.url;
+}
+
 /* ---------- POST /api/dash-bot ---------- */
 
 /* The conversation a turn belongs to: the event's own (the site editor's document for this person, through lib/api.js
@@ -3116,11 +3141,20 @@ function handleChat(req, res) {
           setTurns(ctx, turns);
           var convRef = conversationRef(fb, decoded, eventId), turnRef = convRef.collection('turns').doc();
           ctx.turnId = turnRef.id;
-          return llm.callJson(buildPrompt(ctx), SCHEMA, {
-            route: 'dash-bot', deadlineAt: started + CAPS.deadlineMs, maxOutputTokens: CAPS.outputTokens,
-            timeoutMs: CAPS.geminiTimeoutMs, onUsage: usageRecorder(userRef, dayRef), images: ctx.images.length ? ctx.images : undefined,
-            inlineFiles: ctx.files.length ? ctx.files : undefined
-          }).then(function (r) {
+          function askModel() {
+            return llm.callJson(buildPrompt(ctx), SCHEMA, {
+              route: 'dash-bot', deadlineAt: started + CAPS.deadlineMs, maxOutputTokens: CAPS.outputTokens,
+              timeoutMs: CAPS.geminiTimeoutMs, onUsage: usageRecorder(userRef, dayRef), images: ctx.images.length ? ctx.images : undefined,
+              inlineFiles: ctx.files.length ? ctx.files : undefined
+            });
+          }
+          /* A KNOWN REQUEST, ANSWERED AT ONCE (lib/ai-habits.js quickFor): a chip or a shortcut's step that the record
+             knows as "open this page of this event" is not put to the model. Its answer is built from the record's
+             kind and target and goes through cleanAnswer() like a model's, so the event lock, the sections and the
+             fixed addresses hold as ever; anything but that one page of this event, and the model is asked. */
+          return knownRequest(fb, ctx, body, got[0]).then(function (known) {
+            return known ? { parsed: known, model: 'shortcut', quick: true } : askModel();
+          }).then(function answered(r) {
             if (!r || r.error) {
               var failure = Object.assign({ error: 'The AI service is not answering right now. Try again in a minute.', code: 'ai-unavailable', retryable: true }, r || {});
               if (!(failure.status >= 400)) failure.status = 502;
@@ -3136,7 +3170,16 @@ function handleChat(req, res) {
               H.sendJson(res, 502, { code: 'ai-bad-output', retryable: true, error: MSG.badOutput });
               return recordDashTurn(fb, ctx, req, body, { code: 'ai-bad-output', parsed: parsed, known: knownOf(got[0]) });
             }
-            return cleanAnswer(parsed, ctx).then(function (answer) { return keep(answer, r); });
+            return cleanAnswer(parsed, ctx).then(function (answer) {
+              if (r.quick) {
+                if (!quickHolds(answer, parsed, eventId)) return askModel().then(answered);
+                /* no model was asked: the message costs none of today's allowance (never withholds the answer) */
+                releaseDay(fb, userRef, day, new Date(clock.now()).toISOString()).catch(function (err) {
+                  console.error('dash-bot: today\'s message was not given back after a known request — ' + (err && err.message));
+                });
+              }
+              return keep(answer, r);
+            });
             function keep(answer, r) {
               /* a message for the site editor's own ETB2B AI: nothing is kept and nothing goes in the History; the
                  browser sends it there, and that turn is the one kept (plan §5b) */
