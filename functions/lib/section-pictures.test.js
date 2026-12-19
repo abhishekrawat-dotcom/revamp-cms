@@ -117,6 +117,113 @@ sp.classify(withImages, function (prompt, schema, images) {
     sectionPictures: [{ heading: 'Overview', kind: 'place', about: 'The venue at dusk.' }] }], themeInfo: {}, artDirection: gd.ART_DIRECTIONS[0], siteMode: 'standard' });
   check('the previous edition\'s pictures, by section and kind, are in the plan prompt', /THE PICTURES THE PREVIOUS EDITION PUT IN ITS SECTIONS/.test(prompt) && /"Overview": place — The venue at dusk\./.test(prompt));
   check('the plan prompt no longer puts people in every picture', !/People belong in them/.test(prompt) && /PICTURE KINDS/.test(prompt) && /at most 2 sections with "people" pictures/.test(prompt));
+
+  /* the newer hooks, straight from the file that holds them (api.js hands on a fixed list) */
+  var gen = Object.assign({}, api, require('./api-generate')._testHooks);
+  /* ---------- 6. about half of the sections carry a picture (the owner, 19 Dec 2026) ---------- */
+  function planned(id, kind, k, name) { return { id: id, name: name || '', kind: k || 'custom', purpose: 'About ' + id + '.', layout: 'picture and text side by side', image: 'a scene of machines for ' + id, imageKind: kind }; }
+  function standardSite() {
+    return [planned('overview', 'subject'), planned('by-the-numbers', 'graphic'), planned('what-awaits', 'people'), planned('speakers', '', 'speakers'), planned('agenda', '', 'sessions'),
+      planned('key-discussion-points', 'people'), planned('who-should-attend', 'people'), planned('why-join-us', 'people'), planned('sponsors', '', 'partners'), planned('resources', 'subject'),
+      planned('about-vertical', 'subject'), planned('past-edition-glimpses', '', 'glimpses'), planned('faqs', '', 'faq'), planned('contact-us', '', 'contact'), planned('closing-cta', 'people')];
+  }
+  var TARGET = ['overview', 'what-awaits', 'key-discussion-points', 'who-should-attend', 'why-join-us', 'closing-cta'];
+  var PEOPLE_OK = ['what-awaits', 'who-should-attend', 'why-join-us'];
+  function pictured(list) { return list.filter(function (s) { return s.image || s.imageUrl; }).map(function (s) { return s.id; }); }
+  function peopleRule(list, name) {
+    var ppl = list.filter(function (s) { return s.imageKind === 'people'; }).map(function (s) { return s.id; });
+    check(name + ': people only in people sections', ppl.every(function (id) { return PEOPLE_OK.indexOf(id) !== -1; }), ppl);
+    check(name + ': at most two people pictures', ppl.length <= gen.MAX_PEOPLE_PICTURES, ppl);
+    check(name + ': never two people pictures side by side', !list.some(function (s, i) { return s.imageKind === 'people' && list[i + 1] && list[i + 1].imageKind === 'people'; }), list.map(function (s) { return s.imageKind; }));
+    check(name + ': a picture not of people has no people in its scene', list.every(function (s) { return !s.image || s.imageKind === 'people' || gen.sceneSays(s.image) !== 'people'; }));
+  }
+  check('the plan may carry six section pictures', gen.MAX_SECTION_IMAGES === 6);
+  /* no previous-edition photos: the six target sections keep a made picture, nothing else does */
+  var bare = gen.newStandardPictures(standardSite(), [], {});
+  check('no previous photos: the six target sections carry a made picture, the others none', JSON.stringify(pictured(bare)) === JSON.stringify(['overview', 'what-awaits', 'key-discussion-points', 'who-should-attend', 'why-join-us', 'closing-cta']), pictured(bare));
+  check('FAQs, contact, agenda, resources, the numbers and the data-bound sections stay without one', ['by-the-numbers', 'speakers', 'agenda', 'sponsors', 'resources', 'about-vertical', 'past-edition-glimpses', 'faqs', 'contact-us'].every(function (id) { return pictured(bare).indexOf(id) === -1; }));
+  peopleRule(bare, 'no previous photos');
+  var kindOf = {}; bare.forEach(function (s) { kindOf[s.id] = s.imageKind; });
+  check('the themes and the closing band never take people; the overview is the subject', kindOf['key-discussion-points'] === 'subject' && ['place', 'subject', 'graphic'].indexOf(kindOf['closing-cta']) !== -1 && kindOf.overview === 'subject', kindOf);
+  check('a picture taken away is noted on the section, for the next trace', bare.filter(function (s) { return s.id === 'resources'; })[0].pictureTaken && !bare.filter(function (s) { return s.id === 'overview'; })[0].pictureTaken);
+  var gl = bare.filter(function (s) { return s.id === 'past-edition-glimpses'; })[0];
+  var glim = { id: 'past-edition-glimpses', kind: 'glimpses', layout: 'a carousel of photographs', image: '' };
+  gen.dropPicture(glim);
+  check('a data-bound section\'s layout is never told NO PICTURE', !/NO PICTURE/.test(glim.layout) && !/NO PICTURE/.test(gl.layout));
+  var ph = { id: 'venue', kind: 'custom', layout: 'A large photograph beside the address', image: 'x' };
+  gen.dropPicture(ph, 'test');
+  check('"photograph" in a layout is told NO PICTURE too', /NO PICTURE/.test(ph.layout) && ph.pictureTaken === 'test');
+  /* the previous edition's kinds are followed where the role allows them */
+  var follow = gen.newStandardPictures([planned('overview', 'place'), planned('key-discussion-points', 'graphic'), planned('closing-cta', 'graphic')], [], {});
+  check('the plan\'s kind (the previous edition\'s) is kept where the section allows it', follow.map(function (s) { return s.imageKind; }).join() === 'place,graphic,graphic', follow.map(function (s) { return s.imageKind; }));
+  /* with real previous-edition photos: four real-photo places, and made pictures without people beside them */
+  var P = 'https://img.etb2bimg.com/p/';
+  var photos = [{ url: P + 'hall.jpg', kind: 'hall', wide: true }, { url: P + 'stage.jpg', kind: 'stage', wide: true }, { url: P + 'panel.jpg', kind: 'panel', wide: true },
+    { url: P + 'expo.jpg', kind: 'expo', wide: true }, { url: P + 'net.jpg', kind: 'networking', wide: true }, { url: P + 'award.jpg', kind: 'award', wide: true }, { url: P + 'hall2.jpg', kind: 'hall', wide: true }];
+  var withReal = gen.newStandardPictures(standardSite(), photos, {});
+  var realAt = withReal.filter(function (s) { return s.imageSource === 'previous-edition'; }).map(function (s) { return s.id; });
+  check('real photos: the four real-photo places as before', realAt.join() === 'overview,what-awaits,who-should-attend,closing-cta', realAt);
+  check('real photos: why join and the themes keep a made picture without people — six pictured in all', JSON.stringify(pictured(withReal)) === JSON.stringify(TARGET) &&
+    withReal.filter(function (s) { return s.image; }).map(function (s) { return s.id + ':' + s.imageKind; }).join() === 'key-discussion-points:subject,why-join-us:subject', withReal.map(function (s) { return s.id + ':' + s.imageKind; }));
+  check('real photos: no made picture of people anywhere beside them', !withReal.some(function (s) { return s.imageKind === 'people'; }));
+  /* one real photo only: the places it does not reach fall back to their made picture, never to nothing */
+  var oneReal = gen.newStandardPictures(standardSite(), [{ url: P + 'hall.jpg', kind: 'hall', wide: true }], {});
+  check('a real-photo place with no fitting photo keeps its made picture', JSON.stringify(pictured(oneReal)) === JSON.stringify(TARGET) && oneReal.filter(function (s) { return s.imageSource === 'previous-edition'; }).length === 1 &&
+    !oneReal.some(function (s) { return s.imageKind === 'people'; }), oneReal.map(function (s) { return s.id + ':' + s.imageKind; }));
+  /* freely named sections (an Advanced site): matched by role on id and name */
+  var free = gen.newStandardPictures([planned('the-big-idea', 'people', 'custom', 'About the Summit'), planned('inside-the-day', 'people', 'custom', 'What to expect'), planned('conversations', 'people', 'custom', 'Themes'),
+    planned('in-the-room', 'people', 'custom', 'Who will attend'), planned('reasons-to-come', 'people', 'custom', 'Why attend'), planned('the-venue', 'place', 'custom', 'Venue'),
+    planned('questions', 'subject', 'custom', 'Frequently asked'), planned('reach-us', 'subject', 'custom', 'Contact the team'), planned('last-word', 'people', 'custom', 'Closing call to action')], [], {});
+  check('free names: the same roles carry a picture; the venue, questions and contact do not', pictured(free).join() === 'the-big-idea,inside-the-day,conversations,in-the-room,reasons-to-come,last-word', pictured(free));
+  var fk = {}; free.forEach(function (s) { fk[s.id] = s.imageKind; });
+  check('free names: people only in the people roles, at most two, never side by side', fk.conversations === 'subject' && fk['last-word'] !== 'people' &&
+    free.filter(function (s) { return s.imageKind === 'people'; }).length <= 2 && !free.some(function (s, i) { return s.imageKind === 'people' && free[i + 1] && free[i + 1].imageKind === 'people'; }), fk);
+  check('"About the Summit" under a free id is the overview', gen.pictureRoleOf({ id: 'about-the-summit', name: 'About the Summit' }).role === 'overview' && gen.pictureRoleOf({ id: 'faqs', kind: 'faq' }) === null && gen.pictureRoleOf({ id: 'why-sponsor', name: 'Why partner' }) === null);
+  /* the whole plan step: seven asked for, six kept, then the rules */
+  var san = gen.sanitizeDesignPlanSections({ sections: standardSite().map(function (s) { return { id: s.id, kind: s.kind, purpose: s.purpose, layout: s.layout, image: s.image, imageKind: s.imageKind }; }) }, 'standard');
+  var whole = gen.newStandardPictures(san, [], {});
+  check('plan then rules: a standard site carries five or six section pictures, by rule', pictured(whole).length >= 5 && pictured(whole).length <= 6 && pictured(whole).every(function (id) { return TARGET.indexOf(id) !== -1; }), pictured(whole));
+  peopleRule(whole, 'plan then rules');
+
+  /* ---------- 7. the plan prompt names the same sections ---------- */
+  var pp = gen.buildDesignPlanPrompt({ eventMeta: { name: 'X Summit 2027' }, sources: [], themeInfo: {}, artDirection: gd.ART_DIRECTIONS[0], siteMode: 'standard' });
+  check('the plan prompt no longer asks for few pictures', !/few pictures/.test(pp) && !/Every other section has no picture/.test(pp) && !/are icon cards, never pictures/.test(pp) && /ABOUT HALF OF THE SECTIONS CARRY ONE/.test(pp) && /at most 6 in all/.test(pp));
+  check('the plan prompt names the six sections, and keeps data-bound sections without one', /the overview \(/.test(pp) && /what awaits you/.test(pp) && /why attend \/ why join/.test(pp) && /themes or discussion points/.test(pp) && /who should attend/.test(pp) && /closing call to act/.test(pp) &&
+    /Data-bound sections \(speakers, sessions, partners, glimpses, faq, contact\) show real records and get no generated picture/.test(pp));
+  check('the plan prompt keeps people to the people sections and the cap', /"people": a photograph whose subject is people — ONLY for what awaits you \/ the experience, who should attend, and why attend/.test(pp) && /at most 2 sections with "people" pictures, never two "people" sections next to each other/.test(pp) && /No text or logos in any picture/.test(pp));
+
+  /* ---------- 8. the picture check: refused twice, a picture without people is made once more as an illustration ---------- */
+  var cp = require('./chat-picture'), realCheck = cp.checkPicture, PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  function run(findings, rule, graphicPrompt, deadlineAt) {
+    var made = [], rules = [];
+    cp.checkPicture = function (bytes, type, r) { rules.push(r); return Promise.resolve(findings[rules.length - 1] || {}); };
+    return gen.checkedPicture(null, 'e1', function (text) { made.push(text); return Promise.resolve({ bytes: PX }); }, 'PHOTO', rule, deadlineAt, 'the picture', graphicPrompt)
+      .then(function (got) { return { got: got, made: made, rules: rules }; });
+  }
+  var WORDS = { text: true }, CLEAN = {};
+  return run([WORDS, WORDS, CLEAN], 'distant', 'GRAPHIC').then(function (r) {
+    check('refused twice: made a third time as an illustration, checked as one with no people, and kept', r.made.length === 3 && /^GRAPHIC SECOND TRY/.test(r.made[2]) && r.rules.join() === 'distant,distant,none' && r.got.bytes && r.got.asGraphic === true && !r.got.error, { made: r.made.length, rules: r.rules, got: Object.keys(r.got) });
+    return run([WORDS, WORDS, WORDS, CLEAN], 'distant', 'GRAPHIC');
+  }).then(function (r) {
+    check('an illustration still refused is not used, and there is never a fourth try', r.made.length === 3 && r.got.error && /three times/.test(r.got.error) && !r.got.bytes, r.got);
+    return run([WORDS, WORDS, CLEAN], 'allowed', 'GRAPHIC');
+  }).then(function (r) {
+    check('a people picture refused twice is dropped as before, never redrawn', r.made.length === 2 && r.got.error && /twice/.test(r.got.error), r.got);
+    return run([WORDS, WORDS, CLEAN], 'distant', '');
+  }).then(function (r) {
+    check('without an illustration prompt (the banner, other callers): as before', r.made.length === 2 && /twice/.test(r.got.error || ''), r.got);
+    return run([WORDS, CLEAN], 'distant', 'GRAPHIC');
+  }).then(function (r) {
+    check('clean on the second try: the photograph is kept, no illustration', r.made.length === 2 && r.got.bytes && !r.got.asGraphic, r.got);
+    var n = 0, realNow = Date.now, t0 = realNow.call(Date);
+    /* time runs out after the second try: no third */
+    cp.checkPicture = function () { n++; if (n === 2) Date.now = function () { return t0 + 200000; }; return Promise.resolve(WORDS); };
+    var made = 0;
+    return gen.checkedPicture(null, 'e1', function () { made++; return Promise.resolve({ bytes: PX }); }, 'PHOTO', 'distant', t0 + 220000, 'the picture', 'GRAPHIC').then(function (got) {
+      Date.now = realNow;
+      check('no time left on the clock: no third try', made === 2 && got.error && /no time/.test(got.error), got);
+    });
+  }).then(function () { cp.checkPicture = realCheck; }, function (e) { cp.checkPicture = realCheck; throw e; });
 }).then(function () {
   if (failed) { console.error('section-pictures: ' + failed + ' of ' + (passed + failed) + ' checks FAILED'); process.exit(1); }
   console.log('section-pictures: all ' + passed + ' checks passed');

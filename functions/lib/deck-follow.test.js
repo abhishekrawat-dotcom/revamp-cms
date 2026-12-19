@@ -397,6 +397,6 @@ function byId(list, id) { return (list || []).filter(function (s) { return s.id 
   ok(near(cj) && near(cw), '7 F6: the run-on colour is read from a JPEG and a WebP banner too', [cj, cw]);
   ok(G.dropPicture && /NO PICTURE/.test((function () { var s = { image: 'x', layout: 'photo left, text right' }; G.dropPicture(s); return s.layout; })()), '7 F4: a dropped picture tells its layout');
   var API = fs.readFileSync(path.join(__dirname, 'api-generate.js'), 'utf8');
-  ok(/if \(planned && !img\) \{[^}]*dropPicture\(s\); \}/.test(API), '7 F4: a planned picture that did not come back is dropped from its layout');
+  ok(/if \(planned && !img\) \{[^}]*dropPicture\(s, [^;]*\); \}/.test(API), '7 F4: a planned picture that did not come back is dropped from its layout');
   finish();
 })().catch(function (err) { console.error('deck-follow: crashed — ' + (err && err.stack || err)); process.exit(1); });

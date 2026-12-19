@@ -1427,14 +1427,19 @@ function bottomColourOf(buffer, mimeType) {
    without it). A check that cannot be made keeps the picture, as the editor's ETB2B AI does. THE ONE HOOK: the
    picture-AI critic (picture-critic.js, PLAN.md W2) takes the place of checkPicture here once it is proven — site
    generation's pictures are its follow-up — so there is never a second checker. make(text) -> Promise<{ bytes } |
-   { error }>; rule: 'none' | 'distant' | 'allowed' (people). -> Promise<{ bytes, checked } | { error, refused }> */
+   { error }>; rule: 'none' | 'distant' | 'allowed' (people). -> Promise<{ bytes, checked } | { error, refused }>
+   graphicPrompt (a picture WITHOUT people only — the owner, 19 Dec 2026: sites were nearly all text because most
+   section pictures were refused twice and dropped): one refused twice is made a third and last time as an
+   illustration with no people, words or logos, checked under 'none', when there is time; it comes back with
+   asGraphic: true. Never a fourth try; a people picture (rule 'allowed') never takes this route. */
 var CHECK_CREATE_PICTURES = true;
 var REMAKE_NEEDS_MS = 60000;
-function checkedPicture(fb, eventId, make, prompt, rule, deadlineAt, label) {
+function checkedPicture(fb, eventId, make, prompt, rule, deadlineAt, label, graphicPrompt) {
   return make(prompt).then(function (got) {
     if (!got || got.error || !CHECK_CREATE_PICTURES) return got;
-    var cp = require('./chat-picture');
-    function look(bytes) {
+    var cp = require('./chat-picture'), ruleGiven = rule;
+    function look(bytes, as) {
+      var rule = as || ruleGiven;
       return cp.checkPicture(bytes, sniffPicture(bytes), rule, { eventId: eventId, deadlineAt: deadlineAt, record: aiUsageRecorder(fb, eventId, 'picture-check') })
         .then(function (found) { return found ? cp.refusedFor(found, rule) : null; }, function () { return null; });
     }
@@ -1445,7 +1450,20 @@ function checkedPicture(fb, eventId, make, prompt, rule, deadlineAt, label) {
       return make(prompt + ' ' + cp.againLine(flags)).then(function (again) {
         if (!again || again.error) return again || { error: 'not made' };
         return look(again.bytes).then(function (flags2) {
-          if (flags2 && flags2.length) return { error: label + ' had ' + flags2.join(' and ') + ' in it twice', refused: flags2 };
+          if (flags2 && flags2.length) {
+            var twice = { error: label + ' had ' + flags2.join(' and ') + ' in it twice', refused: flags2 };
+            if (!graphicPrompt || ruleGiven === 'allowed') return twice;
+            if (deadlineAt && deadlineAt - Date.now() < REMAKE_NEEDS_MS) { twice.error += ', and there was no time to make it as an illustration'; return twice; }
+            console.warn('plan-structure: ' + label + ' of ' + eventId + ' had ' + flags2.join(' and ') + ' in it twice; made a last time as an illustration');
+            return make(graphicPrompt + ' ' + cp.againLine(flags2)).then(function (third) {
+              if (!third || third.error) return third || { error: 'not made' };
+              return look(third.bytes, 'none').then(function (flags3) {
+                if (flags3 && flags3.length) return { error: label + ' had ' + flags3.join(' and ') + ' in it three times, the last as an illustration', refused: flags3 };
+                third.checked = !!flags3; third.asGraphic = true;
+                return third;
+              });
+            });
+          }
           again.checked = !!flags2;
           return again;
         });
@@ -1587,8 +1605,15 @@ function buildSectionImage(fb, eventId, sectionId, subject, design, stamp, conte
     });
   }
   var rule = kind === 'people' ? 'allowed' : kind === 'graphic' ? 'none' : 'distant';
-  return checkedPicture(fb, eventId, make, prompt, rule, o.deadlineAt, 'the picture for "' + sectionId + '"').then(function (got) {
-    if (got.error) { console.error('plan-structure: picture for "' + sectionId + '" failed — ' + got.error); return null; }
+  /* a picture without people that the check refuses twice is made once more as an illustration (checkedPicture) */
+  var graphicPrompt = '';
+  if (rule !== 'allowed') {
+    graphicPrompt = genDesign.imagePrompt(subject, design, { context: context, about: about, level: level, kind: 'graphic' });
+    if (shape !== pictureShape.DEFAULT_ASPECT) graphicPrompt = graphicPrompt.replace(pictureShape.WORDS[pictureShape.DEFAULT_ASPECT], pictureShape.WORDS[shape]);
+  }
+  function failed(why) { if (typeof o.failed === 'function') { try { o.failed(String(why || 'not made')); } catch (e) { /* a note only */ } } }
+  return checkedPicture(fb, eventId, make, prompt, rule, o.deadlineAt, 'the picture for "' + sectionId + '"', graphicPrompt).then(function (got) {
+    if (got.error) { console.error('plan-structure: picture for "' + sectionId + '" failed — ' + got.error); failed(got.error); return null; }
     return Promise.resolve(got).then(function (cut) {
       var bytes = cut.bytes, type = sniffPicture(bytes);
       var ext = type === 'image/jpeg' ? 'jpg' : type === 'image/webp' ? 'webp' : 'png';
@@ -1598,10 +1623,11 @@ function buildSectionImage(fb, eventId, sectionId, subject, design, stamp, conte
       return file.save(bytes, { metadata: { contentType: type, cacheControl: pictures.CACHE } })
         .then(function () { return file.makePublic(); })
         .then(function () { return pictures.storeVariants(fb, storagePath, bytes); })
-        .then(function () { return { sectionId: sectionId, url: 'https://storage.googleapis.com/' + fb.bucket.name + '/' + storagePath, subject: subject, shape: shape }; });
+        .then(function () { return { sectionId: sectionId, url: 'https://storage.googleapis.com/' + fb.bucket.name + '/' + storagePath, subject: subject, shape: shape, kind: got.asGraphic ? 'graphic' : kind }; });
     });
   }).catch(function (err) {
     console.error('plan-structure: picture for "' + sectionId + '" failed — ' + err.message);
+    failed(err.message);
     return null;
   });
 }
@@ -1787,16 +1813,41 @@ function withPicks(entry, s) {
   return entry;
 }
 
-/* About two fifths of a generated page is pictures: the hero's, and one for most of the sections the model
-   writes itself. Each is a paid image call, made side by side with the others. */
+/* A generated page's pictures: the hero's, and one for about half of the sections the model writes itself
+   (MADE_PICTURE_ROLES, the owner, 19 Dec 2026). Each is a paid image call, made side by side with the others. */
 /* ET's newer standard (its upcoming event sites, studied 23 Oct 2026): a numbers band, a "What awaits you" band of
    photo cards, editorial serif headlines, light and dark bands alternating, and the previous edition's REAL photos
    in the banner, the overview, the cards and the closing band (newStandardPictures). false: the earlier rules. */
 var NEW_ET_STANDARD = true;
-/* Pictures on an ET event or award site are few (200 recent ET sites, 23 Oct 2026): a median of one or two
-   made for a section, a third of event sites none — the rest of the page's pictures are real (the previous
-   edition's photos, speakers, jury, logos) and its sections carry icons. */
-var MAX_SECTION_IMAGES = 3;
+/* About half of a site's content sections carry a picture or an illustration (the owner, 19 Dec 2026: "only header
+   image is being designed and rest entire website is text only" — 79% of content sections had none under the
+   earlier cap of 3, set from a study of 200 ET sites on 23 Oct 2026). Six: the overview, what awaits, why join,
+   the themes, who should attend and the closing band (MADE_PICTURE_ROLES); the rest of the page's pictures are
+   real (speakers, jury, logos, the previous edition's photos). */
+var MAX_SECTION_IMAGES = 6;
+/* The sections that carry a picture, by ROLE — matched on the id and the name together, so a freely named section
+   (an Advanced site, an award site) is covered as well as a standard one. kinds: what its picture may be, the first
+   the one it takes when the plan's kind is not among them. PEOPLE ONLY IN PEOPLE SECTIONS (the owner, 22 Oct 2026):
+   what awaits, who should attend, why join — everywhere else a place, the subject or an illustration. A section of
+   no role (FAQs, contact, agenda, resources, the numbers band, the venue, about the vertical) and every data-bound
+   section keeps none. real: how many of the previous edition's real photos the place takes when there are any. */
+var MADE_PICTURE_ROLES = [
+  { role: 'what-awaits', re: /what-awaits|what-to-expect|experience|formats/, kinds: ['people', 'place', 'subject'], real: 4 },
+  { role: 'who-should-attend', re: /who-(?:should|will|is|can|attends)|audience|attendee|delegate-profile/, kinds: ['subject', 'people', 'graphic'], real: 1 },
+  { role: 'why-join-us', re: /why-(?:join|attend|enter|participate|nominate)|reasons-to|benefits?/, kinds: ['subject', 'people', 'graphic'] },
+  { role: 'key-discussion-points', re: /key-discussion|discussion|themes?|tracks|focus|pillars|topics|sectors/, kinds: ['subject', 'graphic'] },
+  { role: 'closing-cta', re: /closing|take-your-seat|call-to-action|(?:^|-)cta(?:-|$)/, kinds: ['place', 'subject', 'graphic'], real: 1 },
+  { role: 'overview', re: /^overview|about-the-(?:event|summit|awards|conclave|conference)/, kinds: ['subject', 'place', 'graphic'], real: 1 }
+];
+var NO_PICTURE_ROLE = /faq|frequently-asked|contact|agenda|schedule|resources?|numbers|stats|at-a-glance|sponsor|partner|speaker|jury|glimpse|gallery/;
+function pictureRoleOf(s) {
+  if (!s || (s.kind && s.kind !== 'custom')) return null;
+  var exact = MADE_PICTURE_ROLES.filter(function (r) { return r.role === s.id; })[0];
+  if (exact) return exact;
+  var key = slugifyId(String(s.id || '') + ' ' + String(s.name || ''));
+  if (!key || NO_PICTURE_ROLE.test(key)) return null;
+  return MADE_PICTURE_ROLES.filter(function (r) { return r.re.test(key); })[0] || null;
+}
 /* where ET puts a section's picture, in the order a picture is kept when there are more (etPictureRules) */
 var PICTURE_SECTIONS = [
   { re: /venue|city|location|getting-there|travel|stay/, kind: 'place' },
@@ -1930,13 +1981,13 @@ function buildDesignPlanPrompt(payload) {
       ? 'ET\'S NEWER STANDARD (its upcoming event sites, 23 Oct 2026) — build the page this way: right under the hero a band of big numbers (by-the-numbers: 4 to 6 figures — delegates, speakers, sessions, exhibitors, networking minutes, days — from the material); a "What awaits you" band (what-awaits: 3 or 4 tall photo cards, numbered, one per format or moment of the day — the conference, boardrooms, networking, the expo floor, an awards night — each with a short caption); a closing call to act (closing-cta) on a full-width photo, with the main buttons; and every other section as the list allows. Headlines are editorial — a short statement, not the section\'s label ("Region Rewriting How It Learns.", "Four scenes, one day.") — under a small numbered eyebrow ("01  OVERVIEW"). design.headingFont is a SERIF DISPLAY face (Playfair Display, Fraunces, DM Serif Display or Cormorant Garamond) with a clean sans for the body. ONE BACKGROUND: every section sits on the page\'s own background or its soft surface tint — no deep or dark bands between light sections, no chessboard of light and dark (the owner, 10 Nov 2026: "for a smooth website single/similar background of sections are recommended"); sections differ by layout and pictures, and the closing call to act is told apart by its full-width photo, not by a dark band.'
       : 'ONE TONE: the page keeps its mode (design.mode) from the first section under the hero to the footer — a light site is light all the way down, a dark site dark all the way down. Sections differ by layout, pictures and the surface colour, never by switching between light and dark bands.'),
     '',
-    payload.deckPhotoBlock ? payload.deckPhotoBlock : 'PICTURES, AS ON ET\'S OWN SITES: an ET event or award site has few pictures made for its sections — a median of one or two, a third of them none. The hero has its key visual (design.heroImage). Of the sections, ONLY these carry a picture (sections[].image), at most ' + MAX_SECTION_IMAGES + ' in all: a venue or city section (the venue or the city itself, no people); "how our awards work" on an award site (an evaluation scene: a chart on a boardroom table, entries under review); why attend / why enter (the experience of the day; the previous edition\'s real photos are used here when there are any); the themes or discussion points (ONE picture of the subject itself, no people); the overview only when none of those have one. Every other section has no picture: give it a strong typographic layout with simple line icons (inline SVG, drawn in the brand colour), large numerals, cards and brand-colour panels — never an empty-looking section. Who should attend / enter, the recognition, the benefits and reasons are icon cards, never pictures. Data-bound sections (speakers, sessions, partners, glimpses, faq, contact) show real records and get no generated picture.',
+    payload.deckPhotoBlock ? payload.deckPhotoBlock : 'PICTURES — ABOUT HALF OF THE SECTIONS CARRY ONE (the owner, 19 Dec 2026: a site whose banner alone is designed and whose sections are all text is a failure). The hero has its key visual (design.heroImage). Of the sections, THESE carry a picture or an illustration (sections[].image), each of them when the site has it, at most ' + MAX_SECTION_IMAGES + ' in all: the overview (the subject of the event itself, or its place — no people); what awaits you / the experience (the moments of the day; the one place a hall of people fits best); why attend / why join / why enter (what one gains, shown through the subject, or the experience of the day); the themes or discussion points (ONE picture of the subject itself, or an illustration drawn from it — no people); who should attend / who can enter (the working world of that audience — its workplace, tools and setting — or the audience itself); the closing call to act (a wide picture of the place or the subject, calm enough for words over it — no people). Where the previous edition\'s real photos exist, the server puts them in the overview, the cards, the audience section and the closing band in place of yours: write a scene for those sections all the same. Give each of these sections a layout that shows its picture large — a picture/text split, a full-width band, picture cards — and vary them. A section outside this list (the numbers band, the venue, resources, about the vertical) has no picture: give it a strong typographic layout with simple line icons (inline SVG, drawn in the brand colour), large numerals, cards and brand-colour panels — never an empty-looking section. Data-bound sections (speakers, sessions, partners, glimpses, faq, contact) show real records and get no generated picture.',
     'Each picture must be about ITS OWN section: name the concrete thing that section talks about (for a section on battery supply chains: "rows of lithium battery cell modules on a factory line"; for one on a gala dinner: "a long banquet table set with glassware under warm pendant lights") — never a generic "abstract technology background", never a metaphor made of unrelated objects (glass blocks, light trails, a server rack for a marketing event), and never the same subject twice on one page. RELEVANCE IS THE TEST: someone shown the picture alone should be able to say what kind of event this is and what it is about. No text or logos in any picture (screens and signs are blank or blurred). Where the event is tied to a place (a city, a country), let that place show.',
     'PICTURE KINDS — a page of photographs of people, section after section, is dull and reads as one picture repeated. Give each section\'s picture the KIND (sections[].imageKind) that suits what the section says:',
-    '- "people": a photograph whose subject is people — ONLY for why attend / why enter (the experience of the day: a packed hall, delegates networking, an expo floor), never for any other section. The people are Indian professionals, women and men in about equal numbers, women in leading roles too; never a real or named person.',
-    '- "place": the venue, the city or the setting — no people (the overview of an event tied to a city, the venue, travel and stay).',
-    '- "subject": the field itself — its technology, products, machines, materials or workplace, shot as a still life or an industrial photograph, no people (themes, tracks, discussion points, the state of the industry, award categories).',
-    '- "graphic": an illustration or abstract artwork drawn from the subject (the overview, why attend, how it works, the process, numbers).',
+    '- "people": a photograph whose subject is people — ONLY for what awaits you / the experience, who should attend, and why attend / why join / why enter (a packed hall, delegates networking, an expo floor), never for any other section. The people are Indian professionals, women and men in about equal numbers, women in leading roles too; never a real or named person.',
+    '- "place": the venue, the city or the setting — no people (the overview of an event tied to a city, the closing call to act).',
+    '- "subject": the field itself — its technology, products, machines, materials or workplace, shot as a still life or an industrial photograph, no people (the overview, themes, tracks, discussion points, who should attend, why attend, the closing call to act).',
+    '- "graphic": an illustration or abstract artwork drawn from the subject, with no people, words or logos (the overview, the themes, why attend, who should attend, the closing call to act).',
     'Mix them: at most ' + MAX_PEOPLE_PICTURES + ' sections with "people" pictures, never two "people" sections next to each other, and every kind you use should have a reason in what its section says. Where the previous edition\'s section pictures are listed below, follow its choice of kind for a section that does the same job.',
 
     '',
@@ -2176,11 +2227,19 @@ function classifyGlimpses(fb, eventId, urls, deadlineAt) {
 
 /* A section's picture taken away: its layout is told so too, or the section is written around a picture box
    that stays empty (Healthcare Leaders 2027's "Why join us": half the band a blank 560px box) */
-function dropPicture(s) {
+function dropPicture(s, why) {
+  /* every picture taken away is logged, and noted on the section as the plan is saved (pictureTaken), so the next
+     trace reads why a section has none without the server log (the owner, 19 Dec 2026) */
+  if (s.image) {
+    s.pictureTaken = String(why || 'the picture rules').slice(0, 200);
+    console.warn('plan-structure: the picture planned for "' + s.id + '" was taken away — ' + s.pictureTaken);
+  }
   s.image = ''; s.imageKind = '';
   if (s.imageUrl) return;
+  /* a data-bound section (speakers, glimpses, partners…) shows its records' own photos: its layout is left alone */
+  if (s.kind && s.kind !== 'custom') return;
   var layout = String(s.layout || '');
-  if (/\b(picture|photo|image|visual|illustration)s?\b/i.test(layout) && !/NO PICTURE/.test(layout)) {
+  if (/\b(picture|photo|photograph|image|visual|illustration)s?\b/i.test(layout) && !/NO PICTURE/.test(layout)) {
     s.layout = layout.replace(/[.\s]*$/, '') + '. NO PICTURE in this section after all: lay it out without one — no picture box, no empty column; the words take the full width or a layout of their own.';
   }
 }
@@ -2189,7 +2248,14 @@ function dropPicture(s) {
    the overview, on the "What awaits you" cards, as one tile among the audience cards and behind the closing call to
    act. Those places get the previous edition's photos (glimpses) when it has any: s.photos (the cards) or s.imageUrl,
    and design.heroImageUrl. Without them, a generated picture stands in where one is needed (the overview's subject,
-   the cards' moments of the day); nothing else gets one. -> the sections, changed in place */
+   the cards' moments of the day).
+   The owner, 19 Dec 2026 ("only header image is being designed and rest entire website is text only"): a made
+   picture is kept in every section with a picture ROLE (MADE_PICTURE_ROLES, matched on id and name) — the overview,
+   what awaits, why join, the themes, who should attend, the closing band — and no longer in the overview and the
+   cards alone. PEOPLE: only in the roles that allow them, and only on a site with no real photos of the previous
+   edition (those photos are its people pictures: beside them every made picture is a place, the subject or an
+   illustration); fewerPeoplePictures then holds them to MAX_PEOPLE_PICTURES, never side by side. A real-photo place
+   with no fitting photo keeps its made picture. A section of no role keeps none. -> the sections, changed in place */
 var REAL_PHOTO_PLACES = { overview: 1, 'what-awaits': 4, 'who-should-attend': 1, 'closing-cta': 1 };
 function newStandardPictures(sections, glimpses, design) {
   /* glimpses: addresses, or classifyGlimpses' { url, kind, wide } — then each place takes the kind it wants */
@@ -2222,25 +2288,35 @@ function newStandardPictures(sections, glimpses, design) {
   /* the banner is a city / industry key visual, generated (ET's upcoming sites: 81% of event banners, glimpses
      or not — 23 Oct 2026); the real photos go to the sections below */
   /* the places that matter most choose first: the closing band, the overview, the cards, the audience tile */
+  var roles = sections.map(function (s) { var r = pictureRoleOf(s); return r ? r.role : ''; });
   ['closing-cta', 'overview', 'what-awaits', 'who-should-attend'].forEach(function (id) {
-    if (real.length && sections.some(function (s) { return s.id === id; })) given[id] = take(id, REAL_PHOTO_PLACES[id]);
+    if (real.length && roles.indexOf(id) !== -1) given[id] = take(id, REAL_PHOTO_PLACES[id]);
   });
-  sections.forEach(function (s) {
-    var n = REAL_PHOTO_PLACES[s.id];
+  sections.forEach(function (s, at) {
+    var role = pictureRoleOf(s), id = role ? role.role : '';
+    var n = REAL_PHOTO_PLACES[id];
     if (n && real.length) {
-      var got = given[s.id] || [];
-      if (!got.length) { dropPicture(s); return; }
-      s.image = ''; s.imageKind = 'photo'; s.imageSource = 'previous-edition'; s.imageUrl = got[0];
-      if (n > 1) s.photos = got;
+      /* the first section of a role takes the role's photos; a second of the same role is as one without */
+      var got = given[id] || [];
+      delete given[id];
+      if (got.length) {
+        s.image = ''; s.imageKind = 'photo'; s.imageSource = 'previous-edition'; s.imageUrl = got[0];
+        if (n > 1) s.photos = got;
+        return;
+      }
+    }
+    /* no real photo for it: the made picture is kept where the section has a picture role, in a kind the role allows.
+       The plan's own kind is kept when allowed (F2: ET DAVOS 2027's what-awaits was forced to "people" while its scene
+       said "no people"); the kind and the scene are made to agree (settleKind) */
+    if (s.image && role) {
+      var kinds = real.length ? role.kinds.filter(function (k) { return k !== 'people'; }) : role.kinds;
+      settleKind(s, kinds.indexOf(s.imageKind) !== -1 ? s.imageKind : kinds[0], kinds);
       return;
     }
-    /* no real photo: a generated one only for the overview (the subject) and the cards (the moments of the day). The
-       cards keep the model's kind when it is people, place or subject (F2: ET DAVOS 2027's what-awaits was forced to
-       "people" while its scene said "no people"); the kind and the scene are made to agree (settleKind) */
-    if (s.image && s.id === 'overview') { settleKind(s, 'subject', ['subject', 'place', 'graphic']); return; }
-    if (s.image && s.id === 'what-awaits') { settleKind(s, ['people', 'place', 'subject'].indexOf(s.imageKind) !== -1 ? s.imageKind : 'people', ['people', 'place', 'subject']); return; }
-    dropPicture(s);
+    dropPicture(s, 'its section ("' + s.id + '") is not one that carries a picture');
   });
+  /* this step can set a kind to people (what awaits): the people rule is held again after it */
+  fewerPeoplePictures(sections);
   return sections;
 }
 
@@ -2321,7 +2397,7 @@ function fewerPeoplePictures(sections) {
   sections.forEach(function (s) {
     if (s.imageKind !== 'people' || kept[s.id]) return;
     s.imageKind = 'subject';
-    s.image = 'what this section is about, shown through its own objects, tools and setting, with no people: ' + s.purpose.slice(0, 220);
+    s.image = 'what this section is about, shown through its own objects, tools and setting, with no people: ' + String(s.purpose || '').slice(0, 220);
   });
   return sections;
 }
@@ -2842,8 +2918,8 @@ function handlePlanStructure(req, res) {
             settleKind(s, genDesign.IMAGE_KINDS.indexOf(s.imageKind) !== -1 && (aboutPeople || s.imageKind !== 'people') ? s.imageKind : 'subject', aboutPeople ? genDesign.IMAGE_KINDS : ['place', 'subject', 'graphic']);
           });
         }
-        /* the previous edition's real photos where ET's newer sites put theirs; generated pictures only where
-           there are none (newStandardPictures) — else, the earlier rules (etPictureRules) */
+        /* the previous edition's real photos where ET's newer sites put theirs; a made picture in every other
+           section with a picture role (newStandardPictures) — else, the earlier rules (etPictureRules) */
         /* only photos that were looked at are placed: unread ones could be a close-up or a screen of names */
         else if (NEW_ET_STANDARD) sections = newStandardPictures(sections, glimpseKinds || [], design);
         else sections = etPictureRules(sections, prevDoc && prevDoc.previous ? prevDoc.previous.glimpses : []);
@@ -2890,12 +2966,13 @@ function handlePlanStructure(req, res) {
           return buildHeroImage(fb, eventId, brief, design.themeColor, heroPrompt, stamp, { deadlineAt: deadlineAt, rule: graphic ? 'none' : 'distant',
             fallback: plainBannerPrompt(design) });
         });
+        var notMade = {};
         var jobs = [heroJob].concat(
           sections.filter(function (s) { return s.image; }).map(function (s) {
             /* what the section is for, so the picture is about that section and not only the event at large */
             var context = 'It illustrates the section of the event\'s website that is about this (for your understanding only — none of these words may be written in the picture): ' + s.purpose;
             /* in the shape its layout gives it (a band, across the section, beside the words): its frame is then that shape */
-            return buildSectionImage(fb, eventId, s.id, s.image, design, stamp, context, about, level, s.imageKind, pictureShape.shapeForLayout(s.layout), { deadlineAt: deadlineAt });
+            return buildSectionImage(fb, eventId, s.id, s.image, design, stamp, context, about, level, s.imageKind, pictureShape.shapeForLayout(s.layout), { deadlineAt: deadlineAt, failed: function (why) { notMade[s.id] = why; } });
           })
         );
         /* the logo unit is made alongside them: the logo the owner uploaded, else the previous edition's own,
@@ -2932,7 +3009,9 @@ function handlePlanStructure(req, res) {
             /* the shape it was made in and cut to, for the frame its code gives it (buildSectionCodePrompt) */
             if (img && img.shape) s.imageShape = img.shape; else delete s.imageShape;
             /* a planned picture that did not come back: its layout is told, so no empty picture box is written (F4) */
-            if (planned && !img) { console.warn('plan-structure: the picture planned for "' + s.id + '" of ' + eventId + ' did not come; laid out without one'); dropPicture(s); }
+            /* one refused twice and made as an illustration (checkedPicture) is an illustration from here on */
+            if (img && img.kind === 'graphic') s.imageKind = 'graphic';
+            if (planned && !img) { console.warn('plan-structure: the picture planned for "' + s.id + '" of ' + eventId + ' did not come; laid out without one'); dropPicture(s, notMade[s.id] || 'it could not be made'); }
           });
           /* A lock-up on a light banner gets a copy for a dark one (only the black lettering made white: ET's logo
              rule). A dark site's banner is then dark as the site is — never a pale banner on a dark site; a light
@@ -3369,7 +3448,7 @@ function buildSectionCodePrompt(payload) {
       (css ? ' — placed as that section\'s layout says. It was made ' + s.imageShape + ': its frame is exactly that shape at every screen width (aspect-ratio: ' + css + ', sized by its width, with no height, min-height or max-height of its own), and the picture fills it (width: 100%; height: 100%; object-fit: cover).'
         : ', at least 460px tall on desktop, object-fit: cover — placed as that section\'s layout says.'));
   });
-  lines.push('- Pictures should fill roughly 40% of the page: make them large — tall splits, full-width bands — never thumbnails.');
+  lines.push('- Make the pictures you are given large — tall splits, full-width bands — never thumbnails: about half of the page\'s sections carry one.');
   /* ET's award sites (seven read on 28 Oct 2026): the sections the model writes match the ones the server builds */
   if (designPlan.siteMode === 'award') {
     lines.push('', 'THIS IS AN ET AWARD SITE — premium and ceremonial, never an article page. The key dates, categories, jury, how-it-works, the calls to act and the FAQs are built by the server in this design; write yours to sit beside them:',
@@ -4921,4 +5000,4 @@ function watchEvent(fb, eventId) {
 
 module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSource, handlePlanStructure, handleGenerateContent, handleGenerateStatus, handleGenerateCancel, handleRedesignSection, handleGetDraft, handleGeneratedTemplate, handleGeneratedSection };
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
-module.exports._testHooks = { plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
+module.exports._testHooks = { plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
