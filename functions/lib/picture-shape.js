@@ -184,11 +184,116 @@ function crop(bytes, ratio, o) {
   });
 }
 
+/* Bands inside a made picture (owner, 19 Dec 2026: two section pictures on real sites came back letterboxed — a solid
+   black band across the top, or top and bottom — and the picture check let them through). Found by measuring, never
+   by another AI call: a band is a run of whole rows (or columns) from an edge, at least BAND_MIN of that side, every
+   one flat and of ONE very dark or very light colour, with the picture itself — not more of that colour — right
+   behind it. A picture that is simply dark (a night sky: not flat, no step) or an illustration on a white ground (the
+   ground goes on beside the subject: no step) is never touched. The bands are cut off BEFORE the picture is cut to its
+   frame; when less than BAND_KEEP of the picture is left it is not usable (tooSmall) and is made again (withoutBands).
+   -> Promise<{ bytes, trimmed, tooSmall, colour ('black' | 'white' | ''), left, top, width, height }>; sharp missing,
+   or a picture that cannot be read = unchanged. o: { label, sharp (tests: null = sharp missing) } */
+var BAND_MIN = 0.03, BAND_KEEP = 0.6, BAND_DARK = 20, BAND_LIGHT = 235, BAND_FLAT = 12, BAND_STEP = 24, BAND_SCAN = 0.45, BAND_MARGIN = 2;
+function trimBands(bytes, o) {
+  o = o || {};
+  var same = { bytes: bytes, trimmed: false, tooSmall: false, colour: '' };
+  if (!Buffer.isBuffer(bytes) || !bytes.length) return Promise.resolve(same);
+  var sharp = o.sharp !== undefined ? o.sharp : loadSharp();
+  if (!sharp) return Promise.resolve(same);
+  var input = { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' }, format = '';
+  return Promise.resolve().then(function () {
+    return sharp(bytes, input).metadata();
+  }).then(function (meta) {
+    if (!meta || ['png', 'jpeg', 'webp'].indexOf(meta.format) === -1 || (meta.pages || 1) > 1) return same;
+    format = meta.format;
+    return sharp(bytes, input).rotate().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true }).then(function (got) {
+      var px = got.data, w = got.info.width, h = got.info.height, ch = got.info.channels;
+      if (!(w >= 32 && h >= 32) || ch < 3) return same;
+      /* how far pixel (x, y) is from colour c: the largest difference of its three channels */
+      function far(x, y, c) {
+        var i = (y * w + x) * ch;
+        return Math.max(Math.abs(px[i] - c[0]), Math.abs(px[i + 1] - c[1]), Math.abs(px[i + 2] - c[2]));
+      }
+      /* line k of a side, counted inwards from its edge: its length, and its pixel n */
+      function lineOf(side, k) {
+        if (side === 'top') return { n: w, at: function (n) { return [n, k]; } };
+        if (side === 'bottom') return { n: w, at: function (n) { return [n, h - 1 - k]; } };
+        if (side === 'left') return { n: h, at: function (n) { return [k, n]; } };
+        return { n: h, at: function (n) { return [w - 1 - k, n]; } };
+      }
+      /* the band at one side: { n: its lines, c: its colour }, n 0 when there is none */
+      function band(side) {
+        var deep = side === 'top' || side === 'bottom' ? h : w, first = lineOf(side, 0), sum = [0, 0, 0], n, p, i;
+        for (n = 0; n < first.n; n++) { p = first.at(n); i = (p[1] * w + p[0]) * ch; sum[0] += px[i]; sum[1] += px[i + 1]; sum[2] += px[i + 2]; }
+        var c = sum.map(function (v) { return v / first.n; });
+        var dark = c.every(function (v) { return v <= BAND_DARK; }), light = c.every(function (v) { return v >= BAND_LIGHT; });
+        if (!dark && !light) return { n: 0, c: c };
+        var limit = Math.floor(deep * BAND_SCAN), k = 0;
+        for (; k <= limit; k++) {
+          var line = lineOf(side, k), off = 0, allowed = line.n * 0.005;
+          for (n = 0; n < line.n && off <= allowed; n++) { p = line.at(n); if (far(p[0], p[1], c) > BAND_FLAT) off++; }
+          if (off > allowed) break;
+        }
+        /* too thin to be a band, or it never ended (a picture that is that colour all over) */
+        if (k < Math.ceil(deep * BAND_MIN) || k > limit) return { n: 0, c: c };
+        return { n: k + BAND_MARGIN, c: c, dark: dark };
+      }
+      var b = { top: band('top'), bottom: band('bottom'), left: band('left'), right: band('right') };
+      /* the step: just inside a band, across the whole picture, most of the line is the picture and not more of the
+         band's colour (a white ground beside a subject, a black night go on: no step, not a band) */
+      function steps(side) {
+        var line = lineOf(side, b[side].n + 3), same2 = 0, n, p;
+        for (n = 0; n < line.n; n++) { p = line.at(n); if (far(p[0], p[1], b[side].c) <= BAND_STEP) same2++; }
+        return same2 < line.n * 0.5;
+      }
+      var real = {};
+      ['top', 'bottom', 'left', 'right'].forEach(function (side) { real[side] = b[side].n > 0 && steps(side); });
+      var cut = { top: real.top ? b.top.n : 0, bottom: real.bottom ? b.bottom.n : 0, left: real.left ? b.left.n : 0, right: real.right ? b.right.n : 0 };
+      if (!cut.top && !cut.bottom && !cut.left && !cut.right) return same;
+      var cw = w - cut.left - cut.right, chh = h - cut.top - cut.bottom;
+      var colour = ['top', 'bottom', 'left', 'right'].some(function (side) { return real[side] && b[side].dark; }) ? 'black' : 'white';
+      if (!(cw > 0 && chh > 0) || cw * chh < w * h * BAND_KEEP) return { bytes: bytes, trimmed: false, tooSmall: true, colour: colour };
+      var pipe = sharp(bytes, input).rotate().extract({ left: cut.left, top: cut.top, width: cw, height: chh });
+      pipe = format === 'jpeg' ? pipe.jpeg({ quality: 92 }) : format === 'webp' ? pipe.webp({ quality: 92 }) : pipe.png();
+      return pipe.toBuffer().then(function (out) { return { bytes: out, trimmed: true, tooSmall: false, colour: colour, left: cut.left, top: cut.top, width: cw, height: chh }; });
+    });
+  }).catch(function (err) {
+    console.error('picture-shape: ' + (o.label || 'a picture') + ' could not be looked at for bands — ' + (err && err.message));
+    return same;
+  });
+}
+/* A picture made without bands: once(text) -> Promise<{ raw: Buffer } | { error }> makes one; its bands are cut off,
+   and one that is mostly bands is made once more, told so, while there is time (o.deadlineAt, o.needsMs); still mostly
+   bands = { error, refused: ['bands'] }, which the caller treats as any refused picture. -> Promise<{ raw } | { error }>
+   o: { label, deadlineAt, needsMs, sharp } */
+var BAND_LINE = 'The picture fills its whole frame from edge to edge: no black or white bars, bands, borders or letterboxing at the top, bottom or sides.';
+function withoutBands(once, text, o) {
+  o = o || {};
+  var label = o.label || 'the picture';
+  return Promise.resolve(once(text)).then(function (got) {
+    if (!got || got.error || !got.raw) return got || { error: 'not made' };
+    return trimBands(got.raw, o).then(function (t) {
+      if (!t.tooSmall) return { raw: t.bytes, trimmed: t.trimmed };
+      if (o.deadlineAt && o.deadlineAt - Date.now() < (o.needsMs || 60000)) return { error: label + ' had ' + t.colour + ' bands in it, and there was no time to make it again', refused: ['bands'] };
+      console.warn('picture-shape: ' + label + ' had ' + t.colour + ' bands in it; made once more');
+      return Promise.resolve(once(text + ' ' + BAND_LINE)).then(function (again) {
+        if (!again || again.error || !again.raw) return again || { error: 'not made' };
+        return trimBands(again.raw, o).then(function (t2) {
+          if (t2.tooSmall) return { error: label + ' had ' + t2.colour + ' bands in it twice', refused: ['bands'] };
+          return { raw: t2.bytes, trimmed: t2.trimmed };
+        });
+      });
+    });
+  });
+}
+
 module.exports = {
   ASPECTS: ASPECTS, WORDS: WORDS, LANDSCAPE: LANDSCAPE, FRAME_SHAPES: FRAME_SHAPES, DEFAULT_ASPECT: DEFAULT_ASPECT,
   NEW_FRAME_ASPECT: NEW_FRAME_ASPECT, TOLERANCE: TOLERANCE,
   isAspect: isAspect, ratioOf: ratioOf, nearest: nearest, frameOf: frameOf, frameText: frameText, frameFromText: frameFromText,
   cssRatio: cssRatio, targetRatio: targetRatio, crop: crop, SITE_SHAPES: SITE_SHAPES, shapeForLayout: shapeForLayout, besideWords: besideWords,
   /* the advanced picture assistant (W2, 16 Nov 2026): a cut around the Critic's focus point */
-  focusOf: focusOf, focusIn: focusIn
+  focusOf: focusOf, focusIn: focusIn,
+  /* bands inside a made picture (19 Dec 2026) */
+  trimBands: trimBands, withoutBands: withoutBands, BAND_LINE: BAND_LINE, BAND_KEEP: BAND_KEEP, BAND_MIN: BAND_MIN
 };
