@@ -665,6 +665,15 @@ function addFaq(id, fid, q, a) { FB.docs['events/' + id + '/faqs/' + fid] = { qu
   check('3.12 changing a list is Content\'s, as an FAQ is', String(AC.sectionsFor('POST', '/api/event/lists')) === 'content' && String(AC.sectionsFor('POST', '/api/event/faqs')) === 'content',
     [AC.sectionsFor('POST', '/api/event/lists'), AC.sectionsFor('POST', '/api/event/faqs')]);
   check('3.13 a copy of the event takes its lists with it', require('./api-events')._shared.CONTENT_COLLECTIONS.indexOf('lists') !== -1);
+  /* QA 19 Dec 2026: the event's date typed in a section that holds nothing else following Basics is marked too
+     (rv-draw.js bindDates), and follows the date when it changes */
+  var DATED = '<!DOCTYPE html><html><body><section data-rv-section="hero" id="hero"><h1>T</h1></section>' +
+    '<section data-rv-section="why" id="why"><p>Doors open Sat 30 Jan 2027 for all guests.</p></section></body></html>';
+  var d1 = SR.renderRecords(DATED, {}, { templateId: 'gen-x', event: { name: 'T', start: '2027-01-30T09:00', end: '2027-01-30T18:00' } });
+  check('3.1 the event\'s date in a line of a section with nothing else from Basics is marked to follow them',
+    d1.html.indexOf('Doors open <span data-rv-bind="event.date" data-rv-bind-style="weekday">Sat 30 Jan 2027</span> for all guests.') !== -1, d1.html);
+  var d2 = SR.renderRecords(d1.html, {}, { templateId: 'gen-x', event: { name: 'T', start: '2027-02-12T09:00', end: '2027-02-12T18:00' } });
+  check('3.2 and reads the new date once Basics change', d2.html.indexOf('>Fri 12 Feb 2027</span> for all guests.') !== -1, d2.html);
 
   if (failures.length) { console.error('site-records: ' + failures.length + ' of ' + checks + ' checks failed:\n  - ' + failures.join('\n  - ')); process.exit(1); }
   console.log('site-records: all ' + checks + ' checks passed');

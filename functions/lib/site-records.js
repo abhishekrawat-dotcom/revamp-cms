@@ -461,13 +461,17 @@ function drawOwn(html, rows, opts) {
   var raw = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false });
   /* the sections the drawing can touch: a listed kind's, the top bar and footer (the links to an emptied section),
      the banner, the ones content.bind names, and any holding an element that follows Basics (data-rv-bind, or a
-     countdown or venue map block: data-rv-block, templates/_shared/rv-blocks.js) */
+     countdown or venue map block: data-rv-block, templates/_shared/rv-blocks.js). With a fixed date in Basics, every
+     section: the event's date written in a line of any of them is marked to follow Basics (rv-draw.js bindDates), and
+     a mark made in a section left out here was thrown away (QA 19 Dec 2026: "Doors open Sat 30 Jan 2027" typed in a
+     section with nothing else that follows Basics kept the old date after the date changed) */
   var touched = Object.create(null);
   touched.nav = touched.footer = touched.hero = 1;
+  var dated = facts && /^\d{4}-\d{2}-\d{2}/.test(String(opts.event.start || ''));
   if (lists) RD.mapEntries(map).forEach(function (m) { touched[m.section] = 1; });
   (content && Array.isArray(content.bind) ? content.bind : []).forEach(function (b) { if (b && b.section) touched[b.section] = 1; });
   var tops = findAll(raw, function (e) { return has(e, 'data-rv-section') && !closest(e.parent, function (p) { return has(p, 'data-rv-section'); }) && !inTemplate(e); })
-    .filter(function (e) { return touched[attr(e, 'data-rv-section')] || (facts && !!findOne(e, function (x) { return has(x, 'data-rv-bind') || has(x, 'data-rv-block'); })); });
+    .filter(function (e) { return dated || touched[attr(e, 'data-rv-section')] || (facts && !!findOne(e, function (x) { return has(x, 'data-rv-bind') || has(x, 'data-rv-block'); })); });
   var before = tops.map(function (n) { return miniDom.render(n); });
   var doc = miniDom.wrapDocument(raw), out = { filled: [], emptied: [], placed: [], facts: 0 };
   try {
