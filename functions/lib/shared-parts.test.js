@@ -318,7 +318,7 @@ check('UX-008 the site editor: the same words for a missing event, and no Previe
     !!src && sb.whyNot({ status: 500, message: 'Internal error: Firestore DEADLINE_EXCEEDED' }) === 'Something went wrong on our side. Please try again.' && said.length === 1 &&
     sb.whyNot({ status: 0 }) === 'We couldn’t reach the server. Check your connection and try again.' && sb.whyNot(new Error('The page has a block that cannot be saved.')) === 'The page has a block that cannot be saved.' &&
     sb.whyNot({ code: 'revamp/signed-out', status: 401 }).indexOf('You were signed out.') === 0 && sb.whyNot(null) === 'please try again.');
-  check('UX-008 … and Save uses it', EDUI.indexOf("showToast('Could not save — ' + whyNot(err), { kind: 'error' });") !== -1 &&
+  check('UX-008 … and Save uses it', EDUI.indexOf("showToast('Could not save — ' + whyNot(err), { kind: 'error' })") !== -1 &&
     EDUI.indexOf("showToast('Could not publish — ' + whyNot(err), { kind: 'error' });") !== -1 && EDUI.indexOf("'Could not save — ' + (err && err.message") === -1);
 })();
 var MP = read('mailer-performance.html');
