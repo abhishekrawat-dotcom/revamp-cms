@@ -1627,6 +1627,28 @@ function takeOffer(last, ctx) {
    and is never asked for another, nor ever told to put a name or a place into other words. */
 /* the owner's words name a document, or re-creating ("re-create the images from the PDF for those sections") */
 var DOC_WORDS_RE = /\b(?:pdfs?|decks?|documents?|brochures?|presentations?|slides?|ppts?|pptx|re-?create|recreate|re-?creating|recreating)\b/i;
+/* Which of a section's pictures the owner's words give by its number: "card 03", "tile no. 4", "card #2", "the fifth
+   picture", "3rd card", "the last picture". Only when the words give exactly one such number and the section has that
+   many pictures; a list ("cards 4, 5 and 7"), two different numbers, or "picture 3" (which may be an attached
+   picture's number) give none -> 1-based, 0 for none */
+var SLOT_ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth'];
+var SLOT_CARD = '(?:card|tile|box|block|item|panel)';
+var SLOT_THING = '(?:card|tile|box|block|item|panel|picture|image|photo|pic)';
+function slotInWords(text, slots) {
+  var t = String(text || '').toLowerCase(), found = {}, list = false, m;
+  slots = int(slots, 0, 50) || 0;
+  if (!t || slots < 2) return 0;
+  /* a list of cards ("cards 4, 5 and 7", "card 2 and 3"): several pictures in one section, which is not one place */
+  if (new RegExp('\\b' + SLOT_CARD + 's?\\s*(?:no\\.?|number|#)?\\s*\\d{1,2}\\s*(?:,|&|and\\b|or\\b|to\\b|-)\\s*\\d').test(t)) list = true;
+  var byNumber = new RegExp('\\b' + SLOT_CARD + '\\s*(?:no\\.?|number|#)?\\s*0*(\\d{1,2})\\b', 'g');
+  while ((m = byNumber.exec(t))) found[+m[1]] = true;
+  var byDigitOrdinal = new RegExp('\\b0*(\\d{1,2})(?:st|nd|rd|th)\\s+' + SLOT_THING + '\\b', 'g');
+  while ((m = byDigitOrdinal.exec(t))) found[+m[1]] = true;
+  var byWord = new RegExp('\\b(' + SLOT_ORDINALS.join('|') + '|last)\\s+' + SLOT_THING + '\\b', 'g');
+  while ((m = byWord.exec(t))) found[m[1] === 'last' ? slots : SLOT_ORDINALS.indexOf(m[1]) + 1] = true;
+  var nums = Object.keys(found).map(Number);
+  return !list && nums.length === 1 && nums[0] >= 1 && nums[0] <= slots ? nums[0] : 0;
+}
 function planAsk(list, ctx) {
   ctx = ctx || {};
   var attached = int(ctx.attachmentCount, 0, 6), numbered = Math.max(attached, int(ctx.numbered, 0, MAX_NUMBERED)), n = numbered + 1;
@@ -1743,6 +1765,10 @@ function planAsk(list, ctx) {
     var focus = ctx.focus && typeof ctx.focus === 'object' ? ctx.focus : {};
     var wanted = int(e.slot, 0, 50), focused = focus.sectionId === sec.id ? int(focus.slot, 0, 50) : 0;
     var named0 = wanted >= 1 && wanted <= slots ? wanted : focused >= 1 && focused <= slots ? focused : 0;
+    /* the model gave no picture, none is selected, but the owner's own words give ONE by its number among the
+       section's ("a new picture for card 03", "replace the fifth picture"): that one, not a question (the owner's
+       Davos rebuild copy, 17 Nov 2026: "a new picture for card 03" was answered "which one should I replace?") */
+    if (!named0 && slots > 1) named0 = slotInWords(said, slots);
     var reworksWithIt = (Array.isArray(ctx.sectionEdits) ? ctx.sectionEdits : []).some(function (x) {
       return x && x.sectionId === sec.id && Array.isArray(x.pictures) && x.pictures.indexOf(n) !== -1;
     });
@@ -3004,6 +3030,7 @@ function styleWords(ev) {
 }
 
 module.exports = {
+  slotInWords: slotInWords,
   PER_DAY: PER_DAY, TIMEOUT_MS: TIMEOUT_MS, STALE_MS: STALE_MS, DEADLINE_MS: DEADLINE_MS, PLACEMENTS: PLACEMENTS, ROLES: ROLES,
   HERO_TARGETS: HERO_TARGETS, MAX_PEOPLE_PICTURES: MAX_PEOPLE_PICTURES, SENTENCES: SENTENCES, CANNOT_PICTURE_BEFORE: CANNOT_PICTURE_BEFORE,
   CANNOT_PICTURE_AFTER: CANNOT_PICTURE_AFTER,

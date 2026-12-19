@@ -495,6 +495,18 @@ function entry(sectionId, placement, extra) {
   /* 7. which picture */
   p = cp.planAsk([entry('venue', 'picture')], ctxOf({ instruction: 'replace the venue photo with a new picture' }));
   check(p.ask === null && p.reply === cp.sentence('several', { name: '“Venue & Travel”', label: 'the lobby' }) && /“the one of the lobby”/.test(p.reply), 'several pictures and none said: which one? (its example is one of its own pictures)', J(p));
+  /* ...unless the owner's own words give one by its number (the Davos rebuild copy, 17 Nov 2026: "a new picture for
+     card 03" was answered with "which one should I replace?") */
+  (function () {
+    var S = cp.slotInWords;
+    check(S('a new picture for card 03', 8) === 3 && S('Make a new picture for Card #2', 8) === 2 && S('replace the fifth picture', 8) === 5 && S('the 3rd card needs a new image', 8) === 3 &&
+      S('a new picture for the last card', 8) === 8 && S('new photo for tile no. 4', 8) === 4, 'one picture named by its number in the owner\'s words: that one');
+    check(S('Make new pictures for cards 4, 5 and 7', 8) === 0 && S('card 2 and 3 need new pictures', 8) === 0 && S('card 2 and the fifth picture', 8) === 0 && S('a new picture for card 09', 8) === 0 &&
+      S('put picture 3 in this section', 8) === 0 && S('replace the venue photo with a new picture', 8) === 0 && S('a new picture for card 2', 1) === 0 && S('', 8) === 0 && S('first, make a new picture', 8) === 0,
+      'a list, two different numbers, a number the section does not have, an attached picture\'s number, or no number: none');
+    var named = cp.planAsk([entry('venue', 'picture')], ctxOf({ instruction: 'replace the second picture of the venue section with a new picture' }));
+    check(named.ask && named.ask.slot === 2 && named.code !== 'several', 'several pictures and the owner\'s words name one by its number: that one, no question', J(named));
+  })();
   p = cp.planAsk([entry('venue', 'picture')], ctxOf({ instruction: 'replace this photo with a new picture', focus: { sectionId: 'venue', element: { kind: 'image' }, slot: 2 } }));
   check(p.ask && p.ask.slot === 2 && p.ask.apply === 'swap', 'the picture the owner selected is the one replaced', J(p.ask));
   p = cp.planAsk([entry('venue', 'picture', { slot: 3 })], ctxOf({ instruction: 'replace the ballroom photo in the venue section with a new picture' }));
