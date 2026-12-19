@@ -12649,6 +12649,13 @@
       });
       return savingNow;
     }
+    /* The event's date typed in a line since the page opened ("Doors open Sat 30 Jan 2027") is marked to follow Basics
+       now (rv-draw.js bindDates: the mark only, the words stay), as the page is when it opens: the snapshot kept says
+       so too. Before (QA 19 Dec 2026) only the next opening marked it, so with the date changed in Basics in between
+       the editor opened the line with the old date and the next Save kept it. */
+    if (currentEvent && window.RevampDraw && typeof RevampDraw.bindDates === 'function' && !/^imported-/.test(String(templateId || ''))) {
+      try { RevampDraw.bindDates(canvas.doc, currentEvent); } catch (err) { if (window.console) console.error(err); }
+    }
     /* The page and the snapshot sent are one and the same: the page as it stands is recorded first if it differs
        from the newest step, so what is saved is never a page the editor would not reopen. */
     if (!canvas.sameSnapshot(canvas.snapshot(undoStack[undoPtr]), undoStack[undoPtr])) commitNow();
