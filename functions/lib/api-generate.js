@@ -1562,11 +1562,16 @@ function buildHeroImage(fb, eventId, brief, themeColor, prompt, stamp, o) {
   o = o || {};
   var plainBanner = false;
   function make(text) {
-    return callGeminiImage(text, { route: 'plan-structure', eventId: eventId, aspectRatio: HERO_SHAPE }).then(function (r) {
-      var record = aiUsageRecorder(fb, eventId, 'pictures');
-      if (record) record(r.usage);
-      if (r.error) return { error: r.error };
-      return pictureShape.crop(Buffer.from(r.base64, 'base64'), pictureShape.ratioOf(HERO_SHAPE), { label: 'the banner of ' + eventId }).then(function (cut) { return { bytes: cut.bytes }; });
+    /* bands inside the picture are cut off before it is cut to its frame (pictureShape.withoutBands) */
+    return pictureShape.withoutBands(function (words) {
+      return callGeminiImage(words, { route: 'plan-structure', eventId: eventId, aspectRatio: HERO_SHAPE }).then(function (r) {
+        var record = aiUsageRecorder(fb, eventId, 'pictures');
+        if (record) record(r.usage);
+        return r.error ? { error: r.error } : { raw: Buffer.from(r.base64, 'base64') };
+      });
+    }, text, { label: 'the banner of ' + eventId, deadlineAt: o.deadlineAt, needsMs: REMAKE_NEEDS_MS }).then(function (got) {
+      if (got.error) return got;
+      return pictureShape.crop(got.raw, pictureShape.ratioOf(HERO_SHAPE), { label: 'the banner of ' + eventId }).then(function (cut) { return { bytes: cut.bytes }; });
     });
   }
   return checkedPicture(fb, eventId, make, prompt || buildHeroImagePrompt(brief, themeColor), o.rule || 'distant', o.deadlineAt, 'the banner').then(function (got) {
@@ -1639,11 +1644,16 @@ function buildSectionImage(fb, eventId, sectionId, subject, design, stamp, conte
   var prompt = genDesign.imagePrompt(subject, design, { context: context, about: about, level: level, kind: kind });
   if (shape !== pictureShape.DEFAULT_ASPECT) prompt = prompt.replace(pictureShape.WORDS[pictureShape.DEFAULT_ASPECT], pictureShape.WORDS[shape]);
   function make(text) {
-    return callGeminiImage(text, { route: 'plan-structure', eventId: eventId, aspectRatio: shape }).then(function (r) {
-      var record = aiUsageRecorder(fb, eventId, 'pictures');
-      if (record) record(r.usage);
-      if (r.error) return { error: r.error };
-      return pictureShape.crop(Buffer.from(r.base64, 'base64'), pictureShape.ratioOf(shape), { label: 'the picture for "' + sectionId + '" of ' + eventId }).then(function (cut) { return { bytes: cut.bytes }; });
+    /* bands inside the picture are cut off before it is cut to its frame (pictureShape.withoutBands) */
+    return pictureShape.withoutBands(function (words) {
+      return callGeminiImage(words, { route: 'plan-structure', eventId: eventId, aspectRatio: shape }).then(function (r) {
+        var record = aiUsageRecorder(fb, eventId, 'pictures');
+        if (record) record(r.usage);
+        return r.error ? { error: r.error } : { raw: Buffer.from(r.base64, 'base64') };
+      });
+    }, text, { label: 'the picture for "' + sectionId + '" of ' + eventId, deadlineAt: o.deadlineAt, needsMs: REMAKE_NEEDS_MS }).then(function (got) {
+      if (got.error) return got;
+      return pictureShape.crop(got.raw, pictureShape.ratioOf(shape), { label: 'the picture for "' + sectionId + '" of ' + eventId }).then(function (cut) { return { bytes: cut.bytes }; });
     });
   }
   var rule = kind === 'people' ? 'allowed' : kind === 'graphic' ? 'none' : 'distant';
