@@ -8,6 +8,8 @@
                 over what ET's records say; About; sections of the team's own; links; which events are shown;
                 Hide this page; the records it is made of (some can become another person: Split); other pages of
                 the same name (Join); the changes made, and Undo.
+                "Copy a link for the speaker to fill in": a private 7-day link they send their own details through;
+                what they send shows first on this page ("Sent by the speaker"), to accept or dismiss.
    Only an editor who works in one of the person's portals (an admin: anyone) changes a page; the others read it.
    Data: RevampCore.listPeople / fetchPerson / savePerson / mergePeople / splitPerson / undoPerson. ES5. */
 (function () {
@@ -138,12 +140,29 @@
   }
   var EYE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   var MISSING_WORDS = { photo: 'photo', designation: 'designation', company: 'company', bio: 'bio', linkedin: 'LinkedIn', logo: 'logo', website: 'website', about: 'About' };
+  /* the people whose own details wait to be checked (sent through a link made here): one line over the list */
+  var waitingCount = null;
+  function waitingNote() {
+    var w = state.waiting || [];
+    if (!w.length) return '';
+    return '<p class="pp-note" role="status"><b>' + w.length + ' ' + (w.length === 1 ? WORDS.one + ' has' : WORDS.many + ' have') + ' sent their own details.</b> Check them: ' +
+      w.slice(0, 5).map(function (x) { return '<a href="#' + encodeURIComponent(x.slug) + '">' + esc(x.name) + '</a>'; }).join(', ') + (w.length > 5 ? ' and ' + (w.length - 5) + ' more' : '') + '.</p>';
+  }
+  function loadWaiting() {
+    if (waitingCount !== null || typeof C.peopleWaiting !== 'function') return;
+    waitingCount = 0;
+    C.peopleWaiting(KIND).then(function (d) {
+      state.waiting = (d && d.waiting) || [];
+      waitingCount = state.waiting.length;
+      if (!slugNow() && state.list) renderList();
+    }, function () { state.waiting = []; });
+  }
   function renderList() {
     var L = state.list;
     var html = '<div class="vhead"><div class="crumb">Every ETB2B portal</div><h2 id="pp-h" tabindex="-1">' + WORDS.Many + '</h2>' +
       '<div class="sub">' + (SP
         ? 'One page for each speaker, whichever portals they spoke on: the ETB2B events they spoke at and their sessions, and what the team adds. Event sites open it from a speaker’s card.'
-        : 'One page for each sponsor: the ETB2B events they partnered, at which tier, and what the team adds. Event sites open it from a sponsor’s logo.') + '</div></div>' + tabs() +
+        : 'One page for each sponsor: the ETB2B events they partnered, at which tier, and what the team adds. Event sites open it from a sponsor’s logo.') + '</div></div>' + waitingNote() + tabs() +
       '<div class="pp-bar"><label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
       '<input id="pp-q" type="search" autocomplete="off" placeholder="Search ' + WORDS.many + ' by name" aria-label="Search ' + WORDS.many + ' by name" value="' + esc(state.typed) + '"></label>' +
       select('pp-sort', 'Order', SORTS, state.sort) + '</div>' +
@@ -357,6 +376,44 @@
     var bits = [j.date ? C.fmtDate(j.date) : j.year, j.portalName, SP && j.company ? 'as ' + j.company : '', !SP && j.tier ? j.tier : ''].filter(Boolean).join(' · ');
     return bits;
   }
+  /* Details the speaker (or the sponsor) sent through their own link (functions/lib/people-update.js): nothing of it
+     is on the page until someone here accepts it. Only what differs from the page is listed, each with a tick. */
+  var THEIR = SP ? [['photo', 'Photo'], ['name', 'Name'], ['designation', 'Designation'], ['company', 'Company'], ['bio', 'About them'], ['linkedin', 'LinkedIn'], ['x', 'X']]
+    : [['logo', 'Logo'], ['name', 'Name'], ['website', 'Website'], ['about', 'About']];
+  function nowValue(v, k) { return k === 'about' ? String(v.page.about || '') : String(v.person[k] || ''); }
+  function theirDetails(v, ro) {
+    var list = (v.update && v.update.waiting) || [];
+    if (!list.length) return '';
+    var w = list[0], f = w.fields || {}, p = v.person, off = ro || dirty();
+    var rows = THEIR.filter(function (x) { return f[x[0]] && f[x[0]] !== nowValue(v, x[0]); });
+    var html = '<section class="panel pp-their"><div class="panel-head"><h3>Sent by the ' + WORDS.one + '</h3><span class="sub">' + esc(when(w.at)) + ', through their own link. Nothing is on the page until you accept it.</span></div><div class="panel-body">';
+    if (!rows.length) html += '<p class="pa-msg">They checked their details and changed nothing.</p>';
+    else html += '<ul class="pp-j">' + rows.map(function (x) {
+      var k = x[0], isPic = k === 'photo' || k === 'logo', was = nowValue(v, k);
+      return '<li><input type="checkbox" id="pp-th-' + k + '" data-their="' + k + '" checked' + (off ? ' disabled' : '') + '>' +
+        '<label class="pp-txt" for="pp-th-' + k + '"><b>' + x[1] + '</b>' +
+        (isPic ? '<span class="pp-their-pics">' + (was ? pic(was, p.name, !SP) + '<span aria-hidden="true">→</span>' : '') + pic(f[k], p.name, !SP) + '</span>'
+          : '<span class="pp-their-new">' + esc(f[k]) + '</span>' + '<span>' + (was ? 'Now: ' + esc(shortText(was)) : 'Empty now') + '</span>') + '</label></li>';
+    }).join('') + '</ul>';
+    html += '<div class="pp-acts" style="margin-top:12px">' + (rows.length ? '<button class="btn btn-primary" type="button" id="pp-th-yes"' + (off ? ' disabled' : '') + '>Accept the ticked ones</button>' : '') +
+      '<button class="btn btn-ghost" type="button" id="pp-th-no"' + (off ? ' disabled' : '') + '>' + (rows.length ? 'Dismiss them' : 'Done') + '</button></div>' +
+      (dirty() && !ro ? '<p class="hint">Save or discard your own changes first.</p>' : '<p class="hint">What you accept shows on the page at once, and “Undo the last change” takes it back.</p>') +
+      '</div></section>';
+    return html;
+  }
+  /* their links that still work, each with Stop */
+  function theirLinks(v, ro) {
+    var links = (v.update && v.update.links) || [];
+    if (!links.length) return '';
+    return '<section class="panel"><div class="panel-head"><h3>Links for the ' + WORDS.one + '</h3><span class="sub">Private links you made for them to send their own details. A link’s address is shown once, when it is made.</span></div><div class="panel-body"><ul class="pp-j">' +
+      links.map(function (l) {
+        return '<li><span class="pp-txt"><b>Link ' + esc(l.tag) + '</b><span>' + esc('Made ' + when(l.createdAt) + (l.createdBy ? ' by ' + l.createdBy : '') + ' · works until ' + when(l.expiresAt) + (l.status === 'sent' ? ' · details sent' : ' · nothing sent yet')) + '</span></span>' +
+          '<button class="btn btn-secondary btn-sm" type="button" data-stop-link="' + esc(l.id) + '"' + (ro ? ' disabled' : '') + '>Stop this link</button></li>';
+      }).join('') + '</ul></div></section>';
+  }
+  /* an answer that changed only the links and the log (the page itself is as it was): the boxes keep what was typed */
+  function linksChanged(view) { state.view.update = view.update; state.view.log = view.log; }
+
   function renderOne() {
     var v = state.view, p = v.person, d = state.draft, set = d.set || {};
     var ro = !v.canChange || state.busy;
@@ -369,12 +426,15 @@
       '<p class="sub">' + esc(shown.length + (shown.length === 1 ? ' event' : ' events') + ' on the page' + (p.stats && p.stats.sessions ? ', ' + p.stats.sessions + (p.stats.sessions === 1 ? ' session' : ' sessions') : '') + (v.hidden ? ' · hidden' : '')) + '</p>' +
       '<p class="sub pp-comp">Profile ' + meter(v.complete, true) + ' complete' + ((v.missing || []).length ? '. Missing: ' + esc((v.missing || []).map(function (m) { return MISSING_WORDS[m] || m; }).join(', ')) + '.' : '.') + '</p></div>' +
       '<div class="pp-acts">' + (v.hidden || !p.hasPage ? '' : '<a class="btn btn-secondary" href="' + esc(publicHref(v.path)) + '" target="_blank" rel="noopener">Open the page</a>') +
-      '<button class="btn btn-ghost" type="button" id="pp-copy"' + (v.hidden ? ' disabled' : '') + '>Copy its link</button></div></div>';
+      '<button class="btn btn-ghost" type="button" id="pp-copy"' + (v.hidden ? ' disabled' : '') + '>Copy its link</button>' +
+      (v.canChange ? '<button class="btn btn-ghost" type="button" id="pp-ask"' + dis + ' title="A private link that works for ' + ((v.update && v.update.days) || 7) + ' days. What they send waits here for you to accept.">Copy a link for the ' + WORDS.one + ' to fill in</button>' : '') + '</div></div>';
     if (state.note) html += '<p class="pp-note" role="status">' + state.note + '</p>';
     if (state.err) html += '<p class="pp-note err" role="alert">' + esc(state.err) + '</p>';
     if (!v.canChange) html += '<p class="pp-note">' + esc(v.whyNot || 'You can read this page but not change it.') + '</p>';
     if (v.hidden) html += '<p class="pp-note err">This page is hidden: its address answers “not available”, and event sites do not lead to it.</p>';
     else if (!p.hasPage) html += '<p class="pp-note">This page has nothing public to show yet (no ETB2B edition, and no live event), so its address answers “not available”.</p>';
+
+    html += theirDetails(v, ro);
 
     /* what the page says */
     html += '<section class="panel"><div class="panel-head"><h3>On the page</h3><span class="sub">Each box holds what the page shows: ETB2B’s records, unless your team changed it.</span></div><div class="panel-body">' +
@@ -462,11 +522,13 @@
         : '<button class="btn btn-secondary btn-sm" type="button" id="pp-hide"' + dis + '>' + (v.hidden ? 'Show this page again' : 'Hide this page') + '</button>') +
       '</div></section>';
 
+    html += theirLinks(v, ro);
+
     /* changes */
     var log = v.log || [];
-    html += '<section class="panel"><div class="panel-head"><h3>Changes</h3>' + (log.some(function (l) { return !l.undone && l.action !== 'undo'; }) ? '<button class="btn btn-secondary btn-sm" type="button" id="pp-undo"' + dis + '>Undo the last change</button>' : '') + '</div><div class="panel-body">' +
+    html += '<section class="panel"><div class="panel-head"><h3>Changes</h3>' + (log.some(function (l) { return !l.undone && l.action !== 'undo' && l.action !== 'link'; }) ? '<button class="btn btn-secondary btn-sm" type="button" id="pp-undo"' + dis + '>Undo the last change</button>' : '') + '</div><div class="panel-body">' +
       (log.length ? '<ul class="pp-log">' + log.map(function (l) {
-        var words = { edit: 'changed the page', hide: 'hid the page', show: 'showed the page again', merge: l.what || 'joined another page here', split: l.what || 'moved records to another page', undo: l.what || 'undid a change' };
+        var words = { edit: l.what || 'changed the page', link: l.what || 'made a link for the ' + WORDS.one, hide: 'hid the page', show: 'showed the page again', merge: l.what || 'joined another page here', split: l.what || 'moved records to another page', undo: l.what || 'undid a change' };
         return '<li>' + esc(when(l.at)) + ' · ' + esc(l.by || 'someone') + ' ' + esc(String(l.action || '').split('+').map(function (a) { return words[a] || a; }).join(' and ')) + (l.undone ? ' (undone)' : '') + '</li>';
       }).join('') + '</ul>' : '<p class="pa-msg">No changes yet.</p>') + '</div></section>';
 
@@ -568,6 +630,42 @@
     document.getElementById('pp-copy').addEventListener('click', function () {
       var href = publicHref(v.path);
       (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(href) : Promise.reject()).then(function () { C.toast('Link copied: ' + href); }, function () { window.prompt('The page’s link:', href); });
+    });
+    var ask = document.getElementById('pp-ask');
+    if (ask) ask.addEventListener('click', function () {
+      readInputs();
+      ask.disabled = true;
+      C.makePersonLink(KIND, v.slug).then(function (r) {
+        linksChanged(r.view);
+        var days = (r.view.update && r.view.update.days) || 7;
+        state.err = '';
+        state.note = 'A link for the ' + WORDS.one + ' is ready. Send it to them: it works for ' + days + ' days, and what they send waits here for you to accept.' +
+          '<input class="inp pp-linkbox" id="pp-linkbox" type="text" readonly aria-label="The link for the ' + WORDS.one + '" value="' + esc(r.url) + '">';
+        renderOne();
+        (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(r.url) : Promise.reject()).then(function () { C.toast('Link copied. Send it to the ' + WORDS.one + '.'); },
+          function () { var box = document.getElementById('pp-linkbox'); if (box) { box.focus(); box.select(); } });
+      }, function (e) { state.err = errText(e); state.note = ''; renderOne(); });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-stop-link]'), function (btn) {
+      btn.addEventListener('click', function () {
+        readInputs();
+        btn.disabled = true;
+        C.stopPersonLink(KIND, v.slug, btn.getAttribute('data-stop-link')).then(function (view) { linksChanged(view); state.err = ''; state.note = 'That link no longer works.'; renderOne(); },
+          function (e) { state.err = errText(e); renderOne(); });
+      });
+    });
+    var waitingNow = ((v.update && v.update.waiting) || [])[0];
+    var thYes = document.getElementById('pp-th-yes'), thNo = document.getElementById('pp-th-no');
+    function ownFirst() { readInputs(); if (!dirty()) return false; state.err = 'Save or discard your own changes first.'; renderOne(); return true; }
+    if (thYes) thYes.addEventListener('click', function () {
+      if (ownFirst()) return;
+      var ticked = Array.prototype.map.call(root.querySelectorAll('[data-their]:checked'), function (n) { return n.getAttribute('data-their'); });
+      if (!ticked.length) { state.err = 'Tick at least one detail to accept, or dismiss them.'; renderOne(); return; }
+      act(C.decidePersonDetails(KIND, { slug: v.slug, id: waitingNow.id, at: waitingNow.at, accept: ticked }), function () { waitingCount = null; return 'Accepted: the page shows it now.'; });
+    });
+    if (thNo) thNo.addEventListener('click', function () {
+      if (ownFirst()) return;
+      act(C.decidePersonDetails(KIND, { slug: v.slug, id: waitingNow.id, at: waitingNow.at, dismiss: true }), function () { waitingCount = null; return 'Dismissed: the page is as it was.'; });
     });
     Array.prototype.forEach.call(root.querySelectorAll('.pp-main input.inp, .pp-main textarea.inp'), function (n) {
       n.addEventListener('input', function () { readInputs(); noteDirty(); });
@@ -737,6 +835,7 @@
     if (slug) return openOne(slug);
     state.view = null; state.draft = null;
     if (state.list) renderList(); else root.innerHTML = '<p class="pa-msg">Reading the ' + WORDS.many + '…</p>';
+    loadWaiting();
     loadList();
     var h = document.getElementById('pp-h'); if (h) h.focus();
   }

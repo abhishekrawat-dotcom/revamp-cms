@@ -8417,6 +8417,15 @@ var ROUTES = {
   'POST /api/people/speakers/common': peopleRoute('handleCommon'),   // ETB2B AI's words for a speaker's common questions
   'POST /api/people/speakers/wiki': peopleRoute('handleWiki'),
   'POST /api/people/sponsors/wiki': peopleRoute('handleWiki'),
+  /* a speaker's or a sponsor's own link to send their details, and what the team does with them (lib/people-update.js) */
+  'POST /api/people/speakers/update-link': peopleRoute('handleUpdateLink'),
+  'POST /api/people/sponsors/update-link': peopleRoute('handleUpdateLink'),
+  'POST /api/people/speakers/update-link/stop': peopleRoute('handleUpdateStop'),
+  'POST /api/people/sponsors/update-link/stop': peopleRoute('handleUpdateStop'),
+  'POST /api/people/speakers/update-link/decide': peopleRoute('handleUpdateDecide'),
+  'POST /api/people/sponsors/update-link/decide': peopleRoute('handleUpdateDecide'),
+  'GET /api/people/speakers/updates': peopleRoute('handleUpdatesWaiting'),
+  'GET /api/people/sponsors/updates': peopleRoute('handleUpdatesWaiting'),
   'GET /api/event/seo/previous': seoRoute('handleSeoPrevious'),
   'GET /api/event/approval': handleApprovalGet,
   'GET /api/event/history': handleEventHistory,

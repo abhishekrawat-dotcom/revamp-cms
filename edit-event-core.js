@@ -597,6 +597,11 @@ window.RevampCore = (function(){
   /* ETB2B AI's draft of a page's About, from its facts (never saved by it): -> { about } */
   /* Wikipedia on a page: action 'find' | 'use' (with qid) | 'off' | 'on' -> the page's view again */
   function personWiki(kind, slug, action, qid){ return api('POST', '/api/people/' + peopleKind(kind) + '/wiki', { slug: String(slug || ''), action: String(action || ''), qid: String(qid || '') }); }
+  /* a speaker's or a sponsor's own link to send their details, and what the team does with them (lib/people-update.js) */
+  function makePersonLink(kind, slug){ return api('POST', '/api/people/' + peopleKind(kind) + '/update-link', { slug: String(slug || '') }); }
+  function stopPersonLink(kind, slug, id){ return api('POST', '/api/people/' + peopleKind(kind) + '/update-link/stop', { slug: String(slug || ''), id: String(id || '') }); }
+  function decidePersonDetails(kind, body){ return api('POST', '/api/people/' + peopleKind(kind) + '/update-link/decide', body || {}); }
+  function peopleWaiting(kind){ return api('GET', '/api/people/' + peopleKind(kind) + '/updates'); }
   function writePersonAbout(kind, slug, note){ return api('POST', '/api/people/' + peopleKind(kind) + '/about', { slug: String(slug || ''), note: String(note || '').slice(0, 300) }); }
   /* ETB2B AI's suggestion for a speaker's common questions: { industry, expertise: [], contributed } */
   function suggestPersonCommon(slug){ return api('POST', '/api/people/speakers/common', { slug: String(slug || '') }); }
@@ -1659,7 +1664,7 @@ window.RevampCore = (function(){
     fetchSeo: fetchSeo, writeSeo: writeSeo, draftFaqs: draftFaqs, fetchSeoPrevious: fetchSeoPrevious, fetchEtEvents: fetchEtEvents,
     fetchHistory: fetchHistory, fetchHistoryAndUsage: fetchHistoryAndUsage, fetchActivityLog: fetchActivityLog, fetchApprovalSettings: fetchApprovalSettings, saveApprovalSettings: saveApprovalSettings,
     searchLibrary: searchLibrary, buildLibrary: buildLibrary, findSpeakerPhotos: findSpeakerPhotos,
-    listPeople: listPeople, fetchPerson: fetchPerson, savePerson: savePerson, mergePeople: mergePeople, splitPerson: splitPerson, undoPerson: undoPerson, writePersonAbout: writePersonAbout, suggestPersonCommon: suggestPersonCommon, personWiki: personWiki,
+    listPeople: listPeople, fetchPerson: fetchPerson, savePerson: savePerson, mergePeople: mergePeople, splitPerson: splitPerson, undoPerson: undoPerson, makePersonLink: makePersonLink, stopPersonLink: stopPersonLink, decidePersonDetails: decidePersonDetails, peopleWaiting: peopleWaiting, writePersonAbout: writePersonAbout, suggestPersonCommon: suggestPersonCommon, personWiki: personWiki,
     fetchAccess: fetchAccess, saveAccessMember: saveAccessMember, removeAccessMember: removeAccessMember, saveAccessDefault: saveAccessDefault,
     previewUrl: previewUrl, publicUrl: publicUrl, publicBase: publicBase, notePublicBase: notePublicBase, fetchSiteData: fetchSiteData, fetchBriefDetails: fetchBriefDetails,
     siteState: siteState, mayTakeOffline: mayTakeOffline, basicsGaps: basicsGaps, DESC: DESC, readSiteHead: readSiteHead,

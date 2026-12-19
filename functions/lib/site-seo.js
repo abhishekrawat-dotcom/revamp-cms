@@ -206,6 +206,9 @@ function robotsTxt(base) {
     /* a speaker's and a sponsor's page across ET (lib/people.js), which every event site links to */
     'Allow: /speakers/',
     'Allow: /sponsors/',
+    /* a speaker's or a sponsor's own link to send their details (lib/people-update.js): noindex already */
+    'Disallow: /speakers/update?',
+    'Disallow: /sponsors/update?',
     /* what a published site loads, so a crawler that draws the page sees it as a visitor does */
     'Allow: /templates/',
     'Allow: /assets/',
