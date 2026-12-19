@@ -1,6 +1,6 @@
 /* node functions/lib/gen-markup.test.js — exits 1 on the first failure it lists. */
 
-const { scopeSectionCss, sectionRootInfo, rootIsStyled, mobileSafeCss } = require('./gen-markup');
+const { scopeSectionCss, sectionRootInfo, rootIsStyled, mobileSafeCss, repeatMarks } = require('./gen-markup');
 
 var failures = [], checks = 0;
 function ok(cond, label, detail) { checks++; if (!cond) failures.push(label + (detail ? '\n      ' + detail : '')); }
@@ -145,6 +145,77 @@ ok((unmarked.match(/min-width:0/g) || []).length === 1 && (unmarked.match(/white
 /* a rule of the section's own that looks like one of these is kept when it is not made again */
 var OWN = '.row{display:flex;white-space:nowrap}@media (max-width:640px){.row{white-space:normal}}:where(.row) > *{min-width:0}';
 ok(mobileSafeCss(OWN) === OWN, 'the section\'s own phone rule and cell rule are kept', mobileSafeCss(OWN));
+
+/* ---------- repeatMarks: a list of records in a section of the model's own design (the owner, Cyber Premier League
+   2027: an order of play, a strip of partner names, a highlights strip) ---------- */
+var siteRecords = require('./site-records');
+var PLAY = '<section id="order-of-play" class="op"><h2>Order of play</h2><ol class="op-list">' +
+  '<li class="op-item" data-rv-repeat-template="sessions"><span data-rv-field="time">9:30 AM</span><strong data-rv-field="title">Opening match</strong></li>' +
+  '<li class="op-item" data-rv-repeat-template="sessions"><span data-rv-field="time">11:00 AM</span><strong data-rv-field="title">Semi-final</strong></li>' +
+  '</ol><p class="op-note">All times IST &amp; subject to change.</p></section>';
+var m = repeatMarks(PLAY, 'custom');
+ok(m.lists.length === 1 && m.lists[0].kind === 'sessions' && m.lists[0].items === 2 && !m.dropped.length, 'own list: an order of play marked as sessions is a list', JSON.stringify(m));
+ok((m.html.match(/data-rv-repeat-keep=""/g) || []).length === 2, 'own list: every item gets the keep mark', m.html);
+ok(m.html.replace(/ data-rv-repeat-keep=""/g, '') === PLAY, 'own list: nothing but the mark is changed', m.html);
+ok(repeatMarks(m.html, 'custom').html === m.html, 'own list: checking twice changes nothing');
+ok(repeatMarks('<section id="a"><p>No lists here</p></section>', 'custom').html === '<section id="a"><p>No lists here</p></section>', 'a section with no list is left alone');
+
+/* no sessions in Content: the model's items stay, and the place is not marked empty */
+var none = siteRecords.renderRecords(m.html, { sessions: [], 'agenda-groups': [], speakers: [] });
+ok(!none.changed && none.emptied.indexOf('sessions') === -1 && none.html === m.html, 'own list, no records: stays as written, not marked empty', JSON.stringify({ changed: none.changed, emptied: none.emptied }));
+/* a standard section's one sample item, beside it, still leaves the page */
+var STD = '<section id="agenda" data-rv-section="agenda"><h2>Agenda</h2><div class="l"><article data-rv-repeat-template="sessions"><h3 data-rv-field="title">Session title</h3></article></div></section>';
+var mixed = siteRecords.renderRecords(STD + m.html, { sessions: [], 'agenda-groups': [], speakers: [] });
+ok(mixed.emptied.indexOf('sessions') !== -1 && /id="agenda"[^>]*data-rv-empty="sessions"/.test(mixed.html) && mixed.html.indexOf('Opening match') !== -1 &&
+  !/op-list"[^>]*data-rv-empty/.test(mixed.html) && !/id="order-of-play"[^>]*data-rv-empty/.test(mixed.html), 'no records: the standard list is hidden, the design\'s own stays', mixed.html);
+/* sessions in Content: the items are the records, each a copy of the first item; the section keeps its design */
+var ROWS = { sessions: [{ id: 's1', title: 'Qualifier', start: '10:00', end: '10:45', order: 1 }, { id: 's2', title: 'Final', start: '16:00', end: '17:00', order: 2 },
+  { id: 's3', title: 'Prize giving', start: '17:30', end: '18:00', order: 3 }], 'agenda-groups': [], speakers: [] };
+var drawn = siteRecords.renderRecords(m.html, ROWS);
+ok(drawn.changed && drawn.filled.indexOf('sessions') !== -1 && drawn.unplaced.indexOf('sessions') === -1, 'own list, records: drawn, and no other section is asked for', JSON.stringify({ filled: drawn.filled, unplaced: drawn.unplaced }));
+ok((drawn.html.match(/class="op-item"/g) || []).length === 3 && drawn.html.indexOf('Qualifier') !== -1 && drawn.html.indexOf('Prize giving') !== -1 &&
+  drawn.html.indexOf('Opening match') === -1 && drawn.html.indexOf('Semi-final') === -1, 'own list, records: three items, the model\'s own gone', drawn.html);
+ok(drawn.html.indexOf('<h2>Order of play</h2>') !== -1 && drawn.html.indexOf('All times IST &amp; subject to change.') !== -1, 'own list, records: the section\'s own words stay');
+ok(siteRecords.renderRecords(drawn.html, ROWS).changed === false, 'own list: the same records drawn twice change nothing');
+/* the records all go: a list that showed records does not go back to showing them */
+var gone = siteRecords.renderRecords(drawn.html, { sessions: [], 'agenda-groups': [], speakers: [] });
+ok(gone.emptied.indexOf('sessions') !== -1 && /data-rv-empty="sessions"/.test(gone.html), 'own list: once drawn from records, an empty Content hides it like any list', gone.html);
+
+/* an item with words of its own that no field carries: not a list, left as typed */
+var BADGE = '<section id="p"><ul><li data-rv-repeat-template="partners"><b>Title partner</b><span data-rv-field="name">Acme</span></li>' +
+  '<li data-rv-repeat-template="partners"><b>Gold partner</b><span data-rv-field="name">Globex</span></li></ul></section>';
+m = repeatMarks(BADGE, 'custom');
+ok(m.dropped.length === 1 && m.dropped[0].kind === 'partners' && m.html.indexOf('data-rv-') === -1 && m.html.indexOf('Title partner') !== -1 && m.html.indexOf('Globex') !== -1,
+  'items that differ outside their fields: the marks go, every word stays', JSON.stringify(m));
+/* the same words in every item are decoration: a list */
+m = repeatMarks(BADGE.replace('Gold partner', 'Title partner'), 'custom');
+ok(m.lists.length === 1 && !m.dropped.length, 'items alike outside their fields: a list', JSON.stringify(m));
+/* a field name the kind does not have loses its mark; with a real field left, the list holds */
+m = repeatMarks('<section id="g"><div><figure data-rv-repeat-template="glimpses"><img data-rv-field="imageUrl" src="a.jpg" alt=""><figcaption data-rv-field="credit"></figcaption></figure></div></section>', 'custom');
+ok(m.lists.length === 1 && m.html.indexOf('data-rv-field="credit"') === -1 && m.html.indexOf('data-rv-field="imageUrl"') !== -1 && m.html.indexOf('src="a.jpg"') !== -1, 'an unknown field loses its mark', m.html);
+/* no field of the kind at all, an unknown kind, the section's root, an item inside an item */
+m = repeatMarks('<section id="t"><ul><li data-rv-repeat-template="sessions"><span data-rv-field="when">9 AM</span> Toss</li></ul></section>', 'custom');
+ok(m.dropped.length === 1 && m.html === '<section id="t"><ul><li><span>9 AM</span> Toss</li></ul></section>', 'no field of its kind: left as typed', m.html);
+m = repeatMarks('<section id="t"><ul><li data-rv-repeat-template="teams"><span data-rv-field="name">Red Hawks</span></li></ul></section>', 'custom');
+ok(m.dropped.length === 1 && m.html.indexOf('data-rv-') === -1 && m.html.indexOf('Red Hawks') !== -1, 'a kind Content does not keep: left as typed', m.html);
+m = repeatMarks('<section id="t" data-rv-repeat-template="faq"><h3 data-rv-field="t">Q</h3></section>', 'custom');
+ok(m.dropped.length === 1 && m.html.indexOf('data-rv-') === -1, 'the section itself is never an item', m.html);
+m = repeatMarks('<section id="t"><div><article data-rv-repeat-template="sessions"><h3 data-rv-field="title">Final</h3><ul><li data-rv-repeat-template="speakers"><span data-rv-field="n">A. Rao</span></li></ul></article></div></section>', 'custom');
+ok(m.dropped.length === 1 && m.dropped[0].kind === 'speakers' && m.lists.length === 1 && m.lists[0].kind === 'sessions' && m.html.indexOf('data-rv-field="n"') === -1, 'an item inside an item is not a list; the outer one is', JSON.stringify(m));
+/* a standard section's own list is the convention as it was: untouched (a stray keep mark aside) */
+ok(repeatMarks(STD, 'sessions').html === STD, 'the list of a data-bound section is left exactly as it is');
+m = repeatMarks(STD.replace('data-rv-repeat-template="sessions"', 'data-rv-repeat-template="sessions" data-rv-repeat-keep=""'), 'sessions');
+ok(m.html === STD, 'a placeholder item never keeps the keep mark', m.html);
+/* another kind's block inside a data-bound section is a list of the design's own */
+m = repeatMarks('<section id="agenda"><div><article data-rv-repeat-template="sessions"><h3 data-rv-field="title">Session title</h3></article></div>' +
+  '<p class="by"><span data-rv-repeat-template="partners"><i data-rv-field="name">Acme</i></span></p></section>', 'sessions');
+ok(m.lists.length === 1 && m.lists[0].kind === 'partners' && /partners" data-rv-repeat-keep/.test(m.html) && !/sessions" data-rv-repeat-keep/.test(m.html), 'another kind inside a data-bound section', m.html);
+
+/* as a site is made (api-generate.js): the writer is told the rule (what it wrote is checked by repeatMarks, above,
+   in sanitizeSectionCodeResult) */
+var gen = require('./api-generate')._testHooks;
+var told = gen.buildSectionCodePrompt({ eventMeta: { name: 'Cyber Premier League 2027' }, brief: {}, sources: [], designPlan: { design: {}, sections: [{ id: 'order-of-play', kind: 'custom', name: 'Order of play' }] } });
+ok(/A BLOCK OF YOUR OWN DESIGN THAT SHOWS THE SAME RECORDS/.test(told) && /data-rv-repeat-template="sessions"><span data-rv-field="time">/.test(told), 'made: the writer is told how to mark a block of its own design');
 
 if (failures.length) {
   console.error(failures.length + ' of ' + checks + ' checks FAILED:\n');

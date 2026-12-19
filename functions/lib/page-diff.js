@@ -119,7 +119,12 @@ function sectionTitle(el, key, type, names) {
 function ordinal(n) { var s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 
 /* a record drawn into a list, or the model or a card of such a list (not the page's own words either way) */
-function isItem(n) { return !!(attr(n, 'data-rv-repeat-template') || (n.attribs && 'data-rv-item' in n.attribs)); }
+/* (the design's own items in a list no record was drawn into yet — data-rv-repeat-keep, gen-markup.js repeatMarks —
+   are the page's words) */
+function isItem(n) {
+  if (n.attribs && 'data-rv-repeat-keep' in n.attribs && !('data-rv-filled' in n.attribs)) return false;
+  return !!(attr(n, 'data-rv-repeat-template') || (n.attribs && 'data-rv-item' in n.attribs));
+}
 function insideItem(n) { for (var p = n.parent; p; p = p.parent) if (p.attribs && isItem(p)) return true; return false; }
 
 /* the lines of text a visitor reads in a section, in order: one per block of text; of a record itself with

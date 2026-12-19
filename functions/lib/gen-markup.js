@@ -4,6 +4,9 @@
      scopeSectionCss(css, sectionId, rootInfo)  ->  the section's stylesheet, confined to that section
      sectionRootInfo(html)                      ->  { tag, id, classes } of the section's root element, or null
      rootIsStyled(scopedCss, sectionId, rootInfo) -> true when at least one rule applies to the root itself
+     repeatMarks(html, sectionKind)             ->  { html, lists: [{ kind, items }], dropped: [{ kind, why }] }: the
+                                                    lists of records the model marked in a section of its own design,
+                                                    checked (below)
 
    WHY SCOPING IS DONE HERE. The page loader marks a section by putting data-rv-section="<id>" on the
    section's own root element. A rule the model writes as  [data-rv-section="hero"] .hero { … }  is a
@@ -377,4 +380,96 @@ function rootIsStyled(scopedCss, sectionId, rootInfo) {
   return styled;
 }
 
-module.exports = { scopeSectionCss, sectionRootInfo, rootIsStyled, mobileSafeCss };
+/* ---------- lists that follow Content, in a section of the model's own design ----------
+   A section the model designs itself (an order-of-play timeline, a strip of partner names, a row of photographs)
+   may show records the event keeps in Content. The model is told to mark each item of such a block as a standard
+   section's item is marked — data-rv-repeat-template="<kind>" on the item, data-rv-field on its values
+   (templates/_shared/rv-records.js KINDS, FIELDS) — so the server and the editor draw it from Content like any other
+   list (functions/lib/site-records.js, editor-template-ui.js applyGenericRepeat): only the items repeat, the
+   section keeps its design. Whether it did is checked here, since a wrong mark costs words on the page:
+
+     - a list of the section's own kind (the one item of a "speakers" section) is the standard convention: left
+       exactly as it is, less a keep mark that does not belong on a placeholder;
+     - any other marked item must be of a known kind, not the section's root, not inside another item, and hold at
+       least one field of its kind; a field name the kind does not have loses its mark (drawn, it would be emptied);
+     - the items of one list are drawn from the first of them, so whatever an item says outside its fields must be
+       what the first says there: an item with words or a picture of its own that no field carries would lose them;
+     - a list that fails is not a list: its marks are taken off and it stays the typed block it was written as
+       (dropped: why). Nothing but marks is ever changed;
+     - a list that passes gets the keep mark on every item (RR.KEEP): they are the model's own writing from the
+       event's material, and stay on the page as written until Content has a record of the kind.
+
+   sectionKind: the planned section's kind ('custom', 'sessions'…). Idempotent. */
+function repeatMarks(html, sectionKind) {
+  html = String(html == null ? '' : html);
+  var report = { html: html, lists: [], dropped: [] };
+  if (html.indexOf('data-rv-repeat-template') === -1) return report;
+  var RR = require('../../templates/_shared/rv-records.js'), tags = require('./site-records');
+  var doc;
+  try { doc = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false }); } catch (e) { return report; }
+  var REPEAT = 'data-rv-repeat-template', FIELD = 'data-rv-field';
+  function isEl(n) { return !!n && (n.type === 'tag' || n.type === 'script' || n.type === 'style'); }
+  function has(el, name) { return Object.prototype.hasOwnProperty.call(el.attribs || {}, name); }
+  function walk(nodes, fn) { (nodes || []).forEach(function (n) { if (isEl(n) && fn(n) !== false) walk(n.children, fn); }); }
+  function within(el, test) { for (var n = el.parent; n && isEl(n); n = n.parent) if (test(n)) return true; return false; }
+  var changed = [];
+  function drop(el, name) { if (has(el, name)) { delete el.attribs[name]; if (changed.indexOf(el) === -1) changed.push(el); } }
+  function set(el, name) { if (!has(el, name)) { el.attribs[name] = ''; if (changed.indexOf(el) === -1) changed.push(el); } }
+  function fieldsOf(item) { var out = has(item, FIELD) ? [item] : []; walk(item.children, function (e) { if (has(e, FIELD)) out.push(e); }); return out; }
+  /* what an item says outside its fields: its words, and the pictures and links no field sets */
+  function ownWords(item) {
+    var out = [];
+    (function read(n) {
+      if (n.type === 'text') { var t = n.data.replace(/\s+/g, ' ').trim(); if (t) out.push(t); return; }
+      if (!isEl(n) || has(n, FIELD)) return;
+      if (n.name === 'img' && n.attribs.src) out.push('img ' + n.attribs.src);
+      if (n.name === 'a' && n.attribs.href) out.push('a ' + n.attribs.href);
+      (n.children || []).forEach(read);
+    })(item);
+    return out.join('\u0001');
+  }
+  function unmark(items) {
+    items.forEach(function (item) {
+      fieldsOf(item).forEach(function (f) { drop(f, FIELD); });
+      drop(item, REPEAT); drop(item, RR.KEEP);
+    });
+  }
+
+  var lists = [];
+  walk(doc.children, function (el) {
+    if (el.name === 'template') return false;
+    if (!has(el, REPEAT)) return;
+    var list = lists.filter(function (l) { return l.parent === el.parent && l.kind === el.attribs[REPEAT]; })[0];
+    if (list) list.items.push(el); else lists.push({ parent: el.parent, kind: el.attribs[REPEAT], items: [el] });
+  });
+  /* an item inside another is settled first: what it leaves behind are the outer item's own words */
+  function depth(n) { var d = 0; for (n = n.parent; n; n = n.parent) d++; return d; }
+  lists.sort(function (a, b) { return depth(b.items[0]) - depth(a.items[0]); });
+  lists.forEach(function (list) {
+    var kind = list.kind, items = list.items, why = '';
+    if (kind === sectionKind && RR.KINDS.indexOf(kind) !== -1) { items.forEach(function (item) { drop(item, RR.KEEP); }); return; }
+    if (RR.KINDS.indexOf(kind) === -1) why = 'not a kind of record';
+    else if (!isEl(list.parent)) why = 'the item is the section itself';
+    else if (items.some(function (item) { return within(item, function (n) { return has(n, REPEAT); }); })) why = 'inside another item';
+    if (!why) {
+      items.forEach(function (item) {
+        fieldsOf(item).forEach(function (f) { if (RR.FIELDS[kind].indexOf(f.attribs[FIELD]) === -1) drop(f, FIELD); });
+      });
+      if (items.some(function (item) { return !fieldsOf(item).length; })) why = 'an item with no field of its kind';
+      else if (items.some(function (item) { return ownWords(item) !== ownWords(items[0]); })) why = 'an item says something no field carries';
+    }
+    if (why) { unmark(items); report.dropped.push({ kind: kind, why: why }); return; }
+    items.forEach(function (item) { set(item, RR.KEEP); });
+    report.lists.push({ kind: kind, items: items.length });
+  });
+  if (!changed.length) return report;
+  var out = html;
+  changed.sort(function (a, b) { return b.startIndex - a.startIndex; }).forEach(function (el) {
+    var end = tags.startTagEnd(out, el.startIndex);
+    if (end !== -1) out = out.slice(0, el.startIndex) + tags.startTag(el) + out.slice(end + 1);
+  });
+  report.html = out;
+  return report;
+}
+
+module.exports = { scopeSectionCss, sectionRootInfo, rootIsStyled, mobileSafeCss, repeatMarks };

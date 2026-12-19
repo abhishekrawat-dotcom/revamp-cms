@@ -18,7 +18,8 @@
        facts  how many of the event's details (Basics) were written
        filled    kinds whose lists now show their records
        emptied   kinds with no records: their place is marked data-rv-empty (the live page hides it, and the menu
-                 links to it)
+                 links to it). A list of the design's own items (data-rv-repeat-keep) that no record was ever
+                 drawn into is not one of them: it stays as written until the kind has a record
        unplaced  kinds that have records but no list on the page: the site editor adds a section for them when it
                  opens (editor-template-ui.js ensureAutoSections), the server does not design sections
      markMany(html) -> html   a list of more than 12 speakers marked data-rv-many="speakers" (renderRecords does it
@@ -282,6 +283,12 @@ function keepFormSectionsShown(doc, mark) {
   });
 }
 
+/* A list written in a section of the design's own (RR.KEEP on its items, gen-markup.js repeatMarks) that no record
+   was ever drawn into: with no record to show it stays as it was written (the editor's keptAsWritten). */
+function keptAsWritten(list) {
+  return list.standing.every(function (el) { return has(el, RR.KEEP) && !has(el, 'data-rv-filled'); });
+}
+
 /* the lists of each kind on the page: { kind: [ { parent, standing: [items] } ] }, in page order */
 function listsOf(doc) {
   var out = {};
@@ -344,7 +351,11 @@ function drawLists(html, rows) {
       if (items[kind].length && !placedElsewhere(doc, kind) && !RR.OPTIONAL[kind]) report.unplaced.push(kind);
       return;
     }
-    if (!items[kind].length) { markEmpty(doc, kind, mine, mark); report.emptied.push(kind); return; }
+    if (!items[kind].length) {
+      var gone = mine.filter(function (list) { return !keptAsWritten(list); });
+      if (gone.length) { markEmpty(doc, kind, gone, mark); report.emptied.push(kind); }
+      return;
+    }
     markFilled(doc, kind, mark);
     report.filled.push(kind);
     mine.forEach(function (list) {
@@ -523,4 +534,6 @@ function withAnnouncement(report, html, opts) {
   return report;
 }
 
-module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent };
+module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent,
+  /* a start tag written again in place (gen-markup.js repeatMarks changes a tag's marks the same way) */
+  startTag: startTag, startTagEnd: startTagEnd };

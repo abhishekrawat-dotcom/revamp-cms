@@ -101,7 +101,7 @@ const deckPhotos = require('./deck-photos');
 const docPictures = require('./doc-pictures');
 const editionLook = require('./edition-look');
 const rvTheme = require('../../templates/_shared/rv-theme.js');
-const { scopeSectionCss, sectionRootInfo, mobileSafeCss } = require('./gen-markup');
+const { scopeSectionCss, sectionRootInfo, mobileSafeCss, repeatMarks } = require('./gen-markup');
 const genDesign = require('./gen-design');
 const { safeFetch } = require('./safe-fetch');
 const sitePages = require('./site-pages');
@@ -3434,6 +3434,10 @@ function buildSectionCodePrompt(payload) {
     'In such a template item an <img> has no src attribute at all (its picture comes from the record).',
     'Placeholder values must be unmistakably placeholders — "Contact name", "name@example.com", "+00 00000 00000", "Question goes here" — never a plausible-looking name, e-mail address, phone number or web domain. Anywhere on the site: never write an e-mail address, phone number, web address, street address, price, deadline or statistic that is not in the material above. Do not invent a domain name for the event.',
     'Example snippet (speakers): <div class="speaker-card" data-rv-repeat-template="speakers"><img data-rv-field="photo" alt=""><h4 data-rv-field="n">Speaker Name</h4><p data-rv-field="r">Role</p><p data-rv-field="c">Company</p></div>',
+    /* the owner, Cyber Premier League 2027: an order-of-play timeline, a strip of partner names and a row of
+       highlights were typed onto the page, and a change in Content never reached them (gen-markup.js repeatMarks
+       checks these marks) */
+    'A BLOCK OF YOUR OWN DESIGN THAT SHOWS THE SAME RECORDS — in a "custom" section, when a repeating block shows the event\'s agenda sessions (an order of play, a schedule strip, a timeline of the day), its partners or sponsors (a strip of names or logos), its gallery pictures (a highlights strip), its speakers or its FAQs: keep your design, write the items from the material as real text, and mark EVERY item of the block the same way — data-rv-repeat-template="<kind>" on each item\'s root (sessions, partners, glimpses, speakers or faq), and the data-rv-field names of that kind, listed above, on the values inside it. The page then keeps the block up to date from the records by itself: your items stay exactly as written until the event has records of that kind, and are replaced by them afterwards, each drawn as a copy of your FIRST item. So: the items are siblings in one container that lays out any number of them; every item has the same elements and classes (vary the look with :nth-child in the css, never with a class or a word of its own); and everything that differs from one item to the next sits in a data-rv-field element — an item never carries a number, label, badge or picture of its own outside its fields. A repeating block that shows anything else (steps, reasons to attend, tracks, prizes, teams, statistics) is NOT marked at all. Example (an order of play): <ol class="x-play"><li class="x-play-item" data-rv-repeat-template="sessions"><span data-rv-field="time">9:30 AM</span><strong data-rv-field="title">Opening match</strong></li><li class="x-play-item" data-rv-repeat-template="sessions"><span data-rv-field="time">11:00 AM</span><strong data-rv-field="title">Semi-final</strong></li></ol>',
     '',
     'HTML rules, every section: ONE root element carrying id="<section id>", no <html>/<body>/<head> wrapper, no <script> tags, no inline event handler attributes, no javascript: URIs, no <iframe>/<object>/<embed>.',
     'CSS rules, every section: write plain class selectors for the classes you used in that section\'s html, including one for the root element itself (its background, padding and layout belong on the root\'s own class). Prefix every class with the section id so that names never collide between sections. Do NOT write [data-rv-section] in any selector and do not style html, body or :root — the server confines every rule to its section, and the root element is the positioning context for anything absolutely positioned inside it. No @import, no url(javascript:...), no CSS behaviors.',
@@ -3563,6 +3567,13 @@ function sanitizeSectionCodeResult(parsed, designPlan) {
     }
     /* tidied here; made safe (safeGeneratedSection) once its pictures are addresses again, before it is stored */
     var html = tidyGeneratedSectionHtml(String(found.html || ''));
+    /* a list of records marked in a section of the model's own design follows Content only when its marks hold
+       (gen-markup.js repeatMarks); one that fails stays the typed block it is */
+    try {
+      var marks = repeatMarks(html, p.kind);
+      if (marks.dropped.length) console.warn('generate-content: section "' + p.id + '" — a list left as typed: ' + marks.dropped.map(function (d) { return d.kind + ' (' + d.why + ')'; }).join(', '));
+      html = marks.html;
+    } catch (marksErr) { console.error('generate-content: the list marks of section "' + p.id + '" could not be checked — ' + (marksErr && marksErr.message)); }
     /* no text below the smallest readable size, and no heading above the site's type scale, whatever was
        written (the hero keeps its own type) */
     var css = genDesign.clampFontSizes(tidyGeneratedSectionCss(String(found.css || '')));
@@ -4211,7 +4222,7 @@ function buildRedesignPrompt(payload) {
       : payload.mode === 'create'
         ? 'Write what the brief asks for. Facts come only from the brief: never invent a name, company, number, date, address, e-mail or phone number — where the brief gives no detail, write honest general copy.'
         : 'KEEP THE CONTENT. Every fact, name, number, date, link and e-mail address in the section stays, with the same meaning; wording may be tightened, and headings sharpened. Do not invent a fact, person, company, number, address, e-mail or phone number. Keep every link\'s href.',
-    payload.mode === 'create' ? '' : 'KEEP THESE ATTRIBUTES exactly as they are on the elements that carry them: data-rv-repeat-template, data-rv-field, data-rv-bind, data-rv-bound, data-rv-auto, data-rv-logo, data-rv-logo-unit, data-rv-logo-note, data-register-cta, data-rv-form, data-rv-form-embed, data-rv-form-title, data-rv-carousel, data-rv-carousel-track. The logo unit (the element with data-rv-logo-unit) stays exactly as it is, with every picture in it — its second picture with the class rv-lu-dark is its copy for a dark background, never remove it. An element with data-rv-repeat-template stays the single template item it is — never write more copies of it, and never remove it unless the owner asked for the list to go. An element with data-rv-form-embed stays exactly as it is, with its contents (it is a form the site draws in place); keep it in the section.',
+    payload.mode === 'create' ? '' : 'KEEP THESE ATTRIBUTES exactly as they are on the elements that carry them: data-rv-repeat-template, data-rv-repeat-keep, data-rv-field, data-rv-bind, data-rv-bound, data-rv-auto, data-rv-logo, data-rv-logo-unit, data-rv-logo-note, data-register-cta, data-rv-form, data-rv-form-embed, data-rv-form-title, data-rv-carousel, data-rv-carousel-track. The logo unit (the element with data-rv-logo-unit) stays exactly as it is, with every picture in it — its second picture with the class rv-lu-dark is its copy for a dark background, never remove it. An element with data-rv-repeat-template stays the single template item it is — never write more copies of it, and never remove it unless the owner asked for the list to go. (Items that carry data-rv-repeat-keep as well are a list of the section\'s own items: keep every one of them, each with its marks.) An element with data-rv-form-embed stays exactly as it is, with its contents (it is a form the site draws in place); keep it in the section.',
     'Every button whose action is to register gets data-register-cta and href="#register". Never write a <form>, <input>, <select> or <textarea>: the site takes sign-ups in its own form, which opens from such a button — a sign-up or enquiry box is a heading, a line and one or two of these buttons ("Register now", "Request an invitation").',
     (payload.supplied || []).length
       ? 'PICTURES THE OWNER ATTACHED for this change — use them exactly as the request says, by these addresses: ' + payload.supplied.map(function (p) {

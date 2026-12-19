@@ -1269,6 +1269,13 @@
     var listWords = (listParent.innerText || listParent.textContent || '').replace(/\s+/g, ' ').trim().length;
     return words - listWords <= 600 ? sec : listParent;
   }
+  /* A list written in a section of the design's own (RevampRecords.KEEP on its items: functions/lib/gen-markup.js
+     repeatMarks) that no record was ever drawn into: with no record to show it stays as it was written, here and on
+     the server (functions/lib/site-records.js keptAsWritten). */
+  function keptAsWritten(parent, kind) {
+    var items = Array.prototype.filter.call(parent.children, function (c) { return c.getAttribute('data-rv-repeat-template') === kind; });
+    return !!items.length && items.every(function (c) { return c.hasAttribute(RevampRecords.KEEP) && !c.hasAttribute('data-rv-filled'); });
+  }
   /* waiting: records of the kind that are not on the site (Invited or Tentative speakers or sponsors), for the notice */
   function markEmpty(doc, kind, waiting) {
     /* a button that opens a form (Register, or any other form) is never hidden with an empty section (pages
@@ -1276,7 +1283,7 @@
     Array.prototype.forEach.call(doc.querySelectorAll('a[data-register-cta][data-rv-nav-empty], a[data-rv-form][data-rv-nav-empty]'), function (a) { a.removeAttribute('data-rv-nav-empty'); });
     Array.prototype.forEach.call(doc.querySelectorAll('[data-rv-repeat-template="' + kind + '"]'), function (el) {
       var parent = el.parentNode;
-      if (!parent) return;
+      if (!parent || keptAsWritten(parent, kind)) return;
       var had = parent.querySelector(':scope > [data-rv-empty-state]');
       if (had) {
         // the notice already there says it again, with today's count
@@ -2641,7 +2648,10 @@
     var hidden = rec.state === 'empty' || !!rec.el.closest('[data-rv-empty]');
     // speakers or sponsors in Content, none of them Confirmed (fillEmptyNote)
     var waiting = rec.state === 'empty' && rec.el.hasAttribute('data-rv-empty-waiting');
-    var words = rec.state === 'record' ? 'From ' + t.label : 'No ' + (waiting ? 'confirmed ' : '') + t.many + ' yet' + (hidden ? ' · hidden on the live site' : '');
+    /* the design's own items in a list that follows Content (keptAsWritten): they show until the kind has a record */
+    var own = rec.state === 'sample' && !hidden && rec.el.hasAttribute(RevampRecords.KEEP);
+    var words = rec.state === 'record' ? 'From ' + t.label : own ? 'Follows ' + t.label + ' · shown until you add ' + t.many
+      : 'No ' + (waiting ? 'confirmed ' : '') + t.many + ' yet' + (hidden ? ' · hidden on the live site' : '');
     /* edited here, in the side panel, without leaving the editor (editor-content.js; the owner, 12 Dec 2026) */
     var panel = typeof window !== 'undefined' ? window.RevampEditorContent : null;
     var inPanel = panel && typeof panel.handles === 'function' && panel.handles(rec.kind) ? '<button data-action="content-panel" title="Opens beside the page: nothing is left, and the page shows the change at once">' +
@@ -3207,6 +3217,8 @@
       var keptLists = [];
       Array.prototype.forEach.call(copy.querySelectorAll('[data-rv-repeat-template]'), function (item) {
         if (!item.parentNode) return;
+        /* the design's own items, never drawn from a record, are the section's writing: all of them go */
+        if (keptAsWritten(item.parentNode, item.getAttribute('data-rv-repeat-template'))) return;
         if (keptLists.indexOf(item.parentNode) !== -1) { item.remove(); return; }
         keptLists.push(item.parentNode);
         item.removeAttribute('data-rv-filled');

@@ -19,6 +19,13 @@
      EMPTY_PLACE_CHARS          an empty list takes its section off the page when the rest of the section has at most
                                 this many characters of text (a heading and a line or two)
      LABEL_LINE_CHARS           a line left holding only a label ("Speakers" over nothing) goes when it has at most this
+     FIELDS[kind]               the data-rv-field names an item of the kind can carry (the Items below, less the id and
+                                what the page's own runtimes read); any other name is not a field of the kind
+     KEEP                       'data-rv-repeat-keep': on the items of a list written in a section of the design's own
+                                (an order-of-play timeline, a strip of partner names — functions/lib/gen-markup.js
+                                repeatMarks). The list follows Content like any other; only, while the kind has no
+                                record to show and none was ever drawn into it, its items stay as they were written
+                                instead of leaving the page (a standard list's one sample item is hidden)
      MANY                       a long list of speakers: { over: 12, attr: 'data-rv-many', kind: 'speakers' }. A list
                                 showing more than `over` people is marked data-rv-many="speakers" where it is drawn
                                 (rv-draw.js markMany); a visitor then sees the first 12 with "View all" and a search
@@ -67,6 +74,16 @@
     glimpses: ['gallery'],
     testimonials: ['testimonials']
   };
+  var FIELDS = {
+    speakers: ['n', 'r', 'c', 'photo', 'bio', 'li'],
+    sessions: ['title', 'time', 'desc', 'room', 'speakers'],
+    partners: ['name', 'url', 'logo'],
+    glimpses: ['imageUrl', 'caption'],
+    faq: ['t', 'd'],
+    contact: ['label', 'name', 'email', 'phone'],
+    testimonials: ['text', 'name', 'role', 'company', 'photo']
+  };
+  var KEEP = 'data-rv-repeat-keep';
   var EMPTY_PLACE_CHARS = 600;
   var LABEL_LINE_CHARS = 30;
   var MANY = { over: 12, attr: 'data-rv-many', kind: 'speakers' };
@@ -221,7 +238,7 @@
   }
 
   return {
-    KINDS: KINDS, OPTIONAL: OPTIONAL, TABS: TABS, SOURCES: SOURCES, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
+    KINDS: KINDS, OPTIONAL: OPTIONAL, TABS: TABS, SOURCES: SOURCES, FIELDS: FIELDS, KEEP: KEEP, EMPTY_PLACE_CHARS: EMPTY_PLACE_CHARS, LABEL_LINE_CHARS: LABEL_LINE_CHARS, MANY: MANY,
     isOnSite: isOnSite, onSite: onSite, isImageField: isImageField, isLinkField: isLinkField, clockLabel: clockLabel,
     SESSION_MARKS: SESSION_MARKS, markSession: markSession,
     translate: { speakers: speakers, sessions: sessions, partners: partners, glimpses: glimpses, faq: faq, contact: contact, testimonials: testimonials }
