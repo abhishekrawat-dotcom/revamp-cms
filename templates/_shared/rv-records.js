@@ -117,7 +117,7 @@
   function isLinkField(kind, field) { return (kind === 'partners' && field === 'url') || (kind === 'speakers' && field === 'li'); }
 
   /* a list of the event's own (Content › Lists): see the head of this file */
-  var LIST_KIND = /^list:([a-z0-9-]{1,40})$/, LIST_TYPES = ['text', 'image', 'link'];
+  var LIST_KIND = /^list:([A-Za-z0-9-]{1,40})$/, LIST_TYPES = ['text', 'image', 'link'];
   function isList(kind) { return LIST_KIND.test(String(kind == null ? '' : kind)); }
   function listId(kind) { var m = LIST_KIND.exec(String(kind == null ? '' : kind)); return m ? m[1] : ''; }
   function listKind(id) { return 'list:' + id; }

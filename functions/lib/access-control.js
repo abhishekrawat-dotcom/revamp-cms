@@ -378,6 +378,7 @@ var WRITE_SECTIONS = {
   '/api/event/sessions': ['agenda'], '/api/event/agenda-groups': ['agenda'],
   '/api/event/partners': ['sponsors'], '/api/event/partner-tiers': ['sponsors'],
   '/api/event/gallery': ['content'], '/api/event/faqs': ['content'], '/api/event/contacts': ['content'],
+  '/api/event/lists': ['content'],
   '/api/event/site': ['design'], '/api/event/theme': ['design'], '/api/event/section-edges': ['design'],
   '/api/event/phone-banner': ['design'], '/api/event/embed-code': ['design'], '/api/event/live-view': ['design'], '/api/chat-edit': ['design'],
   '/api/chat/turn': ['design'], '/api/chat/doc-pictures': ['design'], '/api/redesign-section': ['design'],
