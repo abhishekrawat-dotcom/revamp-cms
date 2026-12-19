@@ -129,7 +129,7 @@ function page() {
   ok(/\.rv-cols-1, \.rv-cols-2, \.rv-cols-3, \.rv-cols-4 \{ display: grid !important; \}/.test(rules), 'A ' + f + ': a line of boxes becomes a grid');
   ok(/grid-column: auto !important; width: auto !important; max-width: 100% !important; min-width: 0 !important;/.test(rules), 'A ' + f + ': each card takes its track');
 });
-ok(/var cols = columnsButtons\(el\);\s*if \(cols\) \(type \|\| main\.length > 3 \? more : main\)\.push\(cols\);/.test(UI), 'A Columns is in the tools of a row or card, under More where the row is full');
+ok(/var cols = columnsButtons\(el\);\s*if \(cols\) \(type \|\| main\.length > 2 \? more : main\)\.push\(cols\);/.test(UI), 'A Columns is in the tools of a row or card, under More where the row is full');
 ok(/action\.indexOf\('columns-'\) === 0\) \{\s*setColumns\(selectedEl, action\.slice\(8\)\);/.test(UI), 'A the click sets it');
 ok(/\.tpl-tb-pair button\[aria-pressed="true"\]/.test(read('custom_editor.html')), 'A the choice that is so now is drawn as chosen');
 (function () {

@@ -2945,13 +2945,13 @@
     }
     /* a plain box (a column, a card, the banner's content): it and what it holds line up together */
     if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) main.push(alignGroup('box'));
-    var move = moveButtons(el);
-    if (move) main.push(move);
     /* a row of cards, or a card in it: how many stand in a row; anything in a column: into the column beside */
     var cols = columnsButtons(el);
-    if (cols) (type || main.length > 3 ? more : main).push(cols);
+    if (cols) (type || main.length > 2 ? more : main).push(cols);
     var toColumn = columnMoveButtons(el);
     if (toColumn) more.push(toColumn);
+    var move = moveButtons(el);
+    if (move) main.push(move);
     if (parentBoxOf(el)) more.push('<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Select the box around it</button>');
     var copy = '<button data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '">' + TB_ICON.duplicate + 'Duplicate</button>';
     if (main.length <= 3) main.push(copy); else more.push(copy);
