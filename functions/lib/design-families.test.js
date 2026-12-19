@@ -80,11 +80,19 @@ F.FAMILIES.filter(F.sets).forEach(function (f) {
       var open = (css.match(/\{/g) || []).length, close = (css.match(/\}/g) || []).length, po = (css.match(/\(/g) || []).length, pc = (css.match(/\)/g) || []).length;
       ok(/^@media \(min-width:821px\)\{/.test(css) && open === close && po === pc && !/undefined|NaN/.test(css), f.id + ' ' + mode + (img ? ' picture' : ' plain') + ': well-formed, wider screens only', css.slice(0, 200));
       ok(img ? /\.hero-root \.hero-veil\{background:linear-gradient/.test(css) : !/hero-veil/.test(css), f.id + ' ' + mode + ': a veil only over a picture');
-      if (img && mode === 'light') ok(/body\[data-rv-mode="dark"\] \.hero-root\.hero-on-light:has\(\.rv-lu-dark\) \.hero-veil\{background:linear-gradient\([^}]*rgba\(8,10,16/.test(css), f.id + ': a light banner a dark theme turns dark gets the dark veil');
+      if (img && mode === 'light') ok(/\.hero-root\.hero-on-light:is\(body\[data-rv-mode="dark"\] \.hero-root\):has\(\.rv-lu-dark\) \.hero-veil\{background:linear-gradient\([^}]*rgba\(8,10,16/.test(css), f.id + ': a light banner a dark theme turns dark gets the dark veil');
       if (img && mode === 'dark') ok(!/data-rv-mode/.test(css) && !/rgba\(255,255,255/.test(css.replace(/box-shadow[^;}]*/g, '')), f.id + ': a dark banner has only dark veils');
     });
   });
 });
+/* confined to its section as every written section's CSS is, the dark-theme rules still ask for the dark theme */
+(function () {
+  var scoped = require('./gen-markup').scopeSectionCss(F.heroCss({ id: 'gallery' }, { mode: 'light', image: 'u', cornerRadius: '6' }), 'hero', { tag: 'section', classes: ['hero-root', 'hero-on-light'] });
+  var css = typeof scoped === 'string' ? scoped : (scoped && scoped.css) || '';
+  var darkRules = css.split('}').filter(function (r) { return /rgba\(8,10,16/.test(r.split('{').pop()); });
+  ok(darkRules.length === 2 && darkRules.every(function (r) { var sel = r.split('{'); sel = sel[sel.length - 2]; return sel.split(',').every(function (x) { return /body\[data-rv-mode="dark"\]/.test(x); }); }),
+    'gallery, light: once confined to the banner, the dark panel and veil still hold only under the dark theme');
+})();
 var left = F.heroCss({ id: 'signal' }, { mode: 'dark', image: 'u' }), split = F.heroCss({ id: 'ledger' }, { mode: 'light', image: 'u' }), panel = F.heroCss({ id: 'atelier' }, { mode: 'light', image: 'u', cornerRadius: '20' }), wide = F.heroCss({ id: 'marquee' }, { mode: 'dark', image: 'u' });
 ok(/text-align:left/.test(left) && /max-width:760px/.test(left) && /justify-content:flex-start/.test(left), 'left: the words on the left');
 ok(/background-position:right center/.test(split) && /max-width:min\(44%,600px\)/.test(split) && /rgba\(255,255,255,1\) 42%/.test(split), 'split: a plain column on the left, the picture on the right');

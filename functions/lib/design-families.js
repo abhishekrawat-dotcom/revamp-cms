@@ -259,7 +259,10 @@ function heroCss(rec, o) {
   if (!sets(f) || HEROES.indexOf(f.hero) === -1 || f.hero === 'centre') return '';
   o = o || {};
   var dark = o.mode === 'dark', hero = f.hero, rules = [];
-  var flipped = 'body[data-rv-mode="dark"] .hero-root.hero-on-light:has(.rv-lu-dark)';
+  /* the dark theme is named INSIDE :is(), on the banner itself: this CSS is confined to its section (gen-markup.js
+     scopeSectionCss), which takes a leading "body[…]" off a selector — the rule then held on every light site, and
+     the panel went dark under dark words (QA, 19 Dec 2026: QA Cloud Summit 2027, "Quiet gallery") */
+  var flipped = '.hero-root.hero-on-light:is(body[data-rv-mode="dark"] .hero-root):has(.rv-lu-dark)';
   if (hero === 'left' || hero === 'split') {
     rules.push(
       '.hero-root{justify-content:flex-start;text-align:left;padding-left:clamp(32px,7vw,120px);padding-right:clamp(32px,7vw,120px)' + (hero === 'split' && o.image ? ';background-position:right center' : '') + '}',
