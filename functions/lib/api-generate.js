@@ -1697,7 +1697,8 @@ var DESIGN_FALLBACK_ACCENT = '#0f172a';
 var DESIGN_SECTION_KINDS = ['custom', 'speakers', 'sessions', 'faq', 'partners', 'contact', 'glimpses'];
 
 /* A STANDARD site is made of the sections every ET event microsite has had, edition after edition — these
-   twelve and no others. Which of them a site gets is read from its reference page (what the previous
+   and no others, but for up to three sections of the event's own repeating facts (ownFactsLines: a league's teams,
+   its order of play). Which of them a site gets is read from its reference page (what the previous
    edition had is made again for this one) and from the brief; the document and the owner's instructions
    can ask for one or rule one out. Everything else about the site — pictures, type, motion, the hero — is
    as for an ADVANCED site, whose sections the AI chooses freely. `also`: other names a section goes by. */
@@ -1726,6 +1727,24 @@ function standardSectionFor(id) {
   if (exact) return exact;
   var words = key.replace(/-/g, ' ');
   return STANDARD_SECTIONS.filter(function (x) { return x.also.test(words); })[0] || null;
+}
+/* THE EVENT'S OWN FACTS (the owner, Cyber Premier League; again 19 Dec 2026, a league made as a Standard site: its six
+   teams with their owners were planned into "sponsors" and its order of play into "agenda" — record sections with no
+   records, so both were hidden and the names stood nowhere on the page). An event with repeating facts of its own gets
+   sections of its own for them: on a standard site up to MAX_OWN_SECTIONS beside the standard ones, of kind "custom",
+   with an id and a name of their own (sanitizeDesignPlanSections keeps them; the section writer marks their items as a
+   list, Content › Lists; the top bar links them under their name, et-nav.js labelOf). */
+var MAX_OWN_SECTIONS = 3;
+var OWN_SECTION_NAME_RULE = 'ONLY for a section of the event\'s OWN repeating facts (see THE EVENT\'S OWN FACTS): its heading in the event\'s own voice, 1 to 4 words, as the top bar will show it ("Teams", "Order of Play", "Prize Pool"). An empty string for every other section.';
+var OWN_FACTS = 'teams and their owners or captains, fixtures or an order of play, results, standings or a scorecard, prize slabs, a fee table, tracks or cohorts with their own details, the cities of a roadshow';
+/* for every site that is not an award site: such facts never go into a record section */
+var OWN_FACTS_NEVER = 'THE EVENT\'S OWN FACTS NEVER GO INTO A RECORD SECTION. When the owner\'s material holds repeating facts of THIS event that are not speakers, timed conference sessions, sponsors or partners, FAQs or photos (' + OWN_FACTS + '), they are NEVER planned into sponsors/partners, agenda/sessions or speakers: a team is not a sponsor, a team\'s owner is not a speaker, an order of play or a fixture list is not an agenda. Those three are ONLY for real sponsors, real timed sessions and real speakers; a record section with no records of its kind is hidden from the page, and everything sent there is lost. A league, a tournament or any event with facts of its own is never squeezed into a conference skeleton.';
+function ownFactsLines(siteMode) {
+  if (siteMode === 'award') return [];
+  if (siteMode !== 'standard') return ['', OWN_FACTS_NEVER + ' Give each such set of facts a "custom" section of its own, named in the event\'s own voice (sections[].name), and say in its purpose exactly which facts it lists.'];
+  return ['',
+    'THE EVENT\'S OWN FACTS — the one exception to the list above. ' + OWN_FACTS_NEVER,
+    'Instead, add a section OF ITS OWN for each such set of facts, beside the standard ones — at most ' + MAX_OWN_SECTIONS + ' of them: kind "custom"; an id of its own that is NOT on the list above (e.g. "teams", "order-of-play", "prize-pool"); sections[].name its heading in the event\'s own voice ("Teams", "Order of Play"); a purpose that says exactly which facts it lists, so that every item the material gives is written (every team with its owner, every match of the order of play); and a layout that suits a set of like items (cards, a table, a timeline). Place each where it reads best — for a league, the teams and the order of play come right after the overview. Only with real items from the material: never an own section for something the material does not list, and never one for reasons to attend, audience groups, themes or statistics (those belong to the standard sections). Every standard section keeps an empty name.'];
 }
 var DESIGN_PLAN_SCHEMA = {
   type: 'OBJECT',
@@ -1781,6 +1800,7 @@ var DESIGN_PLAN_SCHEMA = {
         type: 'OBJECT',
         properties: {
           id: { type: 'STRING', description: 'short kebab-case id, unique, describing this section\'s actual role (e.g. "why-attend", "agenda-day-one", "speaker-lineup") — never a generic name like "section-1".' },
+          name: { type: 'STRING', description: OWN_SECTION_NAME_RULE },
           kind: { type: 'STRING', enum: DESIGN_SECTION_KINDS, description: '"custom" for anything editorial/static that you write yourself; one of the others ONLY when this section is really that specific data-bound type (see below).' },
           purpose: { type: 'STRING', description: 'one sentence: what real, grounded content this section will hold and why it belongs on this specific event\'s site.' },
           layout: { type: 'STRING', description: 'one sentence: how THIS section is laid out (e.g. "picture left, text right, three ticked points under the text", "one band of four large numbers", "three-column cards with an icon each", "a vertical timeline"). Neighbouring sections must not share a layout.' },
@@ -1788,7 +1808,7 @@ var DESIGN_PLAN_SCHEMA = {
 
           imageKind: { type: 'STRING', enum: genDesign.IMAGE_KINDS, description: 'The KIND of that picture (see PICTURE KINDS): "people" only where the section is about people or the gathering; "place", "subject" or "graphic" otherwise. Any value when the section has no picture.' }
         },
-        required: ['id', 'kind', 'purpose', 'layout', 'image', 'imageKind']
+        required: ['id', 'name', 'kind', 'purpose', 'layout', 'image', 'imageKind']
       }
     }
   },
@@ -2000,10 +2020,11 @@ function buildDesignPlanPrompt(payload) {
         'Include overview, why-enter, who-should-enter, contact-us and about-vertical always; past-edition-glimpses only when a previous edition is given. The band of category names, the key dates, the categories, how the awards work, the jury, the two calls to act (recognition, the awards night), the partners and the FAQs are built by the server, in ET\'s design, and placed in their ET positions — never list them. The award\'s internal pages (categories, entry guidelines, judging criteria, jury, FAQs, terms) are made separately. (nav, hero and footer are added automatically.)\n' +
         'AN ET AWARD SITE IS DRESSED FOR THE CEREMONY (ET\'s own award sites, read 28 Oct 2026): dark and premium — a near-black or deep brand-coloured ground with the brand colour and a warm metallic highlight as accents, never a pale page of text. Its hero key visual (design.heroImage) is an AWARDS key visual: a trophy or statuette on a dark stage under spotlight beams, light rays and glowing particles in the brand colour — premium, ceremonial, no people, no words, no city skyline.'
       : payload.siteMode === 'standard'
-      ? 'THIS IS A STANDARD SITE. Its sections are chosen ONLY from this list — use exactly these ids and kinds, and no section that is not on it:\n' +
+      ? 'THIS IS A STANDARD SITE. Its sections are chosen ONLY from this list — use exactly these ids and kinds, and no section that is not on it (but for the event\'s own facts, below):\n' +
         STANDARD_SECTIONS.map(function (x) { return '  ' + x.id + '  (kind "' + x.kind + '") — ' + x.name; }).join('\n') + '\n' +
         'Which of them this site has: every one of these that the reference page above has, under whatever name it goes there (its "Partners" are sponsors, its "Gallery" or "Glimpses" are past-edition-glimpses, its "Why attend" is why-join-us, its "Themes" or "Tracks" are key-discussion-points…), is made again for this edition; add one the brief document or the owner\'s instructions ask for; leave out one they say this edition does not have. With no reference page, include the ones the material supports — Overview always. Order them as the reference page does; with none, in the order of the list. (nav, hero and footer are added automatically and are not in your list.)'
       : 'nav, hero and footer are always present — never include them in your sections list, those are added automatically. Everything else is yours: section ids, purposes, ordering and count.',
+    ownFactsLines(payload.siteMode).join('\n') || null,
     '',
     ET_LOGO_COLOUR_RULE,
     NAME_RULE,
@@ -2082,7 +2103,7 @@ function buildDesignPlanPrompt(payload) {
     'Task — produce:',
     '- evidence: a note for the team, never shown on the site. Name the evidence behind each section and each design choice' + (ref.basis ? ', and say what you kept from the reference and what you changed.' : '.'),
     '- design: mood, mode, the six colours, the two fonts (real Google Fonts family names), layout, imageStyle, heroImage.',
-    '- sections: the middle sections, each with id, kind, purpose, layout and image.',
+    '- sections: the middle sections, each with id, name, kind, purpose, layout and image.',
     '- eventDescription: the event\'s own short description (its listing, its search result, its promotions). ' + eventDescription.RULE
   );
   return lines.filter(function (l) { return l != null; }).join('\n');
@@ -2115,6 +2136,12 @@ function deckRecord(plan, sections, ok, placed) {
 }
 
 var RESERVED_DESIGN_SECTION_IDS = ['nav', 'hero', 'footer'];
+/* the name the plan gave a section of the event's own facts: plain words, at most 40 letters; '' when it gave none
+   or the section is not of kind "custom" */
+function ownSectionName(s) {
+  if (!s || (s.kind && s.kind !== 'custom')) return '';
+  return String(s.name == null ? '' : s.name).replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u001f"<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
 function sanitizeDesignPlanSections(parsed, siteMode) {
   var seen = {};
   var out = [];
@@ -2126,21 +2153,38 @@ function sanitizeDesignPlanSections(parsed, siteMode) {
   if (siteMode === 'standard' && !list.some(function (s) { return s && standardSectionFor(s.id) && standardSectionFor(s.id).id === 'overview'; })) {
     list.unshift({ id: 'overview', kind: 'custom', purpose: 'What this event is, who it is for and why it matters this year.', layout: 'picture and text side by side', image: '' });
   }
+  /* a standard site: the standard ids the plan names outright, and its sections of the event's own facts so far */
+  var named = {}, own = 0;
+  if (siteMode === 'standard') list.forEach(function (s) { var k = s && slugifyId(s.id); if (k && STANDARD_SECTIONS.some(function (x) { return x.id === k; })) named[k] = 1; });
   list.forEach(function (s) {
     if (!s) return;
-    var id = slugifyId(s.id), std = null;
+    var id = slugifyId(s.id), std = null, ownName = '';
     if (siteMode === 'standard') {
       std = standardSectionFor(s.id);
-      if (!std) return;                                   // not one of the twelve: a standard site does not have it
-      id = std.id;
+      /* a section of the event's own facts (ownFactsLines): kind "custom", a name of its own, an id that is not a
+         standard one. An id that only RESEMBLES a standard one ("match-schedule", "team-partners", "tracks") stays
+         the event's own when that standard section is a record section (the facts must never land there) or is in
+         the plan already; else it is that standard section under another name ("why-attend"). At most
+         MAX_OWN_SECTIONS; one more is left out, never folded into a standard section. */
+      var named1 = ownSectionName(s);
+      var isOwn = !!named1 && !!id && !(std && std.id === id) && !(std && std.kind === 'custom' && !named[std.id]);
+      if (isOwn) {
+        if (own >= MAX_OWN_SECTIONS || RESERVED_DESIGN_SECTION_IDS.indexOf(id) !== -1 || seen[id]) return;
+        own++; std = null; ownName = named1;
+      } else {
+        if (!std) return;                                 // neither a standard section nor the event's own facts
+        id = std.id;
+      }
     }
     if (!id || RESERVED_DESIGN_SECTION_IDS.indexOf(id) !== -1 || seen[id]) return;
     seen[id] = true;
-    var kind = std ? std.kind : (DESIGN_SECTION_KINDS.indexOf(s.kind) !== -1 ? s.kind : 'custom');
+    var kind = ownName ? 'custom' : std ? std.kind : (DESIGN_SECTION_KINDS.indexOf(s.kind) !== -1 ? s.kind : 'custom');
     var image = kind === 'custom' ? String(s.image || '').trim().slice(0, 300) : '';
     if (image && ++pictures > MAX_SECTION_IMAGES) image = '';
     var imageKind = genDesign.IMAGE_KINDS.indexOf(s.imageKind) !== -1 ? s.imageKind : (image ? 'subject' : '');
-    out.push(withPicks({ id: id, name: std ? std.name : '', kind: kind, purpose: String(s.purpose || '').trim().slice(0, 500), layout: String(s.layout || '').trim().slice(0, 300), image: image, imageKind: image ? imageKind : '' }, s));
+    var entry = { id: id, name: ownName || (std ? std.name : ''), kind: kind, purpose: String(s.purpose || '').trim().slice(0, 500), layout: String(s.layout || '').trim().slice(0, 300), image: image, imageKind: image ? imageKind : '' };
+    if (ownName) entry.own = true;
+    out.push(withPicks(entry, s));
   });
   return fewerPeoplePictures(out);
 }
@@ -3547,7 +3591,12 @@ function buildSectionCodePrompt(payload) {
   }
 
   lines.push('', 'THE WHOLE PAGE, in order (the nav links to these by href="#<id>"; every section\'s root element carries id="<id>"):',
-    JSON.stringify(fullList.map(function (s) { return { id: s.id, kind: s.kind, purpose: s.purpose, layout: s.layout }; }), null, 2));
+    JSON.stringify(fullList.map(function (s) { return s.own && s.name ? { id: s.id, name: s.name, kind: s.kind, purpose: s.purpose, layout: s.layout } : { id: s.id, kind: s.kind, purpose: s.purpose, layout: s.layout }; }), null, 2));
+  /* sections of the event's own facts (the plan's ownFactsLines): every item written, and kept as a list */
+  var ownSecs = fullList.filter(function (s) { return s.own && s.name; });
+  if (ownSecs.length) {
+    lines.push('', 'SECTIONS OF THE EVENT\'S OWN FACTS: ' + ownSecs.map(function (s) { return '"' + s.id + '" (' + s.name + ')'; }).join(', ') + '. Each is headed in the event\'s own voice (its name above, or a short editorial line that says the same) and shows EVERY item the material gives for it — every team with its owner, every match of the order of play, every prize slab — none left out, none invented, as one block of like items marked as a list of the event\'s own (data-rv-repeat-template="list:<id>", see A BLOCK OF FACTS THE EVENT KEEPS IN A TABLE OF ITS OWN). These facts are written here and nowhere else: never in the sponsors, agenda or speakers sections.');
+  }
   if (write.length < fullList.length) {
     lines.push('', 'In THIS answer write ONLY these sections, in this order — the others are being written at the same moment from this same brief, to the same rules: ' + JSON.stringify(write));
   } else {
@@ -5114,7 +5163,7 @@ function watchEvent(fb, eventId) {
 
 module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSource, handlePlanStructure, handleGenerateContent, handleGenerateStatus, handleGenerateCancel, handleRedesignSection, handleGetDraft, handleGeneratedTemplate, handleGeneratedSection };
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
-module.exports._testHooks = { plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
+module.exports._testHooks = { plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
 /* (gen-markup.test.js: the lists a written site follows, kept as the event's own) */
 module.exports._testHooks.seedOwnLists = seedOwnLists;
 module.exports._testHooks.readOwnLists = readOwnLists;
