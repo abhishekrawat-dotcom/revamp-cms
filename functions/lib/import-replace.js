@@ -81,7 +81,8 @@ async function keepSite(fb, id, ev, opts) {
 async function dropFiles(fb, names) { for (const n of names) await fb.bucket.file(n).delete({ ignoreNotFound: true }); }
 
 /* The event on the import templateId. opts: { who (the activity log's "by": a sign-in or the tool's name), page (the
-   new import's page as the editor builds it, written as the staged page; null leaves the staged page as it is),
+   new import's page as the editor builds it, written as the staged page; null takes the staged page of the design from
+   before away, its copy kept, so no preview shows the old design as the new one),
    commit, fieldDelete, words (the activity line) }. -> { templateId, was, kept: stamp | null } */
 async function useImport(fb, id, ev, templateId, opts) {
   opts = opts || {};
@@ -94,6 +95,11 @@ async function useImport(fb, id, ev, templateId, opts) {
   if (floor) changes.siteVersionFloor = floor;
   await commitOf(fb, id, opts)(changes);
   if (opts.page) await saveText(fb, stagingPath(id), opts.page, 'text/html; charset=utf-8');
+  /* no page of the new import to show (it could not be built): the staged page still shows the design from before,
+     and /preview/<id>?draft=1 falls back on it, so the person is shown the old design as if it were the new one
+     (CIO Annual Conclave 2027, 18 Dec 2026). Its copy is kept above; the preview then says there is nothing to
+     preview until the site is saved, which is true. */
+  else if (kept.staging) await dropFiles(fb, [stagingPath(id)]);
   await dropFiles(fb, kept.names);
   await logActivity(fb, id, opts.who || 'ETB2B EventSphere', 'site-designed', opts.words || 'The design was imported again (the page from before is kept)', { area: 'design' });
   return { templateId: templateId, was: was, kept: kept.stamp };
