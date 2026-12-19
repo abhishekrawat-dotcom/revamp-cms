@@ -128,6 +128,28 @@ var heroSponsor = g.heroHtml({ unit: '', tagline: 't', primary: { label: 'Become
 ok(!/data-register-cta[^>]*>Become a Partner/.test(heroSponsor) && /Become a Partner/.test(heroSponsor), 'a partner button is not marked as registration', heroSponsor.slice(0, 300));
 var heroDefault = g.heroHtml({ unit: '', tagline: 't', primary: { label: 'Register Now', href: '#contact' } });
 ok(/data-register-cta/.test(heroDefault), 'a register button is marked as registration');
+/* one form per choice (owner's point 7, 18 Dec 2026): Cyber Premier League 2027's two buttons each open their own */
+var CHOICE_IDS = { 'own a franchise': 'own-a-franchise', 'play as a ciso': 'play-as-a-ciso' };
+var ownBtn = g.withActionForm({ label: 'Own a franchise', href: '#contact', register: true }, CHOICE_IDS);
+var playBtn = g.withActionForm({ label: 'Play as a CISO', href: '#contact' }, CHOICE_IDS);
+ok(ownBtn.formId === 'own-a-franchise' && ownBtn.href === '#rv-form-own-a-franchise' && playBtn.formId === 'play-as-a-ciso', 'each choice gets its own form and address', JSON.stringify([ownBtn, playBtn]));
+var partnerBtn = { label: 'Join as Partner', href: '#partners' };
+ok(g.withActionForm(partnerBtn, CHOICE_IDS) === partnerBtn && g.withActionForm(ownBtn, {}) === ownBtn && g.withActionForm(null, CHOICE_IDS) === null, 'any other button is left as it is');
+ok(g.ctaAttrs(ownBtn) === ' data-register-cta data-rv-form="own-a-franchise"' && g.ctaAttrs({ label: 'x', formId: 'a-form', register: false }) === ' data-register-cta data-rv-form="a-form"', 'a button with its own form names it', g.ctaAttrs(ownBtn));
+ok(g.ctaAttrs({ label: 'x', formId: 'Not an id"' }) === ' data-register-cta' && g.ctaAttrs({ label: 'x', register: false }) === '', 'a bad form id is never written; without one, as before');
+var heroTwo = g.heroHtml({ unit: '', tagline: 't', primary: ownBtn, secondary: playBtn });
+ok(/<a class="hero-btn hero-btn-primary" data-register-cta data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise">Own a franchise<\/a>/.test(heroTwo) &&
+  /<a class="hero-btn hero-btn-secondary" data-register-cta data-rv-form="play-as-a-ciso" href="#rv-form-play-as-a-ciso">Play as a CISO<\/a>/.test(heroTwo), 'the hero\'s two buttons each open their own form', heroTwo);
+ok(/<a class="hero-btn hero-btn-secondary" href="#sponsors">/.test(g.heroHtml({ primary: { label: 'Register Now', href: '#contact' }, secondary: { label: 'Join as Partner', href: '#sponsors' } })), 'a second button without a form of its own stays a plain link');
+var written = '<section id="join"><a class="btn" href="#contact" data-register-cta data-rv-form-title="T">Own a Franchise &rarr;</a> <a href="#about">About the league</a>' +
+  '<button type="button" class="cta" data-register-cta="">Play as a CISO!</button><a hreflang="en" href="https://example.com/x" target="_blank"><span>Play&nbsp;as a  CISO</span></a>' +
+  '<a href="#contact" data-register-cta>Join the league</a><a href="#teams">Own a franchise team</a></section>';
+var linked = g.linkActionForms(written, CHOICE_IDS);
+ok(/<a class="btn" data-rv-form-title="T" data-register-cta data-rv-form="own-a-franchise" href="#rv-form-own-a-franchise">Own a Franchise &rarr;<\/a>/.test(linked), 'a section\'s button with the same words opens that form (case, arrow aside; its own pop-up title kept)', linked);
+ok(/<button type="button" class="cta" data-register-cta data-rv-form="play-as-a-ciso">Play as a CISO!<\/button>/.test(linked), 'a <button> too, with no address added', linked);
+ok(/<a hreflang="en" target="_blank" data-register-cta data-rv-form="play-as-a-ciso" href="#rv-form-play-as-a-ciso"><span>Play&nbsp;as a  CISO<\/span><\/a>/.test(linked), 'words inside a span and spaces of any kind count; hreflang is not an href', linked);
+ok(/<a href="#about">About the league<\/a>/.test(linked) && /<a href="#contact" data-register-cta>Join the league<\/a>/.test(linked) && /<a href="#teams">Own a franchise team<\/a>/.test(linked), 'other words — and longer ones — are left as they are', linked);
+ok(g.linkActionForms(linked, CHOICE_IDS) === linked && g.linkActionForms(written, {}) === written, 'doing it again changes nothing; with no choices, nothing');
 var navEt = g.ensureEtLogo('<nav class="n"><div class="w"><ul><li>Overview</li></ul></div></nav>', 'dark', 'nav');
 ok(/<div class="w"><a href="#hero" data-rv-et-logo-link[^>]*><img data-rv-et-logo src="\/templates\/_shared\/img\/et-business-verticals-on-dark\.svg"/.test(navEt), 'the ET logo opens the nav bar, the dark-background version on a dark site', navEt);
 ok(g.ensureEtLogo(navEt, 'light', 'nav') === navEt, 'the ET logo is never added twice');

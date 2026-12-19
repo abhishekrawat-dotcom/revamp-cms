@@ -428,12 +428,18 @@ var HERO_ICONS = {
 
 /* The attributes of a main button: an award's lifecycle button (templates/_shared/rv-award-cta.js: Express
    Interest -> Nominate Now -> Winners will be announced soon -> View Winners, by the visitor's date) when the
-   button carries `award`, else the registration pop-up's (rv-forms.js) unless register is false.
+   button carries `award`, else the registration pop-up's (rv-forms.js) unless register is false — the form named by
+   btn.formId when it has one of its own (one of the main action's choices: withActionForm), else the event's main form.
    btn.award = { open, close, ceremony: 'YYYY-MM-DD…', nominateForm, interestForm, winnersHref } */
+var FORM_ID = /^[a-z][a-z0-9-]{0,39}$/;          // lib/forms.js FORM_ID_RE
+function ownFormOf(btn) { return btn && FORM_ID.test(String(btn.formId || '')) ? String(btn.formId) : ''; }
 function ctaAttrs(btn) {
   if (!btn) return '';
   var a = btn.award;
-  if (!a) return btn.register === false ? '' : ' data-register-cta';
+  if (!a) {
+    if (ownFormOf(btn)) return ' data-register-cta data-rv-form="' + ownFormOf(btn) + '"';
+    return btn.register === false ? '' : ' data-register-cta';
+  }
   function day(v) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v || '')); return m ? m[1] : ''; }
   function id(v) { return /^[A-Za-z0-9_-]{1,80}$/.test(String(v || '')) ? String(v) : ''; }
   var out = ' data-rv-award-cta';
@@ -446,6 +452,36 @@ function ctaAttrs(btn) {
   return out;
 }
 
+/* ONE FORM PER CHOICE. A main action that offers two different sign-ups gives each choice a form of its own
+   (owner-brief.js signUpChoices, api-forms.js createActionForms). ids: { <ownerBrief.buttonKey(words)>: formId }.
+   withActionForm(btn, ids) -> the button opening its own form (formId, href "#rv-form-<id>"), or btn as it was
+   when its words are none of those choices. */
+function withActionForm(btn, ids) {
+  var id = btn && ids ? ids[require('./owner-brief').buttonKey(btn.label)] : '';
+  return id && FORM_ID.test(id) ? Object.assign({}, btn, { formId: id, href: '#rv-form-' + id }) : btn;
+}
+/* The same in a section the AI wrote: a link or a button whose words are one of those choices (case, spacing and
+   the marks around them aside) opens that choice's form — data-register-cta data-rv-form="<id>", and a link's
+   address "#rv-form-<id>" (templates/_shared/rv-forms.js), whatever it was before. Every other link is left as it is. */
+function htmlText(s) {
+  return String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/&#39;|&#x27;|&apos;|&rsquo;|&lsquo;/gi, "'").replace(/&quot;|&ldquo;|&rdquo;/gi, '"')
+    .replace(/&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);/gi, ' ');       // an arrow, a dash: marks, not words
+}
+var OWN_FORM_ATTRS = /\s(?:data-register-cta|data-rv-form|href)(?=[\s=\/]|$)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/gi;
+function linkActionForms(html, ids) {
+  html = String(html == null ? '' : html);
+  if (!ids || !Object.keys(ids).length) return html;
+  var keyOf = require('./owner-brief').buttonKey;
+  return html.replace(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi, function (all, tag, attrs, inner) {
+    var id = ids[keyOf(htmlText(inner))];
+    if (!id || !FORM_ID.test(id)) return all;
+    var own = attrs.replace(/\/\s*$/, '').replace(OWN_FORM_ATTRS, '');
+    own += ' data-register-cta data-rv-form="' + id + '"' + (tag.toLowerCase() === 'a' ? ' href="#rv-form-' + id + '"' : '');
+    return '<' + tag + own + '>' + inner + all.slice(all.lastIndexOf('</'));
+  });
+}
+
 /* The date and the place follow the event's Basics from then on (data-rv-bind, templates/_shared/rv-draw.js: the
    site editor and the server write them in again whenever Basics change), in this banner's own date style. */
 function heroHtml(o) {
@@ -455,7 +491,8 @@ function heroHtml(o) {
   if (o.place) facts += '<span class="hero-fact" data-rv-bind="event.venue">' + HERO_ICONS.place + '<span>' + escAttr(o.place) + '</span></span>';
   var buttons = '';
   if (o.primary && o.primary.label) buttons += '<a class="hero-btn hero-btn-primary"' + ctaAttrs(o.primary) + ' href="' + escAttr(o.primary.href || '#') + '">' + escAttr(o.primary.label) + '</a>';
-  if (o.secondary && o.secondary.label) buttons += '<a class="hero-btn hero-btn-secondary"' + (o.secondary.page ? ' data-rv-page-link="' + escAttr(o.secondary.page) + '"' : '') + ' href="' + escAttr(o.secondary.href || '#') + '">' + escAttr(o.secondary.label) + '</a>';
+  /* the second button is a plain link (the partners section, a page), unless it has a form of its own */
+  if (o.secondary && o.secondary.label) buttons += '<a class="hero-btn hero-btn-secondary"' + (ownFormOf(o.secondary) ? ctaAttrs(o.secondary) : '') + (o.secondary.page ? ' data-rv-page-link="' + escAttr(o.secondary.page) + '"' : '') + ' href="' + escAttr(o.secondary.href || '#') + '">' + escAttr(o.secondary.label) + '</a>';
   return '<section id="hero" class="hero-root hero-on-' + (o.mode === 'dark' ? 'dark' : 'light') + '">' +
     '<div class="hero-veil" aria-hidden="true"></div>' +
     '<div class="hero-inner">' +
@@ -717,5 +754,5 @@ module.exports = {
   MIN_LABEL_PX, BASE_TEXT_PX, ART_DIRECTIONS, MODE_DEFAULTS,
   markupSkeleton, fontFamilies, pageTone, artDirectionFor, normaliseMode, palette, clampFontSizes, capHeadingSizes, headingClasses: rvType.headingClasses,
   keepsOwnSizes: rvType.keepsOwnSizes, capsPage: rvType.capsPage, ownSizedSections: rvType.ownSizedSections, HEADING_SCALE, MOBILE_RULES,
-  ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
+  ensureLogo, ensureEtLogo, etLogoHtml, capNavLinks, NAV_LINKS, motionBudget, ET_LOGO, imagePrompt, scrubScene, placeLine, PEOPLE_RULES, IMAGE_KINDS, ctaAttrs, withActionForm, linkActionForms, logoUnitParts, logoUnitHtml, logoUnitImageHtml, heroHtml, heroCss, dateLabel, pictureToken, restorePictures, luminance, contrast, colourOf
 };

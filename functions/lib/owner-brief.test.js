@@ -101,6 +101,15 @@ var two = ob.normalise({ mainAction: 'Own a franchise, or play as a CISO' });
 check('two choices too long for one button become two buttons', two && two.action && two.action.label === 'Own a franchise' && two.secondAction && two.secondAction.label === 'Play as a CISO', two && JSON.stringify([two.action, two.secondAction]));
 var tb = ob.buttons(two, { register: 'register' });
 check('both choices lead to the register form', tb.primary.label === 'Own a franchise' && tb.secondary.label === 'Play as a CISO' && tb.primary.href === '#register' && tb.secondary.href === '#register', JSON.stringify(tb));
+/* owner, 18 Dec 2026 (point 7): one form per choice — two different sign-ups each get a form of their own */
+check('signUpChoices: two choices of the owner\'s own words, two forms', eq(ob.signUpChoices(two), ['Own a franchise', 'Play as a CISO']), JSON.stringify(ob.signUpChoices(two)));
+check('signUpChoices: an invitation and an application, two forms', eq(ob.signUpChoices(ob.normalise({ mainAction: 'Request an invite or apply' })), ['Request an Invite', 'Apply Now']));
+check('signUpChoices: Register and one other sign-up make none (Register keeps the main form)', eq(ob.signUpChoices(ob.normalise({ mainAction: 'Register or request an invite' })), []));
+check('signUpChoices: one main action makes none', eq(ob.signUpChoices(ob.normalise({ mainAction: 'Request an invite' })), []) && eq(ob.signUpChoices(ob.normalise({ mainAction: 'Book a meeting' })), []));
+check('signUpChoices: a partner button is not a sign-up', eq(ob.signUpChoices(ob.normalise({ mainAction: 'Apply or become a sponsor' })), []));
+check('signUpChoices: no brief, or no main action, makes none', eq(ob.signUpChoices(null), []) && eq(ob.signUpChoices({}), []));
+check('signUpChoices: the same words twice are one choice', eq(ob.signUpChoices({ action: { kind: 'custom', label: 'Play as a CISO' }, secondAction: { kind: 'custom', label: 'play as a  CISO!' } }), []));
+check('buttonKey: case, spacing and the marks around the words do not count', ob.buttonKey('  Own a  Franchise → ') === 'own a franchise' && ob.buttonKey('Play as a CISO.') === 'play as a ciso' && ob.buttonKey("Let's Discuss!") === "let's discuss" && ob.buttonKey(null) === '');
 var short = ob.normalise({ mainAction: 'Book a meeting or call us' });
 check('two short choices that fit stay one button', short && short.action.label === 'Book a meeting or call us' && !short.secondAction, short && JSON.stringify([short.action, short.secondAction]));
 var cutAs = ob.buttonWords('Come along to the league and play as a guest of honour');

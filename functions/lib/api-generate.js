@@ -3783,6 +3783,18 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
           });
       })
       : Promise.resolve(null);
+    /* a main action that offers two different sign-ups ("Own a franchise, or play as a CISO"): a form for each choice
+       (api-forms.js createActionForms: reused when they exist), so each button opens its own and their answers are
+       kept apart. One choice or a plain Register makes none. Never a reason to lose the site: forms that could not
+       be made leave every button opening the event's main form, as before */
+    var actionLabels = designPlan.siteMode === 'award' ? [] : ownerBrief.signUpChoices(designPlan.owner || (brief && brief.owner));
+    var actionRead = actionLabels.length >= 2
+      ? writingMarked.then(function () { return require('./api-forms').createActionForms(fb, eventId, { labels: actionLabels, by: by }); }, function () { return 'busy'; })
+        .then(function (ids) { return ids === 'busy' ? null : ids; }, function (err) {
+          console.error('generate-content: the forms for the buttons of ' + eventId + ' were not made, so they open the main form — ' + (err && err.message));
+          return null;
+        })
+      : Promise.resolve(null);
     return writingMarked.then(function () {
       haltIfStopped();
       return Promise.all(batches.map(function (ids) {
@@ -3849,7 +3861,7 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
           .then(function () { return r.answers; });
       });
     }).then(function (answers) {
-      return Promise.all([footerRead, awardRead]).then(function (both) { return { answers: answers, footerList: both[0], award: both[1] }; });
+      return Promise.all([footerRead, awardRead, actionRead]).then(function (both) { return { answers: answers, footerList: both[0], award: both[1], actionForms: both[2] }; });
     }).then(function (got) {
       var answers = got.answers;
       var failed = answers.filter(function (r) { return r.error; })[0];
@@ -3899,6 +3911,12 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
             : heroButtons.secondary
         };
       }
+      /* each of the main action's choices opens its own form (actionRead): the hero's buttons, the bar's and the
+         footer's (they are the hero's first), and any button of a section below that says the same words */
+      var actionIds = {};
+      if (!got.award && got.actionForms) Object.keys(got.actionForms).forEach(function (label) { if (got.actionForms[label]) actionIds[ownerBrief.buttonKey(label)] = got.actionForms[label]; });
+      var ownForms = Object.keys(actionIds).length > 0;
+      if (ownForms) heroButtons = { primary: genDesign.withActionForm(heroButtons.primary, actionIds), secondary: genDesign.withActionForm(heroButtons.secondary, actionIds) };
       heroOpts.primary = heroButtons.primary; heroOpts.secondary = heroButtons.secondary;
       written.push({ id: 'hero', html: genDesign.heroHtml(heroOpts), css: genDesign.heroCss(heroOpts) });
 
@@ -3981,6 +3999,10 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
         if (/^(nav|hero|footer|awards-night)$/.test(sec.id)) return;
         sec.html = String(sec.html || '').replace(/\sdata-register-cta(?=[\s>=])(?:=(?:"[^"]*"|'[^']*'))?/g, genDesign.ctaAttrs(heroButtons.primary));
       });
+      if (ownForms) sections.forEach(function (sec) {
+        if (/^(nav|hero|footer)$/.test(sec.id)) return;
+        sec.html = genDesign.linkActionForms(sec.html, actionIds);
+      });
       /* an award site's internal pages (award-sections.js pageSections), after the home page's sections:
          each page's sections carry its slug (data-rv-page), and the page list goes with the site */
       var sitePages = [];
@@ -4005,6 +4027,8 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
       /* the bar's portal logo is the event's own portal, the footer's (sitePortalOf): et-nav.js takes it as given
          when the key is there ('' gives none), and works one out of the sources only for callers that send none */
       navFor.portal = footerOf.portal;
+      /* the bar's button is the hero's first, with its own form */
+      if (ownForms && heroButtons.primary) navFor.cta = heroButtons.primary;
       /* An award site: a link to each of its internal pages, and no button at the right of the bar. That place is
          the portal's sign-in on ET's own sites; with no sign-in for the portals here, the owner had the bar's
          "Express Interest" taken away (28 Oct 2026) — the hero and the footer keep the award's button. */

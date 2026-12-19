@@ -13,6 +13,9 @@
 //
 //   createAwardForms(fb, eventId, opts)  (no route of its own: the award set-up calls it) — an award event's
 //                                        "Nomination" and "Express Interest" forms, made once and reused
+//   createActionForms(fb, eventId, opts) (no route of its own: writing a site calls it) — a form for each of the
+//                                        main action's choices ("Own a franchise", "Play as a CISO"), made once
+//                                        and reused
 //
 // Both builders — the event console's Settings › Registration forms and the site editor's Forms panel —
 // use these routes and nothing else, so a form made in one is the same form in the other.
@@ -382,6 +385,8 @@ function handleFormsUpdate(req, res) {
             }
             var doc = storedDoc(formId, c.value, { order: current.order, rev: (current.rev || 0) + 1,
               createdAt: current.createdAt || now, createdBy: current.createdBy || actor, updatedAt: now, updatedBy: actor });
+            /* the button a form was made for is the server's, never the organiser's: kept through every edit */
+            if (current.action) doc.action = current.action;
             tx.set(formsCol(fb, eventId).doc(formId), doc);
             return forms.storedForm(formId, doc);
           }).then(function (form) {
@@ -511,6 +516,36 @@ function handleFormsOrder(req, res) {
   });
 }
 
+/* ---------- forms the platform makes itself ---------- */
+
+/* A form made by the platform (an award's, one for a main action's choice), inside formsWrite's transaction, with
+   the rules a form made in a builder has: at most LIMITS.maxForms forms, a name no other form has (a clash gets
+   "… 2"), an id never used before (nor a deleted form's that still has responses).
+     ctx    { tx, col, ev, list, now, actor, order (the next form's), created: [id], log: [[action, text]] }
+     value  the FormInput     what  its kind, for a message ("award form")     note  the activity log's ending
+     extra  what the server itself keeps on it ({ action })
+   -> the new form's id */
+function addMadeForm(ctx, value, what, note, extra) {
+  if (ctx.list.length >= LIMITS.maxForms) {
+    throw httpError(409, 'An event can have at most ' + LIMITS.maxForms + ' forms. Delete one you no longer need first.', { code: 'limit' });
+  }
+  value.name = freeName(value.name, ctx.list);
+  var checked = forms.cleanFormInput(value, { creating: true });
+  if (checked.error) throw httpError(500, 'The ' + what + ' “' + value.name + '” could not be made: ' + checked.error, { field: checked.field || undefined });
+  var id = forms.uniqueId(forms.slugify(checked.value.name), takenFormIds(ctx.ev, ctx.list.map(function (f) { return f.id; }), false), '-');
+  var doc = storedDoc(id, checked.value, Object.assign({ order: ctx.order++, rev: 1, createdAt: ctx.now, createdBy: ctx.actor, updatedAt: ctx.now, updatedBy: ctx.actor }, extra || {}));
+  ctx.tx.set(ctx.col.doc(id), doc);
+  var form = forms.storedForm(id, doc);
+  ctx.list.push(form);
+  ctx.created.push(id);
+  ctx.log.push(['form-created', describe(form) + note]);
+  return id;
+}
+function madeFormsCtx(tx, fb, eventId, ev, list, now, actor, created, log) {
+  return { tx: tx, col: formsCol(fb, eventId), ev: ev, list: list, now: now, actor: actor, created: created, log: log,
+    order: list.reduce(function (m, f) { return Math.max(m, f.order); }, -1) + 1 };
+}
+
 /* ---------- an award's forms ---------- */
 
 /* createAwardForms(fb, eventId, { categories, nominateTitle, by })
@@ -544,23 +579,8 @@ function createAwardForms(fb, eventId, opts) {
     var out = { nominateFormId: found.nominate ? found.nominate.id : '', interestFormId: found.interest ? found.interest.id : '',
       created: [], updated: [], skippedCategories: cats.skipped, needsCategories: !found.nominate && !cats.options.length };
     var col = formsCol(fb, eventId);
-    var order = list.reduce(function (m, f) { return Math.max(m, f.order); }, -1) + 1;
-    function add(value) {
-      if (list.length >= LIMITS.maxForms) {
-        throw httpError(409, 'An event can have at most ' + LIMITS.maxForms + ' forms. Delete one you no longer need first.', { code: 'limit' });
-      }
-      value.name = freeName(value.name, list);
-      var checked = forms.cleanFormInput(value, { creating: true });
-      if (checked.error) throw httpError(500, 'The award form “' + value.name + '” could not be made: ' + checked.error, { field: checked.field || undefined });
-      var id = forms.uniqueId(forms.slugify(checked.value.name), takenFormIds(ev, list.map(function (f) { return f.id; }), false), '-');
-      var doc = storedDoc(id, checked.value, { order: order++, rev: 1, createdAt: now, createdBy: actor, updatedAt: now, updatedBy: actor });
-      tx.set(col.doc(id), doc);
-      var form = forms.storedForm(id, doc);
-      list.push(form);
-      out.created.push(id);
-      log.push(['form-created', describe(form) + ' — for the award']);
-      return id;
-    }
+    var ctx = madeFormsCtx(tx, fb, eventId, ev, list, now, actor, out.created, log);
+    function add(value) { return addMadeForm(ctx, value, 'award form', ' — for the award'); }
     if (found.nominate) {
       var fields = forms.withCategoryOptions(found.nominate, cats.options);
       if (fields) {
@@ -577,6 +597,47 @@ function createAwardForms(fb, eventId, opts) {
       out.nominateFormId = add(forms.awardNominationForm({ options: cats.options, title: opts.nominateTitle }));
     }
     if (!found.interest) out.interestFormId = add(forms.awardInterestForm());
+    return out;
+  }).then(function (out) {
+    return Promise.all(log.map(function (l) { return logActivity(fb, eventId, by, l[0], l[1], { area: 'forms' }); })).then(function () { return out; });
+  });
+}
+
+/* ---------- the main action's forms ---------- */
+
+/* createActionForms(fb, eventId, { labels, by }) -> Promise<{ [label]: formId }>   (each label as given, its spacing tidied)
+   The forms a site's buttons open when its main action offers two or more different sign-ups (owner-brief.js
+   signUpChoices — "Own a franchise" and "Play as a CISO"): one for each choice, named by the button's words, with
+   the seven standard questions (forms.actionForm), so the answers to each are kept apart. Idempotent: a form made
+   for the same words before (its `action`, however it has been renamed or edited since), else a form already named
+   so, is used as it is; only the missing ones are made. One transaction, with the rules of createAwardForms: the
+   event must be live, at most LIMITS.maxForms forms (none is made when they would not all fit), names never shared,
+   ids never reused. Each new form is in the activity log.
+     labels  the buttons' words; the same words twice (case, spacing and the marks around them aside) are one form
+     by      who is doing it, for the activity log: a decoded ID token or a string (default "system: site generation")
+   No labels: {} and nothing is read or written. Rejects as createAwardForms does: 400 a bad id, 404 no such live
+   event, 409 'limit'. */
+function createActionForms(fb, eventId, opts) {
+  opts = opts || {};
+  if (!validEventId(eventId)) return Promise.reject(httpError(400, 'A valid eventId is required.'));
+  var keyOf = require('./owner-brief').buttonKey;
+  var labels = [], keys = [];
+  (Array.isArray(opts.labels) ? opts.labels : []).forEach(function (l) {
+    var label = forms.line(l, 80), key = keyOf(label);
+    if (!key || keys.indexOf(key) !== -1) return;
+    labels.push(label); keys.push(key);
+  });
+  if (!labels.length) return Promise.resolve({});
+  var by = opts.by || 'system: site generation';
+  var actor = typeof by === 'string' ? by : actorOf(by);
+  var now = new Date().toISOString(), log = [];
+  return formsWrite(fb, eventId, function (tx, ev, list) {
+    log = [];                // a transaction may run more than once: only the last run's changes are logged
+    var out = {}, found = forms.findActionForms(list, keys, keyOf);
+    var ctx = madeFormsCtx(tx, fb, eventId, ev, list, now, actor, [], log);
+    labels.forEach(function (label, i) {
+      out[label] = found[i] ? found[i].id : addMadeForm(ctx, forms.actionForm({ label: label }), 'form', ' — for the “' + label + '” button', { action: label });
+    });
     return out;
   }).then(function (out) {
     return Promise.all(log.map(function (l) { return logActivity(fb, eventId, by, l[0], l[1], { area: 'forms' }); })).then(function () { return out; });
@@ -658,5 +719,5 @@ function handlePublicPlaces(req, res) {
 
 module.exports = {
   handleFormsList, handleFormsCreate, handleFormsUpdate, handleFormsDelete, handleFormsDefault, handleFormsOrder, handlePublicForms,
-  handlePublicPlaces, loadForms, loadForm, loadPublicForms, loadConsent, ensureMaterialized, geoCountry, createAwardForms
+  handlePublicPlaces, loadForms, loadForm, loadPublicForms, loadConsent, ensureMaterialized, geoCountry, createAwardForms, createActionForms
 };

@@ -1,7 +1,8 @@
 /* node functions/lib/award-forms.test.js — exits 1 on any failure. No network, no Firebase: a small in-memory
    stand-in for Firestore. An award event's two forms (lib/api-forms.js createAwardForms): made once, with the
    award's categories; reused when called again; the categories brought up to date; the rules every new form
-   follows (the event must be live, the forms limit, names and ids never shared). */
+   follows (the event must be live, the forms limit, names and ids never shared). And the forms of a main action
+   that offers two sign-ups (createActionForms): one per choice, made once, reused however they are renamed. */
 'use strict';
 const F = require('./forms');
 const AF = require('./api-forms');
@@ -168,8 +169,88 @@ function run() {
     });
   });
 
+  /* ---------- the main action's forms: one per choice (owner's point 7, 18 Dec 2026) ---------- */
+  var CPL = { name: 'Cyber Premier League 2027', createdAt: '2026-10-01T00:00:00.000Z', createdBy: 'qa' };
+  steps.push(function () {
+    var fb = fakeFb({ 'events/qa-cpl': CPL });
+    return AF.createActionForms(fb, 'qa-cpl', { labels: ['Own a franchise', 'Play as a CISO'], by: 'qa-agent@timesinternet.in' }).then(function (r) {
+      ok(JSON.stringify(r) === '{"Own a franchise":"own-a-franchise","Play as a CISO":"play-as-a-ciso"}', 'a form for each choice, by its words', JSON.stringify(r));
+      var list = formsOf(fb, 'qa-cpl');
+      ok(list.map(function (f) { return f.id; }).join() === 'register,own-a-franchise,play-as-a-ciso', 'the event\'s "Register now" is stored first and kept', list.map(function (f) { return f.id; }).join());
+      var own = list[1], play = list[2];
+      ok(own.name === 'Own a franchise' && own.purpose === 'action' && own.action === 'Own a franchise' && play.action === 'Play as a CISO' && own.rev === 1 && own.createdBy === 'qa-agent@timesinternet.in',
+        'named by the button, marked with it', JSON.stringify(own).slice(0, 300));
+      ok(own.fields.length === 8 && own.fields[0].id === 'email' && own.fields[7].type === 'consent' && own.countsAsRegistration === true, 'the seven standard questions and the consent box');
+      ok(fb.docs['events/qa-cpl'].settings.registration.defaultFormId === 'register', 'the default form is still "Register now"');
+      var log = activity(fb, 'qa-cpl');
+      ok(log.length === 2 && log.every(function (l) { return l.action === 'form-created' && /^“(Own a franchise|Play as a CISO)” — 7 fields — for the “\1” button$/.test(l.detail); }), 'each is in the activity log', JSON.stringify(log));
+      var pub = F.publicFormsPayload('qa-cpl', fb.docs['events/qa-cpl'], list, F.consentFor('ciso'));
+      ok(pub.forms.some(function (f) { return f.id === 'own-a-franchise'; }) && pub.forms.some(function (f) { return f.id === 'play-as-a-ciso'; }), 'a visitor\'s page is told both');
+
+      /* the site written again: nothing new, the same ids */
+      return AF.createActionForms(fb, 'qa-cpl', { labels: ['Own a franchise', 'Play as a CISO'] }).then(function (r2) {
+        ok(JSON.stringify(r2) === JSON.stringify(r), 'called again: the same forms', JSON.stringify(r2));
+        ok(formsOf(fb, 'qa-cpl').length === 3 && activity(fb, 'qa-cpl').length === 2, 'nothing made, nothing logged');
+        /* the organiser renames one; the brief's words come back in another case */
+        fb.docs['events/qa-cpl/forms/own-a-franchise'].name = 'Franchise owners';
+        return AF.createActionForms(fb, 'qa-cpl', { labels: ['own a FRANCHISE!', 'Play as a  CISO'] }).then(function (r3) {
+          ok(r3['own a FRANCHISE!'] === 'own-a-franchise' && r3['Play as a CISO'] === 'play-as-a-ciso' && formsOf(fb, 'qa-cpl').length === 3,
+            'renamed, or the words written differently: still the same forms (by the words, their spacing tidied)', JSON.stringify(r3));
+        });
+      });
+    });
+  });
+  /* a form the organiser made by hand with the button's words is used; the same words twice are one form */
+  steps.push(function () {
+    var mine = Object.assign(F.cleanFormInput({ name: 'Play as a CISO', fields: F.defaultFields(), submitLabel: 'Go', successMessage: 'Ok', purpose: 'custom' }, { creating: true }).value,
+      { id: 'ciso-players', order: 0, rev: 2, createdAt: 'x', updatedAt: 'x' });
+    var fb = fakeFb({ 'events/qa-cpl2': CPL, 'events/qa-cpl2/forms/ciso-players': mine });
+    return AF.createActionForms(fb, 'qa-cpl2', { labels: ['Own a franchise', 'play as a ciso.', 'Own a Franchise'] }).then(function (r) {
+      ok(JSON.stringify(r) === '{"Own a franchise":"own-a-franchise","play as a ciso.":"ciso-players"}', 'the organiser\'s own form is used; one form for the same words', JSON.stringify(r));
+      ok(formsOf(fb, 'qa-cpl2').length === 2 && fb.docs['events/qa-cpl2/forms/ciso-players'].rev === 2, 'only the missing one is made; the organiser\'s is not touched');
+    });
+  });
+  /* no choices: nothing read, nothing written */
+  steps.push(function () {
+    var fb = fakeFb({ 'events/qa-one': CPL });
+    return AF.createActionForms(fb, 'qa-one', { labels: [] }).then(function (r) {
+      ok(JSON.stringify(r) === '{}' && !formsOf(fb, 'qa-one').length, 'no labels: {} and no form stored');
+    });
+  });
+  /* the same gates as the award's */
+  steps.push(function () {
+    var seed = { 'events/qa-cplfull': CPL };
+    for (var i = 0; i < F.LIMITS.maxForms - 1; i++) seed['events/qa-cplfull/forms/f' + i] = { name: 'F' + i, purpose: 'custom', order: i, fields: F.defaultFields() };
+    var fb = fakeFb(seed);
+    return AF.createActionForms(fb, 'qa-cplfull', { labels: ['Own a franchise', 'Play as a CISO'] }).then(function () { ok(false, 'the forms limit is kept for the choices too'); }, function (err) {
+      ok(err && err.status === 409 && err.extra && err.extra.code === 'limit', 'the forms limit: 409 limit', err && err.message);
+      ok(formsOf(fb, 'qa-cplfull').length === F.LIMITS.maxForms - 1, 'and neither form was made (one transaction)');
+    });
+  });
+  steps.push(function () {
+    return AF.createActionForms(fakeFb({ 'events/qa-cplgone': Object.assign({}, CPL, { deletedAt: 'x' }) }), 'qa-cplgone', { labels: ['A one', 'B two'] }).then(function () { ok(false, 'a deleted event is refused'); }, function (err) {
+      ok(err && err.status === 404, 'a deleted event: 404', err && err.message);
+      return AF.createActionForms(fakeFb({}), '../x', { labels: ['A one', 'B two'] }).then(function () { ok(false, 'a bad id is refused'); }, function (e2) { ok(e2 && e2.status === 400, 'a bad event id: 400'); });
+    });
+  });
+
   return steps.reduce(function (p, s) { return p.then(s); }, Promise.resolve());
 }
+
+/* how writing a site uses them (lib/api-generate.js runGenerateDesignedContent) */
+(function () {
+  var SRC = require('fs').readFileSync(require('path').join(__dirname, 'api-generate.js'), 'utf8');
+  var at = SRC.indexOf('function runGenerateDesignedContent('), gen = SRC.slice(at, SRC.indexOf('\n}\n', at));
+  ok(/var actionLabels = designPlan\.siteMode === 'award' \? \[\] : ownerBrief\.signUpChoices\(designPlan\.owner \|\| \(brief && brief\.owner\)\);/.test(gen) &&
+    /actionLabels\.length >= 2\s*\? writingMarked\.then/.test(gen), 'generation makes the forms only for two or more sign-up choices, never on an award site');
+  ok(/createActionForms\(fb, eventId, \{ labels: actionLabels, by: by \}\); \}, function \(\) \{ return 'busy'; \}\)\s*\.then\(function \(ids\) \{ return ids === 'busy' \? null : ids; \}, function \(err\) \{[\s\S]{0,240}return null;/.test(gen),
+    'forms that cannot be made never fail the site (even a throw): logged, and the buttons open the main form');
+  ok(/Promise\.all\(\[footerRead, awardRead, actionRead\]\)/.test(gen) && /actionForms: both\[2\]/.test(gen), 'made beside the writing, waited for with the footer and the award');
+  ok(/heroButtons = \{ primary: genDesign\.withActionForm\(heroButtons\.primary, actionIds\), secondary: genDesign\.withActionForm\(heroButtons\.secondary, actionIds\) \}/.test(gen) &&
+    gen.indexOf('genDesign.withActionForm(') < gen.indexOf('genDesign.heroHtml(heroOpts)'), 'the hero\'s buttons open their own forms');
+  ok(/if \(ownForms\) sections\.forEach\(function \(sec\) \{\s*if \(\/\^\(nav\|hero\|footer\)\$\/\.test\(sec\.id\)\) return;\s*sec\.html = genDesign\.linkActionForms\(sec\.html, actionIds\);/.test(gen), 'so do the written sections\' buttons with the same words');
+  ok(/if \(ownForms && heroButtons\.primary\) navFor\.cta = heroButtons\.primary;/.test(gen) && /button: heroButtons\.primary/.test(gen), 'and the bar\'s and the footer\'s');
+})();
 
 run().then(function () {
   if (failures.length) {

@@ -539,6 +539,28 @@ var r3 = F.validateAnswers(cf, { answers: Object.assign({ kind: 'Individual', de
 ok(!Object.keys(r3.errors).length && r3.reg.designation === 'CIO', 'given: stored as the registration\'s designation');
 ok(eq(F.publicForm(cf, {}, null).fields[3].requiredWhen, { field: 'kind', equals: 'Individual' }), 'a visitor\'s page is told the condition');
 
+/* ---------- the main action's forms (one per choice) ---------- */
+ok(F.PURPOSES.indexOf('action') !== -1, 'a form may be for one of the main action\'s choices');
+var af = F.actionForm({ label: '  Own a   franchise ' });
+var afC = F.cleanFormInput(af, { creating: true });
+ok(!afC.error, 'a choice\'s form is a valid form', JSON.stringify(afC.error));
+ok(afC.value.name === 'Own a franchise' && afC.value.title === 'Own a franchise' && afC.value.purpose === 'action' && afC.value.submitLabel === 'Own a franchise',
+  'named by the button\'s words, purpose "action"', JSON.stringify(afC.value).slice(0, 200));
+ok(eq(afC.value.fields.map(function (f) { return f.id; }), F.DEFAULT_FIELD_IDS.concat(['consent'])), 'the seven standard questions and the consent box', afC.value.fields.map(function (f) { return f.id; }).join());
+ok(eq(afC.value.fields.map(function (f) { return f.id; }), F.cleanFormInput(F.awardInterestForm(), { creating: true }).value.fields.map(function (f) { return f.id; })), 'the same questions as the award\'s Express Interest form');
+ok(afC.value.countsAsRegistration === true && afC.value.needsApproval === false && afC.value.duplicates === 'reject' && afC.value.open === true, 'it counts as a registration, as the main form did for that button');
+ok(F.actionForm({ label: new Array(60).join('x') }).submitLabel === 'Submit' && F.actionForm({}).name === 'Sign up', 'a long label keeps a short submit button; no words, a plain name');
+var afS = F.storedForm('own-a-franchise', Object.assign({}, afC.value, { action: 'Own a franchise' }));
+ok(afS.action === 'Own a franchise' && afS.purpose === 'action', 'a stored form keeps the button it was made for');
+ok(!('action' in F.storedForm('register', F.legacyDefaultForm({}))), 'any other form has none');
+ok(!F.cleanFormInput(Object.assign({}, af, { action: 'Own a franchise' }), { creating: false, formId: 'own-a-franchise' }).error &&
+  !('action' in F.cleanFormInput(Object.assign({}, af, { action: 'x' }), { creating: true }).value), 'a builder sending it back is not refused, and never sets it');
+
+var kOf = require('./owner-brief').buttonKey;
+var swapped = [{ id: 'a', name: 'Play as a CISO', action: 'Own a franchise' }, { id: 'b', name: 'Players', action: 'Play as a CISO' }, { id: 'c', name: 'Own a franchise' }];
+ok(eq(F.findActionForms(swapped, ['own a franchise', 'play as a ciso'], kOf).map(function (f) { return f && f.id; }), ['a', 'b']), 'the form made for a button wins over one that took its name', JSON.stringify(F.findActionForms(swapped, ['own a franchise', 'play as a ciso'], kOf)));
+ok(eq(F.findActionForms([{ id: 'c', name: 'Own a Franchise!' }], ['own a franchise', 'play as a ciso'], kOf).map(function (f) { return f && f.id; }), ['c', null]), 'else one named so; none: null');
+
 /* ---------- an award's forms ---------- */
 ok(F.PURPOSES.indexOf('nomination') !== -1, 'a form may be for nominations');
 ok(F.FORM_TEMPLATES.every(function (t) { return t.id !== 'nomination'; }), 'no builder offers a nomination template (it is made from the award\'s categories)');
