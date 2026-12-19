@@ -13,3 +13,13 @@
    attribute too; this rule holds where the design gives the element a display of its own. */
 [data-rv-el-hidden] { display: none !important; }
 
+/* "Columns 1 2 3 4" in the editor (editor-template-ui.js setColumns): that many of a row's cards stand side by side
+   on a computer and a tablet; under 768px the design's own layout stays. */
+@media (min-width: 768px) {
+  .rv-cols-1, .rv-cols-2, .rv-cols-3, .rv-cols-4 { display: grid !important; }
+  .rv-cols-1 { grid-template-columns: minmax(0, 1fr) !important; }
+  .rv-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .rv-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .rv-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .rv-cols-1 > *, .rv-cols-2 > *, .rv-cols-3 > *, .rv-cols-4 > * { grid-column: auto !important; width: auto !important; max-width: 100% !important; min-width: 0 !important; }
+}

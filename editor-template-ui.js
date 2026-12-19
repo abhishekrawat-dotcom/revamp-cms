@@ -2947,6 +2947,9 @@
     if (!type && !el.hasAttribute('data-rv-form-embed') && !recordOf(el)) main.push(alignGroup('box'));
     var move = moveButtons(el);
     if (move) main.push(move);
+    /* a row of cards, or a card in it: how many stand in a row */
+    var cols = columnsButtons(el);
+    if (cols) (type || main.length > 3 ? more : main).push(cols);
     if (parentBoxOf(el)) more.push('<button data-action="select-parent" title="Select the box this sits in (a card, a column) to move, copy or delete it whole">Select the box around it</button>');
     var copy = '<button data-action="duplicate" title="Duplicate' + keyTip('duplicate') + '">' + TB_ICON.duplicate + 'Duplicate</button>';
     if (main.length <= 3) main.push(copy); else more.push(copy);
@@ -3238,6 +3241,8 @@
       hideElement(selectedEl);
     } else if (action === 'move-earlier' || action === 'move-later') {
       moveElement(selectedEl, action === 'move-earlier' ? -1 : 1);
+    } else if (action.indexOf('columns-') === 0) {
+      setColumns(selectedEl, action.slice(8));
     } else if (action === 'select-parent') {
       var around = parentBoxOf(selectedEl);
       if (around) { if (editingEl) exitEdit(editingEl); selectElement(around); }
@@ -5069,6 +5074,65 @@
     commitNow();
     if (selectedEl === el) buildToolbar(el);
     el.scrollIntoView({ block: 'nearest' });
+    positionToolbars();
+    return true;
+  }
+
+  /* ---------- how many in a row (the owner, 19 Dec 2026) ----------
+     A row of cards or columns (a grid, or a line of boxes side by side) gets "Columns 1 2 3 4" in its tools, and so
+     does a card selected in it: that many stand in a row on a computer and a tablet; a phone keeps the design's own
+     stacking. It is one class on the row, rv-cols-N, which the page's own stylesheet knows (rv-live.css on the site,
+     editor-canvas.css here), so nothing is written into the page's styles. One undo step. */
+  var COLS_MAX = 4, COLS_CLASS = /^rv-cols-\d+$/;
+  function colsClasses(box) { return String(box.getAttribute('class') || '').split(/\s+/).filter(function (c) { return COLS_CLASS.test(c); }); }
+  function isCardRow(box, sec) {
+    if (!box || box === sec || !sec.contains(box) || box.closest(PLAIN_KEEP) || box.classList.contains('hero-root')) return false;
+    var cs = canvas.win.getComputedStyle(box);
+    var set = colsClasses(box).length > 0;
+    if (!set && !(/grid/.test(cs.display) || (/flex/.test(cs.display) && !/column/.test(cs.flexDirection)))) return false;
+    var kids = visibleKids(box);
+    if (kids.length < 2) return false;
+    /* a line of buttons, or a date beside its icon, is not a row of cards */
+    if (kids.some(function (k) { var t = k.getAttribute('data-editable'); return t === 'button' || t === 'text' || /^(SPAN|BUTTON|LABEL|INPUT|I|B|SVG)$/i.test(k.tagName); })) return false;
+    return box.getBoundingClientRect().width >= sec.getBoundingClientRect().width * 0.45;
+  }
+  /* the row a selection's "Columns" speaks of: itself, the row it is a card of, or the row of the list item it is in */
+  function columnsRowOf(el) {
+    if (!el || !el.isConnected || groupSel.length) return null;
+    var sec = el.closest('[data-rv-section]');
+    if (!sec || el === sec || pinnedSection(sec)) return null;
+    var item = repeatItemOf(el);
+    var tries = [el, el.parentElement, item && item.parentElement];
+    for (var i = 0; i < tries.length; i++) if (isCardRow(tries[i], sec)) return tries[i];
+    return null;
+  }
+  /* how many stand in its first line now */
+  function columnsNow(row) {
+    var kids = visibleKids(row);
+    if (!kids.length) return 0;
+    var top = kids[0].getBoundingClientRect().top;
+    return kids.filter(function (k) { return Math.abs(k.getBoundingClientRect().top - top) < 4; }).length;
+  }
+  function columnsButtons(el) {
+    var row = columnsRowOf(el);
+    if (!row) return '';
+    var now = columnsNow(row), out = '';
+    for (var n = 1; n <= COLS_MAX; n++) {
+      var t = n === 1 ? 'One in a row' : n + ' in a row';
+      out += '<button class="icon-only" data-action="columns-' + n + '" aria-pressed="' + (n === now) + '" title="' + t + ' on a computer; a phone keeps its own layout" aria-label="' + t + '">' + n + '</button>';
+    }
+    return toolGroup('Columns', 'How many in a row', out);
+  }
+  function setColumns(el, n) {
+    var row = columnsRowOf(el);
+    n = Math.round(Number(n));
+    if (!row || !(n >= 1 && n <= COLS_MAX)) return false;
+    if (editingEl) exitEdit(editingEl);
+    colsClasses(row).forEach(function (c) { row.classList.remove(c); });
+    row.classList.add('rv-cols-' + n);
+    clearAiGenerated(row);
+    commitNow();
+    if (selectedEl === el) buildToolbar(el);
     positionToolbars();
     return true;
   }

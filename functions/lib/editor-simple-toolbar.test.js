@@ -114,6 +114,8 @@ function editor(o) {
     moveKids: function () { return []; },
     /* hide one element, and its section's list of what is hidden (editor-hide-element.test.js) */
     canHideElement: function (el) { return !!el.canHide; }, hiddenListItems: function (sec) { return sec.hiddenItems || []; },
+    /* "Columns 1 2 3 4" (editor-columns.test.js): the stand-in says what it is offered */
+    columnsButtons: function (el) { return el.cols || ''; },
     /* the section's side */
     canvas: { backgroundHost: function (sec) { return sec.bgHost || null; }, canRedesign: function (sec) { return !!sec.redesign; } },
     moveTarget: function (sec, dir) { return dir < 0 ? (sec.first ? undefined : null) : (sec.last ? undefined : null); },

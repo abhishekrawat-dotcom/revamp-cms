@@ -74,6 +74,17 @@ html[data-rv-editing] [data-rv-empty-state] [data-rv-content-link]{ text-decorat
    tools list it under "Hidden" with "Show". */
 html[data-rv-editing] [data-rv-el-hidden]{ display:none !important; }
 
+/* "Columns 1 2 3 4" (editor-template-ui.js setColumns; the same rules as templates/_shared/rv-live.css): that many of a row's cards stand side by side
+   on a computer and a tablet; under 768px the design's own layout stays. */
+@media (min-width: 768px) {
+  .rv-cols-1, .rv-cols-2, .rv-cols-3, .rv-cols-4 { display: grid !important; }
+  .rv-cols-1 { grid-template-columns: minmax(0, 1fr) !important; }
+  .rv-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .rv-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .rv-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .rv-cols-1 > *:not([data-rv-editor]), .rv-cols-2 > *:not([data-rv-editor]), .rv-cols-3 > *:not([data-rv-editor]), .rv-cols-4 > *:not([data-rv-editor]) { grid-column: auto !important; width: auto !important; max-width: 100% !important; min-width: 0 !important; }
+}
+
 /* A hidden section is not on the live site. Here it stays where it was as a slim bar, so it can be found and shown
    again: its content is put away and the bar's label is a pseudo-element, so nothing extra is saved with the page. */
 html[data-rv-editing] [data-rv-section].is-hidden-sec{
