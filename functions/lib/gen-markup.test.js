@@ -272,6 +272,19 @@ ok(site.sections[4].html === '<section id="plain"><p>Words</p></section>', 'site
     ok(docs['events/e1/lists/results'].name === 'Owner results', 'kept: never over a list the event already has');
     return hooks.readOwnLists(fb, 'e1');
   }).then(function (read) { ok(read.length === 2 && read.some(function (l) { return l.id === 'teams' && l.fields.length === 3; }), 'kept: read back with their ids', JSON.stringify(read)); });
+  /* who made it: the person's email, as every other record names them — never the text "[object Object]" (the
+     signed-in person arrives here as an object) */
+  pending = pending.then(function () {
+    delete docs['events/e1/lists/teams'];
+    return hooks.seedOwnLists(fb, 'e1', [tl], { email: 'asha@x.test', uid: 'u1' });
+  }).then(function () {
+    var d = docs['events/e1/lists/teams'];
+    ok(d && d.createdBy === 'asha@x.test' && d.updatedBy === 'asha@x.test', 'kept: a list made by a signed-in person names their email, not "[object Object]"', JSON.stringify(d && [d.createdBy, d.updatedBy]));
+    ok(hooks.seedActor({ uid: 'u1' }) === 'u1' && hooks.seedActor(null) === 'platform' && hooks.seedActor({}) === 'platform' && hooks.seedActor('asha@x.test') === 'asha@x.test', 'kept: who is named — email, else uid, else the platform');
+    var api = require('./api')._testHooks, e = api.staleError('list', { updatedAt: '2026-12-19T06:00:00.000Z', updatedBy: '[object Object]' });
+    ok(e.message.indexOf('[object') === -1 && /changed by someone else/.test(e.message) && api.storedPersonText('[object Object]') === '' && api.storedPersonText({ email: 'a@x.test' }) === '' && api.storedPersonText(' asha@x.test ') === 'asha@x.test',
+      'read: a record stamped "[object Object]" names nobody in "changed by"', e.message);
+  });
 })();
 
 pending.then(function () {
