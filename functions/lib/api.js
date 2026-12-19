@@ -7780,8 +7780,9 @@ function handlePreviewPage(req, res, eventId, slug) {
             noTools: !!wantVersion, noRibbon: framed, ribbonText: previewRibbon(data, wantVersion, got0.from)
           }), data);
         }).then(function (page) {
-          /* ?lang=<code>: the page in one of the site's languages, as saved (api-lang.js previewPass) */
-          var lm = queryOf(req).get('lang') ? langModule() : null;
+          /* ?lang=<code>: the page in one of the site's languages, as saved (api-lang.js previewPass). Without it,
+             on a site that has languages: the main language's page with the same switch, so there is a way back */
+          var lm = queryOf(req).get('lang') || (data.siteLanguages && typeof data.siteLanguages === 'object' && Object.keys(data.siteLanguages).length) ? langModule() : null;
           return lm ? lm.previewPass(fb, req, eventId, data, page, slug) : page;
         }).then(function (page) {
           /* /preview/<id>/<slug>: one of the site's internal pages (site-pages.js) */

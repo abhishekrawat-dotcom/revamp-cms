@@ -326,6 +326,21 @@ var LANG_ROUTES = [['GET', '/api/event/site/languages?eventId=A'], ['POST', '/ap
   check('7.13 a correction saved after that is not live until approved', r.text.indexOf('पंजीकरण करें') === -1 && r.text.indexOf('हि Register') !== -1);
   r = await get('/preview/' + A + '?lang=hi', 'asha');
   check('7.14 the preview shows it', r.status === 200 && r.text.indexOf('पंजीकरण करें') !== -1 && /<html lang="hi"/.test(r.text) && r.text.indexOf('href="/preview/' + A + '?lang=hi"') !== -1);
+  /* the main language's preview carries the same switch, so there is a way back to Hindi */
+  r = await get('/preview/' + A, 'asha');
+  check('7.14a the main language\'s preview has the switch, English marked, with the way to Hindi', r.status === 200 && /<html lang="en"/.test(r.text) && /<nav data-rv-lang-switch[^>]*data-current="en"[^>]*data-mode="preview"/.test(r.text) &&
+    r.text.indexOf('href="/preview/' + A + '?lang=hi"') !== -1 && /<a href="\/preview\/lang-a"[^>]*data-lang="en"[^>]* aria-current="true"/.test(r.text) && (r.text.match(/<nav data-rv-lang-switch/g) || []).length === 1 &&
+    r.text.indexOf('hreflang="x-default"') === -1, r.text.slice(-1500));
+  var r2 = await get('/preview/' + A + '?lang=hi', 'asha');
+  check('7.14b both versions list the same languages', (r.text.match(/data-lang="[a-z]+"/g) || []).join() === (r2.text.match(/data-lang="[a-z]+"/g) || []).join() && /data-lang="hi"[^>]* aria-current="true"/.test(r2.text));
+  r = await get('/preview/' + A + '?frame=1', 'asha');
+  check('7.14c a framed preview of the main language is left as it was', r.status === 200 && r.text.indexOf('data-rv-lang-switch') === -1);
+  r = await get('/preview/' + B, 'asha');
+  check('7.14d a site with one language has no switch in its preview', r.status === 200 && !ev(B).siteLanguages && r.text.indexOf('data-rv-lang-switch') === -1, r.status + ' ' + r.text.slice(0, 200));
+  SL._set(false);
+  r = await get('/preview/' + A, 'asha');
+  check('7.14e languages switched off: the preview has no switch', r.status === 200 && r.text.indexOf('data-rv-lang-switch') === -1);
+  SL._set(true);
   r = await get('/preview/' + A + '?lang=hi');
   check('7.15 a preview is for the signed-in team only', r.status === 302);
   r = await get('/e/' + A + '/ta');

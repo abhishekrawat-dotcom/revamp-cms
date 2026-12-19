@@ -26,7 +26,8 @@
 //   GET  /api/event/site/language/approval?eventId=&lang=[&id=]
 //   POST /api/event/site/language/decide { eventId, id, decision, note }
 //   GET  /e/<id>/<code>[/<page>]                        the live site in that language (handlePublicLang)
-//   GET  /preview/<id>?lang=<code>[&lv=<n>]             the saved site in it (previewPass, from handlePreviewPage)
+//   GET  /preview/<id>?lang=<code>[&lv=<n>]             the saved site in it (previewPass, from handlePreviewPage);
+//                                                       without ?lang=, the main language's page with the same switch
 //
 // A language goes live exactly as the site does: nothing a person or ETB2B AI writes reaches /e/<id>/<code> until an
 // approver approves that version of the dictionary (or approval is switched off for everyone). The live page in a
@@ -699,9 +700,22 @@ function handlePublicLang(req, res, eventId, lang, slug, fallback) {
    -> Promise<page> */
 function previewPass(fb, req, eventId, data, page, slug) {
   var qs = H.queryOf(req), lang = String(qs.get('lang') || '').toLowerCase(), rec = SL.CODE_RE.test(lang) ? langsOf(data)[lang] : null;
-  if (!rec) return Promise.resolve(page);
-  var lv = parseInt(qs.get('lv'), 10);
   var keep = ['staged', 'version', 'draft', 'frame'].map(function (k) { return qs.get(k) ? k + '=' + encodeURIComponent(qs.get(k)) : ''; }).filter(Boolean).join('&');
+  if (!rec) {
+    /* the main language's page (no ?lang=, or a language the event does not have): the same switch as a language's
+       page carries, the main language marked, so that there is a way back to a language. Not inside a frame of
+       the product's own (frame=1); a site with no language is left as it is. */
+    var all = langsOf(data), codes = Object.keys(all).sort(), main0 = mainOf(data);
+    if (!codes.length || qs.get('frame') === '1') return Promise.resolve(page);
+    try {
+      return Promise.resolve(SL.langPass(page, { eventId: eventId, current: main0.code, main: main0, langs: codes.map(function (c) { return viewOf(c, all[c]); }),
+        mode: 'preview', base: '/preview/' + eventId, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT));
+    } catch (err) {
+      console.error('api-lang: the language switch of ' + eventId + ' could not be added to a preview — ' + (err && err.message));
+      return Promise.resolve(page);
+    }
+  }
+  var lv = parseInt(qs.get('lv'), 10);
   return readDict(fb, lv > 0 ? dictVersionPath(eventId, lang, lv) : dictPath(eventId, lang)).then(function (d) {
     var langs = langsOf(data);
     var out = SL.apply(page, d.units, H.TOKEN_KIT).html;
