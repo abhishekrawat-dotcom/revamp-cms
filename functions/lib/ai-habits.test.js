@@ -14,6 +14,8 @@
           this event's name taken out, another event's name refused, rename, delete, a Viewer keeps their own)
      H.6  every brain's prompt gets the team's examples: the dash brain (on a page of one event and off one), the site
           editor's, and the post and mailer editors' (through the real routes, the model scripted)
+     H.7  a known request, answered without the model (quickOf, and through POST /api/dash-bot with quick: true): only
+          one click, only a page of THIS event that the same words always opened; everything else is put to the model
    An in-memory Firestore, the model scripted (no AI call), made-up tokens. Exits 1 on any failure. */
 'use strict';
 var passed = 0, failed = 0;
@@ -435,6 +437,62 @@ function seed(list) {
   var without = P.buildPrompt(ctxBase);
   check('H.6 the post editor\'s prompt gets the post editor\'s examples; none, no block', /- "Write a LinkedIn caption" -> kind "edit", with caption/.test(withEx) && !/WHAT THE TEAM OFTEN ASKS HERE/.test(without), withEx.slice(0, 200));
   check('H.6 the mailer editor\'s examples are the mailer editor\'s (none here)', (await HB.examplesFor(FB, { brain: 'promo', page: 'promotions', promo: 'mail' })).length === 0);
+
+  /* ======== H.7 a known request, answered without the model ======== */
+  (function () {
+    function O(o) { return E(Object.assign({ brain: 'dash', page: 'console', intent: 'open speakers', words: 'Open the speakers', did: { kind: 'open', target: 'content:content/speakers' } }, o || {})); }
+    var me = { uid: 'u-asha', page: 'console', eventId: AUTO, words: 'open the speakers.' };
+    var q = T.quickOf([O(), O({ uid: 'u-ravi' })], me);
+    check('H.7 asked twice in these words on this event, both times the same page opened: known', !!q && q.kind === 'open' && q.target === 'content' && q.tab === 'speakers' && q.intent === 'open speakers' && q.count === 2, q);
+    check('H.7 once is not enough', T.quickOf([O()], me) === null);
+    check('H.7 one that ended another way (the person stayed, it failed), and the model is asked', T.quickOf([O(), O(), O({ outcome: 'stopped' })], me) === null && T.quickOf([O(), O({ outcome: 'failed' })], me) === null);
+    check('H.7 the same words once opened another page, or were answered in words: not known', T.quickOf([O(), O({ did: { kind: 'open', target: 'content:content/agenda' } })], me) === null &&
+      T.quickOf([O(), O(), O({ did: { kind: 'reply', target: '' }, outcome: 'answered' })], me) === null && T.quickOf([O(), O({ brain: 'edit', did: { kind: 'edit', target: 'text' } })], me) === null);
+    check('H.7 LOCKED: the same request on another event, or on another page, does not count here', T.quickOf([O({ eventId: RETAIL }), O({ eventId: RETAIL }), O()], me) === null && T.quickOf([O({ page: 'editor' }), O({ page: 'editor' })], me) === null);
+    check('H.7 only a page of one event: never the dashboard, Create Event, Promotions (its tab is not kept) or a filter', ['dashboard', 'create-event', 'mailer-performance', 'activity-log', 'promotions', 'promotions:posts-x', 'content', '../x', 'content:content/../x'].every(function (t) {
+      return T.quickOf([O({ did: { kind: 'open', target: t } }), O({ did: { kind: 'open', target: t } })], me) === null; }) && T.quickOf([O({ did: { kind: 'filter', target: 'view' } }), O({ did: { kind: 'filter', target: 'view' } })], me) === null);
+    var plain = ['console', 'registrations', 'preview', 'live', 'insights:dashboard', 'history:activity', 'editor:design/editor', 'settings:settings/form'].map(function (t) {
+      var r = T.quickOf([O({ did: { kind: 'open', target: t } }), O({ did: { kind: 'open', target: t } })], me); return r ? r.target + '/' + r.tab : 'null'; });
+    check('H.7 the pages of an event, as the record names them', plain.join() === 'console/,registrations/,preview/,live/,insights/,history/,editor/,settings/form', plain);
+    check('H.7 off an event, words with something taken out, or the QA agent\'s entries for someone else: not known', T.quickOf([O({ eventId: '' }), O({ eventId: '' })], Object.assign({}, me, { eventId: '' })) === null &&
+      T.quickOf([O({ words: 'Open another event' }), O({ words: 'Open another event' })], Object.assign({}, me, { words: 'Open another event' })) === null &&
+      T.quickOf([O({ test: true, uid: 'qa-agent' }), O({ test: true, uid: 'qa-agent' })], me) === null);
+  })();
+  seed([
+    E({ uid: 'u-asha', brain: 'dash', page: 'console', intent: 'open speakers', words: 'Open the speakers of this event', did: { kind: 'open', target: 'content:content/speakers' } }),
+    E({ uid: 'u-ravi', brain: 'dash', page: 'console', intent: 'open speakers', words: 'Open the speakers of this event', did: { kind: 'open', target: 'content:content/speakers' } }),
+    E({ uid: 'u-asha', brain: 'dash', page: 'console', intent: 'open registrations', words: 'Open registrations', did: { kind: 'open', target: 'registrations' } })
+  ]);
+  await T.loadDigest(FB);
+  calls.length = 0;
+  var here = { page: 'console', eventId: AUTO, tab: '' };
+  function turnsToday() { return Object.keys(FB.docs).filter(function (k) { return /^dashChats\/[^/]+\/days\//.test(k); }).reduce(function (n, k) { return n + (+FB.docs[k].turns || 0); }, 0); }
+  var daysBefore = turnsToday();
+  var qr = await call('POST', '/api/dash-bot', { message: 'Open the speakers of Autotech Summit 2026', view: {}, place: here, quick: true });
+  check('H.7 one click on a known request: the page of THIS event, and the model is not asked', qr.status === 200 && qr.body.kind === 'open' && qr.body.action && qr.body.action.type === 'navigate' &&
+    qr.body.action.url === '/edit-event.html?event=' + AUTO + '#content/speakers' && qr.body.action.eventId === AUTO && !!qr.body.turnId && calls.filter(function (c) { return c.route === 'dash-bot'; }).length === 0, qr.body);
+  await wait(40);
+  var kept = Object.keys(FB.docs).filter(function (k) { return k.indexOf('/turns/' + qr.body.turnId) !== -1; }).map(function (k) { return FB.docs[k]; })[0];
+  check('H.7 …kept in the event\'s conversation as any turn, said to be a shortcut', !!kept && kept.brain === 'dash' && kept.dashKind === 'open' && kept.model === 'shortcut', kept);
+  var rec = Object.keys(FB.docs).filter(function (k) { return k.indexOf('aiRecord/') === 0 && FB.docs[k].turnKey === 'dash:' + qr.body.turnId; }).map(function (k) { return FB.docs[k]; })[0];
+  check('H.7 …and in the record: the same kind of request, done', !!rec && rec.intent === 'open speakers' && rec.did.kind === 'open' && rec.did.target === 'content:content/speakers' && rec.outcome === 'done' && rec.eventId === AUTO, rec);
+  check('H.7 …and it costs none of today\'s allowance', turnsToday() === daysBefore, [daysBefore, turnsToday()]);
+  /* the same words typed: the model is asked, as before */
+  scripted['dash-bot'].push({ kind: 'open', text: '', events: [AUTO], open: { target: 'content', tab: 'speakers' }, intent: 'open speakers' });
+  await call('POST', '/api/dash-bot', { message: 'Open the speakers of Autotech Summit 2026', view: {}, place: here });
+  check('H.7 the same words typed are put to the model', calls.filter(function (c) { return c.route === 'dash-bot'; }).length === 1);
+  /* one click on a request asked once only, with a file, handed over, on another event or off any event: the model */
+  calls.length = 0;
+  scripted['dash-bot'].push({ kind: 'reply', text: 'Here.', intent: 'question' }, { kind: 'reply', text: 'Here.', intent: 'question' }, { kind: 'reply', text: 'Here.', intent: 'question' }, { kind: 'reply', text: 'Here.', intent: 'question' });
+  await call('POST', '/api/dash-bot', { message: 'Open registrations', view: {}, place: here, quick: true });
+  await call('POST', '/api/dash-bot', { message: 'Open the speakers of this event', view: {}, place: { page: 'console', eventId: RETAIL, tab: '' }, quick: true }, 'ravi');
+  await call('POST', '/api/dash-bot', { message: 'Open the speakers of this event', view: {}, quick: true });
+  await call('POST', '/api/dash-bot', { message: 'Open the speakers of this event', view: {}, place: { page: 'editor', eventId: AUTO, tab: '' }, quick: true, handedFrom: 'edit' });
+  check('H.7 asked once only, on another event, off any event, or handed over: the model is asked each time', calls.filter(function (c) { return c.route === 'dash-bot'; }).length === 4, calls.length);
+  /* FAIL CLOSED: one click on a page whose event is not the person's gets the fixed refusal, never a page */
+  calls.length = 0;
+  var fc = await call('POST', '/api/dash-bot', { message: 'Open the speakers of this event', view: {}, place: { page: 'console', eventId: AUTO, tab: '' }, quick: true }, 'ravi');
+  check('H.7 FAIL CLOSED: an event outside the person\'s portals opens nothing, with or without the mark', fc.status === 200 && !(fc.body.action && fc.body.action.type === 'navigate') && calls.length === 0, fc.body);
 
   var unexpected = errors.filter(function (s) { return !/ai-learn: |ai-habits: |dash-bot: |chat-edit: |promo-ai: |api: /.test(s); });
   check('nothing unexpected on the console', unexpected.length === 0, unexpected.slice(0, 5));

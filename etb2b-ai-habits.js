@@ -12,6 +12,15 @@
        short at a phone's width (each chip cut with …, its whole request in its title) and works by keyboard (Tab,
        and the arrow keys along it). On Promotions, while a post or a mail is open in "Edit with AI", the row is that
        editor's. Read when the panel first opens, and again after a turn (at most every REFRESH_MS).
+     WHAT THIS SITE NEEDS (19 Dec 2026). In the site editor the row starts with up to NEEDS_FIRST chips of what the
+       check before Publish found on THIS event's saved site and ETB2B AI can put right here: a section with nothing in
+       it ("Fill “Why attend”"), a date or a place that is not the event's, a banner with no logo (GET
+       /api/event/site-check, the list the publish window shows; functions/lib/site-advisory.js). So a person with no
+       history still has something to tap. One click sends the request like any chip; once it worked, that chip is gone.
+       The check is asked for the page's own event only, and an answer about any other event is dropped (fail closed).
+     KNOWN REQUESTS ARE FASTER. A request sent by one click (a chip, a step of a shortcut) is marked so (quick()), and
+       the server answers one it knows as "open this page of this event" without asking the model
+       (functions/lib/dash-bot.js knownRequest): the page opens about as fast as a link, with Stay here as ever.
      SAVE AS SHORTCUT. Under an answer that did what was asked (a change kept, a page opened, a question answered),
        "Save as shortcut" names the request and keeps it for this person (POST /api/ai-habits/shortcuts): a new
        shortcut, or one more request in one they have ("My launch set" = save-the-date post + announcement mailer +
@@ -36,6 +45,9 @@
 
   var doc = root.document;
   var HABITS_URL = '/api/ai-habits', SHORTCUTS_URL = '/api/ai-habits/shortcuts';
+  var SITE_CHECK_URL = '/api/event/site-check';
+  var NEEDS_FIRST = 2;          // what the site needs comes first, at most this many; more only where the row has room
+  var ROW_MAX = 4;
   var RUN_KEY = 'rv.aiHabits.run';
   var RUN_KEEP_MS = 90000;      // a run carried to another page goes on there only this soon after its last request
   var REFRESH_MS = 30000;       // the suggestions are read again after a turn at most this often
@@ -57,6 +69,17 @@
     oftenTeam: 'Often asked for {kind}',
     oftenHere: 'Often asked here',
     often: 'Often asked',
+    needs: 'This site needs',
+    suggested: 'Suggested',
+    titleSite: '{text} (found by the check of this site)',
+    needFill: 'Fill “{name}”',
+    needFillText: 'The section “{name}” has nothing in it. Write what belongs there for this event.',
+    needDates: 'Correct the dates',
+    needDatesText: 'Correct the dates on the page that are not this event’s: the event is on {when}.',
+    needVenue: 'Correct the venue',
+    needVenueText: 'Correct the places on the page that are not this event’s: the event is at {where}.',
+    needLogo: 'Put the logo on the banner',
+    needLogoText: 'Put the event’s logo back on the banner.',
     hint: 'One click sends it on this event. Every change has an Undo.',
     hintGlobal: 'One click sends it. Every change has an Undo.',
     titleYou: '{text} (you asked this {n} times)',
@@ -182,9 +205,10 @@
   }
   /* the row's label: whose they are */
   function rowLabel(chips, kindName) {
-    var you = 0, team = 0;
-    for (var i = 0; i < chips.length; i++) { if (chips[i].from === 'team') team++; else you++; }
+    var you = 0, team = 0, site = 0;
+    for (var i = 0; i < chips.length; i++) { if (chips[i].from === 'site') site++; else if (chips[i].from === 'team') team++; else you++; }
     if (!chips.length) return '';
+    if (site) return you || team ? TEXT.suggested : TEXT.needs;
     if (you && !team) return TEXT.oftenYou;
     if (team && !you) return kindName ? fill(TEXT.oftenTeam, { kind: kindName }) : TEXT.oftenHere;
     return TEXT.often;
@@ -197,6 +221,45 @@
       if (!label || !text) return;
       out.push({ label: label, text: text, from: c.from === 'team' ? 'team' : 'you', count: Math.max(0, Math.floor(+c.count || 0)) });
     });
+    return out;
+  }
+  /* What the check before Publish found on this event's saved site that ETB2B AI can put right in the editor, as
+     chips: [{ id, label, text, from: 'site' }]. body: GET /api/event/site-check's answer; one for any other event,
+     or for a site never saved, gives none (fail closed). Only findings whose place and facts the check itself gives:
+     the section's name from its link, the event's date and place from its own line. */
+  function needsFrom(body, eventId) {
+    var out = [], seen = {};
+    if (!isObj(body) || !eventId || str(body.eventId) !== str(eventId) || body.found !== true) return out;
+    function add(id, label, text) {
+      label = oneLine(label, 60); text = oneLine(text, 400);
+      if (!label || !text || seen[id] || out.length >= ROW_MAX) return;
+      seen[id] = true;
+      out.push({ id: id, label: label, text: text, from: 'site' });
+    }
+    (isArr(body.items) ? body.items : []).forEach(function (it) {
+      if (!isObj(it) || it.advisory !== true) return;
+      var code = str(it.code), hint = str(it.hint), m;
+      if (code === 'empty-sections') {
+        (isArr(it.fix) ? it.fix : []).slice(0, NEEDS_FIRST).forEach(function (f) {
+          var n = isObj(f) && f.where === 'editor' && /^[A-Za-z0-9_-]{1,80}$/.test(str(f.key)) ? /^“([^“”]{1,50})” in the site editor$/.exec(str(f.label)) : null;
+          if (n) add('empty:' + f.key, fill(TEXT.needFill, { name: n[1] }), fill(TEXT.needFillText, { name: n[1] }));
+        });
+      } else if (code === 'dates') {
+        m = /^The event is on ([^()]{3,80}?) \(Content › Basics\)\./.exec(hint);
+        if (m) add('dates', TEXT.needDates, fill(TEXT.needDatesText, { when: m[1] }));
+      } else if (code === 'venue') {
+        m = /^The event is at ([^()]{3,120}?) \(Content › Basics\)\./.exec(hint);
+        if (m) add('venue', TEXT.needVenue, fill(TEXT.needVenueText, { where: m[1] }));
+      } else if (code === 'logo-unit') add('logo', TEXT.needLogo, TEXT.needLogoText);
+    });
+    return out;
+  }
+  /* the row: what the site needs first (NEEDS_FIRST at most), then what is often asked, then more needs where there
+     is room; ROW_MAX in all. done: the needs already put right in this tab */
+  function rowOf(needs, chips, done) {
+    var open = (isArr(needs) ? needs : []).filter(function (n) { return !(done && own(done, n.id)); });
+    var out = open.slice(0, NEEDS_FIRST).concat(isArr(chips) ? chips : []).slice(0, ROW_MAX);
+    for (var i = NEEDS_FIRST; i < open.length && out.length < ROW_MAX; i++) out.push(open[i]);
     return out;
   }
   function cleanShortcuts(list) {
@@ -212,7 +275,9 @@
 
   /* ================================================================ attached to the panel */
   var hub = null, started = false;
-  var st = { chips: [], shortcuts: [], kindName: '', scope: '', loadedAt: 0, loading: null, promo: '', list: null };
+  var st = { chips: [], shortcuts: [], kindName: '', scope: '', loadedAt: 0, loading: null, promo: '', list: null, needs: [], needsDone: {} };
+  var quickNow = '';             // the request a chip or a shortcut's step is sending right now (quick())
+  var needNow = null;            // the "this site needs" chip being answered: gone from the row once it worked
   var run = null;                // the shortcut being run: { id, name, eventId, page, i, steps: [{ text, state, brain, turnId }] }
   var stepNow = null;            // the request of the run being answered (turn() fills in its brain and answer)
   var unloading = false;
@@ -264,12 +329,13 @@
     var c = chat();
     if (!c || !isFn(c.setChips)) return;
     var p = placeNow(), n = st.shortcuts.length;
+    var row = rowOf(p.page === 'editor' && p.eventId ? st.needs : [], st.chips, st.needsDone);
     c.setChips({
-      label: rowLabel(st.chips, st.kindName),
+      label: rowLabel(row, st.kindName),
       hint: p.eventId ? TEXT.hint : TEXT.hintGlobal,
-      items: st.chips.map(function (x) {
-        return { label: x.label, title: fill(x.from === 'team' ? TEXT.titleTeam : TEXT.titleYou, { text: '“' + x.text + '”', n: x.count }),
-          onClick: function () { send(x.text); } };
+      items: row.map(function (x) {
+        return { label: x.label, title: fill(x.from === 'site' ? TEXT.titleSite : x.from === 'team' ? TEXT.titleTeam : TEXT.titleYou, { text: '“' + x.text + '”', n: x.count }),
+          onClick: function () { send(x.text, x.from === 'site' ? x : null); } };
       }),
       more: { label: n ? fill(TEXT.shortcutsN, { n: n }) : TEXT.shortcuts, title: TEXT.shortcutsTitle, onClick: toggleList }
     });
@@ -280,6 +346,7 @@
     if (!p.page) return Promise.resolve(false);
     if (st.loading && !force) return st.loading;
     st.promo = kind;
+    loadNeeds(p);
     var q = '?page=' + encodeURIComponent(p.page) + (p.eventId ? '&eventId=' + encodeURIComponent(p.eventId) : '') + (kind ? '&editor=' + kind : '');
     st.loading = api(HABITS_URL + q, 'GET').then(function (r) {
       st.loading = null;
@@ -294,18 +361,39 @@
     }, function () { st.loading = null; return false; });
     return st.loading;
   }
+  /* What this event's saved site needs (the check before Publish), in the site editor only: asked for the page's own
+     event, and kept only when the answer is about it and the person is still there. A failure leaves the row as it was. */
+  function loadNeeds(p) {
+    if (p.page !== 'editor' || !p.eventId) { st.needs = []; return; }
+    api(SITE_CHECK_URL + '?eventId=' + encodeURIComponent(p.eventId) + '&of=saved&advisory=1&wait=0', 'GET').then(function (r) {
+      var here = placeNow();
+      if (!r.ok || here.page !== 'editor' || here.eventId !== p.eventId) return;
+      st.needs = needsFrom(r.body, p.eventId);
+      drawRow();
+    }, function () { /* no suggestions from the check this time */ });
+  }
   function refreshSoon() { if (now() - st.loadedAt >= REFRESH_MS) load(); }
 
   /* a chip: sent as a typed message would be */
-  function send(text) {
+  function send(text, need) {
     var c = chat();
     if (!c || !isFn(c.ask) || run) return Promise.resolve(null);
-    return c.ask(text);
+    needNow = need ? { id: need.id, text: str(text) } : null;
+    return askQuick(c, text);
+  }
+  /* asked by one click: marked so while it is answered, so the shell can tell the brain (quick()) */
+  function askQuick(c, text) {
+    var p;
+    quickNow = str(text);
+    try { p = c.ask(text); } catch (e) { p = Promise.reject(e); }
+    return Promise.resolve(p).then(function (r) { quickNow = ''; needNow = null; return r; }, function (e) { quickNow = ''; needNow = null; throw e; });
   }
 
   /* ---------- after each message the shell answered (hub.turn) ---------- */
   function turn(info) {
     info = isObj(info) ? info : {};
+    /* what the site needed is put right: its chip goes */
+    if (needNow && needNow.text === str(info.text) && info.result && str(info.brain) === 'edit' && worked('edit', info.result)) { st.needsDone[needNow.id] = true; drawRow(); }
     if (stepNow) { stepNow.brain = str(info.brain); stepNow.result = info.result || null; stepNow.error = info.error || null; return; }
     if (info.result && worked(str(info.brain), info.result)) offerSave(str(info.text));
     refreshSoon();
@@ -607,7 +695,7 @@
     carry();
     stepNow = step;
     var before = isFn(c.leaveCount) ? c.leaveCount() : { went: 0, stayed: 0 }, from = hrefNow();
-    Promise.resolve(c.ask(step.text)).then(function (r) {
+    askQuick(c, step.text).then(function (r) {
       stepNow = null;
       r = isObj(r) ? r : {};
       if (r.busy) {
@@ -777,15 +865,17 @@
     }
     return api0;
   }
-  var api0 = { turn: turn, refresh: function () { return load(true); }, running: function () { return !!run; } };
+  var api0 = { turn: turn, refresh: function () { return load(true); }, running: function () { return !!run; },
+    /* true while `text` is being sent by a chip or a shortcut's step (the shell marks the request as one click) */
+    quick: function (text) { return !!quickNow && str(text) === quickNow; } };
 
   root.RevampAiHabits = {
     attach: attach, TEXT: TEXT,
     /* pure parts, for functions/lib/etb2b-ai-habits.test.js */
-    _test: { worked: worked, stateOf: stateOf, nameFor: nameFor, rowLabel: rowLabel, cleanChips: cleanChips, cleanShortcuts: cleanShortcuts,
+    _test: { worked: worked, stateOf: stateOf, nameFor: nameFor, rowLabel: rowLabel, cleanChips: cleanChips, cleanShortcuts: cleanShortcuts, needsFrom: needsFrom, rowOf: rowOf,
       RUN_KEY: RUN_KEY, RUN_KEEP_MS: RUN_KEEP_MS, state: function () { return st; }, run: function () { return run; },
-      reset: function () { hub = null; started = false; run = null; stepNow = null; unloading = false;
-        st = { chips: [], shortcuts: [], kindName: '', scope: '', loadedAt: 0, loading: null, promo: '', list: null }; } }
+      reset: function () { hub = null; started = false; run = null; stepNow = null; unloading = false; quickNow = ''; needNow = null;
+        st = { chips: [], shortcuts: [], kindName: '', scope: '', loadedAt: 0, loading: null, promo: '', list: null, needs: [], needsDone: {} }; } }
   };
   if (typeof module === 'object' && module && module.exports) module.exports = root.RevampAiHabits;
 })(typeof window !== 'undefined' ? window : this);

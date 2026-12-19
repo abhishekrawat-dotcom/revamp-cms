@@ -367,6 +367,9 @@
     var wired = recs.length && A && isFn(A.wireAttachments) ? A.wireAttachments(recs) : [];
     if (wired.length) body.attachments = wired;
     if (handedFrom) body.handedFrom = handedFrom;
+    /* sent by one click (a suggestion or a step of a shortcut, etb2b-ai-habits.js): the server may answer a request
+       it knows as "open this page of this event" without asking the model (functions/lib/dash-bot.js knownRequest) */
+    if (o.quick === true && !recs.length && !handedFrom && here && here.eventId) body.quick = true;
 
     var finished = false, stopped = false, resolveOuter = null, rejectOuter = null;
     var stopOpt = { onStop: function () { if (stopNow) stopNow(); } };

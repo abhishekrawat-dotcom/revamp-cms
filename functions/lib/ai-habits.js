@@ -28,6 +28,15 @@
    it is run on; a request that names another event is not saved there. Kept by person with their name, as the
    conversations are.
 
+   KNOWN REQUESTS, ANSWERED AT ONCE (quickOf, quickFor; 19 Dec 2026). A chip or a step of a shortcut that the record
+   knows as "open this page of this event" is answered without asking the model: lib/dash-bot.js builds the same
+   answer from the record's own kind and target and puts it through the very checks a model's answer gets, so the
+   page opens about as fast as a link. Only for a request sent by one click (body.quick), inside an event, whose
+   words are the same as CAPS.quickMin or more past requests on THIS event and THIS page that ALL ended as the same
+   opened page (one that ended any other way, or opened another page, and the model is asked as before). LOCKED TO THE
+   EVENT: only this event's own entries are read, and only a page of an event can be the target (QUICK_TARGETS): the
+   address is built by lib/dash-bot.js from the event the page is locked to, never from the record.
+
    ROUTES (lib/api.js routes them here and hands over its helpers, wire(), as for lib/ai-learn.js)
      GET  /api/ai-habits?page=<page>&eventId=<id>&editor=post|mail
           -> { chips: [{ label, text, from: 'you'|'team', count }], shortcuts: [shortcut], scope, kind }
@@ -58,6 +67,7 @@ var CAPS = {
   wideMin: 3,                // the team's undo rate on this page counts from three changes
   wordsMax: 290,             // the record keeps 300 characters of words: longer ones may be cut, never sent
   examples: 4, exampleChars: 160, exampleWaitMs: 400,
+  quickMin: 2,               // a one-click request is answered without the model once it ended the same way this often
   shortcuts: 25, steps: 6, nameChars: 40, stepChars: 2000
 };
 var DAY_MS = 86400000;
@@ -332,6 +342,61 @@ function examplesFor(fb, o) {
   });
 }
 
+/* ================================================================ known requests, answered at once (pure part tested) */
+
+/* the pages of one event a known request may open (lib/dash-bot.js EVENT_TARGETS, without Promotions: the record
+   does not keep its tab) */
+var QUICK_TARGETS = { console: 1, content: 1, settings: 1, insights: 1, history: 1, editor: 1, registrations: 1, preview: 1, live: 1 };
+var QUICK_TABBED = { content: 1, settings: 1 };
+function sameWords(v) { return line(v, 400).toLowerCase().replace(/[\s.!?\u2026]+$/, ''); }
+/* What a one-click request is known to do on this event, or null: asked CAPS.quickMin times or more in these very
+   words on this page of THIS event, every time ending as the same opened page. One that ended any other way (the
+   person stayed, it failed, another page, an answer in words) and the model is asked.
+   o: { uid, page, eventId, words (as the record keeps them: L.strip) } -> { kind: 'open', target, tab, intent, count } */
+function quickOf(entries, o) {
+  o = isObj(o) ? o : {};
+  var eventId = str(o.eventId), page = str(o.page), want = sameWords(o.words);
+  if (!eventId || !page || want.length < 3 || want.length > CAPS.wordsMax || TAKEN_OUT.test(want)) return null;
+  var same = arr(entries).filter(function (e) {
+    return isObj(e) && e.page === page && str(e.eventId) === eventId && sameWords(e.words) === want && (!e.test || str(e.uid) === str(o.uid));
+  });
+  if (same.length < CAPS.quickMin) return null;
+  var target = '';
+  for (var i = 0; i < same.length; i++) {
+    var e = same[i], did = isObj(e.did) ? e.did : {};
+    if (e.brain !== 'dash' || e.outcome !== 'done' || did.kind !== 'open' || !did.target) return null;
+    if (target && did.target !== target) return null;
+    target = str(did.target);
+  }
+  var m = /^([a-z][a-z-]*)(?::[a-z][a-z0-9-]*(?:\/([a-z][a-z0-9-]*))?)?$/.exec(target);
+  if (!m || !QUICK_TARGETS[m[1]]) return null;
+  var tab = QUICK_TABBED[m[1]] ? str(m[2]) : '';
+  if (QUICK_TABBED[m[1]] && !tab) return null;
+  var newest = same.slice().sort(newestFirst)[0];
+  return { kind: 'open', target: m[1], tab: tab, intent: isRequest(newest.intent) ? str(newest.intent) : '', count: same.length };
+}
+/* The same for one message of lib/dash-bot.js, at once from what this process has read, else after a first read of
+   at most CAPS.exampleWaitMs. o: { uid, page, eventId, message, known (the person's events, to take names out as the
+   record does) }. -> Promise<quick | null>, which never rejects. */
+function quickFor(fb, o) {
+  return new Promise(function (resolve) {
+    var settled = false, timer = null;
+    function finish(v) { if (settled) return; settled = true; if (timer) clearTimeout(timer); resolve(v || null); }
+    try {
+      o = isObj(o) ? o : {};
+      if (!fb || !fb.db || !L.cleanEventId(o.eventId) || !EVENT_PAGES[str(o.page)]) return finish(null);
+      var q = { uid: o.uid, page: str(o.page), eventId: str(o.eventId), words: L.strip(o.message, { known: o.known, hereId: str(o.eventId) }) };
+      var now = digestNow(fb);
+      if (now) return finish(quickOf(now, q));
+      timer = setTimeout(function () { finish(null); }, CAPS.exampleWaitMs);
+      loadDigest(fb).then(function (list) { finish(quickOf(list, q)); }, function () { finish(null); });
+    } catch (e) {
+      warn('quick', 'a known request could not be looked up — ' + (e && e.message));
+      finish(null);
+    }
+  });
+}
+
 /* ================================================================ shortcuts (pure parts tested) */
 
 var MSG = {
@@ -509,10 +574,10 @@ function handleShortcuts(req, res) {
 }
 
 module.exports = {
-  wire: wire, handleHabits: handleHabits, handleShortcuts: handleShortcuts, examplesFor: examplesFor, examplesBlock: examplesBlock, CAPS: CAPS
+  wire: wire, handleHabits: handleHabits, handleShortcuts: handleShortcuts, examplesFor: examplesFor, examplesBlock: examplesBlock, quickFor: quickFor, CAPS: CAPS
 };
 module.exports._test = {
-  chipsFor: chipsFor, examplesOf: examplesOf, genericWords: genericWords, shapeOf: shapeOf, applyOp: applyOp, cleanItems: cleanItems,
+  chipsFor: chipsFor, quickOf: quickOf, examplesOf: examplesOf, genericWords: genericWords, shapeOf: shapeOf, applyOp: applyOp, cleanItems: cleanItems,
   publicItems: publicItems, defaultName: defaultName, sendable: sendable, loadDigest: loadDigest, digestNow: digestNow, MSG: MSG,
   reset: function () { digest = { at: 0, list: null, pending: null, db: null }; warned = {}; },
   digest: function () { return digest; }

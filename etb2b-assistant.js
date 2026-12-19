@@ -964,6 +964,8 @@
     turnBrain = name;
     var opts = { attachments: o.attachments || [], context: o.context || null, place: place() };
     if (handedFrom) opts.handedFrom = handedFrom;
+    /* a suggestion or a shortcut's step (etb2b-ai-habits.js), sent by one click: the brain is told so */
+    else if (habitsQuick(text)) opts.quick = true;
     var p;
     try { p = b.send(text, opts); } catch (e) { p = Promise.reject(e); }
     return Promise.resolve(p).then(function (r) { noteAnswer(name, r); return r; });
@@ -1257,6 +1259,10 @@
       if (!ok || !chatRef || habits) return;
       try { habits = root.RevampAiHabits.attach(habitsHub()) || null; } catch (e) { warn('the suggestions could not start: ' + (e && e.message)); }
     });
+  }
+  /* is this message the one a chip or a shortcut is sending right now? */
+  function habitsQuick(text) {
+    try { return !!habits && isFn(habits.quick) && habits.quick(str(text)) === true; } catch (e) { return false; }
   }
   function tellHabits(text, name, r, err) {
     if (!habits || !isFn(habits.turn)) return;

@@ -910,6 +910,14 @@ var LIST = {
   check('D.2 …it is placed bottom-right, under the page\'s own windows', same(oc.placement, { right: 22, bottom: 22, compact: false }) && same(oc.zIndex, { launcher: 65, panel: 69 }));
   await Pe0.say('How many registrations here?');
   var cc = Pe0.botCalls()[0];
+  /* a request sent by one click (a suggestion chip or a shortcut's step): marked so, inside an event only, never when handed over */
+  var Pq = await conPage({ answers: [hello('TurnQuick00001'), hello('TurnQuick00002')] });
+  await Pq.ctx.RevampDashBot.brain.send('Open the speakers', { quick: true });
+  await Pq.ctx.RevampDashBot.brain.send('Open the speakers', { quick: true, handedFrom: 'edit' });
+  check('D.2 one click inside an event is marked quick; a typed message and one handed over are not', cc && cc.body.quick === undefined && Pq.botCalls()[0].body.quick === true && Pq.botCalls()[1].body.quick === undefined, Pq.botCalls().map(function (c) { return c.body.quick; }));
+  var Pq0 = await page({ answers: [hello('TurnQuick00003')] });
+  await Pq0.ctx.RevampDashBot.brain.send('Show drafts', { quick: true });
+  check('D.2 …and off an event it is never marked', Pq0.botCalls()[0].body.quick === undefined);
   check('D.2 the request: place { console, qa-main, content/speakers } and, with no list, only the portal worked in', cc && same(cc.body.place, { page: 'console', eventId: 'qa-main', tab: 'content/speakers' }) && same(cc.body.view, { working: 'cio' }), cc && cc.body);
   check('D.2 …the event is only inside place (the QA guard reads a top-level eventId)', !('eventId' in cc.body) && !('slug' in cc.body));
 
