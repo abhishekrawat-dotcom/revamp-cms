@@ -174,7 +174,11 @@ run = run.then(function () { return stage(fbL, 'qa-l', L1.replace('<p>a</p>', '<
 /* ---------- the approval request compares the live version with the proposed one by the same names ---------- */
 var API = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
 ok(/items = diffPages\(before, after, \{ names: sectionNamesFor\(data\) \}\)/.test(API), 'NEW-5 the approver\'s list (live against proposed) is named the same way');
-ok((API.match(/return recordSave\([^\n]*event: /g) || []).length === 2 && /recordOpts = \{[^\n]*event: /.test(API) && /return recordSave\([^\n]*, recordOpts\)/.test(API), 'NEW-5 every save hands its event to recordSave (a save, Content, the site check\'s repair)');
+/* the site check's repair is written by lib/site-section.js (writeSite), which hands recordSave the event the same way */
+var SECTION = fs.readFileSync(path.join(__dirname, 'site-section.js'), 'utf8');
+ok((API.match(/return recordSave\([^\n]*event: /g) || []).length === 1 && /recordOpts = \{[^\n]*event: /.test(API) && /return recordSave\([^\n]*, recordOpts\)/.test(API) &&
+  /siteSection\.writeSite\(fb, eventId, token, data, /.test(API) && /recordOpts = \{ event: data, /.test(SECTION) && /return h\.recordSave\([^\n]*, recordOpts\)/.test(SECTION),
+  'NEW-5 every save hands its event to recordSave (a save, Content, the site check\'s repair)');
 
 /* ---------- a change of style alone is kept as a version (19 Dec 2026); the same page again is not ---------- */
 var S1 = '<!DOCTYPE html><html><head><title>x</title><style data-rv-style="why-attend">[data-rv-section="why-attend"] h2{color:#222}</style><style>body{background:#fff}</style></head>' +

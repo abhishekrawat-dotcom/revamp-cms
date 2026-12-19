@@ -6808,17 +6808,15 @@ function handleSiteRepair(req, res) {
     if (!eventId) return;
     var wanted = (Array.isArray(body.repairs) ? body.repairs : []).filter(function (r, i, a) { return (r === 'et-chrome' || r === 'pictures' || r === 'headings') && a.indexOf(r) === i; });
     if (!wanted.length) return sendJson(res, 400, { error: '"repairs" must name what to put right: "et-chrome", "pictures", "headings".' });
-    var token = crypto.randomBytes(12).toString('hex'), actor = actorOf(decoded), now = new Date().toISOString();
-    var HTML = 'text/html; charset=utf-8', JSON_TYPE = 'application/json; charset=utf-8';
+    var token = crypto.randomBytes(12).toString('hex');
     acquireSiteLock(fb, eventId, token, function (data) {
       return siteVersionOf(data) ? null : httpError(409, 'This site has not been saved yet. Open the site editor and save it first.', { code: 'site-not-saved' });
     }).then(function (data) {
-      var version = siteVersionOf(data), undo = [];
       /* the stored sections too, where the site keeps them (generated-site.js): an editor opened without its own copy
          mounts the site from them, so they are put right with the page */
       return Promise.all([readObject(fb, sitePath(eventId, 'page.html')), readObject(fb, sitePath(eventId, 'snapshot.json')), generatedSite.readAll(fb, eventId, data)]).then(function (r) {
         var before = r[0], page = r[0], snapText = r[1], snap = null;
-        var storedSections = r[2] && r[2].length ? r[2] : null, keptIn = generatedSite.where(data);
+        var storedSections = r[2] && r[2].length ? r[2] : null;
         try { snap = snapText != null ? JSON.parse(snapText) : null; } catch (e) { snap = null; }
         if (page == null) throw httpError(409, 'The saved site could not be found. Open the site editor, save it once, and try again.', { code: 'site-not-saved' });
         /* a site saved before the editor's snapshot was kept on the server has none: its page and its stored
@@ -6891,39 +6889,18 @@ function handleSiteRepair(req, res) {
         });
         return chain.then(function () {
           if (!done.length || page === before) throw httpError(409, 'There is nothing to put right in the saved site.', { code: 'nothing-to-repair' });
-          var next = version + 1, previous = data.site || {};
-          undo.push(function () { return restoreObject(fb, sitePath(eventId, 'page.html'), before, HTML); });
-          if (snap) undo.push(function () { return restoreObject(fb, sitePath(eventId, 'snapshot.json'), snapText, JSON_TYPE); });
-          var stateKept = false;
-          return Promise.all([
-            snap ? saveObject(fb, sitePath(eventId, 'snapshot.json'), JSON.stringify(snap), JSON_TYPE) : null,
-            saveObject(fb, sitePath(eventId, 'page.html'), page, HTML),
-            snap ? keepVersionState(fb, eventId, next, JSON.stringify(snap)) : false
-          ]).then(function (kept) {
-            stateKept = kept[2] === true;
-            /* a site generated since 13 Nov 2026 keeps its sections in documents of their own: written here, and put
-               back if the save does not go through */
-            if (!sectionsPatch || keptIn !== 'run') return null;
-            var runId = data.generatedSite.runId;
-            undo.push(function () { return generatedSite.writeSections(fb, eventId, runId, storedSections).catch(function () {}); });
-            return generatedSite.writeSections(fb, eventId, runId, sectionsPatch);
-          }).then(function () {
-            var changes = {
-              site: { version: next, snapshotVersion: snap ? next : (previous.snapshotVersion != null ? previous.snapshotVersion : 0), templateId: previous.templateId || data.templateId || null, updatedAt: now, updatedBy: actor },
-              updatedAt: now
-            };
-            if (stateKept) changes.site.stateVersion = next;
-            if (sectionsPatch && keptIn === 'event') changes.generatedSections = sectionsPatch;
-            if (planPatch) changes['designPlan.sections'] = planPatch;
-            return commitSiteLock(fb, eventId, token, changes);
-          }).then(function () {
-            return recordSave(fb, eventId, decoded, next, before, page, 'Put right from the site check: ' + done.join(', '), { event: data, stateVersion: stateKept ? next : 0 }).then(function (rec) {
-              sendJson(res, 200, { version: next, repaired: done, summary: rec.summary, published: data.published === true });
-            });
+          /* every place written together, checked, and put back if any part fails: the one writer of a server-side
+             change (lib/site-section.js writeSite) */
+          var siteSection = require('./site-section');
+          siteSection.wire(siteSectionHelpers());
+          return siteSection.writeSite(fb, eventId, token, data, { page: before, snapText: snapText, sections: storedSections },
+            { page: page, snap: snap, sections: sectionsPatch, eventChanges: planPatch ? { 'designPlan.sections': planPatch } : null },
+            { who: decoded, note: 'Put right from the site check: ' + done.join(', ') }).then(function (rec) {
+            sendJson(res, 200, { version: rec.version, repaired: done, summary: rec.summary, published: data.published === true });
           });
         });
       }).then(null, function (err) {
-        return Promise.all(undo.map(function (step) { return step(); })).then(function () { return releaseSiteLock(fb, eventId, token); }).then(function () { throw err; });
+        return releaseSiteLock(fb, eventId, token).then(function () { throw err; });
       });
     }).catch(function (err) { sendFailure(res, 'site repair', err, 'The site could not be put right. Nothing was changed. Please try again.'); });
   });
@@ -6989,8 +6966,8 @@ function pageSectionOrder(html) {
 }
 /* One section of a saved site replaced: its element and its stylesheet in the page, and the same two among the
    editor's snapshot nodes. The new element keeps the old one's section marks (data-rv-section, data-rv-key).
-   noNodes: the site has no snapshot, so only the page is asked for. -> { page, nodes } or null when the section
-   is not in both */
+   noNodes: the site has no snapshot, so only the page is asked for. built.css null: only the element changes, its
+   stylesheet stays as it is (lib/site-section.js). -> { page, nodes } or null when the section is not in both */
 function replaceSiteSection(page, nodes, id, built, noNodes) {
   var tokens = tokenizeHtml(page), out = tokens.map(function (t) { return page.slice(t.s, t.e); });
   var at = -1, sheet = -1;
@@ -7005,8 +6982,10 @@ function replaceSiteSection(page, nodes, id, built, noNodes) {
   var html = withSectionMarks(built.html, id, attrValue(tokens[at], 'data-rv-key') || id);
   for (var k = at; k <= end; k++) out[k] = '';
   out[at] = html;
+  var keepSheet = built.css == null;
   var sheetText = '<style data-rv-style="' + id + '">' + built.css + '</style>';
-  if (sheet !== -1 && tokens[sheet + 1] && tokens[sheet + 1].t === 'raw') out[sheet + 1] = built.css;
+  if (keepSheet) { /* the stylesheet as it is */ }
+  else if (sheet !== -1 && tokens[sheet + 1] && tokens[sheet + 1].t === 'raw') out[sheet + 1] = built.css;
   else if (sheet !== -1 && tokens[sheet + 1] && tokens[sheet + 1].t === 'close') out[sheet] = out[sheet] + built.css;
   else out[at] = sheetText + html;
   var nodeAt = -1, sheetAt = -1;
@@ -7021,6 +7000,7 @@ function replaceSiteSection(page, nodes, id, built, noNodes) {
   if (nodeAt === -1) return null;
   var nextNodes = nodes.slice();
   nextNodes[nodeAt] = html;
+  if (keepSheet) return { page: out.join(''), nodes: nextNodes };
   if (sheetAt !== -1) nextNodes[sheetAt] = sheetText;
   else nextNodes.splice(nodeAt, 0, sheetText);
   return { page: out.join(''), nodes: nextNodes };
@@ -8217,6 +8197,13 @@ function importHelpers() {
     /* "Import the design again" changes the site while nobody else writes it, as a save does */
     siteLock: { acquire: acquireSiteLock, commit: commitSiteLock, release: releaseSiteLock } };
 }
+/* lib/site-section.js (one section of a saved site changed everywhere it is kept, and the writer the site check's
+   repair uses): the site lock, the storage helpers and the page tokenizer of this file's own save */
+function siteSectionHelpers() {
+  return { acquireSiteLock, commitSiteLock, releaseSiteLock, loadLiveEvent, readObject, saveObject, sitePath, versionPath,
+    versionStatePath, stagingObjectPath, siteVersionOf, replaceSiteSection, tokenizeHtml, attrValue, elementEnd, savePlan,
+    recordSave, httpError };
+}
 function wiredRoute(moduleName, helpersOf, handler) {
   var run = inModule(moduleName, handler);
   return function (req, res) {
@@ -8643,6 +8630,8 @@ function routeApi(req, res) {
 }
 
 module.exports = { handleApi };
+/* what lib/site-section.js needs of this file, asked for on its first use (a tool, or a caller outside this file) */
+module.exports.siteSectionHelpers = siteSectionHelpers;
 
 // A handful of internal functions, exported ONLY so a test can call the real logic in-process — the
 // import pipeline and the AI sanitizers without a live Gemini call or a real ID token, and the publish
