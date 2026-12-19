@@ -7861,7 +7861,15 @@ function seoRoute(handlerName) {
 function shareHelpers() {
   return { withAdmin, withAdminBody, BODY_LIMITS, eventIdOr400, eventDocRef, eventStateOf, siteVersionOf, sitePath, readObject,
     publicFormsFor, preparePictures: function (fb, html) { return pictures.prepare(fb, html); }, publishTransform, withHeroVideo,
-    selectSitePage, deliverPage, messagePage, acceptedEncoding, compressHtml, publicBaseFor, unansweredLogoNote, sendFailure };
+    selectSitePage, deliverPage, messagePage, acceptedEncoding, compressHtml, publicBaseFor, unansweredLogoNote, sendFailure,
+    /* a shared link in one of the site's languages, and the language switch on it (api-lang.js previewPass with the
+       link's own address); the page as it is when the site has no language or languages are switched off */
+    langPass: function (fb, req, eventId, data, page, slug, base) {
+      var has = data && data.siteLanguages && typeof data.siteLanguages === 'object' && Object.keys(data.siteLanguages).length;
+      var lm = has ? langModule() : null;
+      try { return lm ? lm.previewPass(fb, req, eventId, data, page, slug, { base: base }) : Promise.resolve(page); }
+      catch (err) { console.error('api: the language step of a shared link of ' + eventId + ' failed — ' + (err && err.message)); return Promise.resolve(page); }
+    } };
 }
 /* an /s/ answer when lib/share-preview.js is not there to give it: the headers of every /s/ answer (no-store,
    noindex, Referrer-Policy: strict-origin — sendHtml's policy would hand the token to our own host as the Referer) */

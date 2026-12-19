@@ -341,6 +341,21 @@ var LANG_ROUTES = [['GET', '/api/event/site/languages?eventId=A'], ['POST', '/ap
   r = await get('/preview/' + A, 'asha');
   check('7.14e languages switched off: the preview has no switch', r.status === 200 && r.text.indexOf('data-rv-lang-switch') === -1);
   SL._set(true);
+  /* a shareable preview link (/s/<token>, share-preview.js): the same step with the link's own address — only
+     ?lang= is read, and the switch never leads to /preview/ (which a signed-out reader cannot open) */
+  var LM = require('./api-lang'), bare = (await get('/preview/' + A + '?frame=1', 'asha')).text;
+  var sh = await LM.previewPass(FB, { url: '/s/TOKEN?lang=hi&staged=1&lv=3&draft=1' }, A, ev(A), bare, '', { base: '/s/TOKEN' });
+  var shNav = (/<nav data-rv-lang-switch[^]*?<\/nav>/.exec(sh) || [''])[0];
+  check('7.15a a shared link in Hindi: the Hindi page, the switch under the link\'s own address, nothing else of the query kept', /<html lang="hi"/.test(sh) && /data-lang="hi"[^>]* aria-current="true"/.test(shNav) &&
+    shNav.indexOf('href="/s/TOKEN?lang=hi"') !== -1 && shNav.indexOf('href="/s/TOKEN"') !== -1 && shNav.indexOf('/preview/') === -1 && !/staged|draft|lv=|version/.test(shNav), shNav);
+  sh = await LM.previewPass(FB, { url: '/s/TOKEN?frame=1' }, A, ev(A), bare, '', { base: '/s/TOKEN' });
+  shNav = (/<nav data-rv-lang-switch[^]*?<\/nav>/.exec(sh) || [''])[0];
+  check('7.15b a shared link in the main language has the switch too, English marked', /data-current="en"/.test(shNav) && shNav.indexOf('href="/s/TOKEN?lang=hi"') !== -1 && shNav.indexOf('/preview/') === -1, shNav);
+  sh = await LM.previewPass(FB, { url: '/s/TOKEN?lang=zz' }, A, ev(A), bare, '', { base: '/s/TOKEN' });
+  check('7.15c a language the site does not have: the main page', /<html lang="en"/.test(sh) && /data-current="en"/.test(sh));
+  var SPsrc = require('fs').readFileSync(require('path').join(__dirname, 'share-preview.js'), 'utf8'), APIsrc = require('fs').readFileSync(require('path').join(__dirname, 'api.js'), 'utf8');
+  check('7.15d the shared page goes through that step with its own address, and a failure leaves the page', /H\.langPass\(fb, req, eventId, data, page, parsed\.slug \|\| '', '\/s\/' \+ token\)/.test(SPsrc) && /the language step failed/.test(SPsrc) &&
+    /lm\.previewPass\(fb, req, eventId, data, page, slug, \{ base: base \}\) : Promise\.resolve\(page\)/.test(APIsrc));
   r = await get('/preview/' + A + '?lang=hi');
   check('7.15 a preview is for the signed-in team only', r.status === 302);
   r = await get('/e/' + A + '/ta');

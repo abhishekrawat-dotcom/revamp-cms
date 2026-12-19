@@ -400,7 +400,8 @@ function liveStateOf(data) {
 function handleSharedPage(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendPage(req, res, 405, '', { Allow: 'GET, HEAD' });
   var urlPath = String(req.url || '').split('?')[0];
-  /* the query string is never read: ?draft=1, ?staged=1 and ?version=N mean nothing here */
+  /* of the query string only ?lang=<code> is read (a language the site has; anything else is the main page):
+     ?draft=1, ?staged=1 and ?version=N mean nothing here */
   var parsed = shareToken.parseSharePath(urlPath);
   if (!parsed) return sendGone(req, res);
   if (!rateLimit('share-view:' + clientIp(req), LIMITS.viewByIp.max, LIMITS.viewByIp.ms)) {
@@ -436,6 +437,14 @@ function handleSharedPage(req, res) {
             shareLive: liveStateOf(data), pageBase: '/s/' + token, forms: got[0], pictures: got[1],
             templateId: (data.site && data.site.templateId) || data.templateId
           }), data);
+        }).then(function (page) {
+          /* the site's languages: ?lang=<code> shows the saved page in that language, and every version carries the
+             switch, its links under this link's own address (api-lang.js previewPass). A failure leaves the page. */
+          if (typeof H.langPass !== 'function') return page;
+          return Promise.resolve(H.langPass(fb, req, eventId, data, page, parsed.slug || '', '/s/' + token)).then(function (p) { return p || page; }, function (err) {
+            console.error('share-preview: link ' + tag + ' of ' + eventId + ' — the language step failed: ' + scrub((err && err.message) || err, token));
+            return page;
+          });
         }).then(function (page) {
           if (parsed.slug) {
             var chosen = H.selectSitePage(page, parsed.slug);

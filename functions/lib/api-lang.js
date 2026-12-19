@@ -698,29 +698,32 @@ function handlePublicLang(req, res, eventId, lang, slug, fallback) {
 /* /preview/<id>?lang=<code>[&lv=<n>]: the page the preview made, in that language — the staged dictionary, or its
    version <n> (what a reviewer is shown). A language the event does not have leaves the page as it is.
    -> Promise<page> */
-function previewPass(fb, req, eventId, data, page, slug) {
+function previewPass(fb, req, eventId, data, page, slug, share) {
   var qs = H.queryOf(req), lang = String(qs.get('lang') || '').toLowerCase(), rec = SL.CODE_RE.test(lang) ? langsOf(data)[lang] : null;
-  var keep = ['staged', 'version', 'draft', 'frame'].map(function (k) { return qs.get(k) ? k + '=' + encodeURIComponent(qs.get(k)) : ''; }).filter(Boolean).join('&');
+  /* a shareable preview link (share-preview.js, share = { base: '/s/<token>' }): the switch links stay under the
+     link's own address, and of the query only ?lang= is read — never staged, version, draft, frame or lv */
+  var pvBase = share && share.base ? String(share.base) : '/preview/' + eventId;
+  var keep = share ? '' : ['staged', 'version', 'draft', 'frame'].map(function (k) { return qs.get(k) ? k + '=' + encodeURIComponent(qs.get(k)) : ''; }).filter(Boolean).join('&');
   if (!rec) {
     /* the main language's page (no ?lang=, or a language the event does not have): the same switch as a language's
        page carries, the main language marked, so that there is a way back to a language. Not inside a frame of
        the product's own (frame=1); a site with no language is left as it is. */
     var all = langsOf(data), codes = Object.keys(all).sort(), main0 = mainOf(data);
-    if (!codes.length || qs.get('frame') === '1') return Promise.resolve(page);
+    if (!codes.length || (!share && qs.get('frame') === '1')) return Promise.resolve(page);
     try {
       return Promise.resolve(SL.langPass(page, { eventId: eventId, current: main0.code, main: main0, langs: codes.map(function (c) { return viewOf(c, all[c]); }),
-        mode: 'preview', base: '/preview/' + eventId, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT));
+        mode: 'preview', base: pvBase, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT));
     } catch (err) {
       console.error('api-lang: the language switch of ' + eventId + ' could not be added to a preview — ' + (err && err.message));
       return Promise.resolve(page);
     }
   }
-  var lv = parseInt(qs.get('lv'), 10);
+  var lv = share ? 0 : parseInt(qs.get('lv'), 10);
   return readDict(fb, lv > 0 ? dictVersionPath(eventId, lang, lv) : dictPath(eventId, lang)).then(function (d) {
     var langs = langsOf(data);
     var out = SL.apply(page, d.units, H.TOKEN_KIT).html;
     return SL.langPass(out, { eventId: eventId, current: lang, main: mainOf(data), langs: Object.keys(langs).sort().map(function (c) { return viewOf(c, langs[c]); }),
-      mode: 'preview', base: '/preview/' + eventId, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT);
+      mode: 'preview', base: pvBase, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT);
   }, function (err) {
     console.error('api-lang: the ' + lang + ' words of ' + eventId + ' could not be read for a preview — ' + (err && err.message));
     return page;
