@@ -294,6 +294,22 @@ function sections() {
   ok(sw.type === 'ARRAY' && JSON.stringify(sw.items.required) === '["sectionId","placement","slot","picture","alt"]' && JSON.stringify(sw.items.properties.sectionId.enum) === '["overview","hero"]' &&
     JSON.stringify(sw.items.properties.placement.enum) === '["picture","background","hero"]', '1 the swaps\' schema: every field required (strict mode), the page\'s sections only');
   ok(JSON.stringify(DP.answerList(list)[0]) === JSON.stringify({ n: 3, url: list[0].url, page: 2, doc: 'ETDavos 2027 Delegates.pdf', w: 1600, h: 900 }), '1 the editor is answered each number\'s address, page, document and size');
+  /* the offers a turn keeps, and what the conversation read back gives of them */
+  (function () {
+    var pre = 'https://storage.googleapis.com/b/events/ev-1/';
+    var nums = [{ n: 2, doc: 'Deck.pdf', page: 3, url: pre + 'chat-docs/20261116101500-abc123/p3-0123456789ab-full.jpg' }, { n: 3, doc: 'Deck.pdf', page: 4, url: pre + 'chat-docs/20261116101500-abc123/p4-0123456789ab-full.jpg' }];
+    var kept = DP.turnOffers([{ sectionId: 'who', placement: 'picture', slot: 1, picture: 2, alt: 'a  panel', why: 'people' }, { sectionId: 'who', placement: 'picture', slot: 2, picture: 2, why: 'people' },
+      { sectionId: '', name: 'Networking', placement: '', slot: 0, picture: 3, why: 'unknown', rework: true }, { sectionId: 'x', placement: 'picture', slot: 1, picture: 9, why: 'people' }], nums);
+    ok(JSON.stringify(kept) === JSON.stringify([{ sectionId: 'who', name: '', placement: 'picture', slot: 1, alt: 'a panel', why: 'people', url: nums[0].url, page: 3, doc: 'Deck.pdf' },
+      { sectionId: '', name: 'Networking', placement: '', slot: 0, alt: '', why: 'unknown', url: nums[1].url, page: 4, doc: 'Deck.pdf' }]),
+      'offers a turn keeps: each photo once, with its own address, page and document; one with no such picture is left out', kept);
+    ok(DP.turnOffers(null, nums).length === 0 && DP.turnOffers([{ picture: 2 }], null).length === 0, 'offers a turn keeps: none without offers or pictures');
+    var back = DP.historyOffers(kept.concat([{ sectionId: 'who', placement: 'picture', slot: 1, why: 'people', url: 'https://storage.googleapis.com/b/events/other/chat-docs/20261116101500-abc123/p3-0123456789ab-full.jpg' },
+      { sectionId: 'who', placement: 'picture', why: 'people', url: 'https://evil.example/x.jpg' }, null, 'x']), pre);
+    ok(back.length === 2 && back[0].url === nums[0].url && back[0].placement === 'picture' && back[0].sectionId === 'who' && back[1].placement === '' && back[1].sectionId === '' && back[1].name === 'Networking',
+      'offers read back: only this event\'s own stored document photos, another event\'s or another site\'s never', back);
+    ok(DP.historyOffers(kept, '').length === 0 && DP.historyOffers(undefined, pre).length === 0, 'offers read back: none without the event\'s own folder');
+  })();
   ok(JSON.stringify(DP.turnDocs(docs)) === '[{"name":"ETDavos 2027 Delegates.pdf","kind":"pdf","pictures":2}]', '1 a turn keeps the documents\' names and counts, never their pictures');
   /* kept with the conversation, and read back checked again */
   var conv = FB.db.collection('events').doc(EV).collection('aiChats').doc('u-x');

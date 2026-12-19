@@ -292,7 +292,13 @@ function readAnswer(result, plain) {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { parsed: parsed };
   }
   if (wasJson) return { code: 'ai-bad-output', detail: 'the model text was JSON but not an object' };
-  return { code: 'ai-bad-output', detail: 'the model text was not JSON (' + text.length + ' characters)' };
+  /* how the answer began (its first 300 characters), for the server's log only: the length alone never showed why
+     (eval of 16 Nov 2026, R2: two answers in a row that were not JSON, the cause not visible) */
+  return { code: 'ai-bad-output', detail: 'the model text was not JSON (' + text.length + ' characters)', answerStart: answerStartOf(text) };
+}
+/* the first 300 characters of an answer on one line (control characters and line breaks as spaces) */
+function answerStartOf(text) {
+  return String(text || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 300);
 }
 
 function logCall(opts, model, mode, started, attempts, promptChars, outcome, apiKey) {
@@ -310,7 +316,8 @@ function logCall(opts, model, mode, started, attempts, promptChars, outcome, api
   if (outcome.code) {
     if (outcome.upstreamStatus) line.upstreamStatus = outcome.upstreamStatus;
     if (outcome.detail) line.detail = safe(outcome.detail, 600);
-    console.error(JSON.stringify(line));
+    /* an answer that was not JSON: how it began, in the server's log only — never in the record of calls (ledger) */
+    console.error(JSON.stringify(outcome.answerStart ? Object.assign({}, line, { answerStart: safe(outcome.answerStart, 300) }) : line));
   } else {
     console.log(JSON.stringify(line));
   }
@@ -395,4 +402,4 @@ function callClaudeJson(prompt, schema, opts) {
   });
 }
 
-module.exports = { callClaudeJson, claudeConfigured, toJsonSchema, costUsd, PRICES, CLAUDE_OPUS, CLAUDE_SONNET, CLAUDE_HAIKU };
+module.exports = { callClaudeJson, claudeConfigured, toJsonSchema, costUsd, PRICES, CLAUDE_OPUS, CLAUDE_SONNET, CLAUDE_HAIKU, _test: { readAnswer: readAnswer, answerStartOf: answerStartOf } };

@@ -191,7 +191,9 @@ async function run() {
   /* a 200 with nothing usable */
   await scenario('refusal', [answerWith('I cannot help with that.', 'refusal')], null, { requests: 1, status: 422, code: 'ai-blocked', retryable: false });
   await scenario('cut off (max_tokens)', [answerWith('{"a":"b', 'max_tokens')], null, { requests: 1, status: 502, code: 'ai-bad-output', retryable: true });
-  await scenario('text that is not JSON', [answerWith('Sure! Here is your JSON')], null, { requests: 1, status: 502, code: 'ai-bad-output', retryable: true });
+  s = await scenario('text that is not JSON', [answerWith('Sure!\nHere is your JSON ' + new Array(200).join('word '))], null, { requests: 1, status: 502, code: 'ai-bad-output', retryable: true });
+  ok(/^Sure! Here is your JSON word /.test(s.line.answerStart) && s.line.answerStart.length <= 300 && !/answerStart|Here is your JSON/.test(JSON.stringify(s.result)),
+    'an answer that was not JSON: the log keeps how it began (300 characters, one line), and the caller is not given it', JSON.stringify(s.line));
   await scenario('strict mode is not lenient', [answerWith('```json\n{"a":"b"}\n```')], null, { requests: 1, status: 502, code: 'ai-bad-output', retryable: true });
   await scenario('an array, not an object', [answerWith('[{"a":"b"}]')], null, { requests: 1, status: 502, code: 'ai-bad-output', retryable: true });
   await scenario('JSON that is not an object', [answerWith('"just a string"')], null, { requests: 1, status: 502, code: 'ai-bad-output', retryable: true });

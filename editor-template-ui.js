@@ -9419,6 +9419,10 @@
     /* set before makeNewPicture() runs: the function's `return formsMade…` below comes before any later var (eval of 16 Nov 2026:
        with `plan` on no picture was ever started, and the card said Stop was pressed) */
     var AI_PICTURES_AT_ONCE = 2, AI_BRIEF_WAIT_MS = 60000;
+    /* the fit check's numbers, and the document photos this change put in (placeDocPicture) for fitDocPlaced. Set here,
+       before this function returns: set beside fitPlaced, below the return, they were never given a value (the 5% rule
+       was not applied, so every placed picture asked the server; the wait was the default 20 s, not 12) */
+    var FIT_OFF = Math.log(1.05), FIT_WAIT_MS = 12000, docPlaced = [];
     var pictureMade = np ? makeNewPicture() : Promise.resolve();
     var formsMade = pictureMade.then(function () {
       if (t.stopAsked) throw STOPPED;
@@ -9619,7 +9623,6 @@
        would not take the shape it was made in) is cut again on the server from the picture as first made — POST step
        'fit', sharp, no AI — and swapped in inside this change, so the change's Undo takes it back. -> Promise, never
        rejected. done: the change's list of what took effect. */
-    var FIT_OFF = Math.log(1.05), FIT_WAIT_MS = 12000;
     function fitPlaced(done) {
       if (!Array.isArray(result.pictureJobs) || !result.pictureJobs.length || !canvas || !canvas.doc) return Promise.resolve();
       var placed = [];
@@ -9644,6 +9647,41 @@
           done.push('“' + p.label + '”: the new picture cut again to fit the frame it is shown in');
         });
       })).then(null, function (err) { if (window.console) console.error('[ETB2B AI] the fit check could not be done:', err); });
+    }
+    /* The same check for the photos taken out of a document that this change put in (placeDocPicture): one whose shape
+       is more than 5% off the frame it is shown in is cut to that frame on the server (POST step 'fit' with `doc`, sharp,
+       no AI: the owner's photo is cropped about its centre, never redrawn) and put in again inside this change, so the
+       change's Undo takes it back. Before, a deck photo put in the banner kept its own shape (eval of 16 Nov 2026, R1:
+       16:9 in a 1.457 banner) while a made picture was cut. One of a section's pictures is fitted either way; a
+       background or the banner only when the photo is WIDER than its frame — its sides are cut, which every narrower
+       screen cuts anyway — never when it is taller (a phone's taller banner would then show less of it).
+       -> Promise, never rejected. */
+    function fitDocPlaced(done) {
+      if (!docPlaced.length || !canvas || !canvas.doc || !t.turnId) return Promise.resolve();
+      return Promise.all(docPlaced.map(function (p) {
+        var seen = null;
+        if (!p.size || !(p.size.w > 0 && p.size.h > 0) || !p.tg || !p.tg.el) return null;
+        try {
+          seen = onDesktop(function () {
+            if (!p.tg.el.isConnected) return null;
+            var r = p.tg.el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 ? { w: Math.round(r.width), h: Math.round(r.height) } : null;
+          });
+        } catch (err) { seen = null; }
+        if (!seen) return null;
+        var off = Math.log((p.size.w / p.size.h) / (seen.w / seen.h));     // above 0: the photo is wider than its frame
+        if (Math.abs(off) <= FIT_OFF || (p.tg.how !== 'picture' && off < 0)) return null;
+        return requestStep({ eventId: eventId, step: 'fit', turnId: t.turnId, doc: p.url, frame: seen.w + ':' + seen.h }, FIT_WAIT_MS).then(function (r) {
+          var url = r && r.ok && r.body && typeof r.body.url === 'string' && r.body.same !== true ? r.body.url : '';
+          var sec = canvas.sectionByKey(p.sectionId);
+          /* only while the place still shows that photo, and never if the logo unit would read differently */
+          if (!url || !madeHere(url) || !p.tg.el.isConnected || !isLive(sec) || !sec.contains(p.tg.el) || sec.outerHTML.indexOf(p.url) === -1) return;
+          var kept = keepPictureEls(p.touched), unitBefore = P.unitState(canvas.doc), put = false;
+          try { put = P.place(p.tg, url, p.alt, aiPictureHelpers()) === true; } catch (err) { if (window.console) console.error(err); }
+          if (!put || !sameLogoUnit(unitBefore, P.unitState(canvas.doc))) { putPictureElsBack(kept); return; }
+          done.push('“' + p.label + '”: the photo cut to fit the frame it is shown in');
+        });
+      })).then(null, function (err) { if (window.console) console.error('[ETB2B AI] the fit check of a document photo could not be done:', err); });
     }
     /* The last line of a message of several pictures (picture-facts.js): what happened to each, from the page itself */
     function pictureFactsLine() {
@@ -9865,6 +9903,7 @@
       /* the place keeps its frame; the picture fills it by cropping (the server let through only a picture close to its
          shape: lib/doc-pictures.js cleanSwaps) */
       keepSwapFrame(tg, frameBefore, sizes[s.picture] || null);
+      docPlaced.push({ tg: tg, touched: touched, url: attached[s.picture - 1], alt: s.alt, label: label, sectionId: s.sectionId, size: sizes[s.picture] || null });
       changedEls.push(tg.el);
       done.push('“' + label + '”: ' + words + ' put in' + swapWhere(s));
       step.set('done');
@@ -10060,7 +10099,7 @@
           said.push('“' + job.label + '” was not ' + (job.edit ? 'changed' : 'added') + ': ' + why + '.' + (kept ? ' ' + kept : ''));
           job.step.set('fail', why);
         });
-      })).then(function () { return t.stopped || t.stopAsked ? null : untilStopped(fitPlaced(done)); }).then(function () {
+      })).then(function () { return t.stopped || t.stopAsked ? null : untilStopped(fitPlaced(done).then(function () { return fitDocPlaced(done); })); }).then(function () {
         /* the editor is being left and the change was reported as not finished (stopAiTurn): nothing more is
            recorded or reported — the requests cut off by leaving would otherwise say "Failed to fetch" over it */
         if (t.stopped) return t;
@@ -10707,6 +10746,11 @@
     }
     drawUsePicture(box, spec.url);
     bubble.appendChild(box);
+    /* a photo that is no longer kept cannot be put in: its offer goes, with a line that says so */
+    im.addEventListener('error', function () {
+      [pic, box].forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
+      say.textContent = from + ', for “' + label + '”: this photo is no longer kept — attach the document again to use it.';
+    });
   }
   /* a reply whose answer only offered photos: drawn under it the same way (after: the pictures attached to the message,
      which the document pictures are numbered after) */
@@ -10724,6 +10768,31 @@
       line.textContent = PFacts.offeredLine(offers.map(function (o) { return { label: o.label, page: o.page, why: o.why, place: !!o.placement }; }));
       bubble.appendChild(line);
     }
+  }
+  /* The document photos a turn read back had offered and not placed (GET /api/chat/history docOffers, kept on the turn
+     by lib/doc-pictures.js turnOffers): each offered again under its message, as when it was first answered — before,
+     the offer was gone once the chat was opened again. Only this event's own stored document photos; "Put it in" for
+     one offered for a place (a section that has gone since is said on the click), else "Use this picture" alone; a photo no longer kept
+     (documents' pictures are kept 30 days) is not drawn. Nothing is placed until the owner clicks. */
+  function drawHistoryOffers(bubble, h) {
+    var list = h && Array.isArray(h.docOffers) ? h.docOffers : [];
+    if (!bubble || !list.length || !eventId || h.status === 'failed') return;
+    var own = ownPictureRe('(?:chat-docs|brief-photos)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'), seen = {};
+    list.slice(0, 12).forEach(function (o) {
+      var url = o && typeof o.url === 'string' ? o.url : '';
+      if (!url || seen[url] || !own.test(url)) return;
+      seen[url] = true;
+      /* its place is checked when the button is clicked (useHeldPicture says so when the section has gone): the
+         conversation may be read back before the page is drawn */
+      var sid = String(o.sectionId || ''), live = !!sid && ['picture', 'background', 'hero'].indexOf(o.placement) !== -1, label = '';
+      try { if (sid && canvas && !remounting) label = sectionLabel(sid); } catch (e) { label = ''; }
+      label = label || String(o.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (sid ? 'this section' : 'the new section');
+      try {
+        drawOfferedPicture(bubble, { url: url, sectionId: live ? sid : '', label: label, placement: live ? o.placement : '', slot: Math.max(0, parseInt(o.slot, 10) || 0),
+          alt: String(o.alt || '').slice(0, 150), why: o.why === 'people' ? 'people' : 'unknown', page: Math.max(1, parseInt(o.page, 10) || 1),
+          doc: String(o.doc || '').replace(/\s+/g, ' ').trim().slice(0, 120) });
+      } catch (err) { if (window.console) console.error('[ETB2B AI] an offered photo could not be shown again:', err); }
+    });
   }
   /* "Use this picture" under a picture ETB2B AI made: puts it in the tray above the message box */
   function drawUsePicture(bubble, url) {
@@ -10751,6 +10820,7 @@
     drawUserTurn(h.question, h.focus, h.pictures, h.at);
     var bubble = appendChatMsg('ai', h.answer, { at: h.at });
     drawHistoryPicture(bubble, h);
+    drawHistoryOffers(bubble, h);
     if (h.status === 'stopped') {
       var said = document.createElement('p');
       said.className = 'ai-task-note';

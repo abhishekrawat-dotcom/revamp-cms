@@ -303,7 +303,7 @@ function madeHere(url) { return String(url).indexOf('https://storage.googleapis.
   check('D.7 the Undo note names the picture only when it was put in, and says the whole change when there was more', /if \(madePic && madePic\.placed && t\.status !== 'failed'\) \{[^}]*var more = done\.length > 1;\s*card\.note\(more \? 'Undo takes back all of this change, the new picture with it\.'/.test(turn));
   /* the new picture's swap, its rework, and a document picture's swap (owner, 16 Nov 2026) */
   /* the rework's check now runs on every rework of a section with the logo unit (owner, 19 Nov 2026: logoUnitsState) */
-  check('D.7 the logo unit is compared before and after the swap and the rework', (turn.match(/sameLogoUnit\(unitBefore, P\.unitState\(canvas\.doc\)\)/g) || []).length === 2 &&
+  check('D.7 the logo unit is compared before and after the swap and the rework', /* ...and a document photo's cut put in again (fitDocPlaced) */ (turn.match(/sameLogoUnit\(unitBefore, P\.unitState\(canvas\.doc\)\)/g) || []).length === 3 &&
     /if \(unitGuard && !sameLogoUnit\(unitBefore, logoUnitsState\(\)\)\) putBack\(/.test(turn));
   check('D.7 a document picture put where a section has one: the same target, logo-unit check and put-back as the new picture\'s swap',
     /function placeDocPicture\(s, step, changedEls, done, said\) \{[\s\S]{0,1600}P\.target\(sec, \{ placement: s\.placement, slot: s\.slot \}, null, help\)[\s\S]{0,1600}if \(!sameLogoUnit\(unitBefore, P\.unitState\(canvas\.doc\)\)\) \{\s*putPictureElsBack\(kept\);/.test(turn));
@@ -767,7 +767,17 @@ return (function () {
   var fitSrc = body('fitPlaced');
   check('D.9 the fit check: only for an answer with a plan, this event\'s own picture only, inside the change',
     /if \(!Array\.isArray\(result\.pictureJobs\) \|\| !result\.pictureJobs\.length/.test(fitSrc) && /step: 'fit'/.test(fitSrc) && /!madeHere\(url\)/.test(fitSrc) &&
-    /untilStopped\(fitPlaced\(done\)\)/.test(turn) && turn.indexOf('fitPlaced(done)') < turn.indexOf('var changed = done.length ? commitNow() : false;'));
+    /untilStopped\(fitPlaced\(done\)\.then\(function \(\) \{ return fitDocPlaced\(done\); \}\)\)/.test(turn) && turn.indexOf('fitPlaced(done)') < turn.indexOf('var changed = done.length ? commitNow() : false;'));
+  /* a document photo put in by the change is cut to its frame too (eval of 16 Nov 2026, R1), and the fit check's numbers
+     have their values: they are set before the function returns, not below its return */
+  var fitDoc = body('fitDocPlaced');
+  check('D.9 a document photo this change put in is cut to its frame: this event\'s own, the place still showing it, the logo unit as it was, inside the change',
+    /docPlaced\.push\(\{ tg: tg, touched: touched, url: attached\[s\.picture - 1\]/.test(body('placeDocPicture')) && /step: 'fit', turnId: t\.turnId, doc: p\.url/.test(fitDoc) &&
+    /!madeHere\(url\)/.test(fitDoc) && /sec\.outerHTML\.indexOf\(p\.url\) === -1/.test(fitDoc) && /if \(!put \|\| !sameLogoUnit\(unitBefore, P\.unitState\(canvas\.doc\)\)\) \{ putPictureElsBack\(kept\); return; \}/.test(fitDoc));
+  check('D.9 ...a background or the banner only when the photo is wider than its frame (a phone\'s taller banner never shows less of it)',
+    /if \(Math\.abs\(off\) <= FIT_OFF \|\| \(p\.tg\.how !== 'picture' && off < 0\)\) return null;/.test(fitDoc));
+  check('D.9 the fit check\'s numbers are set before the turn\'s function returns',
+    turn.indexOf('var FIT_OFF = Math.log(1.05), FIT_WAIT_MS = 12000, docPlaced = [];') !== -1 && turn.indexOf('var FIT_OFF = ') < turn.indexOf('return formsMade.then(') && (turn.match(/var FIT_OFF = /g) || []).length === 1);
   return runs;
 })();
 
