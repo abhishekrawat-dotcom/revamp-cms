@@ -642,8 +642,36 @@ function answerList(list) {
 function turnDocs(docs) {
   return (Array.isArray(docs) ? docs : []).map(function (d) { return { name: d.name, kind: d.kind, pictures: (d.pictures || []).length }; });
 }
+/* What a stored turn keeps of the photos its answer offered and did not place, so the conversation read back shows
+   each one again with its button (the offer was drawn once and gone when the chat was opened again): where it was
+   offered for, why, and the photo's own address, page and document. offers: the answer's (cleanSwaps / cleanReworks);
+   list: numbered(). -> [{ sectionId, name, placement, slot, alt, why, url, page, doc }], at most 12, each photo once */
+function turnOffers(offers, list) {
+  var by = {}, seen = {}, out = [];
+  (Array.isArray(list) ? list : []).forEach(function (p) { if (p && p.n) by[p.n] = p; });
+  (Array.isArray(offers) ? offers : []).forEach(function (o) {
+    var p = isObj(o) ? by[o.picture] : null;
+    if (!p || typeof p.url !== 'string' || !p.url || seen[o.picture] || out.length >= 12) return;
+    seen[o.picture] = true;
+    out.push({ sectionId: oneLine(o.sectionId, 80), name: oneLine(o.name, 60), placement: SWAP_PLACES.indexOf(o.placement) !== -1 ? o.placement : '',
+      slot: int(o.slot, 0, 50) || 0, alt: oneLine(o.alt, 150), why: o.why === 'people' ? 'people' : 'unknown',
+      url: p.url, page: int(p.page, 1, 100000) || 1, doc: oneLine(p.doc, CAPS.name) });
+  });
+  return out;
+}
+/* a stored turn's offers as GET /api/chat/history gives them: only a photo that is one of this event's own stored
+   document pictures (ownPath), so nothing a record names from elsewhere is ever shown or put in -> the same list */
+function historyOffers(stored, ownPrefix) {
+  return (Array.isArray(stored) ? stored : []).slice(0, 12).map(function (o) {
+    if (!isObj(o) || !ownPath(o.url, ownPrefix)) return null;
+    var placement = SWAP_PLACES.indexOf(o.placement) !== -1 && o.sectionId ? o.placement : '';
+    return { sectionId: placement ? oneLine(o.sectionId, 80) : '', name: oneLine(o.name, 60), placement: placement, slot: int(o.slot, 0, 50) || 0,
+      alt: oneLine(o.alt, 150), why: o.why === 'people' ? 'people' : 'unknown', url: o.url.trim(), page: int(o.page, 1, 100000) || 1, doc: oneLine(o.doc, CAPS.name) };
+  }).filter(Boolean);
+}
 
 module.exports = {
+  turnOffers: turnOffers, historyOffers: historyOffers,
   CAPS: CAPS, KEY_RE: KEY_RE, storeBatch: storeBatch, fromDocuments: fromDocuments, remember: remember, recall: recall, numbered: numbered,
   shapeOf: shapeOf, promptLines: promptLines, sheets: sheets, answerList: answerList, turnDocs: turnDocs, leftOutSentence: leftOutSentence,
   swapSchema: swapSchema, peopleSchema: peopleSchema, cleanSwaps: cleanSwaps, cleanReworks: cleanReworks, shapeRework: shapeRework, droppedLines: droppedLines, peopleSet: peopleSet, offerLines: offerLines, placeOf: placeOf,

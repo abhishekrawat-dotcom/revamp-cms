@@ -10707,6 +10707,11 @@
     }
     drawUsePicture(box, spec.url);
     bubble.appendChild(box);
+    /* a photo that is no longer kept cannot be put in: its offer goes, with a line that says so */
+    im.addEventListener('error', function () {
+      [pic, box].forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
+      say.textContent = from + ', for “' + label + '”: this photo is no longer kept — attach the document again to use it.';
+    });
   }
   /* a reply whose answer only offered photos: drawn under it the same way (after: the pictures attached to the message,
      which the document pictures are numbered after) */
@@ -10724,6 +10729,31 @@
       line.textContent = PFacts.offeredLine(offers.map(function (o) { return { label: o.label, page: o.page, why: o.why, place: !!o.placement }; }));
       bubble.appendChild(line);
     }
+  }
+  /* The document photos a turn read back had offered and not placed (GET /api/chat/history docOffers, kept on the turn
+     by lib/doc-pictures.js turnOffers): each offered again under its message, as when it was first answered — before,
+     the offer was gone once the chat was opened again. Only this event's own stored document photos; "Put it in" for
+     one offered for a place (a section that has gone since is said on the click), else "Use this picture" alone; a photo no longer kept
+     (documents' pictures are kept 30 days) is not drawn. Nothing is placed until the owner clicks. */
+  function drawHistoryOffers(bubble, h) {
+    var list = h && Array.isArray(h.docOffers) ? h.docOffers : [];
+    if (!bubble || !list.length || !eventId || h.status === 'failed') return;
+    var own = ownPictureRe('(?:chat-docs|brief-photos)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'), seen = {};
+    list.slice(0, 12).forEach(function (o) {
+      var url = o && typeof o.url === 'string' ? o.url : '';
+      if (!url || seen[url] || !own.test(url)) return;
+      seen[url] = true;
+      /* its place is checked when the button is clicked (useHeldPicture says so when the section has gone): the
+         conversation may be read back before the page is drawn */
+      var sid = String(o.sectionId || ''), live = !!sid && ['picture', 'background', 'hero'].indexOf(o.placement) !== -1, label = '';
+      try { if (sid && canvas && !remounting) label = sectionLabel(sid); } catch (e) { label = ''; }
+      label = label || String(o.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (sid ? 'this section' : 'the new section');
+      try {
+        drawOfferedPicture(bubble, { url: url, sectionId: live ? sid : '', label: label, placement: live ? o.placement : '', slot: Math.max(0, parseInt(o.slot, 10) || 0),
+          alt: String(o.alt || '').slice(0, 150), why: o.why === 'people' ? 'people' : 'unknown', page: Math.max(1, parseInt(o.page, 10) || 1),
+          doc: String(o.doc || '').replace(/\s+/g, ' ').trim().slice(0, 120) });
+      } catch (err) { if (window.console) console.error('[ETB2B AI] an offered photo could not be shown again:', err); }
+    });
   }
   /* "Use this picture" under a picture ETB2B AI made: puts it in the tray above the message box */
   function drawUsePicture(bubble, url) {
@@ -10751,6 +10781,7 @@
     drawUserTurn(h.question, h.focus, h.pictures, h.at);
     var bubble = appendChatMsg('ai', h.answer, { at: h.at });
     drawHistoryPicture(bubble, h);
+    drawHistoryOffers(bubble, h);
     if (h.status === 'stopped') {
       var said = document.createElement('p');
       said.className = 'ai-task-note';

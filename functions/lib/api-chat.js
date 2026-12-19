@@ -1142,6 +1142,12 @@ function handleChatEdit(req, res) {
       /* the documents this message brought pictures from (their names and how many; the pictures are kept with the
          conversation, doc-pictures.js remember) */
       if (docPicsNow.length) turn.docs = docPictures.turnDocs(docPicsNow);
+      /* the photos this answer offered and did not place, so the conversation read back offers each again with its
+         button (doc-pictures.js turnOffers) */
+      if (answer.docOffers && answer.docOffers.length) {
+        var keptOffers = docPictures.turnOffers(answer.docOffers, payload.docPictures || []);
+        if (keptOffers.length) turn.docOffers = keptOffers;
+      }
       /* what the second step makes the picture from: never anything the browser sends then. With no picture made, the
          offer or the question about one, so the owner's answer to it makes it (chatPicture.pendingOf) */
       if (answer.newPicture) {
@@ -1353,6 +1359,9 @@ function handleChatHistory(req, res) {
          but never placed (the tab was closed) to be put in the tray */
       var np = chatPicture.historyFields(t.newPicture);
       if (np) out.newPicture = np;
+      /* the document photos the answer offered and did not place: offered again under it (this event's own only) */
+      var offered = Array.isArray(t.docOffers) && t.docOffers.length ? docPictures.historyOffers(t.docOffers, chatOwnPrefix(fb, eventId)) : [];
+      if (offered.length) out.docOffers = offered;
       return out;
     }
     /* the event's name for the panel's scope line ("This event: …"): one read, the name only */
