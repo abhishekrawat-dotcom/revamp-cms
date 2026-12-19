@@ -21,13 +21,17 @@ img[data-rv-logo]{max-height:64px;width:auto;height:auto}
 img[data-rv-field]:not([src]),img[data-rv-field][src=""]{visibility:hidden}
 @media (prefers-reduced-motion: reduce){html:not([data-rv-editing]){scroll-behavior:auto}}
 
-/* Easing in (et-runtime.js). Hidden only once the script has switched motion on, and never in the editor. */
-html.rv-motion:not([data-rv-editing]) [data-rv-reveal]{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .8s cubic-bezier(.2,.7,.2,1);transition-delay:var(--rv-delay,0ms);will-change:opacity,transform}
-html.rv-motion:not([data-rv-editing]) [data-rv-reveal="left"]{transform:translateX(-36px)}
-html.rv-motion:not([data-rv-editing]) [data-rv-reveal="right"]{transform:translateX(36px)}
-html.rv-motion:not([data-rv-editing]) [data-rv-reveal="zoom"]{transform:scale(.94)}
-html.rv-motion:not([data-rv-editing]) [data-rv-reveal="fade"]{transform:none}
-html.rv-motion:not([data-rv-editing]) [data-rv-reveal].rv-in{opacity:1;transform:none}
+/* Easing in (et-runtime.js). Hidden only once the script has switched motion on, and never in the editor.
+   The move is made with the separate translate / scale properties, never with transform: a block that its own
+   section places with a transform (a panel centred on a photo: left:50%;top:50%;transform:translate(-50%,-50%))
+   keeps that placing while it eases in and after — "transform:none" here used to win over the section's rule and
+   leave such a panel hanging off its section, its buttons cut off (found 19 Dec 2026 on a "Soft atelier" site). */
+html.rv-motion:not([data-rv-editing]) [data-rv-reveal]{opacity:0;translate:0 26px;transition:opacity .7s ease,translate .8s cubic-bezier(.2,.7,.2,1),scale .8s cubic-bezier(.2,.7,.2,1);transition-delay:var(--rv-delay,0ms);will-change:opacity,translate,scale}
+html.rv-motion:not([data-rv-editing]) [data-rv-reveal="left"]{translate:-36px 0}
+html.rv-motion:not([data-rv-editing]) [data-rv-reveal="right"]{translate:36px 0}
+html.rv-motion:not([data-rv-editing]) [data-rv-reveal="zoom"]{translate:none;scale:.94}
+html.rv-motion:not([data-rv-editing]) [data-rv-reveal="fade"]{translate:none}
+html.rv-motion:not([data-rv-editing]) [data-rv-reveal].rv-in{opacity:1;translate:none;scale:none}
 
 /* The logo unit that opens the hero (functions/lib/gen-design.js, logoUnitHtml), as on ET's own event sites:
    The Economic Times Business Verticals logo exactly as supplied, then the event's name as a wordmark with its

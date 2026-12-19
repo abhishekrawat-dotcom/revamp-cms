@@ -200,6 +200,16 @@ var heroWithLogo = g.heroHtml({ unit: '<div class="rv-lu" data-rv-logo-unit><img
 ok(heroNoLogo.indexOf('data-rv-logo-unit') === -1 && /<section id="hero" class="hero-root hero-on-light" data-rv-no-logo="1">/.test(heroNoLogo) && /hero-tagline/.test(heroNoLogo), 'heroHtml noLogo: no logo unit, the banner marked, the rest as always', heroNoLogo);
 ok(heroWithLogo.indexOf('data-rv-logo-unit') !== -1 && heroWithLogo.indexOf('data-rv-no-logo') === -1, 'heroHtml: the logo unit in the banner unless asked otherwise, and no mark', heroWithLogo);
 
+/* easing in never takes away a block's own transform: the reveal rules move a block with translate / scale only, so a
+   panel its section centres with transform:translate(-50%,-50%) stays where the section put it (19 Dec 2026) */
+(function () {
+  var base = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'templates', '_shared', 'gen-base.css'), 'utf8');
+  var reveal = base.split('\n').filter(function (l) { return /^html\.rv-motion[^{]*\[data-rv-reveal/.test(l); });
+  ok(reveal.length === 6, 'gen-base.css: the six easing-in rules are there', String(reveal.length));
+  ok(reveal.every(function (l) { return !/[{;]\s*transform\s*:/.test(l) && !/transition:[^;}]*\btransform\b/.test(l); }), 'gen-base.css: no easing-in rule sets or animates transform (it would undo a section\'s own placing)', reveal.filter(function (l) { return /transform/.test(l); }).join(' | '));
+  ok(/\[data-rv-reveal\]\{opacity:0;translate:0 26px;/.test(base) && /\[data-rv-reveal="zoom"\]\{translate:none;scale:\.94\}/.test(base) && /\[data-rv-reveal\]\.rv-in\{opacity:1;translate:none;scale:none\}/.test(base), 'gen-base.css: a block rises, zooms and comes to rest with translate and scale');
+})();
+
 if (failures.length) {
   console.log(failures.length + ' of ' + checks + ' checks FAILED:\n\n  - ' + failures.join('\n  - '));
   process.exit(1);
