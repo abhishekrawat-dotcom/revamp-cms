@@ -2,7 +2,8 @@
 
    The open items of the site editor's user test (5 Dec 2026) and of its redesign (12 Dec 2026), each with its part:
    1 a tool panel and the keyboard: opened from the tools row it takes the keyboard, Escape and × close it and give
-     the keyboard back to the button that opened it. */
+     the keyboard back to the button that opened it;
+   2 the red "Could not save" goes away once a later save has gone through. */
 'use strict';
 var fs = require('fs'), path = require('path');
 var ROOT = path.join(__dirname, '..', '..');
@@ -75,6 +76,32 @@ function piece(src, from, to) { var a = src.indexOf(from), b = src.indexOf(to, a
   var kept = press(panels.design, 'Enter');
   ok(!kept.stopped, '1 every other key is left alone');
   ok(/panel\.hidden = true;\s*syncRail\(\);\s*panelKeys\.back\(panel\);/.test(PAGE), '1 the × of a panel is wired to it');
+})();
+
+/* ======================= 2 "Could not save" after a save that went through ======================= */
+(function () {
+  var SAVE = piece(UI, 'savingNow = sendAuto().then(function (a) {', 'return savingNow;');
+  var done = SAVE.indexOf('}).then(function (out) {'), failed = SAVE.indexOf('}, function (err) {');
+  var okPart = SAVE.slice(done, failed), failPart = SAVE.slice(failed);
+  ok(done !== -1 && failed > done, '2 the save has its two ends');
+  ok(/if \(saveFailToast\) \{ saveFailToast\.dismiss\(\); saveFailToast = null; \}/.test(okPart), '2 a save that went through takes the "Could not save" of an earlier try away');
+  ok(okPart.indexOf('saveFailToast.dismiss()') < okPart.indexOf('if (!opts.quiet)'), '2 a quiet save too');
+  ok(/saveFailToast = showToast\('Could not save — ' \+ whyNot\(err\), \{ kind: 'error' \}\) \|\| null;/.test(failPart) && /if \(saveFailToast\) saveFailToast\.dismiss\(\);/.test(failPart), '2 a save that failed again shows one message, the newest');
+  ok(/if \(!\(err && err\.cancelled\)\) \{/.test(failPart), '2 a save the person cancelled says nothing, as before');
+  /* the two ends, run: the message is closed by the success and replaced by a second failure */
+  var shown = [], toast = function (msg) { var t = { msg: msg, open: true, dismiss: function () { t.open = false; } }; shown.push(t); return t; };
+  var run = new Function('showToast', 'whyNot', 'var saveFailToast = null;' +
+    'function fail(err) { ' + piece(failPart, 'if (!(err && err.cancelled)) {', '\n      }') + ' }' +
+    'function went() { ' + piece(okPart, 'if (saveFailToast) {', '}') + ' }' +
+    'return { fail: fail, went: went };')(toast, function () { return 'no connection.'; });
+  run.fail({}); run.fail({});
+  ok(shown.length === 2 && !shown[0].open && shown[1].open, '2 run: two failures leave one message');
+  run.fail({ cancelled: true });
+  ok(shown.length === 2, '2 run: a cancelled save adds none');
+  run.went();
+  ok(!shown[1].open, '2 run: the save that goes through closes it');
+  run.went();
+  ok(shown.length === 2, '2 run: and a later save has nothing to close');
 })();
 
 /* ======================= the browser files still parse, as ES5 ======================= */

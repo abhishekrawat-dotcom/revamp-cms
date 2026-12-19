@@ -2290,6 +2290,7 @@
     if (stepToast) stepToast.dismiss();
     stepToast = showToast(msg) || null;
   }
+  var saveFailToast = null;         // the "Could not save" message on the screen, if any (saveToStaging)
   function undo() { step(-1); }
   function redo() { step(1); }
 
@@ -12551,6 +12552,9 @@
       return send(false).then(null, conflict);
     }).then(function (out) {
       saving = false; savingNow = null;
+      /* the red "Could not save" of an earlier try stays until dismissed: once a save has gone through it is no
+         longer true, and it was read as "still not saved" beside the green line (user test, 5 Dec 2026) */
+      if (saveFailToast) { saveFailToast.dismiss(); saveFailToast = null; }
       writeMark({ version: out.version, hash: hash });
       baseVersion = out.version;
       // what was saved is this browser's copy; an edit made while the save was on its way is still unsaved
@@ -12582,7 +12586,10 @@
       return out;
     }, function (err) {
       saving = false; savingNow = null; renderSiteState();
-      if (!(err && err.cancelled)) showToast('Could not save — ' + whyNot(err), { kind: 'error' });
+      if (!(err && err.cancelled)) {
+        if (saveFailToast) saveFailToast.dismiss();          // one line about it, the newest
+        saveFailToast = showToast('Could not save — ' + whyNot(err), { kind: 'error' }) || null;
+      }
       throw err;
     });
     return savingNow;
