@@ -15,34 +15,34 @@ function plan(list, mode) { return gen.sanitizeDesignPlanSections({ sections: li
 /* ---- the plan, after the server has read it ---- */
 var league = plan([sec('overview'), sec('teams', 'Teams', 'custom', { purpose: 'The six franchise teams, each with its owner.' }), sec('order-of-play', 'Order of Play'),
   sec('why-join-us'), sec('sponsors', '', 'partners'), sec('faqs', '', 'faq'), sec('contact-us', '', 'contact')]);
-check('a standard plan keeps "teams" and "order-of-play", where the plan put them', ids(league) === 'overview,teams,order-of-play,why-join-us,sponsors,faqs,contact-us', ids(league));
+check('a standard plan keeps "teams" and "order-of-play", where the plan put them', ids(league) === 'overview,teams,order-of-play,why-join-us,sponsors,closing-cta,faqs,contact-us', ids(league));
 var teams = league.filter(function (s) { return s.id === 'teams'; })[0], play = league.filter(function (s) { return s.id === 'order-of-play'; })[0];
 check('they are custom sections, marked as the event\'s own, under their own names', teams.kind === 'custom' && teams.own === true && teams.name === 'Teams' && play.own === true && play.name === 'Order of Play' && teams.purpose === 'The six franchise teams, each with its owner.');
 check('the standard sections beside them are untouched', league.filter(function (s) { return !s.own; }).every(function (s) { return s.name && !('own' in s); }) &&
   league.filter(function (s) { return s.id === 'sponsors'; })[0].kind === 'partners' && league.filter(function (s) { return s.id === 'faqs'; })[0].kind === 'faq');
 
 var four = plan([sec('overview'), sec('teams', 'Teams'), sec('order-of-play', 'Order of Play'), sec('prize-pool', 'Prize Pool'), sec('standings', 'Standings'), sec('agenda', '', 'sessions')]);
-check('at most three sections of the event\'s own; a fourth is left out, the standard ones stay', ids(four) === 'overview,teams,order-of-play,prize-pool,agenda' && gen.MAX_OWN_SECTIONS === 3, ids(four));
+check('at most three sections of the event\'s own; a fourth is left out, the standard ones stay', ids(four) === 'overview,teams,order-of-play,prize-pool,agenda,closing-cta' && gen.MAX_OWN_SECTIONS === 3, ids(four));
 
 var noOverview = plan([sec('teams', 'Teams'), sec('order-of-play', 'Order of Play'), sec('faqs', '', 'faq')]);
-check('own sections never replace the overview: it is still put first', ids(noOverview) === 'overview,teams,order-of-play,faqs' && !noOverview[0].own, ids(noOverview));
+check('own sections never replace the overview: it is still put first', ids(noOverview) === 'overview,teams,order-of-play,closing-cta,faqs' && !noOverview[0].own, ids(noOverview));
 
-check('a section that is not standard and has no name of its own is still left out', ids(plan([sec('overview'), sec('random-thoughts'), sec('faqs', '', 'faq')])) === 'overview,faqs');
-check('a named section of a record kind is not an own section: left out', ids(plan([sec('overview'), sec('team-owners', 'Owners', 'speakers')])) === 'overview');
+check('a section that is not standard and has no name of its own is still left out', ids(plan([sec('overview'), sec('random-thoughts'), sec('faqs', '', 'faq')])) === 'overview,closing-cta,faqs');
+check('a named section of a record kind is not an own section: left out', ids(plan([sec('overview'), sec('team-owners', 'Owners', 'speakers')])) === 'overview,closing-cta');
 check('a standard id keeps its standard name whatever name the plan gave', plan([sec('overview', 'About the League')])[0].name === 'Overview' && !plan([sec('overview', 'About the League')])[0].own);
 
 /* an id that only resembles a standard section */
 var like = plan([sec('overview'), sec('match-schedule', 'Fixtures'), sec('team-partners', 'Team Owners'), sec('why-attend', 'Why Attend')]);
-check('named facts whose id resembles a RECORD section (schedule, partners) stay the event\'s own — never agenda or sponsors', ids(like) === 'overview,match-schedule,team-partners,why-join-us' &&
+check('named facts whose id resembles a RECORD section (schedule, partners) stay the event\'s own — never agenda or sponsors', ids(like) === 'overview,match-schedule,team-partners,why-join-us,closing-cta' &&
   like[1].own && like[1].kind === 'custom' && like[2].own && !like.some(function (s) { return s.id === 'agenda' || s.id === 'sponsors'; }), ids(like));
 check('a named editorial section under another name is still its standard section', like[3].id === 'why-join-us' && like[3].name === 'Why Join Us' && !like[3].own);
 var tracks = plan([sec('overview'), sec('key-discussion-points'), sec('tracks', 'Tracks')]);
-check('"tracks" beside the discussion points the plan already has: a section of its own', ids(tracks) === 'overview,key-discussion-points,tracks' && tracks[2].own, ids(tracks));
-check('"tracks" alone is the discussion points', ids(plan([sec('overview'), sec('tracks', 'Tracks')])) === 'overview,key-discussion-points');
+check('"tracks" beside the discussion points the plan already has: a section of its own', ids(tracks) === 'overview,key-discussion-points,tracks,closing-cta' && tracks[2].own, ids(tracks));
+check('"tracks" alone is the discussion points', ids(plan([sec('overview'), sec('tracks', 'Tracks')])) === 'overview,key-discussion-points,closing-cta');
 
 check('its name is plain words, at most 40 letters', plan([sec('overview'), sec('teams', '  <b>The   "Teams"</b> ' + 'x'.repeat(80))])[1].name.length <= 40 && !/[<>"]/.test(plan([sec('overview'), sec('teams', '<b>The "Teams"</b>')])[1].name));
-check('twice the same own id: once', ids(plan([sec('overview'), sec('teams', 'Teams'), sec('teams', 'Teams again'), sec('fixtures', 'Fixtures')])) === 'overview,teams,fixtures');
-check('nav, hero and footer are never own sections', ids(plan([sec('overview'), sec('hero', 'Hero'), sec('footer', 'Footer')])) === 'overview');
+check('twice the same own id: once', ids(plan([sec('overview'), sec('teams', 'Teams'), sec('teams', 'Teams again'), sec('fixtures', 'Fixtures')])) === 'overview,teams,fixtures,closing-cta');
+check('nav, hero and footer are never own sections', ids(plan([sec('overview'), sec('hero', 'Hero'), sec('footer', 'Footer')])) === 'overview,closing-cta');
 check('an own section may carry a picture, within the page\'s limit', plan([sec('overview'), sec('teams', 'Teams', 'custom', { image: 'six team pennants on a wall', imageKind: 'graphic' })])[1].image === 'six team pennants on a wall');
 check('the picture rules do not take it for a standard picture section', gen.pictureRoleOf(teams) === null && gen.pictureRoleOf(play) === null);
 
@@ -52,7 +52,7 @@ check('an advanced site is as before: free ids, no own mark', ids(adv) === 'team
 /* ---- the top bar and the page order ---- */
 var links = etNav.linksOf(league, 'cio');
 check('the top bar links a custom section under its own name', links.filter(function (l) { return l.id === 'teams'; })[0].label === 'Teams' && links.filter(function (l) { return l.id === 'order-of-play'; })[0].label === 'Order of Play', JSON.stringify(links));
-check('sponsors first still holds, the own sections keep their place after the overview', ids(so.sponsorsFirst(league)) === 'sponsors,overview,teams,order-of-play,why-join-us,faqs,contact-us', ids(so.sponsorsFirst(league)));
+check('sponsors first still holds, the own sections keep their place after the overview', ids(so.sponsorsFirst(league)) === 'sponsors,overview,teams,order-of-play,why-join-us,closing-cta,faqs,contact-us', ids(so.sponsorsFirst(league)));
 
 /* ---- what the plan is told ---- */
 var base = { eventMeta: { name: 'Cyber Premier League 2027' }, sources: [], themeInfo: {}, artDirection: gd.ART_DIRECTIONS[0] };

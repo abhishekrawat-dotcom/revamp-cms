@@ -116,7 +116,7 @@ check('the editor\'s template lists sponsors after the hero for a plan stored in
 check('a section the site lacks is left out, nothing else moves', hooks.generatedPageIds({ sections: BWS }, stored.filter(function (s) { return s.id !== 'agenda'; })).join(',') === ids(pageMoved.filter(function (s) { return s.id !== 'agenda'; })));
 /* a standard plan as the model may write it: the server adds the overview first; the rule then puts sponsors above it */
 var std = hooks.sanitizeDesignPlanSections({ sections: [{ id: 'agenda' }, { id: 'sponsors' }, { id: 'faqs' }] }, 'standard');
-check('a standard plan: overview put first by the sanitiser, sponsors first by the rule', ids(so.sponsorsFirst(std)) === 'sponsors,overview,agenda,faqs', ids(so.sponsorsFirst(std)));
+check('a standard plan: overview put first by the sanitiser, sponsors first by the rule', ids(so.sponsorsFirst(std)) === 'sponsors,overview,agenda,closing-cta,faqs', ids(so.sponsorsFirst(std)));
 
 console.log('section-order: ' + passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);
