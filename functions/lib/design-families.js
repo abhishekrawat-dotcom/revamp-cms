@@ -71,7 +71,7 @@ var FAMILIES = [
       'key-discussion-points': 'a centred numbered list set in two columns, each theme a serif title with a one-line gloss',
       'closing-cta': 'the headline and the buttons centred on the full-width photo'
     },
-    writer: 'Headings are centred in the serif at a moderate size, with a small letter-spaced uppercase label above (no numbers) and a short thin accent line (48px) centred below. Text columns are narrow and centred with a great deal of space around them. Cards are borderless tiles on the soft surface tint with 6px corners; no shadows, no heavy rules.'
+    writer: 'Headings are centred in the serif at a moderate size, with — only where it adds what the heading does not say (a date, a place, a format) — a small letter-spaced label above (no numbers, never the section\'s own name), and a short thin accent line (48px) centred below. Text columns are narrow and centred with a great deal of space around them. Cards are borderless tiles on the soft surface tint with 6px corners; no shadows, no heavy rules.'
   },
   {
     id: 'signal', label: 'Bold signal', kind: 'sans', hero: 'left', radius: '6', suits: ['standard', 'advanced'],
@@ -186,7 +186,7 @@ function planLines(family, o) {
   var S = f.sections;
   return [
     '',
-    'THIS SITE\'S DESIGN FAMILY — "' + f.label + '". It was chosen for this event so that ETB2B\'s event sites do not all look alike; a visitor never reads its name. The family sets the type, the shapes and spacing, the banner\'s layout and how the main sections are laid out. ETB2B\'s own rules stay exactly as written below: which sections there are and their order, what the banner holds, one background tone, the rules for pictures. Where the family differs from the "NEWER STANDARD" below on the heading typeface, on the numbered eyebrow or on a section\'s layout, the FAMILY wins; the owner\'s own instructions win over both.' +
+    'THIS SITE\'S DESIGN FAMILY — "' + f.label + '". It was chosen for this event so that ETB2B\'s event sites do not all look alike; a visitor never reads its name. The family sets the type, the shapes and spacing, the banner\'s layout and how the main sections are laid out. ETB2B\'s own rules stay exactly as written below: which sections there are and their order, what the banner holds, one background tone, the rules for pictures. Where the family differs from "HOW ETB2B\'S OWN SITES ARE BUILT" below on the heading typeface or on a section\'s layout, the FAMILY wins; the owner\'s own instructions win over both.' +
       (o.edition
         ? ' The previous edition above still gives the section order and the feel; the family is how this edition is freshly laid out.'
         : ' Where it differs from the art direction above, the family wins on type, shapes and layout; the art direction keeps the mood and the character of the pictures.'),

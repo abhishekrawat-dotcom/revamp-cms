@@ -122,10 +122,10 @@ function planLines(o) {
   return lines.filter(function (l, i) { return l !== '' || i === 0; });
 }
 
-/* ETB2B's newer-standard paragraph, when the deck is followed: the deck wins wherever it has its own way; the one
+/* ETB2B's own way (23 Dec 2026), when the deck is followed: the deck wins wherever it has its own way; the one
    background stays (the owner, 10 Nov 2026) */
 function standardLine() {
-  return 'ETB2B\'S NEWER STANDARD (a numbers band, "What awaits you" cards, a closing call to act on a photo) applies ONLY where the deck is silent; where the deck has its own structure, type or photo treatment, the deck wins. Headlines are the deck\'s own where it has them. ONE BACKGROUND: every section sits on the page\'s own background or its soft surface tint — no deep or dark bands between light sections, no chessboard of light and dark (the owner, 10 Nov 2026: "for a smooth website single/similar background of sections are recommended"); sections differ by layout and pictures.';
+  return 'ETB2B\'S OWN WAY (a band of figures only when there are three or more real ones, "What awaits you" only for distinct formats, a closing call to act on the event\'s key visual) applies ONLY where the deck is silent; where the deck has its own structure, type or photo treatment, the deck wins. Headlines are the deck\'s own where it has them. ONE BACKGROUND: every section sits on the page\'s own background or its soft surface tint — no deep or dark bands between light sections, no chessboard of light and dark (the owner, 10 Nov 2026: "for a smooth website single/similar background of sections are recommended"); sections differ by layout and pictures.';
 }
 
 /* ---------- the writer ---------- */

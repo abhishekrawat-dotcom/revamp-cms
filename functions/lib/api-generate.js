@@ -3669,7 +3669,10 @@ function buildSectionCodePrompt(payload) {
   /* Numbering the sections ("01", "02" tabs before each heading) is not what an event site does, and when a
      section without records is hidden the count jumps (04, then 07). Items inside a list may be numbered. */
   lines.push('', 'NO SECTION NUMBERS: never number the sections themselves — no "01", "02" tabs, counters, badges or "Section 3" labels before or beside a section\'s heading, and no running count across the page' +
-    (payload.designPlan && payload.designPlan.ownerNotes ? ', unless the owner\'s own instructions above ask for numbered sections' : '') + '. Numbering the items inside one list (steps, questions, pillars) is fine.');
+    (payload.designPlan && payload.designPlan.ownerNotes ? ', unless the owner\'s own instructions above ask for numbered sections' : '') + '. Number the items inside one list only when they are a real sequence (steps, stages, rounds, days of a programme); reasons, themes, roles, formats and benefits are never numbered ("01", "02", "1", "2").');
+  /* the sameness the owner saw (23 Dec 2026): every headline opened on a count, a label sat above every heading and
+     every list was numbered. The plan is told (buildDesignPlanPrompt); the writer, who sets the words, is told too */
+  lines.push('', 'HEADLINES AND LABELS: never open a heading with a number word or a count ("Two formats …", "Three moments …", "Four roles …", "Five themes …", "Forty CFOs …") — say what the thing is; a real figure belongs in the text or a band of figures, not as a heading\'s first word. Never use the lines worn thin on these sites: "Take your seat", "Take your place", "Built for the people who …", "Written for …", "One day in …". The page\'s headings differ in shape (a claim, a question, a contrast, a plain statement). A small label above a heading only on the two or three sections where it adds what the heading does not say (a date, a place, a format) — never the section\'s own name ("Overview", "What awaits", "Why join us") repeated above its heading, and never on every section by habit.');
   /* a statement-scale heading for one or two sections (the owner, 23 Dec 2026): ETB2B's sites set their strongest line
      very large; every heading at one size was part of what made the AI's pages alike. Set by gen-base.css
      (.rv-statement), held to STATEMENT_MAX a page (limitStatements) */
@@ -4002,6 +4005,13 @@ var SPARSE_OVERVIEW_CHARS = 900;
 function sparseOverviewText(answers, designPlan) {
   var planned = ((designPlan && designPlan.sections) || []).filter(function (s) { return s && s.id === 'overview'; })[0];
   if (!planned || planned.prebuilt || planned.imageUrl || (planned.photos || []).length) return '';
+  /* one key visual per event (the owner, 23 Dec 2026): no picture past the page's share — the overview stays in type
+     (a statement over a short text, as the writer was told). A followed deck's own photos are the owner's: not held */
+  if (!designPlan.followDeck) {
+    var pictured = designPlan.sections.filter(function (s) { return s && s.imageUrl && s.imageSource !== 'key-visual'; });
+    var madeOnes = pictured.filter(function (s) { return s.imageSource !== 'previous-edition' && s.imageSource !== 'owner-deck'; });
+    if (madeOnes.length >= MAX_SECTION_IMAGES || pictured.length >= MAX_PICTURED_SECTIONS) return '';
+  }
   var written = null;
   (answers || []).forEach(function (r) {
     ((r && r.parsed && r.parsed.sections) || []).forEach(function (s) { if (s && slugifyId(s.id) === 'overview') written = s; });

@@ -93,5 +93,23 @@ var someFamily = families.FAMILIES.filter(function (f) { return f.id !== 'classi
 var lines = someFamily && families.planLines ? [].concat(families.planLines(someFamily) || []).join('\n') : '';
 check('the families tell the plan a layout is set in type where the section has no picture', /never with empty frames/.test(lines), lines.slice(0, 400));
 
+/* ---------- 6. the writer sets the words: no count-led headlines, labels only where they help, lists numbered only in sequence ---------- */
+check('the writer is told never to open a heading with a count, nor to use the worn lines', /HEADLINES AND LABELS: never open a heading with a number word or a count/.test(wp) && /"Five themes …"/.test(wp) && /Take your seat/.test(wp));
+check('the writer is told a label only where it adds something, never the section\'s own name', /never the section's own name \("Overview", "What awaits", "Why join us"\)/.test(wp) && /never on every section by habit/.test(wp));
+check('the writer numbers a list only when it is a real sequence', /only when they are a real sequence/.test(wp) && /reasons, themes, roles, formats and benefits are never numbered/.test(wp) && !/\(steps, questions, pillars\) is fine/.test(wp));
+check('no art direction asks for numbered section labels; a split without a picture has its own side', !/labels with numbers/.test(JSON.stringify(gd.ART_DIRECTIONS)) && /in a section without one, a large statement/.test(JSON.stringify(gd.ART_DIRECTIONS)));
+check('the families point at ETB2B\'s own way, not the old standard or a numbered eyebrow', !/NEWER STANDARD|numbered eyebrow/.test(lines) && /HOW ETB2B'S OWN SITES ARE BUILT/.test(lines) && !/uppercase label above \(no numbers\) and/.test(famText));
+check('a followed deck is no longer told to add a numbers band', !/NEWER STANDARD \(a numbers band/.test(fs.readFileSync(path.join(__dirname, 'deck-follow.js'), 'utf8')));
+/* the sparse overview's picture (28 Oct 2026) keeps to the page's share */
+function sparse(sections, follow) {
+  return G.sparseOverviewText([{ parsed: { sections: [{ id: 'overview', html: '<section><h2>Short</h2><p>A short overview.</p></section>', css: '' }] } }],
+    { followDeck: !!follow, sections: [{ id: 'overview' }].concat(sections) });
+}
+var two = [{ id: 'what-awaits', imageUrl: 'https://x/a.png' }, { id: 'who-should-attend', imageUrl: 'https://x/b.png' }, { id: 'closing-cta', imageUrl: 'https://x/hero.png', imageSource: 'key-visual' }];
+check('a short overview gets a picture while the page has room for one', !!sparse([{ id: 'what-awaits', imageUrl: 'https://x/a.png' }, { id: 'closing-cta', imageUrl: 'https://x/hero.png', imageSource: 'key-visual' }]));
+check('… and none once two made pictures are on the page (the key visual not counted); it stays in type', sparse(two) === '');
+check('… nor once three sections are pictured with the previous edition\'s photos', sparse([{ id: 'a', imageUrl: 'u', imageSource: 'previous-edition' }, { id: 'b', imageUrl: 'u', imageSource: 'previous-edition' }, { id: 'c', imageUrl: 'u', imageSource: 'previous-edition' }]) === '');
+check('… a followed deck keeps its own way', !!sparse(two, true));
+
 console.log('site-variety: ' + (failed ? failed + ' of ' + (passed + failed) + ' checks FAILED' : 'all ' + passed + ' checks passed'));
 if (failed) process.exit(1);
