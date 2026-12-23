@@ -1737,7 +1737,7 @@ var STANDARD_SECTIONS = [
      you" band of photo cards, and a closing call to act on a photo */
   { id: 'by-the-numbers', name: 'By the Numbers', kind: 'custom', also: /numbers|stats|in figures|scale|at a glance/ },
   { id: 'what-awaits', name: 'What Awaits You', kind: 'custom', also: /what awaits|experience|formats?|what to expect|inside/ },
-  { id: 'closing-cta', name: 'Take Your Seat', kind: 'custom', also: /closing|take your seat|join us|call to action|cta/ },
+  { id: 'closing-cta', name: 'Closing Call to Act', kind: 'custom', also: /closing|take your seat|join us|call to action|cta/ },
   { id: 'speakers', name: 'Speakers', kind: 'speakers', also: /speaker|jury|panel(l)?ist|faculty/ },
   { id: 'agenda', name: 'Agenda', kind: 'sessions', also: /agenda|schedule|programme|program|session|itinerary/ },
   { id: 'sponsors', name: 'Sponsors', kind: 'partners', also: /sponsor|partner|supported by|exhibitor/ },
@@ -1899,12 +1899,27 @@ function withPicks(entry, s) {
    photo cards, editorial serif headlines, light and dark bands alternating, and the previous edition's REAL photos
    in the banner, the overview, the cards and the closing band (newStandardPictures). false: the earlier rules. */
 var NEW_ET_STANDARD = true;
+/* a heading face for a plan whose own is unknown: serif, condensed, grotesque and geometric faces in turn */
+var HEADING_FALLBACKS = ['Space Grotesk', 'Fraunces', 'Barlow Condensed', 'Plus Jakarta Sans', 'DM Serif Display', 'Archivo', 'Newsreader', 'Outfit'];
+function hashOf(text) { var h = 0, t = String(text || ''); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return h; }
 /* About half of a site's content sections carry a picture or an illustration (the owner, 19 Dec 2026: "only header
    image is being designed and rest entire website is text only" — 79% of content sections had none under the
    earlier cap of 3, set from a study of 200 ET sites on 23 Oct 2026). Six: the overview, what awaits, why join,
    the themes, who should attend and the closing band (MADE_PICTURE_ROLES); the rest of the page's pictures are
    real (speakers, jury, logos, the previous edition's photos). */
-var MAX_SECTION_IMAGES = 6;
+var MAX_SECTION_IMAGES = 2;
+/* ONE KEY VISUAL PER EVENT (the owner, 23 Dec 2026, after a study of 20 of ETB2B's upcoming sites against 31 of ours:
+   a picture in 6 of every 7 sections made every page run picture/text, picture/text, one template). The banner's key
+   visual is THE picture of the site and is shown again behind the closing call to act (keyVisualSection); at most
+   MAX_SECTION_IMAGES other sections carry a made picture, in the order of MADE_PICTURE_ROLES, and at most
+   MAX_PICTURED_SECTIONS sections carry a picture at all, the previous edition's real photos counted first (they are
+   the proof). The plan may name more (MAX_PLANNED_IMAGES): the choice is made after it (newStandardPictures). */
+var MAX_PICTURED_SECTIONS = 3;
+var MAX_PLANNED_IMAGES = 6;
+var KEY_VISUAL_RE = /(?:^|-)(?:closing|take-your-seat|call-to-action|cta)(?:-|$)/;
+function keyVisualSection(s) {
+  return !!s && (!s.kind || s.kind === 'custom') && KEY_VISUAL_RE.test(slugifyId(String(s.id || '')));
+}
 /* The sections that carry a picture, by ROLE — matched on the id and the name together, so a freely named section
    (an Advanced site, an award site) is covered as well as a standard one. kinds: what its picture may be, the first
    the one it takes when the plan's kind is not among them. PEOPLE ONLY IN PEOPLE SECTIONS (the owner, 22 Oct 2026):
@@ -1914,11 +1929,11 @@ var MAX_SECTION_IMAGES = 6;
 var MADE_PICTURE_ROLES = [
   { role: 'what-awaits', re: /what-awaits|what-to-expect|experience|formats/, kinds: ['people', 'place', 'subject'], real: 4 },
   { role: 'who-should-attend', re: /who-(?:should|will|is|can|attends)|audience|attendee|delegate-profile/, kinds: ['subject', 'people', 'graphic'], real: 1 },
-  { role: 'why-join-us', re: /why-(?:join|attend|enter|participate|nominate)|reasons-to|benefits?/, kinds: ['subject', 'people', 'graphic'] },
   { role: 'key-discussion-points', re: /key-discussion|discussion|themes?|tracks|focus|pillars|topics|sectors/, kinds: ['subject', 'graphic'] },
-  { role: 'closing-cta', re: /closing|take-your-seat|call-to-action|(?:^|-)cta(?:-|$)/, kinds: ['place', 'subject', 'graphic'], real: 1 },
+  { role: 'why-join-us', re: /why-(?:join|attend|enter|participate|nominate)|reasons-to|benefits?/, kinds: ['subject', 'people', 'graphic'] },
   { role: 'overview', re: /^overview|about-the-(?:event|summit|awards|conclave|conference)/, kinds: ['subject', 'place', 'graphic'], real: 1 }
 ];
+/* the closing call to act is no longer a picture role: it shows the key visual (keyVisualSection) */
 var NO_PICTURE_ROLE = /faq|frequently-asked|contact|agenda|schedule|resources?|numbers|stats|at-a-glance|sponsor|partner|speaker|jury|glimpse|gallery/;
 function pictureRoleOf(s) {
   if (!s || (s.kind && s.kind !== 'custom')) return null;
@@ -2057,16 +2072,16 @@ function buildDesignPlanPrompt(payload) {
     '',
     ET_LOGO_COLOUR_RULE,
     NAME_RULE,
-    'THE HERO IS FIXED, as on every Economic Times event site: centred, and holding only The Economic Times Business Verticals logo, the event\'s name as a wordmark, ONE line (design.heroTagline), the date and place, and two buttons. It never carries an overview, a paragraph, numbers or tracks — so the overview of the event is the FIRST section of your list, and everything a visitor needs to understand the event lives in the sections. (The server places the sponsors directly under the hero, ahead of the overview: this edition\'s sponsors section when the site has one, then the previous edition\'s sponsors; list it wherever you like — the other sections keep your order.)',
+    'THE HERO IS BUILT BY THE SERVER, as on every Economic Times event site, holding only The Economic Times Business Verticals logo, the event\'s name as a wordmark, ONE line (design.heroTagline), the date and place, and two buttons. It never carries an overview, a paragraph, numbers or tracks — so the overview of the event is the FIRST section of your list, and everything a visitor needs to understand the event lives in the sections. (The server places the sponsors directly under the hero, ahead of the overview: this edition\'s sponsors section when the site has one, then the previous edition\'s sponsors; list it wherever you like — the other sections keep your order.)',
     '',
     'Set each section\'s kind to "custom" unless it is really one of 6 specific data-bound types, each backed by real records the ET ops team manages by hand, never your invention: "speakers" (real speaker bios), "sessions" (the real agenda), "faq" (real FAQs), "partners" (real sponsor/partner logos), "contact" (real contacts), "glimpses" (a real photo gallery).' + (payload.siteMode === 'standard' ? '' : ' Only use one of those when the material genuinely supports that this event will have real data of that kind.') + (payload.siteMode === 'award' ? ' On an award site, "speakers" is never used: the jury is built from records.' : ''),
     '',
     'LAYOUT: give every section its own layout (sections[].layout) and make neighbouring sections differ — a page of identical centred-heading-plus-card-grid sections is a failure. Mix: picture/text splits, full-width bands, large-number rows, timelines, quote blocks, card grids, lists, and a carousel (a sideways-scrolling row with previous/next buttons — say "carousel" in the layout) where a section has many items of one kind, such as speakers, partner logos, photos or testimonials, or where the reference uses one.',
     (deck && payload.followDeck ? deckFollow.standardLine() : NEW_ET_STANDARD
-      ? 'ET\'S NEWER STANDARD (its upcoming event sites, 23 Oct 2026) — build the page this way: right under the hero a band of big numbers (by-the-numbers: 4 to 6 figures — delegates, speakers, sessions, exhibitors, networking minutes, days — from the material); a "What awaits you" band (what-awaits: 3 or 4 tall photo cards, numbered, one per format or moment of the day — the conference, boardrooms, networking, the expo floor, an awards night — each with a short caption); a closing call to act (closing-cta) on a full-width photo, with the main buttons; and every other section as the list allows. Headlines are editorial — a short statement, not the section\'s label ("Region Rewriting How It Learns.", "Four scenes, one day.") — under a small numbered eyebrow ("01  OVERVIEW"). design.headingFont is a SERIF DISPLAY face (Playfair Display, Fraunces, DM Serif Display or Cormorant Garamond) with a clean sans for the body. ONE BACKGROUND: every section sits on the page\'s own background or its soft surface tint — no deep or dark bands between light sections, no chessboard of light and dark (the owner, 10 Nov 2026: "for a smooth website single/similar background of sections are recommended"); sections differ by layout and pictures, and the closing call to act is told apart by its full-width photo, not by a dark band.'
+      ? 'HOW ETB2B\'S OWN SITES ARE BUILT (its upcoming event and award sites, studied again 23 Dec 2026): no two of them share a recipe, and neither may this page — it is shaped from what THIS event has. A band of figures (by-the-numbers) only when the material gives at least three real, telling figures (delegates, speakers, exhibitors, editions, years running, countries, prize money, the size of the market the event serves) — as many as it gives, two to six, never padded with the event\'s own structure ("1 day", "5 themes", "3 sectors", "1 agenda") and never made up to a round four; with fewer, leave the band out or put two or three figures inside the overview. It stands where it reads best, not always under the banner. A "What awaits you" section (what-awaits) only when the event really has distinct formats or moments (a conference, masterclasses, boardrooms, an expo, an awards night, a dinner): one item per real format, however many there are; an event of one format has none. EVERY LIST holds exactly what the material gives — never a fixed four, never padded or cut to a round number. A closing call to act (closing-cta) carries the main buttons. HEADLINES are editorial: a short claim in this event\'s own words, not the section\'s label, and the page\'s headlines differ in shape (a question, a claim, a contrast, a plain statement). Never open a headline with a number word ("Four …", "Five …", "Six …"), and never use the lines worn thin on these sites: "Take your seat", "Take your place", "Built for the people who …", "Written for …", "One day in …", "… , one day". A small label above a heading only where it helps a visitor find the way — never on every section by habit, and never numbered unless the sections really are a sequence (steps, days). TYPE: choose design.headingFont for this event\'s character — a serif display face, a condensed or grotesque sans and a geometric sans are all ETB2B\'s (Fraunces and Playfair Display are only two of many: prefer another unless this event\'s character asks for one of them), with a clean sans for the body. ONE BACKGROUND: every section sits on the page\'s own background or its soft surface tint — no deep or dark bands between light sections, no chessboard of light and dark (the owner, 10 Nov 2026: "for a smooth website single/similar background of sections are recommended"); sections differ by layout and pictures, and the closing call to act is told apart by its full-width photo, not by a dark band.'
       : 'ONE TONE: the page keeps its mode (design.mode) from the first section under the hero to the footer — a light site is light all the way down, a dark site dark all the way down. Sections differ by layout, pictures and the surface colour, never by switching between light and dark bands.'),
     '',
-    payload.deckPhotoBlock ? payload.deckPhotoBlock : 'PICTURES — ABOUT HALF OF THE SECTIONS CARRY ONE (the owner, 19 Dec 2026: a site whose banner alone is designed and whose sections are all text is a failure). The hero has its key visual (design.heroImage). Of the sections, THESE carry a picture or an illustration (sections[].image), each of them when the site has it, at most ' + MAX_SECTION_IMAGES + ' in all: the overview (the subject of the event itself, or its place — no people); what awaits you / the experience (the moments of the day; the one place a hall of people fits best); why attend / why join / why enter (what one gains, shown through the subject, or the experience of the day); the themes or discussion points (ONE picture of the subject itself, or an illustration drawn from it — no people); who should attend / who can enter (the working world of that audience — its workplace, tools and setting — or the audience itself); the closing call to act (a wide picture of the place or the subject, calm enough for words over it — no people). Where the previous edition\'s real photos exist, the server puts them in the overview, the cards, the audience section and the closing band in place of yours: write a scene for those sections all the same. Give each of these sections a layout that shows its picture large — a picture/text split, a full-width band, picture cards — and vary them. A section outside this list (the numbers band, the venue, resources, about the vertical) has no picture: give it a strong typographic layout with simple line icons (inline SVG, drawn in the brand colour), large numerals, cards and brand-colour panels — never an empty-looking section. Data-bound sections (speakers, sessions, partners, glimpses, faq, contact) show real records and get no generated picture.',
+    payload.deckPhotoBlock ? payload.deckPhotoBlock : 'PICTURES — ONE KEY VISUAL PER EVENT (the owner, 23 Dec 2026, after ETB2B\'s own sites): the banner\'s key visual (design.heroImage) is THE picture of this site — drawn from its place (the host city\'s landmarks, crafts and light) or, for an award, from one ownable object (its trophy, a symbol of its field) — and the server shows it again behind the closing call to act, so the page opens and closes on it: write no picture (sections[].image) for the closing call to act. Of the other sections, at most ' + MAX_SECTION_IMAGES + ' carry a picture of their own — name one (sections[].image) only where a picture says what words cannot: what awaits you / the experience (the moments of the day), who should attend (their working world, or the audience itself), the themes (the subject itself), why attend, the overview; the server keeps the first ' + MAX_SECTION_IMAGES + ' in that order. EVERY OTHER SECTION HAS NO PICTURE and is designed with type, figures, rules, colour panels and small line icons — ETB2B\'s own pages leave many sections without one, and a picture in every section reads as one template. Give a section with a picture a layout that shows it with presence (a split, a plate, a band) and a section without one a layout that stands on its words (a ruled list, a numbered process, a comparison of before and after, a statement in large type, tiles of figures, a timeline). Where the previous edition\'s real photos exist, the server puts them in the overview, the cards or the audience section in place of yours: write a scene for those sections all the same. Data-bound sections (speakers, sessions, partners, glimpses, faq, contact) show real records and get no generated picture.',
     'Each picture must be about ITS OWN section: name the concrete thing that section talks about (for a section on battery supply chains: "rows of lithium battery cell modules on a factory line"; for one on a gala dinner: "a long banquet table set with glassware under warm pendant lights") — never a generic "abstract technology background", never a metaphor made of unrelated objects (glass blocks, light trails, a server rack for a marketing event), and never the same subject twice on one page. RELEVANCE IS THE TEST: someone shown the picture alone should be able to say what kind of event this is and what it is about. No text or logos in any picture (screens and signs are blank or blurred). Where the event is tied to a place (a city, a country), let that place show.',
     'PICTURE KINDS — a page of photographs of people, section after section, is dull and reads as one picture repeated. Give each section\'s picture the KIND (sections[].imageKind) that suits what the section says:',
     '- "people": a photograph whose subject is people — ONLY for what awaits you / the experience, who should attend, and why attend / why join / why enter (a packed hall, delegates networking, an expo floor), never for any other section. The people are Indian professionals, women and men in about equal numbers, women in leading roles too; never a real or named person.',
@@ -2209,7 +2224,7 @@ function sanitizeDesignPlanSections(parsed, siteMode) {
     seen[id] = true;
     var kind = ownName ? 'custom' : std ? std.kind : (DESIGN_SECTION_KINDS.indexOf(s.kind) !== -1 ? s.kind : 'custom');
     var image = kind === 'custom' ? String(s.image || '').trim().slice(0, 300) : '';
-    if (image && ++pictures > MAX_SECTION_IMAGES) image = '';
+    if (image && ++pictures > MAX_PLANNED_IMAGES) image = '';
     var imageKind = genDesign.IMAGE_KINDS.indexOf(s.imageKind) !== -1 ? s.imageKind : (image ? 'subject' : '');
     var entry = { id: id, name: ownName || (std ? std.name : ''), kind: kind, purpose: String(s.purpose || '').trim().slice(0, 500), layout: String(s.layout || '').trim().slice(0, 300), image: image, imageKind: image ? imageKind : '' };
     if (ownName) entry.own = true;
@@ -2256,7 +2271,7 @@ function awardPlanSections(list) {
     if (!std || std.prebuilt || seen[std.id]) return;
     seen[std.id] = true;
     var image = std.kind === 'custom' ? String(s.image || '').trim().slice(0, 300) : '';
-    if (image && ++pictures > MAX_SECTION_IMAGES) image = '';
+    if (image && ++pictures > MAX_PLANNED_IMAGES) image = '';
     var imageKind = genDesign.IMAGE_KINDS.indexOf(s.imageKind) !== -1 ? s.imageKind : (image ? 'subject' : '');
     out.push({ id: std.id, name: std.name, kind: std.kind, purpose: String(s.purpose || std.purpose || '').trim().slice(0, 500), layout: String(s.layout || '').trim().slice(0, 300), image: image, imageKind: image ? imageKind : '' });
   });
@@ -2416,7 +2431,7 @@ function dropPicture(s, why) {
    edition (those photos are its people pictures: beside them every made picture is a place, the subject or an
    illustration); fewerPeoplePictures then holds them to MAX_PEOPLE_PICTURES, never side by side. A real-photo place
    with no fitting photo keeps its made picture. A section of no role keeps none. -> the sections, changed in place */
-var REAL_PHOTO_PLACES = { overview: 1, 'what-awaits': 4, 'who-should-attend': 1, 'closing-cta': 1 };
+var REAL_PHOTO_PLACES = { overview: 1, 'what-awaits': 4, 'who-should-attend': 1 };
 function newStandardPictures(sections, glimpses, design) {
   /* glimpses: addresses, or classifyGlimpses' { url, kind, wide } — then each place takes the kind it wants */
   var all = (glimpses || []).map(function (g) { return typeof g === 'string' ? { url: g, kind: '', wide: true } : g; })
@@ -2449,10 +2464,12 @@ function newStandardPictures(sections, glimpses, design) {
      or not — 23 Oct 2026); the real photos go to the sections below */
   /* the places that matter most choose first: the closing band, the overview, the cards, the audience tile */
   var roles = sections.map(function (s) { var r = pictureRoleOf(s); return r ? r.role : ''; });
-  ['closing-cta', 'overview', 'what-awaits', 'who-should-attend'].forEach(function (id) {
+  ['overview', 'what-awaits', 'who-should-attend'].forEach(function (id) {
     if (real.length && roles.indexOf(id) !== -1) given[id] = take(id, REAL_PHOTO_PLACES[id]);
   });
   sections.forEach(function (s, at) {
+    /* the closing call to act shows the banner's key visual again (markKeyVisual): no picture of its own */
+    if (keyVisualSection(s)) { s.image = ''; s.imageKind = ''; return; }
     var role = pictureRoleOf(s), id = role ? role.role : '';
     var n = REAL_PHOTO_PLACES[id];
     if (n && real.length) {
@@ -2475,9 +2492,39 @@ function newStandardPictures(sections, glimpses, design) {
     }
     dropPicture(s, 'its section ("' + s.id + '") is not one that carries a picture');
   });
+  onePictureSystem(sections);
   /* this step can set a kind to people (what awaits): the people rule is held again after it */
   fewerPeoplePictures(sections);
   return sections;
+}
+/* ONE KEY VISUAL PER EVENT: at most MAX_PICTURED_SECTIONS sections carry a picture, the previous edition's real photos
+   first; of the made ones at most MAX_SECTION_IMAGES, in the order of MADE_PICTURE_ROLES (what awaits, the audience,
+   the themes, why attend, the overview). The others are laid out without one. -> the sections, changed in place */
+function onePictureSystem(sections) {
+  var real = sections.filter(function (s) { return !s.image && s.imageSource === 'previous-edition' && s.imageUrl; }).length;
+  var room = Math.max(0, Math.min(MAX_SECTION_IMAGES, MAX_PICTURED_SECTIONS - real));
+  function rank(s) {
+    var r = pictureRoleOf(s);
+    var at = r ? MADE_PICTURE_ROLES.indexOf(r) : -1;
+    return at === -1 ? MADE_PICTURE_ROLES.length : at;
+  }
+  var made = sections.filter(function (s) { return s.image; });
+  var keep = made.slice().sort(function (a, b) { return rank(a) - rank(b) || made.indexOf(a) - made.indexOf(b); }).slice(0, room);
+  made.forEach(function (s) {
+    if (keep.indexOf(s) === -1) dropPicture(s, 'one key visual per event: at most ' + room + ' other section' + (room === 1 ? ' carries a picture of its own' : 's carry a picture of their own'));
+  });
+  return sections;
+}
+/* the closing call to act shows the banner's key visual (the owner, 23 Dec 2026): the last such section on the page
+   is marked (a call to act part-way down, such as a partner band, is not the close), and is given the banner's
+   picture once it is made (or laid out without one when there is none) */
+function markKeyVisual(sections) {
+  var all = (sections || []).filter(keyVisualSection);
+  var s = all[all.length - 1];
+  if (!s) return null;
+  s.image = ''; s.imageKind = ''; s.keyVisual = true;
+  delete s.pick; delete s.picks;
+  return s;
 }
 
 /* A picture's kind and its scene agree (CREATE-FROM-DECK.md F2). When the server sets a section picture's kind, a
@@ -2964,7 +3011,9 @@ function handlePlanStructure(req, res) {
          this edition's venue, else the previous edition's, never a mix (edition-look.js venueForDesign).
          Without one, the site is designed exactly as before. */
       var prevSource = sourceDocs.filter(function (d) { return d.type === 'previousEdition'; })[0] || null;
-      var venue = prevSource ? editionLook.venueForDesign(eventMeta, brief, prevSource.previous) : null;
+      /* ONE KEY VISUAL PER EVENT (the owner, 23 Dec 2026): the place drives it whether or not there is a previous
+         edition — this edition's venue, else the previous edition's */
+      var venue = editionLook.venueForDesign(eventMeta, brief, prevSource ? prevSource.previous : null);
       var place = venue && venue.venue ? venue : null;
       /* …and when it is the previous edition's (this one has none yet), it becomes this event's venue too, with the
          site, as "Start from a previous edition" does (create-event.html takeEditionVenue): the owner's rule is this
@@ -3065,7 +3114,11 @@ function handlePlanStructure(req, res) {
           /* the family's type pairing and corners, in place of the serif every site was given (design-families.js) */
           designFamilies.applyType(design, family, { eventId: eventId, categoryOf: googleFonts.categoryOf, edition: !!themeInfo.look, ownerSets: editionLook.ownerSetsLook(ownerWords),
             avoid: themeInfo.look ? [themeInfo.look.headingFont, themeInfo.look.bodyFont, themeInfo.look.headingFontRaw, themeInfo.look.bodyFontRaw] : [] });
-        } else if (NEW_ET_STANDARD && googleFonts.categoryOf(design.headingFont) !== 'serif') design.headingFont = 'Playfair Display';
+        } else if (NEW_ET_STANDARD && !googleFonts.categoryOf(design.headingFont)) {
+          /* a face the fonts list does not know: one of ETB2B's own kinds, not always the same serif (the owner,
+             23 Dec 2026 — 26 of 31 AI sites had a serif heading, 24 of them Fraunces or Playfair Display) */
+          design.headingFont = HEADING_FALLBACKS[hashOf(eventId) % HEADING_FALLBACKS.length];
+        }
         /* kept with the plan: the writer and the banner follow it, and the portal's next site is given another */
         if (family) design.family = designFamilies.record(family);
         /* the city as the model named and pictured it (no city is known to the code) */
@@ -3100,6 +3153,7 @@ function handlePlanStructure(req, res) {
         /* only photos that were looked at are placed: unread ones could be a close-up or a screen of names */
         else if (NEW_ET_STANDARD) sections = newStandardPictures(sections, glimpseKinds || [], design);
         else sections = etPictureRules(sections, prevDoc && prevDoc.previous ? prevDoc.previous.glimpses : []);
+        if (!follow) markKeyVisual(sections);
         /* the numbers band is told the previous edition's own figures */
         if (NEW_ET_STANDARD && prevDoc && prevDoc.previous) {
           var pv = prevDoc.previous, days = {};
@@ -3179,6 +3233,12 @@ function handlePlanStructure(req, res) {
           var images = made.slice(1).filter(Boolean);
           var missing = [];
           sections.forEach(function (s) {
+            /* the closing call to act: the banner's key visual again (markKeyVisual), else laid out without a picture */
+            if (s.keyVisual) {
+              if (design.heroImageUrl) { s.imageUrl = design.heroImageUrl; s.imageSource = 'key-visual'; s.imageShape = HERO_SHAPE; s.imageKind = ''; }
+              else { delete s.keyVisual; dropPicture(s, 'the banner\'s key visual was not made'); }
+              return;
+            }
             /* a real photo: the previous edition's (etPictureRules, newStandardPictures) or the owner's presentation's */
             if (!s.image && (s.imageSource === 'previous-edition' || s.imageSource === 'owner-deck')) return;
             var img = images.filter(function (i) { return i.sectionId === s.id; })[0];
@@ -3610,10 +3670,14 @@ function buildSectionCodePrompt(payload) {
      section without records is hidden the count jumps (04, then 07). Items inside a list may be numbered. */
   lines.push('', 'NO SECTION NUMBERS: never number the sections themselves — no "01", "02" tabs, counters, badges or "Section 3" labels before or beside a section\'s heading, and no running count across the page' +
     (payload.designPlan && payload.designPlan.ownerNotes ? ', unless the owner\'s own instructions above ask for numbered sections' : '') + '. Numbering the items inside one list (steps, questions, pillars) is fine.');
+  /* a statement-scale heading for one or two sections (the owner, 23 Dec 2026): ETB2B's sites set their strongest line
+     very large; every heading at one size was part of what made the AI's pages alike. Set by gen-base.css
+     (.rv-statement), held to STATEMENT_MAX a page (limitStatements) */
+  lines.push('', 'STATEMENT HEADINGS: one or two sections of the whole page may carry a STATEMENT — the page\'s strongest claim, set very large. Add the class rv-statement to that heading (beside its own classes) and give it no font-size of your own: the site sets it, about 36px on a phone to 72px on a wide screen. Only where the line is short (at most eight words) and is the point of its section; every other heading keeps the normal size.');
   /* the city, in creative terms (plan-structure set design.place from edition-look.js) */
   var placeLine = placeDirection(design.place, false);
   if (placeLine) lines.push('', placeLine);
-  lines.push('', 'THE HERO IS NOT YOURS TO WRITE: the server builds it (centred: The Economic Times Business Verticals logo, the event\'s name as a wordmark, the line "' + (design.heroTagline || '') + '", date and place, two buttons). Do not return a "hero" section. Because the hero holds no overview, the first section of the list below that is not the sponsors introduces the event properly. The sections stand on the page in the order listed below (the sponsors, when there are any, come straight after the hero), and the nav\'s links follow that order.',
+  lines.push('', 'THE HERO IS NOT YOURS TO WRITE: the server builds it (The Economic Times Business Verticals logo, the event\'s name as a wordmark, the line "' + (design.heroTagline || '') + '", date and place, two buttons). Do not return a "hero" section. Because the hero holds no overview, the first section of the list below that is not the sponsors introduces the event properly. The sections stand on the page in the order listed below (the sponsors, when there are any, come straight after the hero), and the nav\'s links follow that order.',
     'THE ECONOMIC TIMES BRAND: never draw, write or imitate an Economic Times / ET / ETB2B logo, monogram or badge yourself — no "ET" box, no styled "ET" initials, anywhere on the site. The real logo is placed by the server in the hero.',
     ET_LOGO_COLOUR_RULE,
     NAME_RULE,
@@ -3625,12 +3689,17 @@ function buildSectionCodePrompt(payload) {
     /* the owner's own presentation's photos (a followed deck): real, in the shape they were cut to */
     if (s.imageSource === 'owner-deck') { lines.push(ownerPhotoLine(s)); return; }
     if (s.photos && s.photos.length > 1) {
-      lines.push('- Section "' + s.id + '" has ' + s.photos.length + ' REAL photos from the previous edition, one per card: ' + s.photos.map(function (u, i) { return genDesign.pictureToken('photo-' + s.id + '-' + (i + 1)); }).join(' , ') + '. Make each a tall photo card (about 3:4, object-fit: cover) with a dark gradient at its foot carrying a small number ("01"), the card\'s title in the serif and one line under it; in a row that scrolls sideways on a phone.');
+      lines.push('- Section "' + s.id + '" has ' + s.photos.length + ' REAL photos from the previous edition, one per card: ' + s.photos.map(function (u, i) { return genDesign.pictureToken('photo-' + s.id + '-' + (i + 1)); }).join(' , ') + '. Show them as the section\'s layout says — cards, a strip or a captioned collage — each photo (object-fit: cover) with its title and one line; in a row that scrolls sideways on a phone when there are more than three.');
       return;
     }
     /* made in a shape of its own and cut to it (owner, 16 Nov 2026: "AI has created a square image for a rectangular
        placeholder"): its frame keeps that shape at every screen width */
     var css = pictureShape.SITE_SHAPES.indexOf(s.imageShape) !== -1 ? pictureShape.cssRatio(s.imageShape) : '';
+    /* the banner's key visual again, behind the closing call to act (markKeyVisual, the owner, 23 Dec 2026) */
+    if (s.imageSource === 'key-visual') {
+      lines.push('- Section "' + s.id + '" shows the event\'s KEY VISUAL — the banner\'s own picture, again, so the page closes on the picture it opened with. Its address is exactly ' + genDesign.pictureToken(s.id) + '. Use it across the full width of the section as its background (an <img src="' + genDesign.pictureToken(s.id) + '" alt="" loading="lazy"> with object-fit: cover filling the section, behind the words), under a veil dark or light enough for the headline and buttons over it to read at 4.5:1. It is not cut to a frame of its own and is never a thumbnail or a framed plate.');
+      return;
+    }
     /* one drawn by code (drawMissingPictures): an abstract illustration, always framed beside the words — large and
        alone it reads as a placeholder (19 Dec 2026) */
     if (s.pictureDrawn) {
@@ -3641,14 +3710,14 @@ function buildSectionCodePrompt(payload) {
       (css ? ' — placed as that section\'s layout says. It was made ' + s.imageShape + ': its frame is exactly that shape at every screen width (aspect-ratio: ' + css + ', sized by its width, with no height, min-height or max-height of its own), and the picture fills it (width: 100%; height: 100%; object-fit: cover).'
         : ', at least 460px tall on desktop, object-fit: cover — placed as that section\'s layout says.'));
   });
-  lines.push('- Make the pictures you are given large — tall splits, full-width bands — never thumbnails: about half of the page\'s sections carry one.' + (pictured.some(function (s) { return s.pictureDrawn; }) ? ' (An abstract illustration is the exception: always the framed split described on its own line above.)' : ''));
+  lines.push('- Only the sections listed above have a picture; give those real presence. EVERY OTHER SECTION IS DESIGNED WITHOUT ONE — with type, figures, rules, colour panels and small line icons — and never with an empty frame, a placeholder or a box standing in for a picture.' + (pictured.some(function (s) { return s.pictureDrawn; }) ? ' (An abstract illustration is always the framed split described on its own line above.)' : ''));
   /* ET's award sites (seven read on 28 Oct 2026): the sections the model writes match the ones the server builds */
   if (designPlan.siteMode === 'award') {
     lines.push('', 'THIS IS AN ET AWARD SITE — premium and ceremonial, never an article page. The key dates, categories, jury, how-it-works, the calls to act and the FAQs are built by the server in this design; write yours to sit beside them:',
-      '- Every section heading is centred, with a short uppercase eyebrow over it in the brand colour; headings are bold and confident (ET writes them in title case or capitals).',
+      '- Headings are bold and confident (title case or capitals), centred or left-aligned as the section\'s layout says; a short uppercase label over a heading only where it helps, in the brand colour.',
       '- Cards stand on the ground of the page with a faint glow of the brand colour from one corner (background-image: radial-gradient(120% 90% at 0% 0%, color-mix(in srgb,var(--theme-color) 22%, transparent), transparent 60%)), a 1px border at 14% of the text colour, and lift a little on hover.',
-      '- overview: two columns — the picture (a trophy, the stage, the ceremony) tall on one side, the text on the other; at most two short paragraphs.',
-      '- why-enter: four to six reasons as cards, each with a small line icon, a short bold title and one line — or, with real photos, as photo cards with the title over a dark veil. Never a paragraph per reason.',
+      '- overview: with its picture, two columns — the picture tall on one side, the text on the other; without one, a statement headline over at most two short paragraphs.',
+      '- why-enter: the reasons the material gives, as many as it gives, as cards, each with a small line icon, a short bold title and one line — or, with real photos, as photo cards with the title over a dark veil. Never a paragraph per reason.',
       '- who-should-enter: a grid of icon tiles, three or four across, each one kind of entrant ("Banks", "Insurance", "Technology vendors"…) in a few words — no paragraphs.',
       '- contact-us: centred cards side by side, one per purpose ("For Nominations", "For Jury Opportunities", "For Partnerships"), each with the person\'s name, e-mail and phone.',
       '- about-vertical: one centred paragraph under its heading.');
@@ -3833,6 +3902,17 @@ function plannedWrittenSections(designPlan) {
   return [{ id: 'hero', kind: 'hero' }]
     .concat((designPlan.sections || []).filter(function (s) { return !s.prebuilt; }).map(function (s) { return s.own && s.name ? { id: s.id, kind: s.kind, own: { id: s.id, name: s.name } } : { id: s.id, kind: s.kind }; }));
 }
+/* STATEMENT HEADINGS (buildSectionCodePrompt): at most STATEMENT_MAX on a page, the first in page order; a later one is
+   an ordinary heading again (its rv-statement class taken off). state: { n } across the page's sections -> html */
+var STATEMENT_MAX = 2;
+function limitStatements(html, state) {
+  return String(html || '').replace(/(\sclass\s*=\s*")([^"]*)(")/gi, function (all, a, cls, b) {
+    if (!/(^|\s)rv-statement(\s|$)/.test(cls)) return all;
+    if (state.n < STATEMENT_MAX) { state.n++; return all; }
+    var left = cls.replace(/(^|\s)rv-statement(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    return left ? a + left + b : '';
+  });
+}
 /* the list marks of one written section, checked (-> gen-markup.js repeatMarks' report) */
 function writtenSectionMarks(html, p) { return repeatMarks(html, p.kind, p.own ? { own: p.own } : undefined); }
 function sanitizeSectionCodeResult(parsed, designPlan) {
@@ -3846,7 +3926,7 @@ function sanitizeSectionCodeResult(parsed, designPlan) {
     if (id) returnedMap[id] = s;
   });
 
-  var sections = [];
+  var sections = [], statements = { n: 0 };
   plannedList.forEach(function (p) {
     var found = returnedMap[p.id];
     if (!found) {
@@ -3854,7 +3934,8 @@ function sanitizeSectionCodeResult(parsed, designPlan) {
       return;
     }
     /* tidied here; made safe (safeGeneratedSection) once its pictures are addresses again, before it is stored */
-    var html = tidyGeneratedSectionHtml(String(found.html || ''));
+    /* the banner is built by the server and never holds a statement: only the sections below it count */
+    var html = limitStatements(tidyGeneratedSectionHtml(String(found.html || '')), p.id === 'hero' ? { n: STATEMENT_MAX } : statements);
     /* a list of records marked in a section of the model's own design follows Content only when its marks hold
        (gen-markup.js repeatMarks); one that fails stays the typed block it is. In a section of the event's own
        facts (the plan's own sections) a block the writer still marked as sessions, partners or speakers is made the
@@ -5290,7 +5371,7 @@ function watchEvent(fb, eventId) {
 
 module.exports = { wire, handleSuggestDesign, handleExtractBrief, handleIngestSource, handlePlanStructure, handleGenerateContent, handleGenerateStatus, handleGenerateCancel, handleRedesignSection, handleGetDraft, handleGeneratedTemplate, handleGeneratedSection };
 /* what lib/api.js's _testHooks hands the tests and tools/ from this file (read there on first use) */
-module.exports._testHooks = { drawMissingPictures, splitForDrawn, DRAWN_SPLIT, DRAWN_PICTURE_SHOWS, plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
+module.exports._testHooks = { drawMissingPictures, splitForDrawn, DRAWN_SPLIT, DRAWN_PICTURE_SHOWS, plainBannerPrompt, colourWords, FALLBACK_BANNER_MS, settleKind, sceneSays, designPlanSchema, withPicks, deckRecord, deckSheets, ownerPhotoLine, bottomColourOf, checkedPicture, deckIdentity, deckPagesOf, BRIEF_SCHEMA, drawnLogoUnit, darkCopyOfUnit, classifyGlimpses, unstyledSectionIds, emptyPictureBox, dropPicture, usableLogoPicture, runStatusOf, RUN_ACTIVE_MS, SOURCE_FRESH_MS, buildGeneratedDesign, confirmEtPick, pageKey, otherPortalOf, siteOfPortal, extractThemeFromPreviousEditionSources, editionLookLines, placeDirection, readEditionLook, keptKeyVisual, ingestSchemaFor, buildSectionImage, buildHeroImage, HERO_SHAPE, fetchSourceCss, buildRedesignPrompt, stripEditorMarks, generatedPageIds, sanitizeDesignPlanSections, fewerPeoplePictures, awardPlanSections, withAwardRecords, etPictureRules, newStandardPictures, MAX_SECTION_IMAGES, MADE_PICTURE_ROLES, pictureRoleOf, onePictureSystem, markKeyVisual, keyVisualSection, MAX_PICTURED_SECTIONS, MAX_PLANNED_IMAGES, limitStatements, STATEMENT_MAX, HEADING_FALLBACKS, sanitizeSectionCodeResult, awardForSite, writeAwardPages, awardPageContent, seedAwardFaqs, seedAwardJury, sparseOverviewText, SPARSE_OVERVIEW_CHARS, readAwardRecord, awardPickByLink, readSectionPictures, MAX_PEOPLE_PICTURES, buildDesignPlanPrompt, MAX_OWN_SECTIONS, ownFactsLines, buildExtractBriefPrompt, buildIngestSourcePrompt, buildSectionCodePrompt, designReference, buildLogoUnit, foundLogoUnit, logoUnitInTime, previousUnitNote, previousEditionUnit, unitSources, sectionCodeBatches, DESIGN_PLAN_SCHEMA, SECTION_CODE_SCHEMA, repeatedHeadingIds, takenHeadings, keepRootBackground, cssUrlQuotes, bottomColour, briefFacts, watchEvent, missingSectionIds, earlierPipelineSite, runIdOf, handleExtractBrief, handleGenerateContent, handleGeneratedSection };
 /* (gen-markup.test.js: the lists a written site follows, kept as the event's own) */
 module.exports._testHooks.seedOwnLists = seedOwnLists;
 module.exports._testHooks.seedActor = seedActor;

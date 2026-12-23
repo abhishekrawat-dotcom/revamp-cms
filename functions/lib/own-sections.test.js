@@ -61,7 +61,7 @@ check('the standard plan is told of sections for the event\'s own facts', /THE E
 check('…and what such facts are', /teams and their owners/.test(pp) && /order of play/.test(pp) && /prize slabs/.test(pp) && /results, standings or a scorecard/.test(pp));
 check('…and that they never go into sponsors, agenda or speakers', /NEVER planned into sponsors\/partners, agenda\/sessions or speakers/.test(pp) && /a team is not a sponsor/.test(pp) && /an order of play or a fixture list is not an agenda/.test(pp) && /a record section with no records of its kind is hidden/.test(pp));
 check('the list of standard sections says there is that one exception', /no section that is not on it \(but for the event's own facts, below\)/.test(pp));
-check('the own-facts rule stands after the list and before the pictures rule', pp.indexOf('THIS IS A STANDARD SITE') < pp.indexOf('THE EVENT\'S OWN FACTS —') && pp.indexOf('THE EVENT\'S OWN FACTS —') < pp.indexOf('PICTURES — ABOUT HALF'));
+check('the own-facts rule stands after the list and before the pictures rule', pp.indexOf('THIS IS A STANDARD SITE') < pp.indexOf('THE EVENT\'S OWN FACTS —') && pp.indexOf('THE EVENT\'S OWN FACTS —') < pp.indexOf('PICTURES — ONE KEY VISUAL PER EVENT'));
 var pa = gen.buildDesignPlanPrompt(Object.assign({ siteMode: 'advanced' }, base));
 check('an advanced plan is told the same ban, and to give the facts a section of their own', /NEVER planned into sponsors\/partners, agenda\/sessions or speakers/.test(pa) && /Give each such set of facts a "custom" section of its own/.test(pa) && !/the one exception to the list above/.test(pa));
 var pw = gen.buildDesignPlanPrompt(Object.assign({ siteMode: 'award' }, base));

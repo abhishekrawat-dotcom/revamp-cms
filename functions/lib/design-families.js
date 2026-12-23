@@ -47,7 +47,7 @@ var FAMILIES = [
     sections: {
       overview: 'an asymmetric two-column spread (5 and 7 of 12): the headline and one pulled-out sentence in large serif on the narrow side, the running text in two short paragraphs on the wide side, its picture as a framed plate under the text',
       'by-the-numbers': 'one row of figures divided by vertical hairlines, each figure in the serif with its label in small uppercase under it — no boxes',
-      'what-awaits': 'three or four photo plates in a row, each with its title in serif and one line under a rule beneath the photo (the words under the picture, never over it)',
+      'what-awaits': 'one plate per format the event really has, in a row, each with its title in serif and one line under a rule beneath the photo (the words under the picture, never over it)',
       'why-join-us': 'a ruled list in two columns: each reason a row with a bold short title on the left and one line on the right, a hairline between rows',
       'who-should-attend': 'a three-column index of roles in plain type under a rule per column, like a contents page',
       'key-discussion-points': 'a ruled list: each theme a row with its title in serif and a one-line gloss, its picture (when it has one) across the full width above the list',
@@ -65,7 +65,7 @@ var FAMILIES = [
     sections: {
       overview: 'one narrow centred column: the headline, the accent line, then the text; its picture, when it has one, wide and low under the text',
       'by-the-numbers': 'figures in a single centred row with generous space between them, each in the serif with a small uppercase label, no boxes and no dividers',
-      'what-awaits': 'two or three large photo cards in a row with a wide gap, the title and one line under each photo in a centred caption',
+      'what-awaits': 'large cards in a row with a wide gap, one per format the event really has, the title and one line under each photo in a centred caption',
       'why-join-us': 'a two-by-two or three-across grid of borderless tinted tiles, each with a small line icon, a short serif title and one line',
       'who-should-attend': 'roles as centred words in the serif, three or four across, each with one line under it and no tiles',
       'key-discussion-points': 'a centred numbered list set in two columns, each theme a serif title with a one-line gloss',
@@ -83,7 +83,7 @@ var FAMILIES = [
     sections: {
       overview: 'a split: the headline very large on the left half, the text and its picture on the right half',
       'by-the-numbers': 'a grid of bordered tiles, each with a huge figure in the grotesque and a short label, a 4px brand bar on the tile\'s top edge',
-      'what-awaits': 'a row of tall photo cards with the title set large over the foot of each photo on a dark veil',
+      'what-awaits': 'a row of tall cards, one per format the event really has, with the title set large over the foot of each photo on a dark veil',
       'why-join-us': 'a grid of bordered cards three across, each with a large numeral (01, 02…) in the brand ink, a bold title and one line',
       'who-should-attend': 'a wall of bordered tags or tiles, four across, one role each in bold',
       'key-discussion-points': 'a two-column grid of bordered cards with a brand bar on top, each theme a bold title and a one-line gloss',
@@ -101,7 +101,7 @@ var FAMILIES = [
     sections: {
       overview: 'a rounded picture on one side and the text in a rounded card on the other, the two overlapping slightly',
       'by-the-numbers': 'a row of rounded cards, one figure each, large and in the brand ink, with its label under it',
-      'what-awaits': 'a row of rounded photo cards with the title and one line in the card under each photo',
+      'what-awaits': 'a row of rounded cards, one per format the event really has, with the title and one line in the card under each photo',
       'why-join-us': 'a bento grid of rounded cards of two sizes, each with a round icon badge, a title and one line',
       'who-should-attend': 'pills in a centred, wrapping cloud — one role per pill — under the heading',
       'key-discussion-points': 'rounded cards three across, each with a round numbered badge, a title and a one-line gloss',
@@ -119,7 +119,7 @@ var FAMILIES = [
     sections: {
       overview: 'the headline in large condensed capitals across the full width, then the text in two columns under it with its picture running to the edge on one side',
       'by-the-numbers': 'one full-width strip of figures in huge condensed numerals, separated only by space, each with a small uppercase label',
-      'what-awaits': 'a strip of tall photo cards edge to edge with almost no gap, the title in condensed capitals over the foot of each photo on a dark veil',
+      'what-awaits': 'a strip of tall cards edge to edge, one per format the event really has, with almost no gap, the title in condensed capitals over the foot of each photo on a dark veil',
       'why-join-us': 'a strip of four columns, each a condensed capital title over a 2px brand line and one line of text — no cards',
       'who-should-attend': 'roles in large condensed capitals in a wrapping row, separated by slashes or thin lines, no tiles',
       'key-discussion-points': 'a sideways carousel of wide cards, each theme a condensed capital title and a one-line gloss',
@@ -196,7 +196,7 @@ function planLines(family, o) {
     '- Section headings: ' + f.headings + '.',
     '- The main sections, where this site has them (write each into that section\'s sections[].layout, in your own words, with what the section really holds): ' +
       Object.keys(S).map(function (id) { return (id === 'why-join-us' ? 'why-join-us (or why-enter)' : id === 'who-should-attend' ? 'who-should-attend (or who-should-enter)' : id) + ' — ' + S[id]; }).join('; ') +
-      '. Every other section gets a layout of its own in the same language. A section the server builds itself keeps its own design.'
+      '. Every other section gets a layout of its own in the same language. A section the server builds itself keeps its own design. A layout here that speaks of photos, plates or a picture has them only when that section carries a picture (one key visual per event: most sections have none) — without one, the same layout is set in type, figures and colour, never with empty frames; and its number of items is the number the material gives.'
   ];
 }
 

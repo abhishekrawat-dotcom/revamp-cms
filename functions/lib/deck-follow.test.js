@@ -331,7 +331,7 @@ function byId(list, id) { return (list || []).filter(function (s) { return s.id 
   ok(pl.status === 200, '5 the plan is made', pl.body && (pl.body.error || pl.status));
   ok(/THE REFERENCE THIS SITE IS MODELLED ON — the owner's own presentation \(“ETDavos 2027 Delegates\.pdf”\)/.test(pa.prompt) && /Its words and photographs are the owner's own: keep them\./.test(pa.prompt) && !/INSPIRED BY — the owner/.test(pa.prompt),
     '5 the deck is the reference it is MODELLED ON (not "inspired by")');
-  ok(/THE DECK'S OWN PHOTOGRAPHS — 7 photos/.test(pa.prompt) && /3 more were left out/.test(pa.prompt) && /ONE BACKGROUND/.test(pa.prompt) && !/SERIF DISPLAY/.test(pa.prompt) && !/PICTURES, AS ON ET'S OWN SITES/.test(pa.prompt),
+  ok(/THE DECK'S OWN PHOTOGRAPHS — 7 photos/.test(pa.prompt) && /3 more were left out/.test(pa.prompt) && /ONE BACKGROUND/.test(pa.prompt) && !/HOW ETB2B'S OWN SITES ARE BUILT/.test(pa.prompt) && !/PICTURES, AS ON ET'S OWN SITES/.test(pa.prompt),
     '5 the photo lines and ONE BACKGROUND; no serif rule, no ETB2B picture rule', pa.prompt.length);
   ok(/Red dot grid in top-left corner; concentric arc rings/.test(pa.prompt) && /order the sections as the deck's pages run/.test(pa.prompt) && /p5 ET Studio — lounge photo left, red title right; photo: split/.test(pa.prompt), '5 the motifs, the order, the pages');
   ok(pa.images.length === 2 && pa.schema.properties.design.properties.heroPhoto && pa.schema.properties.sections.items.properties.fromPages, '5 a contact sheet of the photos and a sheet of the slides go with the plan; it picks by number', pa.images.length);
@@ -373,7 +373,7 @@ function byId(list, id) { return (list || []).filter(function (s) { return s.id 
   var po = asked.slice(nAsk).filter(function (a) { return a.route === 'plan-structure'; })[0] || { prompt: '', images: [] };
   var dpOff = off.body && off.body.designPlan || {};
   ok(off.status === 200 && dpOff.reference && dpOff.reference.type === 'deck' && dpOff.reference.briefId === BRIEF_ID && dpOff.followDeck === false && !dpOff.deckPhotos, '6 F5: switched off, the record says "deck" (its colours only)', dpOff.reference);
-  ok(!/THE DECK'S OWN PHOTOGRAPHS|MODELLED ON — the owner/.test(po.prompt) && /SERIF DISPLAY/.test(po.prompt) && /THE BRIEF IS A DESIGNED PRESENTATION WITH ITS OWN VISUAL IDENTITY/.test(po.prompt) && !po.images.length && !po.schema.properties.design.properties.heroPhoto,
+  ok(!/THE DECK'S OWN PHOTOGRAPHS|MODELLED ON — the owner/.test(po.prompt) && /HOW ETB2B'S OWN SITES ARE BUILT/.test(po.prompt) && /THE BRIEF IS A DESIGNED PRESENTATION WITH ITS OWN VISUAL IDENTITY/.test(po.prompt) && !po.images.length && !po.schema.properties.design.properties.heroPhoto,
     '6 the plan prompt and schema are today\'s: no deck photos, no pictures sent');
   ok(dpOff.design && dpOff.design.headingFont === 'Playfair Display' && !(dpOff.sections || []).some(function (s) { return s.imageSource === 'owner-deck'; }), '6 today\'s serif and no deck photo on the page');
 
@@ -429,7 +429,7 @@ function byId(list, id) { return (list || []).filter(function (s) { return s.id 
   var f1a = asked.slice(nAsk).filter(function (x) { return x.route === 'plan-structure'; })[0] || { prompt: '' };
   var d1 = (f1.body && f1.body.designPlan || {}).design || {}, fam1 = FAM.byId((d1.family || {}).id);
   ok(f1.status === 200 && fam1 && ['atelier', 'marquee'].indexOf(fam1.id) !== -1, '8 switch on: a family the portal\'s four latest sites did not have', [f1.status, d1.family]);
-  ok(fam1 && new RegExp('THIS SITE\'S DESIGN FAMILY — "' + fam1.label + '"').test(f1a.prompt) && /SERIF DISPLAY/.test(f1a.prompt) && /Where it differs from the art direction above/.test(f1a.prompt), '8 the plan prompt names the family, after ETB2B\'s own rules');
+  ok(fam1 && new RegExp('THIS SITE\'S DESIGN FAMILY — "' + fam1.label + '"').test(f1a.prompt) && /HOW ETB2B'S OWN SITES ARE BUILT/.test(f1a.prompt) && /Where it differs from the art direction above/.test(f1a.prompt), '8 the plan prompt names the family, after ETB2B\'s own rules');
   ok(fam1 && fam1.heading.indexOf(d1.headingFont) !== -1 && fam1.body.indexOf(d1.bodyFont) !== -1 && d1.cornerRadius === fam1.radius, '8 the family\'s type pairing and corners are set, never Playfair Display', [d1.headingFont, d1.bodyFont, d1.cornerRadius]);
   var S1 = (f1.body.designPlan || {}).sections || [];
   ok(S1.length && S1[0].id !== 'hero' && S1.map(function (x) { return x.id; }).join() === ((f0.body.designPlan || {}).sections || []).map(function (x) { return x.id; }).join(), '8 the sections and their order are the same as with the switch off');

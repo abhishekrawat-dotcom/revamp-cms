@@ -277,7 +277,7 @@ step(function () {
   /* stored in the run's own documents since BE-032 (generated-site.js writeSections) */
   var at = src.indexOf('genDesign.motionBudget(sections);'), safeAt = src.indexOf('var safe = safeGeneratedSection(s.html, s.css);', at), mergeAt = src.indexOf('generatedSite.writeSections(fb, eventId, commitRunId, sections', at);
   check('BE-025: generate-content makes every section safe after it is assembled and before it is stored', at !== -1 && safeAt > at && mergeAt > safeAt, [at, safeAt, mergeAt]);
-  check('BE-025: the old regex strippers are gone; the model\'s text is only tidied before its pictures are put back', !/out\.replace\(\/\\son\[a-z\]\+/.test(src) && /var html = tidyGeneratedSectionHtml\(String\(found\.html \|\| ''\)\);/.test(src), '');
+  check('BE-025: the old regex strippers are gone; the model\'s text is only tidied before its pictures are put back', !/out\.replace\(\/\\son\[a-z\]\+/.test(src) && /var html = limitStatements\(tidyGeneratedSectionHtml\(String\(found\.html \|\| ''\)\), p\.id === 'hero' \? \{ n: STATEMENT_MAX \} : statements\);/.test(src), '');
   var s = H.safeGeneratedSection(HOSTILE, HOSTILE_CSS);
   check('BE-025: safeGeneratedSection removes every hostile form listed in the audit', !unsafeIn(s.html).length && !cssUnsafe(s.css).length, unsafeIn(s.html).concat(cssUnsafe(s.css)).join(', ') + ' :: ' + JSON.stringify(s));
   check('BE-025: …and the detector itself sees the hostile input as hostile', unsafeIn(HOSTILE).length >= 10 && cssUnsafe(HOSTILE_CSS).length >= 3, unsafeIn(HOSTILE).length);

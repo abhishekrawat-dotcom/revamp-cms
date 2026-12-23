@@ -42,7 +42,9 @@ api.newStandardPictures(secs, [
   { url: G + 'face.jpg', kind: 'portrait', wide: false }, { url: G + 'hall.jpg', kind: 'hall', wide: true },
   { url: G + 'stage.jpg', kind: 'stage', wide: true }, { url: G + 'mingle.jpg', kind: 'networking', wide: true }], {});
 var shown = secs.map(function (x) { return x.imageUrl || ''; });
-check('real photos: no performance, close-up or text-filled shot; none twice', shown.every(function (u) { return u && !/singer|name-screen|face/.test(u); }) && new Set(shown).size === 3, shown);
+check('real photos: no performance, close-up or text-filled shot; none twice', shown.slice(0, 2).every(function (u) { return u && !/singer|name-screen|face/.test(u); }) && shown[0] !== shown[1], shown);
+/* one key visual per event (the owner, 23 Dec 2026): the closing band shows the banner's key visual, not a real photo */
+check('real photos: the closing band takes none (it shows the key visual)', shown[2] === '' && !secs[2].image, shown);
 
 /* ---------- 1. a previous edition's content pictures, each under its section ---------- */
 var IMG = 'https://img.etb2bimg.com/files/';
@@ -127,7 +129,6 @@ sp.classify(withImages, function (prompt, schema, images) {
       planned('key-discussion-points', 'people'), planned('who-should-attend', 'people'), planned('why-join-us', 'people'), planned('sponsors', '', 'partners'), planned('resources', 'subject'),
       planned('about-vertical', 'subject'), planned('past-edition-glimpses', '', 'glimpses'), planned('faqs', '', 'faq'), planned('contact-us', '', 'contact'), planned('closing-cta', 'people')];
   }
-  var TARGET = ['overview', 'what-awaits', 'key-discussion-points', 'who-should-attend', 'why-join-us', 'closing-cta'];
   var PEOPLE_OK = ['what-awaits', 'who-should-attend', 'why-join-us'];
   function pictured(list) { return list.filter(function (s) { return s.image || s.imageUrl; }).map(function (s) { return s.id; }); }
   function peopleRule(list, name) {
@@ -137,15 +138,17 @@ sp.classify(withImages, function (prompt, schema, images) {
     check(name + ': never two people pictures side by side', !list.some(function (s, i) { return s.imageKind === 'people' && list[i + 1] && list[i + 1].imageKind === 'people'; }), list.map(function (s) { return s.imageKind; }));
     check(name + ': a picture not of people has no people in its scene', list.every(function (s) { return !s.image || s.imageKind === 'people' || gen.sceneSays(s.image) !== 'people'; }));
   }
-  check('the plan may carry six section pictures', gen.MAX_SECTION_IMAGES === 6);
-  /* no previous-edition photos: the six target sections keep a made picture, nothing else does */
+  /* ---------- one key visual per event (the owner, 23 Dec 2026, reversing 19 Dec's "about half") ---------- */
+  check('at most two made section pictures, three pictured sections in all; the plan may name six', gen.MAX_SECTION_IMAGES === 2 && gen.MAX_PICTURED_SECTIONS === 3 && gen.MAX_PLANNED_IMAGES === 6);
+  /* no previous-edition photos: the two sections first in the roles' order keep a made picture, nothing else does */
   var bare = gen.newStandardPictures(standardSite(), [], {});
-  check('no previous photos: the six target sections carry a made picture, the others none', JSON.stringify(pictured(bare)) === JSON.stringify(['overview', 'what-awaits', 'key-discussion-points', 'who-should-attend', 'why-join-us', 'closing-cta']), pictured(bare));
+  check('no previous photos: what awaits and the audience carry a made picture, the others none', JSON.stringify(pictured(bare)) === JSON.stringify(['what-awaits', 'who-should-attend']), pictured(bare));
   check('FAQs, contact, agenda, resources, the numbers and the data-bound sections stay without one', ['by-the-numbers', 'speakers', 'agenda', 'sponsors', 'resources', 'about-vertical', 'past-edition-glimpses', 'faqs', 'contact-us'].every(function (id) { return pictured(bare).indexOf(id) === -1; }));
   peopleRule(bare, 'no previous photos');
   var kindOf = {}; bare.forEach(function (s) { kindOf[s.id] = s.imageKind; });
-  check('the themes and the closing band never take people; the overview is the subject', kindOf['key-discussion-points'] === 'subject' && ['place', 'subject', 'graphic'].indexOf(kindOf['closing-cta']) !== -1 && kindOf.overview === 'subject', kindOf);
-  check('a picture taken away is noted on the section, for the next trace', bare.filter(function (s) { return s.id === 'resources'; })[0].pictureTaken && !bare.filter(function (s) { return s.id === 'overview'; })[0].pictureTaken);
+  check('the closing band has no picture of its own (it shows the key visual); the themes, why join and the overview give theirs up', !kindOf['closing-cta'] && !kindOf['key-discussion-points'] && !kindOf['why-join-us'] && !kindOf.overview, kindOf);
+  function takenOf(id) { return bare.filter(function (s) { return s.id === id; })[0].pictureTaken || ''; }
+  check('a picture taken away is noted on the section, for the next trace', takenOf('resources') && /one key visual per event/.test(takenOf('why-join-us')) && !takenOf('what-awaits'), [takenOf('resources'), takenOf('why-join-us')]);
   var gl = bare.filter(function (s) { return s.id === 'past-edition-glimpses'; })[0];
   var glim = { id: 'past-edition-glimpses', kind: 'glimpses', layout: 'a carousel of photographs', image: '' };
   gen.dropPicture(glim);
@@ -155,40 +158,40 @@ sp.classify(withImages, function (prompt, schema, images) {
   check('"photograph" in a layout is told NO PICTURE too', /NO PICTURE/.test(ph.layout) && ph.pictureTaken === 'test');
   /* the previous edition's kinds are followed where the role allows them */
   var follow = gen.newStandardPictures([planned('overview', 'place'), planned('key-discussion-points', 'graphic'), planned('closing-cta', 'graphic')], [], {});
-  check('the plan\'s kind (the previous edition\'s) is kept where the section allows it', follow.map(function (s) { return s.imageKind; }).join() === 'place,graphic,graphic', follow.map(function (s) { return s.imageKind; }));
+  check('the plan\'s kind (the previous edition\'s) is kept where the section allows it', follow.map(function (s) { return s.imageKind; }).join() === 'place,graphic,', follow.map(function (s) { return s.imageKind; }));
   /* with real previous-edition photos: four real-photo places, and made pictures without people beside them */
   var P = 'https://img.etb2bimg.com/p/';
   var photos = [{ url: P + 'hall.jpg', kind: 'hall', wide: true }, { url: P + 'stage.jpg', kind: 'stage', wide: true }, { url: P + 'panel.jpg', kind: 'panel', wide: true },
     { url: P + 'expo.jpg', kind: 'expo', wide: true }, { url: P + 'net.jpg', kind: 'networking', wide: true }, { url: P + 'award.jpg', kind: 'award', wide: true }, { url: P + 'hall2.jpg', kind: 'hall', wide: true }];
   var withReal = gen.newStandardPictures(standardSite(), photos, {});
   var realAt = withReal.filter(function (s) { return s.imageSource === 'previous-edition'; }).map(function (s) { return s.id; });
-  check('real photos: the four real-photo places as before', realAt.join() === 'overview,what-awaits,who-should-attend,closing-cta', realAt);
-  check('real photos: why join and the themes keep a made picture without people — six pictured in all', JSON.stringify(pictured(withReal)) === JSON.stringify(TARGET) &&
-    withReal.filter(function (s) { return s.image; }).map(function (s) { return s.id + ':' + s.imageKind; }).join() === 'key-discussion-points:subject,why-join-us:subject', withReal.map(function (s) { return s.id + ':' + s.imageKind; }));
+  check('real photos: the three real-photo places (the closing band shows the key visual)', realAt.join() === 'overview,what-awaits,who-should-attend', realAt);
+  check('real photos: three sections pictured in all, so no made picture beside them', JSON.stringify(pictured(withReal)) === JSON.stringify(['overview', 'what-awaits', 'who-should-attend']) &&
+    !withReal.some(function (s) { return s.image; }), withReal.map(function (s) { return s.id + ':' + s.imageKind; }));
   check('real photos: no made picture of people anywhere beside them', !withReal.some(function (s) { return s.imageKind === 'people'; }));
   /* one real photo only: the places it does not reach fall back to their made picture, never to nothing */
   var oneReal = gen.newStandardPictures(standardSite(), [{ url: P + 'hall.jpg', kind: 'hall', wide: true }], {});
-  check('a real-photo place with no fitting photo keeps its made picture', JSON.stringify(pictured(oneReal)) === JSON.stringify(TARGET) && oneReal.filter(function (s) { return s.imageSource === 'previous-edition'; }).length === 1 &&
+  check('a real-photo place with no fitting photo keeps its made picture', JSON.stringify(pictured(oneReal)) === JSON.stringify(['overview', 'what-awaits', 'who-should-attend']) && oneReal.filter(function (s) { return s.imageSource === 'previous-edition'; }).length === 1 &&
     !oneReal.some(function (s) { return s.imageKind === 'people'; }), oneReal.map(function (s) { return s.id + ':' + s.imageKind; }));
   /* freely named sections (an Advanced site): matched by role on id and name */
   var free = gen.newStandardPictures([planned('the-big-idea', 'people', 'custom', 'About the Summit'), planned('inside-the-day', 'people', 'custom', 'What to expect'), planned('conversations', 'people', 'custom', 'Themes'),
     planned('in-the-room', 'people', 'custom', 'Who will attend'), planned('reasons-to-come', 'people', 'custom', 'Why attend'), planned('the-venue', 'place', 'custom', 'Venue'),
     planned('questions', 'subject', 'custom', 'Frequently asked'), planned('reach-us', 'subject', 'custom', 'Contact the team'), planned('last-word', 'people', 'custom', 'Closing call to action')], [], {});
-  check('free names: the same roles carry a picture; the venue, questions and contact do not', pictured(free).join() === 'the-big-idea,inside-the-day,conversations,in-the-room,reasons-to-come,last-word', pictured(free));
+  check('free names: the first two roles carry a picture; the venue, questions, contact and the closing band do not', pictured(free).join() === 'inside-the-day,in-the-room', pictured(free));
   var fk = {}; free.forEach(function (s) { fk[s.id] = s.imageKind; });
-  check('free names: people only in the people roles, at most two, never side by side', fk.conversations === 'subject' && fk['last-word'] !== 'people' &&
+  check('free names: people only in the people roles, at most two, never side by side', !fk.conversations && !fk['last-word'] &&
     free.filter(function (s) { return s.imageKind === 'people'; }).length <= 2 && !free.some(function (s, i) { return s.imageKind === 'people' && free[i + 1] && free[i + 1].imageKind === 'people'; }), fk);
   check('"About the Summit" under a free id is the overview', gen.pictureRoleOf({ id: 'about-the-summit', name: 'About the Summit' }).role === 'overview' && gen.pictureRoleOf({ id: 'faqs', kind: 'faq' }) === null && gen.pictureRoleOf({ id: 'why-sponsor', name: 'Why partner' }) === null);
   /* the whole plan step: seven asked for, six kept, then the rules */
   var san = gen.sanitizeDesignPlanSections({ sections: standardSite().map(function (s) { return { id: s.id, kind: s.kind, purpose: s.purpose, layout: s.layout, image: s.image, imageKind: s.imageKind }; }) }, 'standard');
   var whole = gen.newStandardPictures(san, [], {});
-  check('plan then rules: a standard site carries five or six section pictures, by rule', pictured(whole).length >= 5 && pictured(whole).length <= 6 && pictured(whole).every(function (id) { return TARGET.indexOf(id) !== -1; }), pictured(whole));
+  check('plan then rules: a standard site carries two section pictures, by rule', JSON.stringify(pictured(whole)) === JSON.stringify(['what-awaits', 'who-should-attend']), pictured(whole));
   peopleRule(whole, 'plan then rules');
 
   /* ---------- 7. the plan prompt names the same sections ---------- */
   var pp = gen.buildDesignPlanPrompt({ eventMeta: { name: 'X Summit 2027' }, sources: [], themeInfo: {}, artDirection: gd.ART_DIRECTIONS[0], siteMode: 'standard' });
-  check('the plan prompt no longer asks for few pictures', !/few pictures/.test(pp) && !/Every other section has no picture/.test(pp) && !/are icon cards, never pictures/.test(pp) && /ABOUT HALF OF THE SECTIONS CARRY ONE/.test(pp) && /at most 6 in all/.test(pp));
-  check('the plan prompt names the six sections, and keeps data-bound sections without one', /the overview \(/.test(pp) && /what awaits you/.test(pp) && /why attend \/ why join/.test(pp) && /themes or discussion points/.test(pp) && /who should attend/.test(pp) && /closing call to act/.test(pp) &&
+  check('the plan prompt asks for one key visual and at most two section pictures', /ONE KEY VISUAL PER EVENT/.test(pp) && /at most 2 carry a picture of their own/.test(pp) && /write no picture \(sections\[\]\.image\) for the closing call to act/.test(pp) && !/ABOUT HALF OF THE SECTIONS/.test(pp));
+  check('the plan prompt names the picture sections in order, and keeps data-bound sections without one', /what awaits you \/ the experience/.test(pp) && /who should attend/.test(pp) && /the themes/.test(pp) && /why attend/.test(pp) && /the overview/.test(pp) && /EVERY OTHER SECTION HAS NO PICTURE/.test(pp) &&
     /Data-bound sections \(speakers, sessions, partners, glimpses, faq, contact\) show real records and get no generated picture/.test(pp));
   check('the plan prompt keeps people to the people sections and the cap', /"people": a photograph whose subject is people — ONLY for what awaits you \/ the experience, who should attend, and why attend/.test(pp) && /at most 2 sections with "people" pictures, never two "people" sections next to each other/.test(pp) && /No text or logos in any picture/.test(pp));
 

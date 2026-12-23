@@ -125,3 +125,8 @@ body[data-rv-mode="dark"] .hero-on-light .rv-lu > .rv-lu-dark{display:block}
   body.rv-generated [data-rv-section] .pe-spn-tile{width:62%;max-width:220px}
   body.rv-generated [data-rv-section] .pe-glm-ph{width:88%}
 }
+
+/* STATEMENT HEADINGS (the owner, 23 Dec 2026): one or two headings a page set very large, the page's strongest line —
+   marked rv-statement by the section writer (functions/lib/api-generate.js, held to two a page by limitStatements).
+   Stronger than a section's own heading rule, which the type scale caps at 38px (rv-type.js). */
+body.rv-generated [data-rv-section] .rv-statement:not(#rv-statement-none){font-size:clamp(2.25rem,5.2vw,4.5rem);line-height:1.04;letter-spacing:-0.015em;text-wrap:balance}

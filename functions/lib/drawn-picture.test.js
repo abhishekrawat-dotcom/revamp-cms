@@ -135,7 +135,7 @@ var realCheck = cp.checkPicture, PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAA
   check('the section code prompt has a line for each drawn picture: a framed 4:3 split, never across', drawnLines.length === 6 && drawnLines.every(function (l) {
     return /in a SPLIT/.test(l) && /aspect-ratio: 4 \/ 3/.test(l) && /NEVER across the full container or page, never a band/.test(l) && !/full container width \(or the full width of the page\) as a plate or band/.test(l);
   }), drawnLines.length);
-  check('… and the layouts it is given say the same', prompt.indexOf(api.DRAWN_SPLIT) !== -1 && /An abstract illustration is the exception/.test(prompt));
+  check('… and the layouts it is given say the same', prompt.indexOf(api.DRAWN_SPLIT) !== -1 && /An abstract illustration is always the framed split/.test(prompt));
   var want = { 'overview': [1600, 1200], 'why-attend': [1600, 1200], 'who-should-attend': [1600, 1200], 'themes': [1600, 1200], 'closing-cta': [1600, 1200], 'tracks': [1600, 1200] };
   for (var k = 0; k < pictured.length; k++) {
     var s = pictured[k], saved = fb.saved['events/qa-league/generated/20261219000000-' + s.id + '-drawn.jpg'];
