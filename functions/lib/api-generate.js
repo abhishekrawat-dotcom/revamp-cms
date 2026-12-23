@@ -2066,7 +2066,7 @@ function buildDesignPlanPrompt(payload) {
       : payload.siteMode === 'standard'
       ? 'THIS IS A STANDARD SITE. Its sections are chosen ONLY from this list — use exactly these ids and kinds, and no section that is not on it (but for the event\'s own facts, below):\n' +
         STANDARD_SECTIONS.map(function (x) { return '  ' + x.id + '  (kind "' + x.kind + '") — ' + x.name; }).join('\n') + '\n' +
-        'Which of them this site has: every one of these that the reference page above has, under whatever name it goes there (its "Partners" are sponsors, its "Gallery" or "Glimpses" are past-edition-glimpses, its "Why attend" is why-join-us, its "Themes" or "Tracks" are key-discussion-points…), is made again for this edition; add one the brief document or the owner\'s instructions ask for; leave out one they say this edition does not have. With no reference page, include the ones the material supports — Overview always. Order them as the reference page does; with none, in the order of the list. (nav, hero and footer are added automatically and are not in your list.)'
+        'Which of them this site has: every one of these that the reference page above has, under whatever name it goes there (its "Partners" are sponsors, its "Gallery" or "Glimpses" are past-edition-glimpses, its "Why attend" is why-join-us, its "Themes" or "Tracks" are key-discussion-points…), is made again for this edition; add one the brief document or the owner\'s instructions ask for; leave out one they say this edition does not have. With no reference page, include the ones the material supports — Overview and the closing call to act always; who should attend whenever the material names an audience; why join whenever it gives reasons to come; the others only where the material gives them something real to say. Order them as the reference page does; with none, in the order of the list. (nav, hero and footer are added automatically and are not in your list.)'
       : 'nav, hero and footer are always present — never include them in your sections list, those are added automatically. Everything else is yours: section ids, purposes, ordering and count.',
     ownFactsLines(payload.siteMode).join('\n') || null,
     '',
@@ -2196,6 +2196,15 @@ function sanitizeDesignPlanSections(parsed, siteMode) {
   /* a standard site always opens with its overview */
   if (siteMode === 'standard' && !list.some(function (s) { return s && standardSectionFor(s.id) && standardSectionFor(s.id).id === 'overview'; })) {
     list.unshift({ id: 'overview', kind: 'custom', purpose: 'What this event is, who it is for and why it matters this year.', layout: 'picture and text side by side', image: '' });
+  }
+  /* … and always closes on its call to act: the main buttons, over the event's key visual (markKeyVisual). A plan that
+     left it out (a mining meet's, 23 Dec 2026) gets it back after its last section of words, before the questions,
+     the contacts and the organiser's note */
+  if (siteMode === 'standard' && !list.some(function (s) { return s && standardSectionFor(s.id) && standardSectionFor(s.id).id === 'closing-cta'; })) {
+    var tail = ['faqs', 'contact-us', 'about-vertical', 'resources'];
+    var at = list.length;
+    while (at > 1 && list[at - 1] && standardSectionFor(list[at - 1].id) && tail.indexOf(standardSectionFor(list[at - 1].id).id) !== -1) at--;
+    list.splice(at, 0, { id: 'closing-cta', kind: 'custom', purpose: 'The last word: why to come, in one line, and the main buttons.', layout: 'A full-width band over the event\'s key visual, a short heading and the buttons on a panel that keeps them readable.', image: '' });
   }
   /* a standard site: the standard ids the plan names outright, and its sections of the event's own facts so far */
   var named = {}, own = 0;
@@ -3912,8 +3921,9 @@ function limitStatements(html, state) {
   return String(html || '').replace(/(\sclass\s*=\s*")([^"]*)(")/gi, function (all, a, cls, b) {
     if (!/(^|\s)rv-statement(\s|$)/.test(cls)) return all;
     if (state.n < STATEMENT_MAX) { state.n++; return all; }
-    var left = cls.replace(/(^|\s)rv-statement(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
-    return left ? a + left + b : '';
+    /* an ordinary heading again, at the section heading size (gen-base.css .rv-statement-off): it was written with no
+       size of its own */
+    return a + cls.replace(/(^|\s)rv-statement(?=\s|$)/g, '$1rv-statement-off') + b;
   });
 }
 /* the list marks of one written section, checked (-> gen-markup.js repeatMarks' report) */

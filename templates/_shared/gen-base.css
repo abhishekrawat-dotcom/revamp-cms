@@ -130,3 +130,5 @@ body[data-rv-mode="dark"] .hero-on-light .rv-lu > .rv-lu-dark{display:block}
    marked rv-statement by the section writer (functions/lib/api-generate.js, held to two a page by limitStatements).
    Stronger than a section's own heading rule, which the type scale caps at 38px (rv-type.js). */
 body.rv-generated [data-rv-section] .rv-statement:not(#rv-statement-none){font-size:clamp(2.25rem,5.2vw,4.5rem);line-height:1.04;letter-spacing:-0.015em;text-wrap:balance}
+/* a third statement on a page is an ordinary heading again (limitStatements): the section heading size (rv-type.js) */
+body.rv-generated [data-rv-section] .rv-statement-off:not(#rv-statement-none){font-size:clamp(1.75rem,3vw,2.375rem);line-height:1.15}

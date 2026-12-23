@@ -20,7 +20,7 @@ var a = G.limitStatements('<h2 class="rv-statement">One</h2>', st);
 var b = G.limitStatements('<h2 class="big rv-statement">Two</h2>', st);
 var c = G.limitStatements('<h2 class="rv-statement">Three</h2><p class="lede rv-statement">Four</p>', st);
 check('the first two statements are kept', a === '<h2 class="rv-statement">One</h2>' && b === '<h2 class="big rv-statement">Two</h2>', [a, b]);
-check('a third is an ordinary heading again: its class is taken off, other classes stay', c === '<h2>Three</h2><p class="lede">Four</p>', c);
+check('a third is an ordinary heading again, at the section heading size; other classes stay', c === '<h2 class="rv-statement-off">Three</h2><p class="lede rv-statement-off">Four</p>', c);
 check('a class that only looks like it is left alone', G.limitStatements('<h2 class="rv-statement-x">x</h2>', { n: 2 }) === '<h2 class="rv-statement-x">x</h2>');
 check('two a page', G.STATEMENT_MAX === 2);
 var page = G.sanitizeSectionCodeResult({ sections: [
@@ -29,10 +29,12 @@ var page = G.sanitizeSectionCodeResult({ sections: [
   { id: 'why-join-us', html: '<section><h2 class="rv-statement">B</h2></section>', css: '' },
   { id: 'closing-cta', html: '<section><h2 class="rv-statement">C</h2></section>', css: '' }
 ] }, { sections: [{ id: 'overview', kind: 'overview' }, { id: 'why-join-us', kind: 'custom' }, { id: 'closing-cta', kind: 'custom' }] });
+var ST = /class="(?:[^"]*\s)?rv-statement(?:\s|")/;
 var html = {}; page.forEach(function (s) { html[s.id] = s.html; });
 check('across the page: the banner holds none, the first two sections below it keep theirs, the third loses it',
-  !/rv-statement/.test(html.hero) && /rv-statement/.test(html.overview) && /rv-statement/.test(html['why-join-us']) && !/rv-statement/.test(html['closing-cta']), html);
+  !ST.test(html.hero) && ST.test(html.overview) && ST.test(html['why-join-us']) && !ST.test(html['closing-cta']) && /rv-statement-off/.test(html['closing-cta']), html);
 var css = fs.readFileSync(path.join(__dirname, '..', '..', 'templates', '_shared', 'gen-base.css'), 'utf8');
+check('a statement taken off has the section heading size', /\.rv-statement-off:not\(#[\w-]+\)\{font-size:clamp\(1\.75rem,3vw,2\.375rem\)/.test(css));
 check('the site sets the statement size, stronger than a section\'s own heading rule',
   /body\.rv-generated \[data-rv-section\] \.rv-statement:not\(#[\w-]+\)\{font-size:clamp\(2\.25rem,5\.2vw,4\.5rem\)/.test(css));
 var wp = G.buildSectionCodePrompt({ eventMeta: { name: 'X Summit 2027' }, brief: {}, sources: [], themeInfo: {},
@@ -69,6 +71,11 @@ check('real photos count toward the three pictured sections', withReal(0) === 2 
 check('the numbers: two made, three pictured in all', G.MAX_SECTION_IMAGES === 2 && G.MAX_PICTURED_SECTIONS === 3);
 
 /* ---------- 3. the plan no longer forces one shape ---------- */
+var plain = G.sanitizeDesignPlanSections({ sections: [{ id: 'overview', kind: 'custom' }, { id: 'what-awaits', kind: 'custom' }, { id: 'faqs', kind: 'faq' }, { id: 'contact-us', kind: 'contact' }] }, 'standard');
+check('a standard plan without its closing call to act gets it back, before the questions and contacts', plain.map(function (s) { return s.id; }).join() === 'overview,what-awaits,closing-cta,faqs,contact-us', plain.map(function (s) { return s.id; }));
+var kept = G.sanitizeDesignPlanSections({ sections: [{ id: 'overview', kind: 'custom' }, { id: 'closing-cta', kind: 'custom' }, { id: 'who-should-attend', kind: 'custom' }] }, 'standard');
+check('… and one that has it keeps it where it stands, once', kept.map(function (s) { return s.id; }).join() === 'overview,closing-cta,who-should-attend', kept.map(function (s) { return s.id; }));
+
 var pp = G.buildDesignPlanPrompt({ eventMeta: { name: 'X Summit 2027' }, sources: [], themeInfo: {}, artDirection: gd.ART_DIRECTIONS[0], siteMode: 'standard' });
 check('no fixed recipe of scenes, seat or numbered labels', !/Four scenes/i.test(pp) && !/Take Your Seat/.test(pp) && !/numbered eyebrow/i.test(pp) && !/ABOUT HALF OF THE SECTIONS/.test(pp));
 check('the plan studies ETB2B\'s own sites and asks for figures, formats and lists as the material gives them',
