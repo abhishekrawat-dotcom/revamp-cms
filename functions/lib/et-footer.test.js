@@ -127,7 +127,7 @@ var ids = api.sectionCodeBatches({ sections: [{ id: 'overview', kind: 'custom' }
 check('the model is no longer asked for the footer (nor the nav: et-nav.js builds it)', ids.indexOf('footer') === -1 && ids.indexOf('nav') === -1 && ids.indexOf('overview') !== -1, ids.join(','));
 var prompt = api.buildSectionCodePrompt({ designPlan: { design: { mode: 'light' }, sections: [{ id: 'overview', kind: 'custom', purpose: 'p', layout: 'l' }] }, eventMeta: { name: 'X' } });
 check('nor is the footer in the list the model writes', !/"id":\s*"footer"|\bid: footer\b|- footer\b/.test(prompt), (prompt.match(/[^\n]*footer[^\n]*/g) || []).slice(0, 3).join(' / '));
-var sec = api.siteFooter({ portal: 'brandequity', series: 'brand-world-summit-south', design: { mode: 'light', themeColor: '#ed1c24' }, year: 2026,
+var sec = api.siteFooter({ portal: 'brandequity', series: 'brand-world-summit-south', design: { mode: 'light', themeColor: '#ed1c24' }, year: 2026, today: '2026-10-15',
   events: list, eventName: 'Brand World Summit 2026', date: '5 Dec 2026 – 7 Dec 2026', place: 'Taj Wellington Mews, Chennai', button: { label: 'Register Now', href: '#contact-us', register: true } });
 check('siteFooter: the footer section, scoped', sec.id === 'footer' && sec.kind === 'footer' && /^<footer id="footer" class="etf"/.test(sec.html) && /^\[data-rv-section="footer"\]\{position:relative/.test(sec.css));
 check('siteFooter: never this event in What\'s Happening', sec.html.indexOf('Brand World Summit South 2026') === -1 && sec.html.indexOf('>Brand World Summit 2026 |') === -1 && sec.html.indexOf('CX Annual Symposium 2026 |') !== -1);

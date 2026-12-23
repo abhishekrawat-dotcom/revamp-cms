@@ -2265,7 +2265,7 @@ function siteFooter(o) {
   var button = o.button && String(o.button.href || '').trim() !== '#footer' ? o.button : null;
   var built = etFooter.build({
     portal: o.portal, mode: (o.mode || design.mode) === 'dark' ? 'dark' : 'light', year: o.year || new Date().getFullYear(),
-    events: etFooter.happening(o.events, { name: o.eventName, series: o.series }),
+    events: etFooter.happening(o.events, { name: o.eventName, series: o.series, today: o.today }),   // today: a test's fixed day, else today
     event: o.eventName ? { name: o.eventName, date: o.date, place: o.place, button: button } : null,
     buttonInk: rvTheme.inkOn(/^#[0-9a-f]{6}$/i.test(String(design.themeColor || '')) ? design.themeColor : '#186bf9')
   });
