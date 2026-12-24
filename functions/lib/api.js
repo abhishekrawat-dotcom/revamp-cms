@@ -265,7 +265,8 @@ const { safeFetch, checkPublicUrl } = require('./safe-fetch');
 /* accessibility and search on every published page (site-a11y.js pagePass; site-seo.js robots.txt, sitemap.xml) */
 const siteA11y = require('./site-a11y');
 const siteSeo = require('./site-seo');
-/* after the event, the site switches by itself: what a publish writes on the page, what POST /api/register refuses */
+/* after the event, the site switches by itself: what a publish writes on the page, what every live page carries as it
+   is served, what POST /api/register refuses */
 const siteAfter = require('./site-after');
 /* the one address of the published sites (UX-001) */
 const publicBase = require('./public-base');
@@ -4911,8 +4912,8 @@ function contentMapFor(templateId) {
            (share-card.js planOf), so a publish or a serve can have it made,
            after: true when the site is being published, or previewed as a publish would show it: <html> says when
            the event is over and the page switches by itself from then on (lib/site-after.js, templates/_shared/
-           rv-after.js). Left out (a page published before this existed, on its way out; the editor's live view),
-           the page carries none of it and behaves as it always has } */
+           rv-after.js). Left out (a page published before this existed, on its way out — siteAfter.served then
+           gives it the same marks, in livePageAsServed; the editor's live view), the transform writes none of it } */
 function publishTransform(html, opts) {
   /* a list of more than 12 speakers carries its mark (site-records.js markMany), also on a page saved before the
      mark existed; a page with no such list is not touched */
@@ -5423,7 +5424,8 @@ function handleEventPublish(req, res) {
           published: true, publishedAt: now, publishedBy: actor, publishedVersion: version,
           publishedPath: publicPathOf(eventId), publishedUrl: fieldDelete(), updatedAt: now, publishedPages: livePages,
           publishedSeo: data.publishedSeo,
-          /* the live page switches by itself after the event (lib/site-after.js): POST /api/register reads it */
+          /* the stored page carries the switch after the event (lib/site-after.js); a page published before it
+             gets it as it is served, and POST /api/register refuses for every published event alike */
           publishedAfter: true
         }));
       }).then(function () {
@@ -7224,8 +7226,10 @@ function fieldChanges(prev, next, skip) {
 }
 
 /* ---------- POST /api/event/unpublish ----------
-   Body { eventId } -> 200 { ok, published: false }. /e/<id> reads the event on every request, so the page
-   stops being served at once, on every instance. The stored page is kept: publishing again replaces it.
+   Body { eventId } -> 200 { ok, published: false }. /e/<id> reads the event on every request, so this server
+   stops serving the page at once, on every instance (within LIVE_DOC_CACHE's few seconds); a copy the CDN or a
+   browser kept goes within about a minute (LIVE_PAGE_CACHE_CONTROL). The stored page is kept: publishing again
+   replaces it.
    Approvers only (lib/access.js notAnApprover): anybody else gets 403 { code: 'not-an-approver' } and the
    site stays live. */
 function handleEventUnpublish(req, res) {
@@ -7258,7 +7262,8 @@ function handleEventUnpublish(req, res) {
 
 /* ---------- POST /api/event/restore-version ----------
    Body { eventId, version } -> 200 { restoredVersion, replacedVersion, publishedPath, publishedUrl, publishedAt,
-   publishedVersion }. Puts a version that was live before back live, at once, in place of the live one (UX-107: a
+   publishedVersion }. Puts a version that was live before back live in place of the live one, for every visitor
+   within about a minute (LIVE_PAGE_CACHE_CONTROL) (UX-107: a
    wrong approval could only be undone by editing forward and waiting for a second approval). Approvers only, like
    taking a site offline (owner decision #4, lib/access.js notAnApprover); the version must have been live before
    (liveVersionsOf) and still be kept. It is not put through the site check again: it was approved and live once, and
@@ -7452,10 +7457,15 @@ function forgetCachedPage(eventId) {
   PAGE_CACHE.forEach(function (v, k) { if (k.indexOf(eventId + '|') === 0) PAGE_CACHE.delete(k); });
   LIVE_DOC_CACHE.delete(eventId);
 }
-/* A published page may be kept by the hosting's CDN and by browsers for a minute, and served a little
-   longer while a fresh copy is fetched in the background (stale-while-revalidate): a visitor then almost
-   never waits for this server. Taking a page down or publishing again shows within about a minute. */
-var LIVE_PAGE_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=600';
+/* A published page may be kept by the hosting's CDN and by browsers for 30 seconds, and then served for up to 30
+   seconds more while a fresh copy is fetched in the background (stale-while-revalidate): a visitor then seldom
+   waits for this server. The hosting cannot clear one page from its CDN, so these two numbers are how late a
+   change can be: taking a site offline, deleting it, publishing again or putting a version back shows to every
+   visitor within about a minute (30 + 30 seconds, plus the few seconds of LIVE_DOC_CACHE below). It used to be
+   60 + 600, which kept an old page up to 11 minutes. The extra visits that reach this server are cheap: the page
+   itself comes from this instance's PAGE_CACHE, already compressed, and the event document from LIVE_DOC_CACHE.
+   The same header is on the 302 that sends /e/<id>/agenda to the home page's agenda (it follows the page). */
+var LIVE_PAGE_CACHE_CONTROL = 'public, max-age=30, stale-while-revalidate=30';
 /* The event document behind /e/<id>, shared by the requests of a few seconds (and by concurrent ones): a
    busy page is not one database read per visitor. This instance forgets it at once on publish/unpublish. */
 var LIVE_DOC_CACHE = new Map(), LIVE_DOC_TTL_MS = 5000;
@@ -7549,7 +7559,8 @@ function livePageAsServed(fb, eventId, data, html, o) {
         eventId: eventId, event: data, mode: 'live', templateId: data.templateId, forms: formsPayload, pictures: got[2],
         publicBase: publicBase.publicSiteBase(), report: report
       });
-      return withHeroVideo(fb, made, data).then(function (page) { return withVisitCounter(page, eventId); });
+      /* and the switch after the event, as every live page has it (lib/site-after.js served) */
+      return withHeroVideo(fb, siteAfter.served(made, data), data).then(function (page) { return withVisitCounter(page, eventId); });
     });
   }
   /* a page published before forms existed: its Register buttons open the form from now on; one
@@ -7564,8 +7575,8 @@ function livePageAsServed(fb, eventId, data, html, o) {
     /* and the buttons put right, an import's dead parts taken out, a test kept out of search (liveRepair) —
        so a page published before these needs no new publish */
     page = liveRepair(page, data, eventId, 'live', null);
-    /* a page that switches by itself after the event: the event's end and its switch as they are now (a page
-       published before that existed has no marker and is left as it is) */
+    /* a page that switches by itself after the event: the event's end and its switch as they are now. A page
+       published before that existed (5 Dec 2026) is given the marker and the runtime here, so it switches too */
     page = siteAfter.served(page, data);
     return withHeroVideo(fb, page, data);
   }).then(function (page) {
@@ -7623,8 +7634,8 @@ function handlePublicPage(req, res, eventId, slug) {
     var qr = qrQueryOf(req.url);
     if (qr) return qrRedirect(req, res, eventId, slug, qr);
     /* the banner video is put on the page as it is served (applyHeroVideo): a change to it is a new page */
-    /* ...and so are the moment the event is over and its switch, which a page that switches by itself carries
-       as the event has them now (siteAfter.served) */
+    /* ...and so are the moment the event is over, the day in words and its switch, which every live page carries
+       as the event has them now (siteAfter.served; a page published before the switch existed is given them) */
     /* ...and the languages that are live (api-lang.js langStamp: '' while there is none, or the switch is off) */
     var lm = langModule();
     var key = eventId + '|' + (data.publishedVersion || 0) + '|' + (data.publishedAt || '') + '|' + heroVideoStamp(data) + '|' + siteAfter.cacheKey(data) + (lm ? lm.langStamp(data) : '');

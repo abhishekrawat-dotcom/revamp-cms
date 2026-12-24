@@ -317,8 +317,8 @@ async function main() {
   S.act('live-summit', 'delete');
   check('UX-016 Delete asks first, naming the event: "Move “Live Summit” to Deleted?"', !!S.dialog() && S.$('dlg-title').textContent === 'Move “Live Summit” to Deleted?' && S.calls('DELETE', /./).length === 0);
   var text = S.dialog().textContent;
-  check('…it says what happens: restorable, the live site stops at its address, its registrations are kept, shared preview links stop',
-    /where an approver can restore it/.test(text) && /Its live site stops showing at once: http:\/\/localhost\/e\/live-summit/.test(text) && /Its 12 registrations are kept/.test(text) && /shared preview links stop/.test(text), text);
+  check('…it says what happens: restorable, the live site stops at its address within about a minute, its registrations are kept, shared preview links stop',
+    /where an approver can restore it/.test(text) && /Its live site stops showing within about a minute: http:\/\/localhost\/e\/live-summit/.test(text) && /Its 12 registrations are kept/.test(text) && /shared preview links stop/.test(text), text);
   check('…the red button reads "Move to Deleted", and the focus starts on Cancel', /btn-danger/.test(S.$('dlg-ok').className) && S.$('dlg-ok').textContent === 'Move to Deleted' && S.doc.activeElement === S.$('dlg-cancel'));
   S.$('dlg-cancel').click();
   check('…Cancel deletes nothing', !S.dialog() && S.calls('DELETE', /./).length === 0 && S.rows().indexOf('live-summit') !== -1);

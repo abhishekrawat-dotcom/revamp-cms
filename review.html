@@ -377,7 +377,7 @@
   function rulesHtml(){
     return '<h2>Who approves</h2><p class="empty">' +
       (data.approvers.length ? 'Approvers: ' + esc(data.approvers.map(whoText).join(', ')) + '.' : 'Any signed-in member of the team can approve.') +
-      (data.allowSelf ? ' A person may approve their own changes.' : ' Nobody approves their own changes.') + (data.required ? '' : ' Approval is switched off: Publish goes live at once.') +
+      (data.allowSelf ? ' A person may approve their own changes.' : ' Nobody approves their own changes.') + (data.required ? '' : ' Approval is switched off: Publish puts the site live with nobody checking it first.') +
       ' <a href="/settings.html?event=' + encodeURIComponent(eventId) + '&amp;tab=approvals">See or change this in Settings</a></p>';
   }
 
@@ -405,7 +405,7 @@
       open.hidden = true;
       var ask = document.getElementById('rs-ask');
       ask.innerHTML = '<div class="msg plain" role="alertdialog" aria-labelledby="rs-q"><p id="rs-q" style="margin:0 0 6px"><b>Put version ' + esc(p.version) + ' back live?</b></p>' +
-        '<p style="margin:0 0 6px">' + esc(url) + ' will show version ' + esc(p.version) + ' again, at once, in place of version ' + lv + '.</p>' +
+        '<p style="margin:0 0 6px">' + esc(url) + ' will show version ' + esc(p.version) + ' again, to everyone within about a minute, in place of version ' + lv + '.</p>' +
         '<p style="margin:0">Version ' + lv + ' stays saved: it can be changed and sent for approval again.</p></div>' +
         '<div class="row" style="margin-top:8px"><button class="btn" type="button" id="rs-keep">Keep version ' + lv + ' live</button>' +
         '<button class="btn danger" type="button" id="rs-go">Put version ' + esc(p.version) + ' back</button></div><div id="rs-msg"></div>';
@@ -417,7 +417,7 @@
         go.disabled = keep.disabled = true; msg.className = 'msg'; msg.textContent = 'Putting version ' + p.version + ' back…';
         C.restoreVersion(eventId, p.version).then(function(out){
           return load().then(function(){
-            note('ok', 'Version ' + esc(out.restoredVersion) + ' is live again at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>. Version ' + esc(out.replacedVersion) + ' is still saved.');
+            note('ok', 'Version ' + esc(out.restoredVersion) + ' is live again at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>. Visitors see it within about a minute. Version ' + esc(out.replacedVersion) + ' is still saved.');
           });
         }, function(err){
           go.disabled = keep.disabled = false; msg.className = 'msg err'; msg.textContent = 'Version ' + lv + ' is still live. ' + C.errText(err);
@@ -555,7 +555,7 @@
         return load().then(function(){
           /* good news in green; a rejection is said plainly (UX-116: it was green, and said "the live site is
              unchanged" when nothing was live) */
-          if (decision === 'approve') note('ok', 'Approved. Version ' + esc(out.publishedVersion) + ' is live at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>.');
+          if (decision === 'approve') note('ok', 'Approved. Version ' + esc(out.publishedVersion) + ' is live at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>. Visitors see it within about a minute.');
           else note('plain', first ? 'Rejected. Nothing was published.' : 'Rejected. The live site is unchanged.');
         });
       }, function(err){
@@ -707,7 +707,7 @@
       langJson('POST', '/api/event/site/language/decide', { eventId: eventId, id: data.request.id, decision: decision, note: note0 }).then(function(out){
         requestId = data.request.id;
         return loadLang().then(function(){
-          if (decision === 'approve') note('ok', 'Approved. ' + esc(name) + ' is live at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>.');
+          if (decision === 'approve') note('ok', 'Approved. ' + esc(name) + ' is live at <a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">' + esc(out.publishedUrl || out.publishedPath) + '</a>. Visitors see it within about a minute.');
           else note('plain', 'Sent back. What is live is unchanged.');
         });
       }, function(err){

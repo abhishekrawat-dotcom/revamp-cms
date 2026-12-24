@@ -6461,7 +6461,7 @@
     var m = openModal(
       '<div class="modal-head"><h3>Put version ' + esc(p.version) + ' back live?</h3></div>' +
       '<div class="modal-body"><div class="confirm-msg">' +
-        '<p><b>' + esc(url) + '</b> will show version ' + esc(p.version) + ' again, to everyone, at once, in place of version ' + lv + '.</p>' +
+        '<p><b>' + esc(url) + '</b> will show version ' + esc(p.version) + ' again, to everyone within about a minute, in place of version ' + lv + '.</p>' +
         '<p>Version ' + lv + ' stays saved: it can be changed and sent for approval again.</p>' +
       '</div></div>' +
       '<div class="modal-foot">' +
@@ -6482,7 +6482,7 @@
         if (APPROVAL) APPROVAL.previousLive = null;
         paintHeader();
         render();
-        notify('Version ' + out.restoredVersion + ' is live again at ' + url + '. Version ' + out.replacedVersion + ' is still saved.');
+        notify('Version ' + out.restoredVersion + ' is live again at ' + url + '. Visitors see it within about a minute. Version ' + out.replacedVersion + ' is still saved.');
         refreshState();
       }, function(err){
         console.error('Restore failed:', err);
@@ -6499,7 +6499,7 @@
     var m = openModal(
       '<div class="modal-head"><h3>Take the site offline?</h3></div>' +
       '<div class="modal-body"><div class="confirm-msg">' +
-        '<p><b>' + esc(url) + '</b> will show “This page is not available” to everyone, at once, until the site is published again.</p>' +
+        '<p><b>' + esc(url) + '</b> will show “This page is not available” to everyone within about a minute, until the site is published again.</p>' +
         '<p>The event, its content, its registrations and the saved site are all kept.</p>' +
       '</div></div>' +
       '<div class="modal-foot">' +
@@ -6520,7 +6520,7 @@
         EV.unpublishedBy = APPROVAL && APPROVAL.me ? APPROVAL.me : '';
         paintHeader();
         render();
-        notify('The site is offline. ' + url + ' now shows “This page is not available”.');
+        notify('The site is offline. Within about a minute, ' + url + ' shows “This page is not available” to everyone.');
       }, function(err){
         console.error('Unpublish failed:', err);
         m.busy(false, $('off-go'));

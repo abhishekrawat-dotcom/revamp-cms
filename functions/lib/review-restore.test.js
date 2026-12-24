@@ -392,7 +392,7 @@ function pages() {
   ok(SET.length < 4000 && SET.indexOf('location.replace(') !== -1 && /if \(!id \|\| tab === 'approvals'\) return;/.test(SET), 'settings.html: still sends old event links on, else the approval rule');
   ok(SET.indexOf('Revamp CMS') === -1 && SET.indexOf('Oneworld') === -1 && /<title>Settings &mdash; EventSphere<\/title>/.test(SET), 'settings.html: the product\'s name');
   es5('settings.js', SJS);
-  ok(/Turn off approval for every event\? Publish will then go live immediately/.test(SJS) && /if \(data\.required && !next\.required\) return ask\(next\);/.test(SJS) && /getElementById\('pa-keep'\)\.focus\(\)/.test(SJS), 'settings.js: switching approval off asks first, the safe answer focused');
+  ok(/Turn off approval for every event\? Publish will then put changes live with nobody checking them first/.test(SJS) && /if \(data\.required && !next\.required\) return ask\(next\);/.test(SJS) && /getElementById\('pa-keep'\)\.focus\(\)/.test(SJS), 'settings.js: switching approval off asks first, the safe answer focused');
   ok(/d\.canEdit\s*\?/.test(SJS) && /esc\(d\.whyNot \|\| 'Only an approver can change this\.'\)/.test(SJS), 'settings.js: read-only for a non-approver, with why');
   var S = vm.runInNewContext(fnSrc(SJS, 'list') + fnSrc(SJS, 'changeWords') + '; ({ words: changeWords })', {});
   ok(S.words({ approvers: [], required: true, allowSelf: false }, { approvers: ['boss@x.in'], required: true, allowSelf: false }) === 'approvers anyone on the team → boss@x.in', 'settings.js: a change in words (approvers)', S.words({ approvers: [] }, { approvers: ['boss@x.in'] }));

@@ -3309,13 +3309,14 @@
   }
 
   /* Delete (DELETE /api/event): the event moves to Deleted Events with its content, registrations and files, and
-     its live site stops at once. The window says all of that before anything happens; the toast after it has
+     its live site stops showing within about a minute (the hosting may keep a copy of a live page that long). The
+     window says all of that before anything happens; the toast after it has
      Undo, which is a Restore. */
   function openDeleteDialog(e, opener){
     var C = window.RevampCore;
     if (!C || typeof C.deleteEvent !== 'function'){ toast('Delete could not start. Reload the page and try again.', 'error'); return; }
     var lines = ['<p class="dlg-text">It moves to Deleted Events, where an approver can restore it with its content and registrations.</p>'];
-    if (e.published) lines.push('<p class="dlg-text">Its live site stops showing at once: ' + '<span class="mono">' + esc(C.publicUrl(e)) + '</span>. Restoring the event brings it back.</p>');
+    if (e.published) lines.push('<p class="dlg-text">Its live site stops showing within about a minute: ' + '<span class="mono">' + esc(C.publicUrl(e)) + '</span>. Restoring the event brings it back.</p>');
     if (e.registrations) lines.push('<p class="dlg-text">Its ' + fmtNum(e.registrations) + ' registration' + (e.registrations === 1 ? ' is' : 's are') + ' kept.</p>');
     lines.push('<p class="dlg-text">Any shared preview links stop, and stay stopped if it is restored.</p>');
     var d = openDialog({

@@ -768,7 +768,7 @@ function printApplied(P, r) {
   console.log('\n' + P.id + ': ' + r.line);
   if (r.after) console.log('  new markup:\n    ' + r.after);
   if (r.warning) console.log('  WARNING: ' + r.warning);
-  if (r.ok && r.unit) console.log('  The live page shows it within about a minute (the server keeps a page a minute; a browser or the CDN may keep the old one up to ten minutes more).');
+  if (r.ok && r.unit) console.log('  The live page shows it within about a minute or two (the server keeps a page a minute; a browser or the CDN may keep the old one up to a minute more).');
 }
 
 function main() {

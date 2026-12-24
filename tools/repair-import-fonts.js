@@ -36,8 +36,8 @@
        is left alone unless --force.
      - the live page: GET /e/<id> reads events/<id>/published/index.html (lib/api.js handlePublicPage), which is
        repaired here like the other files; each server keeps a page it served for at most a minute (PAGE_CACHE)
-       and the hosting's CDN a minute (stale-while-revalidate), so the repaired font is live within about a
-       minute, with nothing published again. Nothing is republished on purpose: republishing (tools/republish-
+       and the hosting's CDN and browsers up to a minute more (lib/api.js LIVE_PAGE_CACHE_CONTROL), so the
+       repaired font is live within about a minute or two, with nothing published again. Nothing is republished on purpose: republishing (tools/republish-
        current.js) re-runs today's publish step over the version, which could change more than the font, and is not
        possible for a page published before versions were kept (cio-awards, test-event-5's live version 1).
      - what it cannot reach: a copy of the site kept in someone's browser (editor-store.js). The editor opens it
@@ -521,7 +521,7 @@ function printEvent(ev, data) {
   ev.files.forEach(function (f) { (f.lost || []).forEach(function (n) { if (lost.indexOf(n) === -1) lost.push(n); }); });
   if (lost.length && !ev.addLost) lines.push('  lost at import (the original\'s fonts link names them, the page has no font for them, so the browser draws a fallback): ' + lost.join(', ') + ' — not added; --add-lost adds them');
   if (!ev.files.length) lines.push('  nothing to do: no fixed-weight Google Fonts block in the event\'s or its import\'s files');
-  lines.push('  => ' + changed.length + ' file(s) to change' + (data.published === true && changed.some(function (f) { return /\/published\/index\.html$/.test(f.name); }) ? ', the live page among them (live within about a minute of the write, nothing republished)' : ''));
+  lines.push('  => ' + changed.length + ' file(s) to change' + (data.published === true && changed.some(function (f) { return /\/published\/index\.html$/.test(f.name); }) ? ', the live page among them (live within about a minute or two of the write, nothing republished)' : ''));
   console.log(lines.join('\n'));
 }
 
