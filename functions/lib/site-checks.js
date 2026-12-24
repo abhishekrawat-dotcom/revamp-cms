@@ -43,6 +43,8 @@
                                           shown on a page, by content (the rule shared with the site editor,
                                           templates/_shared/rv-samples.js): a
                                           card the owner rewrote no longer counts
+     headingsOf(html, kit)              -> [{ text, section, key, name, sample }]   every heading a visitor reads, outside
+                                          ETB2B's own header and footer (lib/template-headings.js)
      storageRefs(html)                  -> [{ url, bucket, path }]   every picture of storage.googleapis.com
      nearBucket(a, b)                   -> bool   a bucket name one or two letters away from ours (a typo)
      yearsIn(text)                      -> [2026, …]
@@ -470,6 +472,38 @@ function sampleHits(html, kit, samples) {
     addPlace(found[key].places, c.key, name);
   });
   return order.map(function (k) { return found[k]; });
+}
+
+/* ---------- the headings a visitor reads ----------
+   Every h1–h6 shown on the page, with its words as a visitor reads them (lib/template-headings.js: a heading another
+   event's design left there). Not ETB2B's own header and footer, which are the product's. sample: the heading is, or
+   is inside, an element its design marks as a sample (data-rv-sample), which the samples' check lists already.
+   parts: a heading of two or more parts the editor edits one at a time (its own words and each element in it:
+   "<span>Overview</span>Retail. Revolution. Resilience."), each part's words; [] for a heading of one part.
+   -> [{ text, parts, section, key, name, sample }] in page order */
+var HEADING_TAG = /^h[1-6]$/;
+function headingsOf(html, kit) {
+  var s = typeof html === 'string' ? scan(html, kit) : html, out = [], samples = [];
+  for (var i = 0; i < s.tokens.length; i++) {
+    var t = s.tokens[i];
+    while (samples.length && i > samples[samples.length - 1]) samples.pop();
+    if (t.t !== 'open') continue;
+    if (kit.attrOf(t, 'data-rv-sample') && s.ends[i] > i) samples.push(s.ends[i]);
+    var c = s.ctx[i];
+    if (!HEADING_TAG.test(t.name) || c.skip || c.hidden || c.own) continue;
+    var all = [], parts = [], part = null;
+    for (var k = i + 1; k < s.ends[i]; k++) {
+      var x = s.tokens[k];
+      if (x.t === 'open' && (SKIP[x.name] || isHiddenTag(x, kit))) { k = s.ends[k]; continue; }
+      /* a part: a run of the heading's own words, or one element in it, whole */
+      if (!part || k > part.end) { part = { end: x.t === 'open' ? s.ends[k] : k, words: [] }; parts.push(part); }
+      if (x.t === 'text') { all.push(s.html.slice(x.s, x.e)); part.words.push(s.html.slice(x.s, x.e)); }
+    }
+    var text = clean(all.join(' '));
+    var each = parts.map(function (p) { return clean(p.words.join(' ')); }).filter(Boolean);
+    if (text) out.push({ text: text, parts: each.length > 1 ? each : [], section: c.section, key: c.key, name: c.name || sectionName(c.section), sample: samples.length > 0 });
+  }
+  return out;
 }
 
 /* ---------- sample entries in the event's records (Content › Sponsors, Speakers, FAQ, Agenda) ---------- */
@@ -1452,7 +1486,7 @@ function enclosing(s, k, name) {
 
 module.exports = {
   inspect: inspect, placeholderHits: placeholderHits, recordPlaceholders: recordPlaceholders, looksLikeTest: looksLikeTest,
-  samplesOf: samplesOf, sampleHits: sampleHits, hasSamples: hasSamples,
+  samplesOf: samplesOf, sampleHits: sampleHits, hasSamples: hasSamples, headingsOf: headingsOf,
   noindexReason: noindexReason, isDummy: isDummy, robots: robots, isNoindexPage: isNoindexPage, repair: repair, storageRefs: storageRefs,
   nearBucket: nearBucket, yearsIn: yearsIn, sectionName: sectionName, ENQUIRY: ENQUIRY, REGISTER_RE: REGISTER_RE,
   PARTNER_RE: PARTNER_RE, PAYMENT_RE: PAYMENT_RE,

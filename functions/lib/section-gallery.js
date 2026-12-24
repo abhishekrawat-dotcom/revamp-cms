@@ -321,5 +321,7 @@ function handleDelete(req, res) {
 
 module.exports = {
   wire: wire, handleList: handleList, handleGet: handleGet, handleSave: handleSave, handleUse: handleUse, handleDelete: handleDelete,
+  /* the collection the gallery is kept in (QA's own under SECTION_GALLERY_COL): lib/template-headings.js reads its headings */
+  col: col,
   _test: { cleanHtml: cleanHtml, oneRoot: oneRoot, fingerprint: fingerprint, urlsIn: urlsIn, objectOf: objectOf, copyPictures: copyPictures, canDelete: canDelete, col: col, filesPrefix: filesPrefix }
 };

@@ -303,6 +303,8 @@ var LANG_ROUTES = [['GET', '/api/event/site/languages?eventId=A'], ['POST', '/ap
   r = await post('/api/event/site/language/request', 'asha', { eventId: A, lang: 'hi' });
   check('7.2 sent for approval', r.status === 200 && r.body.status === 'pending' && /review\.html\?event=lang-a&request=[^&]+&lang=hi/.test(r.body.reviewPath), r.text.slice(0, 300));
   var reqId = r.body.id;
+  check('7.2b the request names who saved the words, so they cannot approve them while approving one\'s own is off (whyNotApprover)',
+    JSON.stringify((FB.docs['events/' + A + '/langApprovals/' + reqId] || {}).contributors) === '["asha@timesinternet.in"]', FB.docs['events/' + A + '/langApprovals/' + reqId]);
   r = await get('/api/event/site/language/approval?eventId=' + A + '&lang=hi&id=' + reqId, 'asha');
   check('7.3 someone who is not an approver is told who can approve it, and sees what changed', r.status === 200 && r.body.canDecide === false && /boss@timesinternet\.in/.test(r.body.whyNot) && r.body.request.items.length > 0, JSON.stringify(r.body).slice(0, 400));
   r = await post('/api/event/site/language/decide', 'asha', { eventId: A, id: reqId, decision: 'approve' });

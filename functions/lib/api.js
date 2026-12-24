@@ -283,6 +283,8 @@ shareCard.wire({ rasterise: rasterise, embeddedYearFont: embeddedYearFont, aiUsa
 const siteChecks = require('./site-checks');
 /* what ETB2B AI wrote that nothing the event supplied supports (BE-043) */
 const inventedFacts = require('./invented-facts');
+/* a heading another event's design left on the page, naming that event or its audience (template-headings.js) */
+const templateHeadings = require('./template-headings');
 /* the check before Publish: what is good to put right, advisory (owner decision #11, part 3.2) */
 const siteAdvisory = require('./site-advisory');
 const siteCookies = require('./site-cookies');
@@ -5458,8 +5460,8 @@ function handleEventPublish(req, res) {
    live; rejecting sends it back with the reason.
 
    Who may approve: the Approvers and Admins of Settings › Access (approvalsConfig, below); and never the person
-   who asked, unless config/approvals' `allowSelf` is true. `required: false` turns
-   approval off and lets Publish go live at once.
+   who asked, saved some of the changes or asked again, unless config/approvals' `allowSelf` is true.
+   `required: false` turns approval off and lets Publish go live at once.
 
    Everything above is written to the event's history (events/<id>/activity) with the change or the request
    it belongs to; GET /api/event/history answers the history with those attached. ===================== */
@@ -5495,11 +5497,20 @@ function approvalsConfig(fb) {
     };
   });
 }
-/* '' when `email` may decide a request made by `requestedBy`, else the reason it may not */
-function whyNotApprover(cfg, email, requestedBy) {
+/* '' when `email` may decide `request`, else the reason it may not. request: the approval request ({ requestedBy,
+   contributors, resubmittedBy }), or for older callers only who sent it. Unless config/approvals' allowSelf is on,
+   nobody approves changes of their own: not the person who sent them, nor one who saved some of them (contributors)
+   or sent the request again (resubmittedBy) after someone else sent it first. Before 24 Dec 2026 only the first
+   sender was refused, so a person whose saves a colleague sent could approve them (a tester's report). */
+function whyNotApprover(cfg, email, request) {
   email = String(email || '').toLowerCase();
   if (cfg.approvers.length && cfg.approvers.indexOf(email) === -1) return 'Only ' + cfg.approvers.join(', ') + ' can approve changes.';
-  if (!cfg.allowSelf && email === String(requestedBy || '').toLowerCase()) return 'You sent these changes for approval, so someone else has to approve them.';
+  if (cfg.allowSelf) return '';
+  var r = request && typeof request === 'object' ? request : { requestedBy: request };
+  function me(who) { return String(who || '').toLowerCase() === email; }
+  if (me(r.requestedBy)) return 'You sent these changes for approval, so someone else has to approve them.';
+  if (Array.isArray(r.contributors) && r.contributors.some(me)) return 'Some of these changes are yours, so someone else has to approve them.';
+  if (r.resubmittedBy && me(r.resubmittedBy)) return 'You sent these changes for approval again, so someone else has to approve them.';
   return '';
 }
 
@@ -5781,7 +5792,7 @@ function approvalView(id, d) {
   return {
     id: id, status: d.status, requestedBy: d.requestedBy || '', requestedAt: d.requestedAt || null, updatedAt: d.updatedAt || null,
     fromVersion: d.fromVersion || 0, toVersion: d.toVersion || 0, firstPublish: d.firstPublish === true, note: d.note || '',
-    summary: d.summary || '', items: d.items || [], saves: d.saves || [], contributors: d.contributors || [],
+    summary: d.summary || '', items: d.items || [], saves: d.saves || [], contributors: d.contributors || [], resubmittedBy: d.resubmittedBy || '',
     decidedBy: d.decidedBy || '', decidedAt: d.decidedAt || null, decisionNote: d.decisionNote || '',
     seoOnly: d.seoOnly === true
   };
@@ -5803,7 +5814,7 @@ function handleApprovalGet(req, res) {
         var request = snap && snap.exists ? approvalView(snap.id, snap.data()) : null;
         /* a request a newer live version has overtaken is said so, and cannot be decided (staleRequestWhy) */
         var stale = staleRequestWhy(request, data);
-        var why = request ? (stale || whyNotApprover(cfg, actorOf(decoded), request.requestedBy)) : '';
+        var why = request ? (stale || whyNotApprover(cfg, actorOf(decoded), request)) : '';
         /* a request whose version's logo unit still carries its notice cannot be approved (publishVersion's logoGate):
            said before the approver tries, so they can reject it with the reason */
         var pendingNew = request && request.status === 'pending' && !(data.published === true && +data.publishedVersion === request.toVersion);
@@ -6066,7 +6077,7 @@ function handleApprovalDecide(req, res) {
       var request = snap.data();
       if (request.status === 'superseded') throw httpError(409, 'A newer version went live after this request was sent, so it was closed. Send the site for approval again if it still needs to go live.', { code: 'request-closed' });
       if (request.status !== 'pending') throw httpError(409, 'This request was already ' + request.status + (request.decidedBy ? ' by ' + request.decidedBy : '') + '.', { code: 'request-closed' });
-      var why = whyNotApprover(cfg, actor, request.requestedBy);
+      var why = whyNotApprover(cfg, actor, request);
       if (why) throw httpError(403, why, { code: 'not-an-approver' });
       /* a newer version (or this one) is live already: closed as overtaken, never put live over it */
       var stale = staleRequestWhy(request, r[0]);
@@ -6539,6 +6550,9 @@ function siteCheckOf(fb, eventId, data, html, opts) {
   }) : Promise.resolve([]);
 
   var hits = servedSampleHits(page, data, kit);
+  /* the headings of every real template and of the template gallery's sections that name the event they were made for
+     (template-headings.js), whatever this site's design: never rejects */
+  var otherHeadings = templateHeadings.find(fb, { event: data, eventId: eventId, kit: kit, page: page, livePage: opts.live ? page : opts.livePage });
   /* the design's own notes of what belongs there, apart from another event's words (NU-023) */
   var samples = hits.filter(function (h) { return !h.instruction; }), notes = hits.filter(function (h) { return h.instruction; });
   var onLive = alreadyLiveTest(opts.live ? page : opts.livePage, data);
@@ -6557,7 +6571,7 @@ function siteCheckOf(fb, eventId, data, html, opts) {
   /* the places to put right what the check finds (the site editor at a section, the console at a tab) */
   function inEditor(places) { return siteAdvisory.sectionFixes(eventId, data, places || []); }
   function placesOf(list) { var out = []; (list || []).forEach(function (h) { out = out.concat(h.places || []); }); return out; }
-  return Promise.all([pictureProblems(fb, page, opts.probe), logoProblems(fb, data, ins.logos), records, adv, facts]).then(function (got) {
+  return Promise.all([pictureProblems(fb, page, opts.probe), logoProblems(fb, data, ins.logos), records, adv, facts, otherHeadings]).then(function (got) {
     var pics = got[0], logos = got[1], siteData = got[2], advice = got[3], items = [];
     /* each kind that holds a version back, split in two when the live page has some of it already (onLive) */
     blockUnlessLive(items, 'placeholders', ins.placeholders, onLive.placeholder, function (list) {
@@ -6577,6 +6591,18 @@ function siteCheckOf(fb, eventId, data, html, opts) {
       return { title: list.length === 1 ? 'A writing tip from the template is still on the page' : 'Writing tips from the template are still on the page',
         lines: capLines(list.map(function (h) { return quoteText(h.text, 70) + (h.count > 1 ? ' ×' + h.count : '') + ' — ' + h.sections.join(', '); })),
         hint: (list.length === 1 ? 'It says' : 'They say') + ' what belongs there; visitors would read ' + (list.length === 1 ? 'it' : 'them') + ' as they are. Write this event’s own words in ' + (list.length === 1 ? 'its' : 'their') + ' place, or take the section out, in the site editor, then save.',
+        fix: inEditor(placesOf(list)) };
+    });
+    /* a heading another event's design left there, naming that event or its audience ("Quotes from CX Leaders" on a
+       site for another event): the tester's report of 24 Dec 2026 */
+    blockUnlessLive(items, 'other-event-headings', got[5].hits, got[5].onLive, function (list) {
+      var from = [];
+      list.forEach(function (h) { h.from.forEach(function (f) { if (from.indexOf(f) === -1) from.push(f); }); });
+      return { title: list.length === 1 ? 'A heading written for another event is still on the page' : 'Headings written for another event are still on the page',
+        lines: capLines(list.map(function (h) { return quoteText(h.text, 70) + (h.count > 1 ? ' ×' + h.count : '') + ' — ' + h.sections.join(', '); })),
+        hint: (list.length === 1 ? 'It came' : 'They came') + ' with ' + (from.length === 1 ? 'a design' : 'designs') + ' made for ' + from.slice(0, 3).map(function (f) { return '“' + f + '”'; }).join(', ') +
+          ', and ' + (list.length === 1 ? 'names' : 'name') + (from.length === 1 ? ' that event or the people it was for' : ' those events or the people they were for') +
+          ', not this one. Write this event’s own heading in ' + (list.length === 1 ? 'its' : 'their') + ' place in the site editor, or take the section out, then save.',
         fix: inEditor(placesOf(list)) };
     });
     blockUnlessLive(items, 'pictures', pics, onLive.picture, function (list) {
@@ -7003,6 +7029,8 @@ function etChromeFor(fb, eventId, data, page, eventsOf) {
     var portal = sitePortalOf(data, sources);
     /* the key is there, so et-nav.js takes the portal as given and guesses none from the sources */
     var navOpts = { order: order, sources: sources, owner: owner, portal: portal.portal };
+    /* a section the plan has no name for is linked by its heading on the page, not its id in words (et-nav.js labelOf) */
+    try { navOpts.headings = etNav.headingsOf(page); } catch (e) { navOpts.headings = {}; }
     /* an award site: a link to each of its pages and no button in the bar, as generation makes it */
     var pages = Array.isArray(data.generatedPages) ? data.generatedPages : [];
     if (data.category === 'awards' && pages.length) {
@@ -8809,6 +8837,8 @@ module.exports._testHooks.livePageAsServed = livePageAsServed;
 module.exports._testHooks.forgetCachedPage = forgetCachedPage;
 /* lib/api-lang.js wired as a request wires it (null while SITE_LANGUAGES is off) */
 module.exports._testHooks.langModule = langModule;
+/* who may decide a request (approve-own-changes.test.js) */
+module.exports._testHooks.whyNotApprover = whyNotApprover;
 /* The internals of lib/api-generate.js, lib/api-chat.js and lib/api-import.js that the tests and tools/ read here, as
    they did before those routes were moved (BE-017): each is read from its own module, loaded and wired as a request
    would be, on its first read — never when this file is loaded. */

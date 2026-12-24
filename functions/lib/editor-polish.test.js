@@ -213,6 +213,14 @@ check('0 the block names nothing of the editor or the page', !/(^|[^.\w$])(windo
   check('3 … a link that opens a form is kept, after them', ids(plan.forms).join() === 'Register');
   var live = c.navPlan(root);
   check('3 the page\'s own rule (no editor): a section the editor hides is still on a page that shows it', ids(live.targets).join() === 'Sponsors,Resources,Agenda', ids(live.targets));
+  /* a bar built before et-nav.js left the closing call to act and a strip of figures out ("Closing cta", the tester's
+     report of 24 Dec 2026): their links are left out on the page and on the canvas, though the sections are there */
+  secs['closing-cta'] = section('closing-cta', 4); secs['by-the-numbers'] = section('by-the-numbers', 0);
+  var old = { children: [link('#by-the-numbers', 'By the numbers'), link('#agenda', 'Agenda'), link('#closing-cta', 'Closing cta'), link('#closing-cta', 'Join us', { 'data-rv-form': 'register' })] };
+  var oldRoot = { querySelector: function (s) { return s === '.rv-etnav-list' ? old : null; }, querySelectorAll: function () { return []; } };
+  var oldPlan = c.navPlan(oldRoot);
+  check('3 a link to the closing call to act or to the figures is left out', ids(oldPlan.targets).join() === 'Agenda' && ids(oldPlan.left).join() === 'By the numbers,Closing cta', ids(oldPlan.targets) + ' | ' + ids(oldPlan.left));
+  check('3 … one the owner pointed at a form still opens it', ids(oldPlan.forms).join() === 'Join us');
   lis[1].a.attrs['data-rv-nav-empty'] = '';
   check('3 a link marked empty (its section has no records) is in no list: the page hides it itself', ids(c.navPlan(root, function () { return true; }).targets).indexOf('Agenda') === -1);
   delete lis[1].a.attrs['data-rv-nav-empty'];

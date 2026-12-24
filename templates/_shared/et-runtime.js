@@ -2129,14 +2129,18 @@
                                     sections on the page (the owner may have moved a section)
        forms    [li]                the links the owner pointed at a form (rv-forms.js opens it in a pop-up): they go
                                     to no section and are kept, after the others, in their own order
-       left     [li]                the links left out: one that repeats a page tab of the site's own, or one to a
-                                    section that is not on the page or not shown
+       left     [li]                the links left out: one that repeats a page tab of the site's own, one to a
+                                    section that is not on the page or not shown, or one to a section the bar never
+                                    links (a closing call to act, a strip of figures)
      A link hidden itself (rv-data.js's data-rv-nav-empty) is in none of the three. The bar's own layout() below
      uses this, and so does the site editor, read-only (RevampSections.navPlan, editor-template-ui.js previewNav),
      so the menu on its canvas shows what visitors will get. shown(el), when given, says whether a section a link
      goes to is shown: the editor passes its own rule, because a section it hides is still on its canvas. */
   function navPlan(root, shown) {
     var plan = { targets: [], forms: [], left: [] };
+    /* the sections that are no place to go to: a closing call to act, a strip of figures (functions/lib/et-nav.js
+       NOT_A_PLACE, the same rule) */
+    var notAPlace = /(?:^|-)(?:closing|take-your-seat|call-to-action|cta)(?:-|$)|(?:^|-)(?:numbers|stats|statistics)(?:-|$)|^(?:in-)?figures$|^at-a-glance$/;
     var list = root && root.querySelector('.rv-etnav-list');
     if (!list) return plan;
     /* A section link that goes where one of the site's own pages goes (an award site's Jury, FAQs and Award
@@ -2163,6 +2167,9 @@
       if (repeatsPage(li)) { plan.left.push(li); return; }
       var a = navLinkOf(li);
       if (a && a.hasAttribute('data-rv-form') && !navHidden(li) && !navHidden(a)) { plan.forms.push(li); return; }
+      /* a closing call to act or a strip of figures is no place to go: a bar built before et-nav.js left them out
+         ("Closing cta") gets no link to them either */
+      if (a && notAPlace.test(a.getAttribute('href').slice(1).toLowerCase())) { if (!navHidden(li)) plan.left.push(li); return; }
       var el = targetOf(li);
       if (el) plan.targets.push({ href: a.getAttribute('href'), el: el, li: li });
       else if (!navHidden(li)) plan.left.push(li);
