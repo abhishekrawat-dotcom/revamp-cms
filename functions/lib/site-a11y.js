@@ -338,7 +338,8 @@ function headingLevels(headings) {
         published before is cut the same way), and on a live page robots "max-image-preview:large". Each tag
         carries data-rv-seo and is written afresh every run;
      7. the words of the ET top bar a visitor cannot read: "About Vertical" names the portal (et-nav.js aboutLabel)
-        on a page built before the bar said so;
+        on a page built before the bar said so; and its links to a closing call to act or a strip of figures, which are
+        no places to go to (et-nav.js NOT_A_PLACE: "Closing cta", "Closing Call to Act"), are not on the page;
      8. a contact's e-mail and phone shown as plain text become links (mailto:, tel:), and on an AI-designed site a
         play glyph that plays nothing is not shown (visitorLinks) — never on an imported page;
      9. every page (template, AI-designed, imported): on a phone, each link and button smaller than a thumb gets a
@@ -622,6 +623,29 @@ function pagePassUnsafe(html, opts, kit) {
     var words = tokens[i + 1], shut = tokens[i + 2];
     if (words.t !== 'text' || shut.t !== 'close' || shut.name !== 'a' || !etNav.ABOUT_VERTICAL.test(decode(out[i + 1]).replace(/\s+/g, ' ').trim())) continue;
     out[i + 1] = escText(etNav.aboutLabel(portalSlug));
+  }
+  /* ---- 7b. …and links to no place that is not one: a closing call to act, a strip of figures ---- */
+  for (i = 0; i < tokens.length; i++) {
+    t = tokens[i];
+    if (t.t !== 'open' || t.name !== 'ul' || out[i] === '' || kit.classListOf(t).indexOf('rv-etnav-list') === -1) continue;
+    var listEnd = kit.elementEnd(tokens, i);
+    if (listEnd === -1) continue;
+    for (var li = i + 1; li < listEnd; li++) {
+      if (tokens[li].t !== 'open' || tokens[li].name !== 'li') continue;
+      var liEnd = kit.elementEnd(tokens, li);
+      if (liEnd === -1 || liEnd > listEnd) break;
+      var nowhere = false;
+      for (var q = li + 1; q < liEnd; q++) {
+        if (tokens[q].t !== 'open' || tokens[q].name !== 'a') continue;
+        var href = String(A(tokens[q], 'href') || '');
+        /* a link the owner pointed at a form opens it (rv-forms.js), and stays */
+        nowhere = href.charAt(0) === '#' && !kit.attrOf(tokens[q], 'data-rv-form') && etNav.NOT_A_PLACE.test(href.slice(1).toLowerCase());
+        break;
+      }
+      if (nowhere) for (var z = li; z <= liEnd; z++) out[z] = '';
+      li = liEnd;
+    }
+    i = listEnd;
   }
 
   /* ---- 8. a contact's e-mail and phone are links; a play glyph that plays nothing is not shown ---- */

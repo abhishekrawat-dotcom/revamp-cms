@@ -6,8 +6,9 @@
      - a section deleted: its link leaves the bar (a link to one of the site's pages, to another site or to a form
        is never a section's and stays)
      - a section added on the home page: a link, unless the bar has one to it already or sections of its kind have
-       none (the top bar, the banner, the footer, an award's band of category names: et-nav.js linksOf); the
-       live bar puts the links that do not fit under "More", as it does for the ones the site was built with
+       none (the top bar, the banner, the footer, an award's band of category names, a closing call to act, a strip of
+       figures: et-nav.js linksOf); the live bar puts the links that do not fit under "More", as it does for the ones
+       the site was built with
      - a section renamed, or its heading changed: a link still reading the old words reads the new ones; a link
        the owner renamed by hand (it reads anything else) keeps its words
    Used by the site editor (editor-template-ui.js followSectionsInBar) and by the server (functions/lib/
@@ -20,14 +21,21 @@
      plan(before, after, links)    -> { drop: [link index], rename: [{ i, text }], add: [{ anchor, label, before }] }
                                       links: the bar's links [{ href, text, form }] in order; add.before: the index
                                       of the link the new one goes in front of, -1 at the end of the section links
-     labelOf(section)              -> the words of a section's link (et-nav.js labelOf, without the portal's name) */
+     labelOf(section)              -> the words of a section's link (et-nav.js labelOf, without the portal's name)
+     NO_LINK, NOT_A_PLACE          -> the ids of the sections the bar never links; of those that are no place to go to */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.RevampNavFollow = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var NO_LINK = /^(nav|hero|footer|award-band)$/;
+  /* The sections the bar never links (functions/lib/et-nav.js linksOf reads this rule from here): the top bar, the
+     banner, the footer, an award's band of category names — and two that are no places to go to (NOT_A_PLACE): a
+     closing call to act, the main buttons over the key visual at the end of the page ("Closing cta" stood in the bar,
+     the tester's report of 24 Dec 2026), and a strip of figures (by-the-numbers). et-runtime.js navPlan has a copy of
+     NOT_A_PLACE (it runs on live pages without this file; nav-not-a-place.test.js keeps the two the same). */
+  var NOT_A_PLACE = /(?:^|-)(?:closing|take-your-seat|call-to-action|cta)(?:-|$)|(?:^|-)(?:numbers|stats|statistics)(?:-|$)|^(?:in-)?figures$|^at-a-glance$/;
+  var NO_LINK = new RegExp('^(?:nav|hero|footer|award-band)$|' + NOT_A_PLACE.source);
   var ANCHOR = /^[A-Za-z][\w-]*$/;
 
   function clean(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
@@ -141,5 +149,5 @@
     return out;
   }
 
-  return { readSections: readSections, sectionInfo: sectionInfo, plan: plan, labelOf: labelOf };
+  return { readSections: readSections, sectionInfo: sectionInfo, plan: plan, labelOf: labelOf, NO_LINK: NO_LINK, NOT_A_PLACE: NOT_A_PLACE };
 });

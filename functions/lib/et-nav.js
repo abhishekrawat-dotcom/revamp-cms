@@ -7,8 +7,11 @@
             themeColor, links: [{ id, label }], cta: { label, href, register } | null,
             tabs: [{ label, href, active } | { label, page, title }] (only when the event really has them; a
             section link that repeats a page tab is left out: repeatsPage) }
-     linksOf(sections, portal) -> [{ id, label }]   sections: [{ id, name, kind }] in page order (nav, hero and
-                                                footer are left out); "About Vertical" says whose (aboutLabel)
+     linksOf(sections, portal) -> [{ id, label }]   sections: [{ id, name, kind, heading? }] in page order (nav, hero,
+                                                footer, a closing call to act and a strip of figures are left out:
+                                                NO_LINK); "About Vertical" says whose (aboutLabel)
+     headingsOf(page)      -> { section id: its first heading }   of a page, or of generated sections [{ id, html }]:
+                              for sectionFor's o.headings
      portalOf(candidates)  -> 'brandequity' | ''   candidates: portal slugs or ET microsite addresses
      logoOf(portal, mode)  -> { src, onLight, onDark, alt, href, height, width }   href: the portal's own home
                                 (et-footer.js knows the few on another host)
@@ -150,20 +153,31 @@ function aboutLabel(portal) {
   var name = etEvents.isPortal(portal) ? etEvents.PORTALS[portal] : '';
   return name ? 'About ' + name : 'About Us';
 }
-/* the words a visitor reads in the bar: the section's own name, shortened where it is long by nature */
+/* the words a visitor reads in the bar: the section's own name, else its heading where the caller has it (sectionFor's
+   o.headings), else its id in words; shortened where it is long by nature */
 function labelOf(s, portal) {
-  var name = clean(s.name) || String(s.id || '').replace(/-/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); });
+  var name = clean(s.name) || clean(s.heading) || String(s.id || '').replace(/-/g, ' ').replace(/^./, function (c) { return c.toUpperCase(); });
   var m = /^previous edition\s+(.+)$/i.exec(name);
   if (m) name = 'Past ' + m[1];
   if (ABOUT_VERTICAL.test(name)) name = aboutLabel(portal);
   return name.slice(0, 40);
 }
+/* The sections the bar never links: the top bar, the banner and the footer; an award's moving band of category names,
+   part of its hero; and two that are not places to go to — the closing call to act, the band of the main buttons over
+   the key visual at the end of the page (api-generate.js KEY_VISUAL_RE: "Closing cta", "Closing Call to Act" stood in
+   the bar of every site that had one, the tester's report of 24 Dec 2026), and a strip of figures (by-the-numbers).
+   One rule with the site editor's (templates/_shared/rv-nav-follow.js NO_LINK). The live bar of a page built before
+   leaves out its links to the last two (NOT_A_PLACE: site-a11y.js as the page is served, et-runtime.js navPlan), and
+   keeps any other link the owner put in. */
+var navFollow = require('../../templates/_shared/rv-nav-follow.js');
+var NOT_A_PLACE = navFollow.NOT_A_PLACE;
+var NO_LINK = navFollow.NO_LINK;
+function noLink(id) { return NO_LINK.test(String(id || '').toLowerCase()); }
 function linksOf(sections, portal) {
   var seen = {};
   return (sections || []).filter(function (s) {
     var id = String((s && s.id) || '');
-    /* an award's moving band of category names is part of its hero, not a place to go to */
-    if (!id || /^(nav|hero|footer|award-band)$/.test(id) || seen[id] || !/^[A-Za-z][\w-]*$/.test(id)) return false;
+    if (!id || noLink(id) || seen[id] || !/^[A-Za-z][\w-]*$/.test(id)) return false;
     seen[id] = 1;
     return true;
   }).map(function (s) { return { id: s.id, label: labelOf(s, portal) }; });
@@ -358,13 +372,17 @@ function ctaFor(designPlan, owner) {
                 callers, tools) the portal is read from those records as before (portalCandidates).
      o.sources  the event's sources documents     o.owner  the brief's owner points when the plan has none
      o.cta      the main button, when the page sets it; false for none
-     o.tabs     more links, as forEvent takes them */
+     o.tabs     more links, as forEvent takes them
+     o.headings { section id: its first heading } (headingsOf), the words of a link to a section the plan has no
+                name for */
 function sectionFor(event, o) {
   o = o || {};
   var plan = (event && event.designPlan) || {};
   var planned = plan.sections || [];
+  var heads = o.headings || {};
   var sections = (o.order || planned.map(function (s) { return s.id; })).map(function (id) {
-    return planned.filter(function (p) { return p.id === id; })[0] || { id: id };
+    var s = planned.filter(function (p) { return p.id === id; })[0] || { id: id };
+    return Object.prototype.hasOwnProperty.call(heads, id) && heads[id] ? Object.assign({}, s, { heading: heads[id] }) : s;
   });
   /* o.cta: the main button as the page builds it — else worked out here; false: the bar has none */
   var cta = o.cta === false ? null : o.cta || ctaFor(plan, o.owner);
@@ -379,4 +397,25 @@ function sectionFor(event, o) {
   return { id: 'nav', kind: 'nav', html: built.html, css: css };
 }
 
-module.exports = { build, forEvent, sectionFor, portalCandidates, ctaFor, linksOf, portalOf, logoOf, shortDate, placeOf, labelOf, aboutLabel, repeatsPage, ABOUT_VERTICAL };
+/* { section id: its first heading's words }, for sectionFor's o.headings: of a page (its sections as the site editor
+   reads them, rv-nav-follow.js readSections), or of generated sections [{ id, html }] (their markup does not carry
+   its id yet: the page loader puts it on) */
+function headingsOf(page) {
+  var out = {};
+  function put(id, heading) { heading = clean(heading); if (id && heading && !Object.prototype.hasOwnProperty.call(out, id)) out[id] = heading.slice(0, 120); }
+  if (Array.isArray(page)) {
+    page.forEach(function (s) {
+      var h = s && typeof s.html === 'string' ? /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/i.exec(s.html.replace(/<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, '')) : null;
+      if (h) put(s.id, decodeText(h[2].replace(/<[^>]+>/g, ' ')));
+    });
+    return out;
+  }
+  navFollow.readSections(page).forEach(function (s) { put(s.id, s.heading); if (s.anchor !== s.id) put(s.anchor, s.heading); });
+  return out;
+}
+function decodeText(s) {
+  return String(s).replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&rsquo;/g, '’').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, function (all, n) { return String.fromCharCode(+n); }).replace(/&amp;/g, '&');
+}
+
+module.exports = { build, forEvent, sectionFor, portalCandidates, ctaFor, linksOf, portalOf, logoOf, shortDate, placeOf, labelOf, aboutLabel, repeatsPage, ABOUT_VERTICAL, NO_LINK, NOT_A_PLACE, noLink, headingsOf };

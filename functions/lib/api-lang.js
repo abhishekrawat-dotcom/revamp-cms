@@ -487,7 +487,8 @@ function handleRemove(req, res) {
 
 /* ---------- approval, per language ----------
    The same rule as the site's own (approvalsConfig, whyNotApprover): an Approver or Admin decides, never the person
-   who asked unless that is allowed, and where approval is switched off the language goes live at once. */
+   who asked, saved the words or asked again unless that is allowed, and where approval is switched off the language
+   goes live at once. */
 function publishLang(fb, decoded, eventId, lang, rec, version, how, extra) {
   var actor = activity.actorOf(decoded), now = new Date().toISOString(), name = viewOf(lang, rec).name;
   return H.readObject(fb, dictVersionPath(eventId, lang, version)).then(function (text) {
@@ -538,13 +539,19 @@ function handleRequest(req, res) {
         var summary = name + ': ' + (!liveVersion ? 'going live for the first time, ' + st.translated + ' of ' + st.total + ' texts translated' : items.length + (items.length === 1 ? ' text changed' : ' texts changed')) +
           (st.missing.length ? '; ' + st.missing.length + ' still in the main language' : '');
         var doc = { status: 'pending', eventId: eventId, lang: lang, langName: name, updatedAt: now, fromVersion: liveVersion, toVersion: version, firstPublish: !liveVersion, note: note,
-          summary: summary, count: items.length, items: items.slice(0, LIMITS.listed), total: st.total, translated: st.translated, untranslated: st.missing.length, corrected: st.corrected };
+          summary: summary, count: items.length, items: items.slice(0, LIMITS.listed), total: st.total, translated: st.translated, untranslated: st.missing.length, corrected: st.corrected,
+          /* who saved the words being sent (the language's last save), so they cannot approve them either (whyNotApprover) */
+          contributors: rec.updatedBy ? [String(rec.updatedBy)] : [] };
         var pendingId = rec.approval && rec.approval.id, col = ref.collection('langApprovals');
         var target = pendingId ? col.doc(String(pendingId)) : col.doc();
         return (pendingId ? target.get() : Promise.resolve(null)).then(function (snap) {
           var open = snap && snap.exists && snap.data().status === 'pending';
           if (!open) { target = col.doc(); doc.requestedBy = actor; doc.requestedAt = now; }
-          else { doc.requestedBy = snap.data().requestedBy; doc.requestedAt = snap.data().requestedAt; doc.resubmittedBy = actor; }
+          else {
+            doc.requestedBy = snap.data().requestedBy; doc.requestedAt = snap.data().requestedAt; doc.resubmittedBy = actor;
+            /* a request sent again keeps who saved the words it had before */
+            (Array.isArray(snap.data().contributors) ? snap.data().contributors : []).forEach(function (p) { if (p && doc.contributors.indexOf(p) === -1) doc.contributors.push(p); });
+          }
           return target.set(doc, { merge: true }).then(function () {
             var w = {}; w['siteLanguages.' + lang + '.approval'] = { id: target.id, toVersion: version, requestedBy: doc.requestedBy, requestedAt: doc.requestedAt, updatedAt: now };
             return ref.update(w);
@@ -562,7 +569,8 @@ function requestView(id, d) {
   return { id: id, status: d.status, lang: d.lang, langName: d.langName || '', requestedBy: d.requestedBy || '', requestedAt: d.requestedAt || null, updatedAt: d.updatedAt || null,
     fromVersion: d.fromVersion || 0, toVersion: d.toVersion || 0, firstPublish: d.firstPublish === true, note: d.note || '', summary: d.summary || '',
     items: d.items || [], count: d.count || 0, total: d.total || 0, translated: d.translated || 0, untranslated: d.untranslated || 0, corrected: d.corrected || 0,
-    decidedBy: d.decidedBy || '', decidedAt: d.decidedAt || null, decisionNote: d.decisionNote || '' };
+    decidedBy: d.decidedBy || '', decidedAt: d.decidedAt || null, decisionNote: d.decisionNote || '',
+    contributors: Array.isArray(d.contributors) ? d.contributors : [], resubmittedBy: d.resubmittedBy || '' };
 }
 function handleApprovalGet(req, res) {
   H.withAdmin(req, res, function (fb, decoded) {
@@ -576,7 +584,7 @@ function handleApprovalGet(req, res) {
       return (wanted ? ref.collection('langApprovals').doc(String(wanted)).get() : Promise.resolve(null)).then(function (snap) {
         var request = snap && snap.exists && snap.data().lang === lang ? requestView(snap.id, snap.data()) : null;
         var gone = request && request.status === 'pending' && !rec ? view.name + ' was removed from the site, so there is nothing left to approve.' : '';
-        var why = request ? (gone || H.whyNotApprover(cfg, activity.actorOf(decoded), request.requestedBy)) : '';
+        var why = request ? (gone || H.whyNotApprover(cfg, activity.actorOf(decoded), request)) : '';
         var live = data.published === true && !!rec && rec.published === true, mainLive = data.published === true ? +data.publishedVersion || 0 : 0;
         sendJson(res, 200, { eventId: eventId, name: data.name || eventId, me: activity.actorOf(decoded),
           lang: { code: lang, name: view.name, native: view.native, dir: view.dir },
@@ -604,7 +612,7 @@ function handleDecide(req, res) {
       if (!snap.exists) throw H.httpError(404, 'That request does not exist.', { code: 'request-not-found' });
       var request = snap.data(), lang = String(request.lang || ''), rec = langsOf(data)[lang], name = request.langName || lang;
       if (request.status !== 'pending') throw H.httpError(409, 'This request was already ' + (request.status === 'superseded' ? 'closed' : request.status) + (request.decidedBy ? ' by ' + request.decidedBy : '') + '.', { code: 'request-closed' });
-      var why = H.whyNotApprover(cfg, actor, request.requestedBy);
+      var why = H.whyNotApprover(cfg, actor, request);
       if (why) throw H.httpError(403, why, { code: 'not-an-approver' });
       var closed = { decidedBy: actor, decidedAt: now, decisionNote: note };
       if (!rec) {

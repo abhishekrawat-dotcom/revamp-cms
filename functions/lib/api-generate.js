@@ -1737,7 +1737,9 @@ var STANDARD_SECTIONS = [
      you" band of photo cards, and a closing call to act on a photo */
   { id: 'by-the-numbers', name: 'By the Numbers', kind: 'custom', also: /numbers|stats|in figures|scale|at a glance/ },
   { id: 'what-awaits', name: 'What Awaits You', kind: 'custom', also: /what awaits|experience|formats?|what to expect|inside/ },
-  { id: 'closing-cta', name: 'Closing Call to Act', kind: 'custom', also: /closing|take your seat|join us|call to action|cta/ },
+  /* named in words an editor knows: the band at the end of the page with the main buttons over the key visual (the
+     tester's report of 24 Dec 2026: "Closing Call to Act" stood in the editor's section list and the site's top bar) */
+  { id: 'closing-cta', name: 'Closing banner', kind: 'custom', also: /closing|take your seat|join us|call to action|cta/ },
   { id: 'speakers', name: 'Speakers', kind: 'speakers', also: /speaker|jury|panel(l)?ist|faculty/ },
   { id: 'agenda', name: 'Agenda', kind: 'sessions', also: /agenda|schedule|programme|program|session|itinerary/ },
   { id: 'sponsors', name: 'Sponsors', kind: 'partners', also: /sponsor|partner|supported by|exhibitor/ },
@@ -2180,11 +2182,15 @@ function deckRecord(plan, sections, ok, placed) {
 }
 
 var RESERVED_DESIGN_SECTION_IDS = ['nav', 'hero', 'footer'];
-/* the name the plan gave a section of the event's own facts: plain words, at most 40 letters; '' when it gave none
-   or the section is not of kind "custom" */
+/* the name the plan gave a section, in plain words, at most 40 letters; '' when it gave none */
+function planSectionName(s) {
+  if (!s) return '';
+  return String(s.name == null ? '' : s.name).replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u001f"<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+/* the name the plan gave a section of the event's own facts; '' when it gave none or the section is not of kind "custom" */
 function ownSectionName(s) {
   if (!s || (s.kind && s.kind !== 'custom')) return '';
-  return String(s.name == null ? '' : s.name).replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u001f"<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return planSectionName(s);
 }
 function sanitizeDesignPlanSections(parsed, siteMode) {
   var seen = {};
@@ -2235,7 +2241,9 @@ function sanitizeDesignPlanSections(parsed, siteMode) {
     var image = kind === 'custom' ? String(s.image || '').trim().slice(0, 300) : '';
     if (image && ++pictures > MAX_PLANNED_IMAGES) image = '';
     var imageKind = genDesign.IMAGE_KINDS.indexOf(s.imageKind) !== -1 ? s.imageKind : (image ? 'subject' : '');
-    var entry = { id: id, name: ownName || (std ? std.name : ''), kind: kind, purpose: String(s.purpose || '').trim().slice(0, 500), layout: String(s.layout || '').trim().slice(0, 300), image: image, imageKind: image ? imageKind : '' };
+    /* an advanced site's sections are named as the plan named them ("Speaker lineup"), not by their ids in words:
+       the site editor's list and the top bar read that name (et-nav.js labelOf) */
+    var entry = { id: id, name: ownName || (std ? std.name : planSectionName(s)), kind: kind, purpose: String(s.purpose || '').trim().slice(0, 500), layout: String(s.layout || '').trim().slice(0, 300), image: image, imageKind: image ? imageKind : '' };
     if (ownName) entry.own = true;
     out.push(withPicks(entry, s));
   });
@@ -4458,6 +4466,8 @@ function runGenerateDesignedContent(res, fb, payload, eventId, templateId, sourc
          date and place, a link to every section in the page's order, the owner's main action */
       sections = sections.filter(function (s) { return s.id !== 'nav'; });
       var navFor = { order: sections.filter(function (s) { return !s.page; }).map(function (s) { return s.id; }), sources: sourceDocs, owner: designPlan.owner || (brief && brief.owner) };
+      /* a section the plan has no name for is linked by its heading, not its id in words */
+      try { navFor.headings = etNav.headingsOf(sections.filter(function (s) { return !s.page; })); } catch (e) { navFor.headings = {}; }
       /* the bar's portal logo is the event's own portal, the footer's (sitePortalOf): et-nav.js takes it as given
          when the key is there ('' gives none), and works one out of the sources only for callers that send none */
       navFor.portal = footerOf.portal;

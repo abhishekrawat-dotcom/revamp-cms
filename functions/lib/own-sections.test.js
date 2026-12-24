@@ -47,7 +47,11 @@ check('an own section may carry a picture, within the page\'s limit', plan([sec(
 check('the picture rules do not take it for a standard picture section', gen.pictureRoleOf(teams) === null && gen.pictureRoleOf(play) === null);
 
 var adv = plan([sec('teams', 'Teams'), sec('agenda-day-one', '', 'sessions')], 'advanced');
-check('an advanced site is as before: free ids, no own mark', ids(adv) === 'teams,agenda-day-one' && !adv[0].own && adv[0].name === '');
+check('an advanced site is as before: free ids, no own mark', ids(adv) === 'teams,agenda-day-one' && !adv[0].own);
+/* its sections keep the names the plan gave them (the tester's report of 24 Dec 2026: the top bar said "Speaker lineup"
+   and "Cta band", ids in words), any kind; a section given none still has none */
+check('an advanced site keeps the plan\'s own names, cleaned', adv[0].name === 'Teams' && adv[1].name === '' &&
+  plan([sec('speaker-lineup', '  The <b>Speaker</b>\nline-up ', 'speakers')], 'advanced')[0].name === 'The Speaker line-up', JSON.stringify(adv));
 
 /* ---- the top bar and the page order ---- */
 var links = etNav.linksOf(league, 'cio');
