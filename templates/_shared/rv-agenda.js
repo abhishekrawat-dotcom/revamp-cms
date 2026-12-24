@@ -39,6 +39,17 @@
   var MIN = 60000, DAY = 86400000, INDIA = 330, NO_END_MIN = 60;
   var CARDS = '[data-rv-repeat-template="sessions"][data-rv-start], [data-rv-item="sessions"][data-rv-start]';
   var WORDS = { now: 'Happening now', next: 'Up next', jump: 'Jump to now', all: 'All', rooms: 'Show sessions by room', none: 'No sessions in this room on this day.' };
+  /* A site in more than one language (functions/lib/site-lang.js): a language's page says <html data-rv-lang="hi">, and
+     these words, which this file writes itself, are then in that language where there is a table for it (as
+     rv-after.js's). The main language's page has no such mark and everything is as it was. */
+  var WORDS_LANG = {
+    hi: { now: 'अभी चल रहा है', next: 'इसके बाद', jump: 'अभी वाले सत्र पर जाएँ', all: 'सभी', rooms: 'कक्ष के अनुसार सत्र दिखाएँ', none: 'इस दिन इस कक्ष में कोई सत्र नहीं है।' }
+  };
+  function wordsFor(code) {
+    var t = code && Object.prototype.hasOwnProperty.call(WORDS_LANG, code) ? WORDS_LANG[code] : null, out = {};
+    for (var k in WORDS) if (Object.prototype.hasOwnProperty.call(WORDS, k)) out[k] = t && t[k] ? t[k] : WORDS[k];
+    return out;
+  }
 
   /* "2027-06-22" -> the day's number (days since 1 Jan 1970), or null when it is not a real date */
   function dayNumber(iso) {
@@ -137,6 +148,7 @@
 
   function create(win) {
     var doc = win.document, html = doc.documentElement, agendas = [], timer = null, wired = false;
+    var W = wordsFor(html && html.getAttribute ? html.getAttribute('data-rv-lang') : '');
 
     function editing() { return html.hasAttribute('data-rv-editing'); }
     function each(list, fn) { Array.prototype.forEach.call(list, fn); }
@@ -193,7 +205,7 @@
       var bar = el('div', 'rv-agenda-bar');
       bar.setAttribute('data-rv-agenda-bar', '');
       bar.setAttribute('hidden', '');
-      var jump = el('a', 'rv-agenda-jump', WORDS.jump);
+      var jump = el('a', 'rv-agenda-jump', W.jump);
       jump.setAttribute('href', '#');
       jump.setAttribute('data-rv-agenda-jump', '');
       jump.setAttribute('hidden', '');
@@ -203,8 +215,8 @@
       if (a.rooms.length) {
         var group = el('div', 'rv-agenda-rooms');
         group.setAttribute('role', 'group');
-        group.setAttribute('aria-label', WORDS.rooms);
-        [{ key: '', name: WORDS.all }].concat(a.rooms).forEach(function (room) {
+        group.setAttribute('aria-label', W.rooms);
+        [{ key: '', name: W.all }].concat(a.rooms).forEach(function (room) {
           var b = el('button', 'rv-agenda-chip', room.name);
           b.setAttribute('type', 'button');
           b.setAttribute('data-rv-agenda-room', room.key);
@@ -216,7 +228,7 @@
         bar.appendChild(group);
         bar.removeAttribute('hidden');
         /* said when a room has nothing on the day on show */
-        var none = el('p', 'rv-agenda-none', WORDS.none);
+        var none = el('p', 'rv-agenda-none', W.none);
         none.setAttribute('data-rv-agenda-none', '');
         none.setAttribute('role', 'status');
         none.setAttribute('hidden', '');
@@ -276,7 +288,7 @@
       each(card.querySelectorAll('[data-rv-agenda-mark]'), function (m) { if (m.parentNode) m.parentNode.removeChild(m); });
       if (!state) { card.removeAttribute('data-rv-agenda-state'); return; }
       card.setAttribute('data-rv-agenda-state', state);
-      var badge = el('span', 'rv-agenda-mark rv-agenda-mark-' + state, WORDS[state]);
+      var badge = el('span', 'rv-agenda-mark rv-agenda-mark-' + state, W[state]);
       badge.setAttribute('data-rv-agenda-mark', state);
       var holder = titleOf(card);
       holder.insertBefore(badge, holder.firstChild);
@@ -337,5 +349,5 @@
     return { start: start, refresh: refresh };
   }
 
-  return { create: create, schedule: schedule, statesAt: statesAt, roomsOf: roomsOf, dayNumber: dayNumber, dateAt: dateAt, WORDS: WORDS };
+  return { create: create, schedule: schedule, statesAt: statesAt, roomsOf: roomsOf, dayNumber: dayNumber, dateAt: dateAt, WORDS: WORDS, WORDS_LANG: WORDS_LANG, wordsFor: wordsFor };
 });

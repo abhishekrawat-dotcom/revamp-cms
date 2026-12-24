@@ -899,13 +899,14 @@
   function standsLine(s){
     return esc(s.text) + ' <a href="' + esc(editorAt(s.key)) + '">Open “' + esc(s.name) + '” in the site editor</a>';
   }
-  /* The one step that puts a missing section on the site (NU-004): opening the site editor, which adds a section for
-     the records the site would show as it opens (SN.forTab add). Only offered when that would add it now. A site
-     never saved (SN.forTab unsaved, NU-004c) is offered the site editor itself, where Save puts it on the site. */
+  /* The way to the site editor, where a section for these is put back (SN.forTab add: it was deleted or hidden there).
+     A site with no section for them needs no step: it gets one by itself with the first record it can show
+     (functions/lib/site-records.js addSections). A site never saved (SN.forTab unsaved, NU-004c) is offered the site
+     editor itself, where Save puts it on the site. */
   function addSectionLink(notes){
     if (notes.unsaved) return ' <a class="btn btn-secondary btn-sm sn-add" href="' + esc(editorUrl()) + '">Open the site editor</a>';
     if (!notes.add || !notes.add.ready) return '';
-    return ' <a class="btn btn-secondary btn-sm sn-add" href="' + esc(editorUrl()) + '">Open the site editor to add the “' + esc(notes.add.name) + '” section</a>';
+    return ' <a class="btn btn-secondary btn-sm sn-add" href="' + esc(editorUrl()) + '">Open the site editor</a>';
   }
   /* An empty tab's line about the site: its section is hidden until a record is added, shows items of its own, or
      the site has none (and what puts one there: NU-004). */
@@ -7034,6 +7035,8 @@
       if (ask !== siteBarAsk) return;
       SITE_BAR = out || {};
       if (out && out.version && EV.site) EV.site.version = out.version;
+      /* a section was added for these records: the tab's words about the site are read again */
+      if (out && out.added && out.added.length) loadOutline();
       if (out && 'pending' in out) EV.approval = out.pending ? { id: out.pending.id, toVersion: out.pending.toVersion } : null;
       paintSiteBar();
     }, function(err){
@@ -7069,8 +7072,12 @@
     if (b.needsEditor && b.needsEditor.indexOf(kind) !== -1) {
       return { tone: 'warn', text: 'This design shows ' + words + ' through the site editor: open it and save to bring this change onto the site.', acts: editor };
     }
-    if (b.unplaced && b.unplaced.indexOf(kind) !== -1) {
-      return { tone: 'warn', text: 'The site has no section for ' + words + ' yet. The site editor adds one when it opens: open it and save to show them.', acts: editor };
+    /* a section the server could not add for them (site-records.js addSections notShown): taken off the site in the
+       site editor, where it comes back */
+    var off = (b.notShown || []).filter(function(n){ return n && n.kind === kind && n.why !== 'imported'; })[0];
+    if (off) {
+      return { tone: 'warn', text: 'Your site’s section for ' + words + (off.why === 'hidden' ? ' is hidden' : ' was deleted') + ' in the site editor, so they are not on it. ' +
+        (off.why === 'hidden' ? 'Show it there, then save.' : 'Add the section again there (Add section), then save.'), acts: editor };
     }
     var what = b.staged && b.summary ? ' (' + esc(b.summary) + ')' : '';
     if (live && v > live) {

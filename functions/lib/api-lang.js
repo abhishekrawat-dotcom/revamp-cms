@@ -693,7 +693,7 @@ function handlePublicLang(req, res, eventId, lang, slug, fallback) {
       /* a site published before versions were kept is not served in languages; nor a language whose words are gone */
       if (r[0] == null || !r[1].found || !data.publishedVersion) return redirect(res, home);
       return H.livePageAsServed(fb, eventId, data, r[0], {}).then(function (page) {
-        var out = SL.apply(page, r[1].units, H.TOKEN_KIT).html;
+        var out = SL.apply(page, r[1].units, H.TOKEN_KIT, { lang: lang }).html;
         out = sitePages.setPageLinks(out, base + '/' + lang, H.TOKEN_KIT);
         finish(H.cachePage(key, out).source);
       });
@@ -729,7 +729,7 @@ function previewPass(fb, req, eventId, data, page, slug, share) {
   var lv = share ? 0 : parseInt(qs.get('lv'), 10);
   return readDict(fb, lv > 0 ? dictVersionPath(eventId, lang, lv) : dictPath(eventId, lang)).then(function (d) {
     var langs = langsOf(data);
-    var out = SL.apply(page, d.units, H.TOKEN_KIT).html;
+    var out = SL.apply(page, d.units, H.TOKEN_KIT, { lang: lang }).html;
     return SL.langPass(out, { eventId: eventId, current: lang, main: mainOf(data), langs: Object.keys(langs).sort().map(function (c) { return viewOf(c, langs[c]); }),
       mode: 'preview', base: pvBase, publicBase: '', query: keep, slug: slug || '' }, H.TOKEN_KIT);
   }, function (err) {

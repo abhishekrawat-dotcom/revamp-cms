@@ -19,6 +19,10 @@ button{cursor:pointer}
 img[data-rv-logo]{max-height:64px;width:auto;height:auto}
 /* a record with no picture leaves no stray alt text where the picture would be */
 img[data-rv-field]:not([src]),img[data-rv-field][src=""]{visibility:hidden}
+/* a sponsor with no logo shows its name alone: the empty picture, and a box that holds nothing else, take no room
+   (the same rule is in rv-live.css for every published page and in editor-canvas.css for the editor) */
+[data-rv-repeat-template="partners"] img[data-rv-field="logo"]:not([src]),[data-rv-repeat-template="partners"] img[data-rv-field="logo"][src=""]{display:none !important}
+[data-rv-repeat-template="partners"] :has(> img[data-rv-field="logo"]:only-child:not([src])){display:none !important}
 @media (prefers-reduced-motion: reduce){html:not([data-rv-editing]){scroll-behavior:auto}}
 
 /* Easing in (et-runtime.js). Hidden only once the script has switched motion on, and never in the editor.

@@ -30,6 +30,8 @@
                  the previous edition's own sections (prev-sections.js), with how many people, logos, sessions or
                  photos each one shows (0 when they cannot be counted: a section reworked in the editor)
        logo:     the address of the picture the banner's logo unit shows ('' for a page that has none)
+       off:      [kind] the kinds whose section the owner deleted in the site editor (<template data-rv-auto-off>): no
+                 section is added for their records (site-records.js addSections)
      }
    How a page says where records go is rv-data.js's: on an AI-designed page, a list's one model item
    (data-rv-repeat-template="<kind>"); on a real template, its content.map (api.js contentMapFor) names the sections;
@@ -116,7 +118,7 @@ function placeState(s, kind, redrawn) {
 
 function outline(html, kit, contentMap, opts) {
   var redrawn = !!(opts && opts.redrawn);
-  var out = { places: {}, previous: [], logo: '' };
+  var out = { places: {}, previous: [], logo: '', off: [] };
   KINDS.forEach(function (k) { out.places[k] = []; });
   html = String(html == null ? '' : html);
   if (!html) return out;
@@ -128,6 +130,10 @@ function outline(html, kit, contentMap, opts) {
     var t = tokens[i];
     if (cur && i > cur.end) cur = null;
     if (t.t !== 'open') continue;
+    /* a kind whose section the owner deleted in the site editor: its records bring no section back (site-records.js
+       addSections), and the console says so (edit-event-site-notes.js) */
+    var offKind = t.name === 'template' ? kindOf(A(t, 'data-rv-auto-off')) : '';
+    if (offKind && out.off.indexOf(offKind) === -1) out.off.push(offKind);
 
     /* a section of the page (the outermost one: sections are not nested, an internal page holds several) */
     var secId = A(t, 'data-rv-section');

@@ -4,6 +4,7 @@
    site never showed it until then.
 
      renderRecords(html, rows, opts) -> { html, changed, filled: [kind], emptied: [kind], unplaced: [kind], facts,
+                                          added: [kind], notShown: [{ kind, count, why }],
                                           announcement: true when the event's announcement bar was written or taken away }
        html   a saved page (site/page.html), as the editor serialised it
        rows   the event's records by console resource, as GET /api/event/<resource> lists them (each with its id,
@@ -11,7 +12,9 @@
               contacts, gallery, testimonials, lists }. A resource left out means "not read": the kinds that need it are left as they are.
               lists: the event's own lists (Content › Lists; rv-records.js listItems) — a block marked
               data-rv-repeat-template="list:<id>" shows that list's rows, its data-rv-field names being the list's columns
-       opts   { templateId, event } — with them, also what templates/_shared/rv-draw.js draws (drawOwn below): a
+       opts   { templateId, event, hidden } — with them, a section is added first for each kind of record the page has
+              no place for (addSections below; hidden: the kinds of the sections hidden in the site editor, hiddenKinds),
+              and drawn after that is what templates/_shared/rv-draw.js draws (drawOwn below): a
               real template's own record lists (template.json content.map, through editor-fill.js's own rules, run
               here on functions/lib/mini-dom.js) — a kind with no record to show leaves the page, its model card
               with it — and the event's name, date and place from Basics in every element that follows them
@@ -22,8 +25,12 @@
        emptied   kinds with no records: their place is marked data-rv-empty (the live page hides it, and the menu
                  links to it). A list of the design's own items (data-rv-repeat-keep) that no record was ever
                  drawn into is not one of them: it stays as written until the kind has a record
-       unplaced  kinds that have records but no list on the page: the site editor adds a section for them when it
-                 opens (editor-template-ui.js ensureAutoSections), the server does not design sections
+       added     kinds a section was added for (templates/_shared/rv-auto-sections.js: the section the site editor
+                 adds for them as it opens, editor-template-ui.js ensureAutoSections — the same markup and place)
+       notShown  kinds with records to show that the page does not show and no section was added for, with how many and
+                 why: 'deleted' (the owner deleted its section), 'hidden' (hidden in the site editor), 'imported' (an
+                 imported page, which shows its own copy)
+       unplaced  kinds that have records but no list on the page (after any section was added: a hidden one's)
      markMany(html) -> html   a list of more than 12 speakers marked data-rv-many="speakers" (renderRecords does it
                  too; the publish transform calls it for a page saved before the mark existed)
 
@@ -310,9 +317,19 @@ function listsOf(doc) {
   });
   return out;
 }
-/* a kind the page shows somewhere, or whose section the owner took away on purpose (editor kindPlaced) */
+/* the kinds of record an element's own marks say it shows (rv-auto-sections.js kindOfMark) */
+function markedKinds(e) {
+  var out = [];
+  AS.MARKS.forEach(function (name) { var k = has(e, name) ? AS.kindOfMark(name, attr(e, name)) : ''; if (k && out.indexOf(k) === -1) out.push(k); });
+  return out;
+}
+/* a kind the page shows somewhere — a section added for it, a list or an item of it, a section bound to it — or whose
+   section the owner took away on purpose (editor kindPlaced) */
 function placedElsewhere(doc, kind) {
-  return !!findOne(doc, function (e) { return attr(e, 'data-rv-auto') === kind || (e.name === 'template' && attr(e, 'data-rv-auto-off') === kind); });
+  return !!findOne(doc, function (e) {
+    if (e.name === 'template') return attr(e, 'data-rv-auto-off') === kind;
+    return !inTemplate(e) && markedKinds(e).indexOf(kind) !== -1;
+  });
 }
 
 /* the end of the start tag that opens at `from` (the offset of its "<"), quotes respected */
@@ -428,20 +445,24 @@ function revampFill() {
   fillEngine = context.window.RevampFill;
   return fillEngine;
 }
-/* a real template's template.json -> content ({ map, bind }); null for an AI-designed or imported site, an id that is
-   not a real template, or a file that is missing or does not parse. Read again when the file changes. */
-var contentCache = {};
-function templateContent(templateId) {
+/* a real template's template.json; null for an AI-designed or imported site, an id that is not a real template, or a
+   file that is missing or does not parse. Read again when the file changes. */
+var templateCache = {};
+function templateJson(templateId) {
   if (typeof templateId !== 'string' || !/^[a-z0-9][a-z0-9-]{0,80}$/.test(templateId) || /^(gen|imported)-/.test(templateId)) return null;
   try {
     var file = path.join(ROOT, 'templates', templateId, 'template.json');
-    var mtime = fs.statSync(file).mtimeMs, hit = contentCache[templateId];
-    if (hit && hit.mtime === mtime) return hit.content;
+    var mtime = fs.statSync(file).mtimeMs, hit = templateCache[templateId];
+    if (hit && hit.mtime === mtime) return hit.json;
     var json = JSON.parse(fs.readFileSync(file, 'utf8'));
-    var content = json && json.content && typeof json.content === 'object' ? json.content : null;
-    contentCache[templateId] = { mtime: mtime, content: content };
-    return content;
+    templateCache[templateId] = { mtime: mtime, json: json && typeof json === 'object' ? json : null };
+    return templateCache[templateId].json;
   } catch (e) { return null; }
+}
+/* its content ({ map, bind }) */
+function templateContent(templateId) {
+  var json = templateJson(templateId);
+  return json && json.content && typeof json.content === 'object' ? json.content : null;
 }
 /* the neutral picture of a speaker without a photo, from the site root (the editor writes it on its own host, which a
    save makes root-relative) */
@@ -522,6 +543,140 @@ function markMany(html) {
   return html;
 }
 
+/* ---------- a section for records the page has no place for (the tester's report, 24 Dec 2026) ----------
+   Records of a kind the page has nowhere to show — sessions on any of the four IP Event templates, which have no
+   agenda of their own; sponsors on a design without a partners section — bring a section with them, here on the
+   server, wherever Content is put on the saved site (lib/api.js stageContent, which every request for approval runs
+   first) and on every save (handleSitePut). It is the section the site editor adds for them as it opens
+   (templates/_shared/rv-auto-sections.js: the same markup, heading, CSS and place), so nobody has to open the site
+   editor for sessions or sponsors to reach the site. Its list is then drawn like any other (drawLists below).
+   Never on an imported site (one captured page, with its own copy). A kind is left alone where the page shows it
+   already, where the owner took its section away (deleted: <template data-rv-auto-off>; hidden in the editor: its
+   state, opts.hidden), and where a real template's content.map gives it a section the page has. */
+var AS = require('../../templates/_shared/rv-auto-sections.js');
+
+/* the kinds the sections hidden in the site editor show — hidden sections are left out of the saved page, so they are
+   read from the editor's state kept beside it (snapshot.json: { nodes: [the page's sections, as html] }) */
+function hiddenKinds(snapshot, templateId) {
+  var out = [];
+  var nodes = snapshot && Array.isArray(snapshot.nodes) ? snapshot.nodes : [];
+  var map = (templateContent(templateId) || {}).map;
+  nodes.forEach(function (text) {
+    if (typeof text !== 'string' || !/^\s*<[^>]*\bclass="[^"]*\bis-hidden-sec\b/.test(text)) return;
+    var top;
+    try { top = findOne(parseDocument(text, { lowerCaseTags: false, lowerCaseAttributeNames: false }), function (e) { return has(e, 'data-rv-section'); }); } catch (e) { top = null; }
+    if (!top) return;
+    kindsShownBy(top, map).forEach(function (k) { if (out.indexOf(k) === -1) out.push(k); });
+  });
+  return out;
+}
+/* the kinds of record a section shows: the one it was added for, its lists', and the ones a real template's content.map
+   lists in it (rv-auto-sections.js MAP_FROM), with that map's other names for it ("closing", "about") */
+function kindsShownBy(sec, map, raw) {
+  var out = [];
+  function add(k) { if (k && out.indexOf(k) === -1) out.push(k); }
+  markedKinds(sec).forEach(add);
+  findAll(sec, function (e) { return !inTemplate(e); }).forEach(function (e) { markedKinds(e).forEach(add); });
+  var type = attr(sec, 'data-rv-section');
+  (Array.isArray(map) ? map : []).forEach(function (m) {
+    if (!m || m.section !== type) return;
+    var kind = AS.kindOfMap(m.from);
+    if (kind) add(kind); else if (raw && m.from) add(String(m.from));
+  });
+  return out;
+}
+
+/* -> { html, added: [kind], notShown: [{ kind, count, why: 'deleted' | 'hidden' | 'imported' }] } */
+function addSections(html, rows, opts) {
+  var none = { html: html, added: [], notShown: [] };
+  var templateId = String(opts.templateId || '');
+  var items = itemsByKind(rows), want = AS.KINDS.filter(function (kind) { return items[kind] && items[kind].length; });
+  if (!want.length) return none;
+  function count(kind) { return items[kind].length; }
+  if (/^imported-/.test(templateId) || /<body\b[^>]*\bid="imported"/.test(html)) {
+    none.notShown = want.map(function (kind) { return { kind: kind, count: count(kind), why: 'imported' }; });
+    return none;
+  }
+  var doc = parseDocument(html, { withStartIndices: true, withEndIndices: true, lowerCaseTags: false, lowerCaseAttributeNames: false });
+  var json = templateJson(templateId), map = json && json.content ? json.content.map : null;
+  var pinEnd = json && json.layout && Array.isArray(json.layout.pinEnd) ? json.layout.pinEnd : [];
+  var hidden = Array.isArray(opts.hidden) ? opts.hidden : [];
+  var lists = listsOf(doc), out = { html: html, added: [], notShown: [] };
+  var tops = findAll(doc, function (e) { return has(e, 'data-rv-section') && !closest(e.parent, function (p) { return has(p, 'data-rv-section'); }) && !inTemplate(e); });
+  /* a real template's content.map gives the kind a section, and the page has it */
+  function mapPlaces(kind) {
+    return (Array.isArray(map) ? map : []).some(function (m) {
+      return m && AS.kindOfMap(m.from) === kind && tops.some(function (s) { return attr(s, 'data-rv-section') === m.section; });
+    });
+  }
+  var adding = want.filter(function (kind) {
+    if (lists[kind] && lists[kind].length) return false;
+    if (findOne(doc, function (e) { return e.name === 'template' && attr(e, 'data-rv-auto-off') === kind; })) {
+      out.notShown.push({ kind: kind, count: count(kind), why: 'deleted' });
+      return false;
+    }
+    if (placedElsewhere(doc, kind) || mapPlaces(kind)) return false;
+    if (hidden.indexOf(kind) !== -1) { out.notShown.push({ kind: kind, count: count(kind), why: 'hidden' }); return false; }
+    return true;
+  });
+  if (!adding.length) return out;
+  var secs = tops.map(function (s) {
+    var type = attr(s, 'data-rv-section') || '';
+    return { type: type, kinds: kindsShownBy(s, map, true), page: attr(s, 'data-rv-page') || '', end: pinEnd.indexOf(type) !== -1,
+      footer: s.name === 'footer' || has(s, 'data-rv-et-footer') };
+  });
+  var keys = findAll(doc, function (e) { return has(e, 'data-rv-key'); }).map(function (e) { return attr(e, 'data-rv-key'); });
+  var look = AS.lookOf(json);
+  var lang = opts.event && opts.event.siteLanguageMain && typeof opts.event.siteLanguageMain === 'object' ? String(opts.event.siteLanguageMain.code || '') : '';
+  var at = {}, order = [];
+  adding.forEach(function (kind) {
+    var place = AS.placeFor(kind, secs), offset;
+    if (place.before !== -1) offset = tops[place.before].startIndex;
+    else {
+      /* after the last section and the styles that follow it (the editor's placeAfter) */
+      var last = tops[tops.length - 1];
+      if (!last) return;
+      var end = last;
+      for (var n = last.next; n && (n.type === 'text' ? !/\S/.test(n.data) : (n.name === 'style' && !has(n, 'data-rv-section'))); n = n.next) if (n.type !== 'text') end = n;
+      offset = end.endIndex + 1;
+    }
+    var key = 'auto-' + kind, k = 1;
+    while (keys.indexOf(key) !== -1) key = 'auto-' + kind + '-' + (++k);
+    keys.push(key);
+    var idTaken = !!findOne(doc, function (e) { return attr(e, 'id') === kind; });
+    if (!(offset in at)) { at[offset] = ''; order.push(offset); }
+    at[offset] += AS.sectionHtml(kind, { lang: lang, look: look, id: !idTaken, page: place.page, key: key });
+    out.added.push(kind);
+  });
+  order.sort(function (a, b) { return b - a; });
+  var text = html;
+  order.forEach(function (offset) { text = text.slice(0, offset) + at[offset] + text.slice(offset); });
+  out.html = text;
+  return out;
+}
+
+/* What the check before Publish (and the approver's review) says about records the site does not show, so the one
+   place a person is told why sessions or sponsors in Content are missing is the step that puts the site live
+   (lib/api.js siteCheckOf). notShown: addSections' -> the site check's item (without its fix), or null */
+function notShownItem(notShown) {
+  var list = (Array.isArray(notShown) ? notShown : []).filter(function (n) { return n && AS.SECTIONS[n.kind] && RR.TABS[n.kind] && n.count > 0; });
+  if (!list.length) return null;
+  var lines = list.map(function (n) {
+    var tab = RR.TABS[n.kind], many = n.count === 1 ? '1 ' + tab.one : n.count + ' ' + tab.many, them = n.count === 1 ? 'it is' : 'they are';
+    if (n.why === 'imported') return many + ' in ' + tab.label + ': this site was imported as one finished page, so ' + them + ' not on it.';
+    return many + ' in ' + tab.label + ': the “' + AS.SECTIONS[n.kind].name + '” section ' + (n.why === 'hidden' ? 'is hidden in the site editor' : 'was deleted from the site') + ', so ' + them + ' not on it.';
+  });
+  var editable = list.some(function (n) { return n.why !== 'imported'; });
+  return { code: 'records-not-shown', level: 'warn', advisory: true, title: 'Some of what is in Content is not on the site', lines: lines,
+    hint: editable ? 'To show them, show the hidden section, or add the section again from Add section in the site editor, then save.'
+      : 'An imported page keeps its own copy: change it where it was made and import it again.' };
+}
+
+/* the kinds with records the page does not show and that get no section (addSections' notShown), without drawing anything */
+function notShownOn(html, rows, opts) {
+  try { return addSections(String(html || ''), rows, opts || {}).notShown; } catch (e) { return []; }
+}
+
 function renderRecords(html, rows, opts) {
   var report = drawRecords(html, rows, opts);
   var marked = markMany(report.html);
@@ -529,7 +684,17 @@ function renderRecords(html, rows, opts) {
   return report;
 }
 function drawRecords(html, rows, opts) {
-  var report = drawLists(html, rows);
+  var placed = null;
+  if (opts) {
+    try { placed = addSections(String(html || ''), rows, opts); } catch (err) {
+      console.error('site-records: a section for the records of event "' + String((opts.event && opts.event.name) || '') + '" could not be added, so the page is kept as it was: ' + ((err && err.stack) || err));
+      placed = null;
+    }
+  }
+  var report = drawLists(placed ? placed.html : html, rows);
+  report.added = placed ? placed.added : [];
+  report.notShown = placed ? placed.notShown : [];
+  if (placed && placed.added.length) report.changed = report.html !== String(html || '');
   report.facts = 0;
   if (!opts) return report;
   var own = drawOwn(report.html, rows, opts);
@@ -556,5 +721,6 @@ function withAnnouncement(report, html, opts) {
 }
 
 module.exports = { renderRecords: renderRecords, markMany: markMany, itemsByKind: itemsByKind, SOURCES: RR.SOURCES, templateContent: templateContent,
+  hiddenKinds: hiddenKinds, notShownOn: notShownOn, notShownItem: notShownItem,
   /* a start tag written again in place (gen-markup.js repeatMarks changes a tag's marks the same way) */
   startTag: startTag, startTagEnd: startTagEnd };

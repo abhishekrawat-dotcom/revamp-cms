@@ -82,7 +82,7 @@
 
     out.push({ key: 'content', title: 'Add speakers, agenda and sponsors',
       text: (st.phone ? 'Speakers, Agenda and Sponsors, in the event’s menu above the page, open' : 'Speakers, Agenda and Sponsors, in the left bar, open') +
-        ' the event console (marked ↗). Each shows on the site in its own section; if this design has none for it yet, the site editor adds one the next time it opens (press Save to keep it).',
+        ' the event console (marked ↗). Each shows on the site in its own section; if this design has none for it yet, one is added for it by itself.',
       state: '', done: false });
 
     out.push({ key: 'form', title: 'Check the registration form',
@@ -137,7 +137,9 @@
     var U = ui(), s = U ? U.samplesLeft() : { words: 0, pictures: 0 }, site = U && isFn(U.siteState) ? U.siteState() : null;
     var info = site && site.info;
     return { first: !!first, generated: !!(host && host.generated), kind: U && isFn(U.siteKind) ? U.siteKind() : '', samples: s,
-      saved: !!(info && info.savedVersion), dirty: !!(site && site.dirty), phone: onPhone(), mac: onMac() };
+      /* only the editor's own updates on the page (the records drawn in, a section added for them: the saved site gets
+         them by itself) are not "Unsaved changes", as the words under the event's name say "Updated automatically" */
+      saved: !!(info && info.savedVersion), dirty: !!(site && site.dirty && !site.autoOnly), phone: onPhone(), mac: onMac() };
   }
   function stepsHtml(st) {
     var list = steps(st);

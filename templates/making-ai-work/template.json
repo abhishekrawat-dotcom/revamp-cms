@@ -15,6 +15,7 @@
   "design": {
     "notes": "What the editor's theme controls act on. headingFontVar = the variable most headings read — unlike TECH500 this design has no separate '-v2' variant, every heading reads --heading-font-family (Plus Jakarta Sans) directly, already set on <body>. headings/buttons/cards = selectors for the heading, corner-radius controls. swatches = theme colours offered besides the template's own.",
     "headingFontVar": "--heading-font-family",
+    "recordSection": { "section": "mb-medium", "wrap": "container", "head": "page_hdng4" },
     "headings": ".page_hdng4 h2, .page_hdng4 h1, .page_hdng2 h2",
     "buttons": "a.book-btn",
     "cards": ".who-enter-box li, .key-topic-card, .conventions-wdgt li, .news-card, .gridPadItem, .contacts .contact-box-wrapper .contact-box",

@@ -2464,6 +2464,12 @@
      by day/dates, not one after another"): a row of day tabs — "Day 1" over its date — goes before the list, and
      every session carries its day's panel mark, so the tab sets below show one day. Never while editing, where every
      session stays in reach; the row is the runtime's (data-rv-runtime) and is never saved. */
+  /* the day tabs' words, in the language of a language's page (<html data-rv-lang>: functions/lib/site-lang.js) */
+  var DAY_WORDS = { '': { day: 'Day', label: 'Agenda by day' }, hi: { day: 'दिन', label: 'दिन के अनुसार कार्यसूची' } };
+  function dayWords() {
+    var code = (document.documentElement.getAttribute('data-rv-lang') || '').toLowerCase();
+    return Object.prototype.hasOwnProperty.call(DAY_WORDS, code) ? DAY_WORDS[code] : DAY_WORDS[''];
+  }
   function sessionDays() {
     if (editing()) return;
     var lists = [];
@@ -2483,7 +2489,7 @@
       bar.setAttribute('data-rv-day-tabs', '');
       bar.setAttribute('data-rv-runtime', '');
       bar.setAttribute('role', 'tablist');
-      bar.setAttribute('aria-label', 'Agenda by day');
+      bar.setAttribute('aria-label', dayWords().label);
       bar.className = 'rv-day-tabs';
       days.forEach(function (d, i) {
         var b = document.createElement('button');
@@ -2492,7 +2498,7 @@
         b.setAttribute('role', 'tab');
         b.setAttribute('data-rv-tab', set + ':' + i);
         b.setAttribute('aria-selected', i ? 'false' : 'true');
-        var top = document.createElement('span'); top.className = 'rv-day-tab-n'; top.textContent = 'Day ' + (i + 1); b.appendChild(top);
+        var top = document.createElement('span'); top.className = 'rv-day-tab-n'; top.textContent = dayWords().day + ' ' + (i + 1); b.appendChild(top);
         var sub = d.date || (d.name && !/^day\s*\d+$/i.test(d.name) ? d.name : '');
         if (sub) { var sp = document.createElement('span'); sp.className = 'rv-day-tab-d'; sp.textContent = sub; b.appendChild(sp); }
         bar.appendChild(b);

@@ -162,7 +162,7 @@ check('a saved real template: the sample cards (data-rv-item="") count for the c
   j(o.places.faq) === j([{ key: 'faq', name: 'FAQ', hides: false, stands: 2 }]) && j(o.places.contact) === j([{ key: 'contact-us', name: 'Contact us', hides: false, stands: 2 }]), o.places);
 o = SO.outline(SAVED_FAQ.replace('data-rv-bound="faq"', 'data-rv-bound="faq" data-rv-empty="faq"'), KIT, TECH_MAP);
 check('a real template\'s section the page marks empty is hidden whole, whatever stands in it', j(o.places.faq) === j([{ key: 'faq', name: 'FAQ', hides: true }]), o.places.faq);
-check('nothing to read: every kind empty, no previous edition, no logo', j(SO.outline('', KIT, null)) === j({ places: { speakers: [], sessions: [], partners: [], faq: [], glimpses: [], contact: [] }, previous: [], logo: '' }));
+check('nothing to read: every kind empty, no previous edition, no logo', j(SO.outline('', KIT, null)) === j({ places: { speakers: [], sessions: [], partners: [], faq: [], glimpses: [], contact: [] }, previous: [], logo: '', off: [] }));
 check('a section name: FAQ kept in capitals, words from the id', SO.nameOf('faqs') === 'FAQs' && SO.nameOf('contact-us') === 'Contact us' && SO.nameOf('key-discussion-points') === 'Key discussion points');
 
 /* ---------- the route ---------- */
@@ -197,7 +197,11 @@ DOCS['events/gone'] = { name: 'Gone', createdAt: T0, deletedAt: T0 };
 (async function () {
   var r = await call('/api/event/site-outline?eventId=bws');
   check('route: a live site is read off its live page, with the live version', r.status === 200 && r.json.of === 'live' && r.json.version === 4 &&
-    r.json.places.partners.length === 1 && r.json.previous.length === 4 && /1-logo-unit\.svg$/.test(r.json.logo) && READS[READS.length - 1] === 'events/bws/published/index.html', r.json);
+    r.json.places.partners.length === 1 && r.json.previous.length === 4 && /1-logo-unit\.svg$/.test(r.json.logo) && READS.indexOf('events/bws/published/index.html') !== -1, r.json);
+  /* the tester's report (24 Dec 2026): what a section hidden in the site editor shows is read from the editor's saved
+     state beside the page (the page leaves hidden sections out), and the kinds whose section was deleted from the page */
+  check('route: the kinds of a section hidden in the editor (its saved state) and of one deleted (off) are told too',
+    Array.isArray(r.json.hidden) && Array.isArray(r.json.off) && READS[READS.length - 1] === 'events/bws/site/snapshot.json', { hidden: r.json.hidden, off: r.json.off, reads: READS.slice(-2) });
   check('route: the banner\'s picture and the design\'s unit are the same stored file: logoIsUnit', r.json.logoIsUnit === true, r.json.logoIsUnit);
   MD5['events/bws/generated/2-logo-unit.svg'] = 'def==';
   r = await call('/api/event/site-outline?eventId=bws');

@@ -14,6 +14,7 @@
   "design": {
     "notes": "What the editor's theme controls act on. headingFontVar = the variable every heading in this design reads (no secondary '-v2' variant here, unlike TECH500 — Playfair Display is the one heading font throughout). headings/buttons/cards = selectors for the heading, corner-radius controls. swatches = theme colours offered besides the template's own deep-maroon/coral pair.",
     "headingFontVar": "--heading-font-family",
+    "recordSection": { "section": "mb-medium", "wrap": "container", "head": "page_hdng4" },
     "headings": ".page_hdng4 h1, .page_hdng4 h2",
     "buttons": "a.book-btn",
     "cards": ".card, .accordion-bx, .brand-logo, .display-style9 li, .display-style8 li, .news-card, #event-wdgt-wrapper li, #stats-4 section",

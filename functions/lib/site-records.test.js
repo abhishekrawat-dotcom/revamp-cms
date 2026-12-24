@@ -236,16 +236,16 @@ function rows(extra) {
     /undoPtr !== openPtr\) return;/.test(code('settleAuto')) && /ptr: openPtr,/.test(code('settleAuto')) && /undoPtr !== openPtr \+ 1\) return;/.test(code('tagAutoStep')));
   var chip = code('renderSiteState');
   check('1b.4 the chip says "Updated automatically", never "Unsaved changes", for them', chip.indexOf("text = 'Updated automatically'") !== -1 && chip.indexOf("dirty && autoOnly()") < chip.lastIndexOf("text = 'Unsaved changes'"));
-  /* NEW-1: except a section the editor added as it opened (the console sends the person to the editor to keep it with
-     Save): that is "Unsaved changes", said before the automatic case */
-  check('1b.4 NEW-1 …except a section added as the page opened, which is unsaved work', chip.indexOf('else if (dirty && added.length)') !== -1 &&
-    chip.indexOf('else if (dirty && added.length)') < chip.indexOf("dirty && autoOnly()"));
+  /* NEW-1 (24 Dec 2026): a section the editor added as it opened is one of these updates too — the server adds the same
+     section to the saved site by itself (site-records.js addSections) */
+  check('1b.4 NEW-1 …a section added as the page opened too: the server adds it to the saved site by itself, so it is no unsaved work', chip.indexOf('added.length') === -1 &&
+    !/addedUnsaved/.test(ED));
   var saveFn = code('saveToStaging');
   check('1b.5 Save keeps them first, on the version this editor is on, as automatic; the person\'s save is then made on what that answered',
     /baseVersion: baseVersion, snapshot: undoStack\[auto\.ptr\], html: auto\.html,\s*automatic: true/.test(saveFn) && /writeMark\(\{ version: out\.version, hash: auto\.hash \}\);\s*baseVersion = out\.version;/.test(saveFn) &&
     /if \(a && hash === auto\.hash\) return a;/.test(saveFn));
   check('1b.6 they are no reason to ask before leaving, nor the person\'s own after an Undo, and the owner\'s logo put in by itself is the editor\'s step',
-    /dirty: isDirty\(\) && \(!autoOnly\(\) \|\| added\)/.test(code('hasUnsavedWork')) && /&& !autoOnly\(\)\);/.test(code('step')) &&
+    /dirty: isDirty\(\) && !autoOnly\(\),/.test(code('hasUnsavedWork')) && /&& !autoOnly\(\)\);/.test(code('step')) &&
     /if \(byItself\) commitAutomatic\(\); else commitNow\(\);/.test(ED) && /putIn\(true\);\s*tagAutoStep\(/.test(ED));
 
   /* B05 verify (round 6, UX-076): the owner's logo went in as the editor opened (an automatic step), then the server's
@@ -477,7 +477,15 @@ function addFaq(id, fid, q, a) { FB.docs['events/' + id + '/faqs/' + fid] = { qu
   await save('events/cr-nofaq/site/page.html', sitePage({ noFaq: true }));
   addFaq('cr-nofaq', 'z1', 'Q?', 'A.');
   r = await call('POST', '/api/event/site/records', { token: 'editor', body: { eventId: 'cr-nofaq' } });
-  check('2.23 FAQs with no FAQ list on the page: unplaced (the editor adds a section when it opens)', r.status === 200 && r.body.unplaced.indexOf('faq') !== -1 && r.body.staged === false, r.text);
+  /* the tester's report (24 Dec 2026): a kind with no place on the page gets the editor's own section for it from the server
+     (site-records.js addSections, rv-auto-sections.js), so the console never sends anyone to the editor to add it */
+  var noFaqPage = file('events/cr-nofaq/site/page.html') || '';
+  check('2.23 FAQs with no FAQ list on the page: the server adds the “FAQs” section for them, before the footer, and stages it',
+    r.status === 200 && r.body.staged === true && r.body.unplaced.length === 0 && r.body.added.join() === 'faq' && r.body.summary === '1 added, content: 1 FAQ added' &&
+    /<section data-rv-section="auto-faq" data-rv-auto="faq" id="faq" data-rv-key="auto-faq">/.test(noFaqPage) && /data-rv-repeat-template="faq"[^>]*data-rv-id="z1"/.test(noFaqPage) &&
+    noFaqPage.indexOf('data-rv-auto="faq"') < noFaqPage.indexOf('<footer'), r.text);
+  r = await call('POST', '/api/event/site/records', { token: 'editor', body: { eventId: 'cr-nofaq' } });
+  check('2.23b …once: Content put on it again adds nothing more', r.status === 200 && r.body.added.length === 0 && count(file('events/cr-nofaq/site/page.html'), 'data-rv-section="auto-faq"') === 1, r.text);
   /* TPL-034: a real template's own lists are drawn by the server too (site-records.js drawOwn): the FAQ is on the staged
      copy at once, and the console is never sent to the site editor for it */
   FB.docs['events/cr-tech'] = { name: 'Real template', createdAt: NOW, templateId: 'tech500', site: { version: 1, templateId: 'tech500' } };

@@ -63,11 +63,12 @@ check('the site shows every one: the tick is for search engines only', items[2].
 check('one with no words or no name is not a testimonial; none at all is nothing to show', RR.translate.testimonials([{ id: 'x', name: 'A', text: ' ' }, { id: 'y', name: '', text: 'Said.' }]) === null && RR.translate.testimonials([]) === null);
 check('the editor’s hint says where to add them, in the owner’s words', RR.TABS.testimonials.hint === 'Add what people said in Content › Testimonials');
 
-/* ---------- the section the editor adds (editor-template-ui.js AUTO_SECTIONS.testimonials), as a saved page has it ---------- */
+/* ---------- the section the editor adds (AUTO_SECTIONS.testimonials: templates/_shared/rv-auto-sections.js, the one copy
+   the editor and the server share since 24 Dec 2026), as a saved page has it ---------- */
 var ED = read('editor-template-ui.js');
-var at = ED.indexOf("testimonials: { name: 'What people say'"), end = ED.indexOf("' }\n  };", at);
-check('the editor has the “What people say” section', at !== -1 && end !== -1);
-var SPEC = (new Function('return {' + ED.slice(at, end + 3) + '}'))().testimonials;
+var AS = require('../../templates/_shared/rv-auto-sections.js');
+check('the editor has the “What people say” section', !!AS.SECTIONS.testimonials && /var AUTO_SECTIONS = AS\.SECTIONS;/.test(ED));
+var SPEC = AS.SECTIONS.testimonials;
 check('it is named “What people say” and reads the testimonials', SPEC.name === 'What people say' && SPEC.title === 'What people say' && SPEC.resource === 'testimonials');
 check('a card is a figure: the words in a blockquote, who said them in its caption (accessible markup)',
   /^<figure class="rva-say" data-rv-repeat-template="testimonials"><blockquote class="rva-quote"><p data-rv-field="text">[^<]+<\/p><\/blockquote><figcaption class="rva-who"><img class="rva-face" data-rv-field="photo" alt="">/.test(SPEC.item) &&
@@ -138,7 +139,10 @@ var untouched = siteRecords.renderRecords(WITHOUT, { testimonials: OLD, faqs: [{
 check('a site without the section is not changed by testimonials, and none is asked for (FAQs still are)', untouched.changed === false && untouched.html === WITHOUT &&
   untouched.unplaced.indexOf('testimonials') === -1 && untouched.unplaced.indexOf('faq') !== -1, untouched.unplaced);
 check('the editor never adds it when it opens: it is not one of the kinds records bring a section for',
-  /var AUTO_KINDS = \['speakers', 'sessions', 'partners', 'glimpses', 'faq', 'contact'\];/.test(ED) && RR.OPTIONAL.testimonials === 1);
+  /var AUTO_KINDS = AS\.KINDS;/.test(ED) && AS.KINDS.join() === 'speakers,sessions,partners,glimpses,faq,contact' && RR.OPTIONAL.testimonials === 1);
+var served = siteRecords.renderRecords(WITHOUT, { testimonials: OLD, faqs: [{ id: 'f1', question: 'Q?', answer: 'A.' }] }, { templateId: 'gen-x', event: {} });
+check('…nor the server, which adds a section for the FAQs (site-records.js addSections) but none for testimonials',
+  served.added.join() === 'faq' && served.html.indexOf('data-rv-repeat-template="testimonials"') === -1 && served.html.indexOf('data-rv-auto="faq"') !== -1, served.added);
 
 /* ---------- Add section offers it, once ---------- */
 var PICKER = read('custom_editor.html');
@@ -149,7 +153,7 @@ check('Add section has “What people say” as one card of its own, added in on
 check('…not offered once it is there, and named in “Already on your site”', /if \(r\.onPage\)\{ if \(already\) already\.push\(r\.name\); return; \}/.test(PICKER) &&
   /'Already on your site: ' \+ names\.join\(', '\)/.test(PICKER) && /onPage: recordSectionOnPage\(kind\)/.test(ED));
 check('…and the editor itself refuses a second one, by any road', /if \(recordKind && RevampRecords\.OPTIONAL\[recordKind\] && recordSectionOnPage\(recordKind\)\) \{/.test(ED));
-check('it is offered once in the picker: no ready-made design of the same name beside it', count(PICKER, /What people say/g) === 1 && count(ED, /name: 'What people say'/g) === 1);
+check('it is offered once in the picker: no ready-made design of the same name beside it', count(PICKER, /What people say/g) === 1 && count(read('templates/_shared/rv-auto-sections.js'), /name: 'What people say'/g) === 1 && count(ED, /name: 'What people say'/g) === 0);
 var kindForName = (new Function(ED.slice(ED.indexOf('function kindForName(name) {'), ED.indexOf('var CONTENT_MAP_KIND')) + '; return kindForName;'))();
 check('by its name it is the testimonials section; a hand-made “Testimonial” design stays a hand-made design', kindForName('What people say') === 'testimonials' && kindForName('Testimonial') === '' && kindForName('FAQs') === 'faq');
 check('not on an imported site, which shows its own copy of everything', /function recordSections\(\) \{\s*if \(!canvas \|\| remounting \|\| \/\^imported-\/\.test\(canvas\.template\.id \|\| ''\)\) return \[\];/.test(ED));

@@ -23,8 +23,9 @@
 
    The page follows at once. After every add, change, delete or move the editor draws Content into the page again
    (RevampTemplateUI.redrawRecords: its own path, the one that runs as a site opens), so the new speaker is on the
-   canvas without a reload; a section for a kind that had none is added exactly as on opening, with the editor's own
-   "press Save to keep it" line; and the saved site is brought up to date as the console does after a change.
+   canvas without a reload; a section for a kind that had none is added exactly as on opening (the server adds the
+   same one to the saved site: functions/lib/site-records.js addSections); and the saved site is brought up to date
+   as the console does after a change.
 
    Access is the server's. A Viewer sees the lists with nothing to press and the server's sentence for why; anybody
    whose write the server refuses (403) is told in its words and the panel stays read-only for that visit; a list this
@@ -326,7 +327,7 @@
     if (off) return line + ' Not on the page: only Confirmed ' + T.many + ' are on the site.';
     if (!out) return line + ' Reload the editor to see it on the page.';
     if (out.imported) return line + ' This site was imported with its own ' + T.many + ', so the page keeps showing those.';
-    if (out.added && out.added.indexOf(T.kind) !== -1) return line + ' A section for your ' + T.many + ' was added to the page — press Save to keep it.';
+    if (out.added && out.added.indexOf(T.kind) !== -1) return line + ' A section for your ' + T.many + ' was added to the page and to your saved site.';
     if (!out.placed || !out.placed[T.kind]) return line + ' This page has no section for ' + T.many + ': add one with Add section.';
     return line + ' It is on the page now.';
   }

@@ -9,6 +9,14 @@
 [data-rv-bind-empty],
 [data-rv-nav-empty] { display: none !important; }
 
+/* A sponsor with no logo shows its name alone, on every kind of site: the picture with no address, and a box of the
+   card's that holds nothing but it, take no room (an empty frame stood above the name). Also in gen-base.css (AI-designed
+   sites, in the editor too) and editor-canvas.css; the sections the event's records bring carry it in their own CSS
+   (templates/_shared/rv-auto-sections.js). A real template draws its sponsors by its own rules (template.json). */
+[data-rv-repeat-template="partners"] img[data-rv-field="logo"]:not([src]),
+[data-rv-repeat-template="partners"] img[data-rv-field="logo"][src=""] { display: none !important; }
+[data-rv-repeat-template="partners"] :has(> img[data-rv-field="logo"]:only-child:not([src])) { display: none !important; }
+
 /* One thing hidden in the editor ("Hide" in its tools): kept in the page, off the site. It carries the hidden
    attribute too; this rule holds where the design gives the element a display of its own. */
 [data-rv-el-hidden] { display: none !important; }

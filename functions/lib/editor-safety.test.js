@@ -319,11 +319,12 @@ check('1 thinking: "still working on your request"', W.busyLine('thinking') === 
   check('7 UX-093: the welcome says to press Save', /Every change has an Undo\. Press Save to keep your changes; nothing goes live until you publish\./.test(fs.readFileSync(path.join(ROOT, 'editor-chat-client.js'), 'utf8')));
 
   var leave = body('leave');
-  check('7 UX-073: leaving asks by workSafety.leaveAsk: Save and leave, Leave without saving, Stay', /workSafety\.leaveAsk\(\{ ai: aiState, saving: saving, dirty: !!eventId && !!canvas && hasUnsavedWork\(\),\s*\n\s*added: /.test(leave) &&
+  check('7 UX-073: leaving asks by workSafety.leaveAsk: Save and leave, Leave without saving, Stay', /workSafety\.leaveAsk\(\{ ai: aiState, saving: saving, dirty: !!eventId && !!canvas && hasUnsavedWork\(\) \}\)/.test(leave) &&
     /label: 'Save and leave'/.test(leave) && /label: 'Leave without saving'/.test(leave) && /label: 'Stay'/.test(leave) && /saveToStaging\(\{ quiet: true \}\)\.then\(go, function \(\) \{\}\)/.test(leave));
   check('7 UX-073 (B04 verify): what leaving asks about is the person\'s own work (hasUnsavedWork), while Save still sees a site never saved as unsaved',
-    /* NEW-1: a section the editor added as it opened counts as that work too (addedUnsaved) */
-    /workSafety\.unsavedWork\(\{ dirty: isDirty\(\) && \(!autoOnly\(\) \|\| added\), savedVersion: siteInfo \? siteInfo\.savedVersion : baseVersion, edited: localEdited \|\| added \}\)/.test(body('hasUnsavedWork')) &&
+    /* NEW-1 (24 Dec 2026): a section the editor added as it opened is not that work — the server adds it to the saved
+       site by itself (functions/lib/site-records.js addSections) */
+    /workSafety\.unsavedWork\(\{ dirty: isDirty\(\) && !autoOnly\(\), savedVersion: siteInfo \? siteInfo\.savedVersion : baseVersion, edited: localEdited \}\)/.test(body('hasUnsavedWork')) &&
     /if \(!savedMark \|\| !siteInfo \|\| !siteInfo\.savedVersion\) return true;/.test(body('isDirty')) && /var dirty = isDirty\(\)/.test(state));
   check('7 UX-073: a save on its way is waited for, so this browser records the version', /\(savingNow \|\| Promise\.resolve\(\)\)\.then\(again, again\);/.test(leave));
   check('7 UX-073: leaving while ETB2B AI applies a change records the turn as not finished first', /stopAiTurn\(false\)\.then\(go, go\);/.test(leave) && /reportTurn\(t\.turnId, 'failed', \[\], \[STOPPED_LINE\], keepalive\)/.test(body('stopAiTurn')));

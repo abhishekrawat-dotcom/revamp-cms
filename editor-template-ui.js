@@ -1395,48 +1395,18 @@
   /* ---------- sections the event's records bring with them ----------
      What is entered in Content (speakers, agenda, partners, gallery, FAQs, contacts) shows on the site
      without anyone designing a section for it: when the event has records of a kind and nothing on the page
-     shows that kind, a section for it is added when the editor opens — before the page's closing sections,
-     in the order below. It is an ordinary section from then on (moved, hidden, restyled, redesigned), drawn
-     in the site's own colours and fonts, and its items are the records (the same data-rv-repeat-template
-     convention an AI-designed section uses, so the live page keeps it current). A section the owner
-     deletes leaves a marker behind and is not added again.
+     shows that kind, a section for it is added — by the server wherever Content is put on the saved site or a page
+     is saved (functions/lib/site-records.js addSections), and here when the editor opens a state that does not have
+     it yet — before the page's closing sections (the call to act, the FAQs, the contacts, the footer), in the
+     order below. It is an ordinary section from then on (moved, hidden, restyled, redesigned), drawn in the site's
+     own colours and fonts (a real template's own heading too), and its items are the records (the same
+     data-rv-repeat-template convention an AI-designed section uses, so the live page keeps it current). A section
+     the owner deletes leaves a marker behind and is not added again. Its markup, heading and place are
+     templates/_shared/rv-auto-sections.js's, the one copy the server uses too.
      Not on an imported site: that page is one captured block with its own way of showing these. */
-  var AUTO_KINDS = ['speakers', 'sessions', 'partners', 'glimpses', 'faq', 'contact'];
-  var AUTO_SECTIONS = {
-    speakers: { name: 'Speakers', title: 'Speakers', resource: 'speakers',
-      item: '<article class="rva-card" data-rv-repeat-template="speakers"><img class="rva-photo" data-rv-field="photo" alt=""><h3 class="rva-name" data-rv-field="n">Speaker name</h3><p class="rva-line" data-rv-field="r">Designation</p><p class="rva-line rva-strong" data-rv-field="c">Company</p></article>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:28px}.rva-card{text-align:center}.rva-photo{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:14px;background:var(--rv-surface,#eef0f3);display:block;margin:0 0 14px}.rva-name{font-size:20px;line-height:1.25;margin:0 0 4px}.rva-line{font-size:15px;line-height:1.45;margin:0;opacity:.8}.rva-strong{font-weight:600;opacity:1}' },
-    sessions: { name: 'Agenda', title: 'Agenda', resource: 'sessions',
-      item: '<article class="rva-row" data-rv-repeat-template="sessions"><div class="rva-time" data-rv-field="time">Time</div><div class="rva-what"><h3 class="rva-name" data-rv-field="title">Session title</h3><p class="rva-line" data-rv-field="desc">What this session covers.</p><p class="rva-line rva-strong" data-rv-field="speakers">Speakers</p><p class="rva-line" data-rv-field="room">Room</p></div></article>',
-      css: '.rva-list{display:flex;flex-direction:column}.rva-row{display:grid;grid-template-columns:190px 1fr;gap:24px;padding:22px 0;border-top:1px solid rgba(128,128,128,.3)}.rva-row:last-child{border-bottom:1px solid rgba(128,128,128,.3)}.rva-time{font-size:16px;font-weight:700;letter-spacing:.04em;color:var(--theme-color,#186bf9)}.rva-name{font-size:21px;line-height:1.25;margin:0 0 6px}.rva-line{font-size:16px;line-height:1.55;margin:0 0 4px;opacity:.82}.rva-strong{font-weight:600;opacity:1}@media (max-width:720px){.rva-row{grid-template-columns:1fr;gap:6px}}' },
-    partners: { name: 'Partners', title: 'Our Partners', resource: 'partners',
-      item: '<div class="rva-logo" data-rv-repeat-template="partners"><a class="rva-logo-link" data-rv-field="url"><img data-rv-field="logo" alt=""><span class="rva-line" data-rv-field="name">Partner name</span></a></div>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:22px}.rva-logo{background:#fff;border:1px solid rgba(128,128,128,.28);border-radius:12px;padding:22px 18px}.rva-logo-link{display:flex;flex-direction:column;align-items:center;gap:12px;text-decoration:none;color:#16181d}.rva-logo img{width:100%;height:76px;object-fit:contain}.rva-line{font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;margin:0;text-align:center}' },
-    glimpses: { name: 'Gallery', title: 'Glimpses', resource: 'gallery',
-      item: '<figure class="rva-shot" data-rv-repeat-template="glimpses"><img data-rv-field="imageUrl" alt=""><figcaption class="rva-line" data-rv-field="caption">Caption</figcaption></figure>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px}.rva-shot{margin:0}.rva-shot img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;display:block;background:var(--rv-surface,#eef0f3)}.rva-line{font-size:14px;line-height:1.45;margin:8px 0 0;opacity:.8}' },
-    faq: { name: 'FAQs', title: 'Frequently Asked Questions', resource: 'faqs',
-      item: '<div class="rva-qa" data-rv-repeat-template="faq"><h3 class="rva-name" data-rv-field="t">Question goes here</h3><p class="rva-line" data-rv-field="d">Answer goes here.</p></div>',
-      css: '.rva-list{display:flex;flex-direction:column;max-width:860px}.rva-qa{padding:22px 0;border-top:1px solid rgba(128,128,128,.3)}.rva-qa:last-child{border-bottom:1px solid rgba(128,128,128,.3)}.rva-name{font-size:20px;line-height:1.3;margin:0 0 8px}.rva-line{font-size:17px;line-height:1.65;margin:0;opacity:.85}' },
-    contact: { name: 'Contact', title: 'Contact Us', resource: 'contacts',
-      item: '<div class="rva-contact" data-rv-repeat-template="contact"><p class="rva-label" data-rv-field="label">For queries</p><h3 class="rva-name" data-rv-field="name">Contact name</h3><p class="rva-line" data-rv-field="email">name@example.com</p><p class="rva-line" data-rv-field="phone">+00 00000 00000</p></div>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:22px}.rva-contact{background:var(--rv-surface,#f5f6f8);border-radius:12px;padding:24px}.rva-label{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--theme-color,#186bf9);margin:0 0 8px}.rva-name{font-size:20px;line-height:1.25;margin:0 0 8px}.rva-line{font-size:16px;line-height:1.5;margin:0}' },
-    /* "What people say" (the owner, 5 Dec 2026): the event's testimonials (Content › Testimonials — the one list search
-       engines are given too), as cards, one to three across. Not in AUTO_KINDS: it is added by hand, once, from Add
-       section (insertSection, spec.records), never by the records themselves. Each card is a figure: the words in a
-       blockquote, who said them in its caption (photo, name, role, company — what the record does not have is left out). */
-    testimonials: { name: 'What people say', title: 'What people say', resource: 'testimonials',
-      item: '<figure class="rva-say" data-rv-repeat-template="testimonials"><blockquote class="rva-quote"><p data-rv-field="text">What they said about the event, in their own words.</p></blockquote>' +
-        '<figcaption class="rva-who"><img class="rva-face" data-rv-field="photo" alt=""><span class="rva-by"><span class="rva-name" data-rv-field="name">Name</span>' +
-        '<span class="rva-line" data-rv-field="role">Role</span><span class="rva-line rva-strong" data-rv-field="company">Company</span></span></figcaption></figure>',
-      css: '.rva-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),420px));justify-content:center;gap:24px;align-items:stretch}' +
-        '.rva-say{margin:0;display:flex;flex-direction:column;justify-content:space-between;gap:22px;padding:28px;border-radius:var(--rv-radius,14px);background:var(--rv-surface,#f5f6f8);border-top:3px solid var(--theme-color,#186bf9);box-sizing:border-box;min-width:0}' +
-        '.rva-quote{margin:0;padding:0;border:0;background:none;font-size:18px;line-height:1.6;font-style:normal;quotes:"\\201C" "\\201D";overflow-wrap:anywhere}' +
-        '.rva-quote p{margin:0}.rva-quote p::before{content:open-quote}.rva-quote p::after{content:close-quote}' +
-        '.rva-who{display:flex;align-items:center;gap:12px;min-width:0}.rva-face{width:48px;height:48px;border-radius:50%;object-fit:cover;flex:0 0 auto}.rva-face:not([src]){display:none}' +
-        '.rva-by{display:flex;flex-direction:column;min-width:0}.rva-name{font-size:16px;line-height:1.3;font-weight:700}.rva-line{font-size:14px;line-height:1.45;opacity:.8}.rva-strong{font-weight:600;opacity:1}' +
-        '@media (max-width:720px){.rva-say{padding:22px}.rva-quote{font-size:17px}}' }
-  };
+  var AS = window.RevampAutoSections;
+  var AUTO_KINDS = AS.KINDS;
+  var AUTO_SECTIONS = AS.SECTIONS;
   /* what a section picked from the gallery of designs is called -> the kind of record it is for */
   function kindForName(name) {
     var n = String(name || '').toLowerCase();
@@ -1449,11 +1419,22 @@
     if (/^what people say$/.test(n.trim())) return 'testimonials';
     return '';
   }
-  var CONTENT_MAP_KIND = { speakers: ['speakers'], sessions: ['agenda', 'sessions'], partners: ['partners'], glimpses: ['glimpses'], faq: ['faq'], contact: ['contact'], testimonials: [] };
-  /* whether the page already shows the kind somewhere — or the owner took its section away on purpose */
+  /* a real template's content.map names for each kind's section (rv-auto-sections.js MAP_FROM); testimonials have none */
+  var CONTENT_MAP_KIND = Object.assign({ testimonials: [] }, AS.MAP_FROM);
+  /* the kinds of record an element's own marks say it shows (rv-auto-sections.js kindOfMark: an item or list of them, a
+     section bound to them or added for them) */
+  function markedKinds(el) {
+    var out = [];
+    AS.MARKS.forEach(function (name) { var k = el.hasAttribute(name) ? AS.kindOfMark(name, el.getAttribute(name)) : ''; if (k && out.indexOf(k) === -1) out.push(k); });
+    return out;
+  }
+  var MARKED = AS.MARKS.map(function (name) { return '[' + name + ']'; }).join(', ');
+  /* whether the page already shows the kind somewhere — or the owner took its section away on purpose (the server's
+     placedElsewhere: functions/lib/site-records.js) */
   function kindPlaced(kind) {
     var doc = canvas.doc;
-    if (doc.querySelector('[data-rv-repeat-template="' + kind + '"], [data-rv-auto="' + kind + '"], template[data-rv-auto-off="' + kind + '"]')) return true;
+    if (doc.querySelector('template[data-rv-auto-off="' + kind + '"]')) return true;
+    if (Array.prototype.some.call(doc.querySelectorAll(MARKED), function (n) { return markedKinds(n).indexOf(kind) !== -1; })) return true;
     var map = ((canvas.template.content || {}).map) || [];
     return map.some(function (m) {
       return CONTENT_MAP_KIND[kind].indexOf(m.from) !== -1 && !!doc.querySelector('[data-rv-section="' + String(m.section || '').replace(/["\\]/g, '\\$&') + '"]');
@@ -1467,26 +1448,44 @@
     var kind = kindForName(name);
     try { return kind && kindPlaced(kind) ? kind : ''; } catch (e) { return ''; }
   }
-  function createAutoSection(kind) {
-    var spec = AUTO_SECTIONS[kind], doc = canvas.doc, type = 'auto-' + kind;
-    var scope = '[data-rv-auto="' + kind + '"]';
-    /* every rule is tied to this section, so the class names mean nothing anywhere else on the page */
-    var rules = '.rva-wrap{max-width:1200px;margin:0 auto}.rva-title{font-family:var(--heading-font-family,inherit);font-size:clamp(28px,3vw,38px);line-height:1.1;margin:0 0 36px}.rva-name{font-family:var(--heading-font-family,inherit)}' + spec.css;
-    var css = scope + '{padding:clamp(56px,8vw,112px) 24px;background:var(--rv-bg,transparent);color:var(--rv-text,inherit);font-family:var(--body-font-family,inherit)}' +
-      rules.replace(/(^|[{}])\s*([^{}@]+)\{/g, function (all, lead, sel) {
-        return lead + sel.split(',').map(function (x) { return scope + ' ' + x.trim(); }).join(',') + '{';
-      });
+  /* the section for a kind, as rv-auto-sections.js writes it: in the site's main language, with a real template's own
+     look (its heading font and the classes its sections, boxes and headings carry: template.json design) */
+  function autoOptions() {
+    var main = currentEvent && currentEvent.siteLanguageMain && typeof currentEvent.siteLanguageMain === 'object' ? currentEvent.siteLanguageMain.code : '';
+    return { lang: main || '', look: AS.lookOf(canvas.template) };
+  }
+  function createAutoSection(kind, page) {
+    var spec = AUTO_SECTIONS[kind], doc = canvas.doc, o = autoOptions();
     var el = doc.createElement('section');
-    el.setAttribute('data-rv-section', type);
-    el.setAttribute('data-rv-auto', kind);
+    AS.rootAttrs(kind, { look: o.look, id: !doc.getElementById(kind), page: page || '' }).forEach(function (a) { el.setAttribute(a[0], a[1]); });
     el.setAttribute('data-sec-name', spec.name);
-    if (!doc.getElementById(kind)) el.id = kind;
-    el.innerHTML = '<div class="rva-wrap"><h2 class="rva-title">' + spec.title + '</h2><div class="rva-list">' + spec.item + '</div></div><style data-rv-auto-css>' + css + '</style>';
+    el.innerHTML = AS.inner(kind, o);
     return el;
   }
-  function addAutoSection(kind, afterSec) {
-    var el = createAutoSection(kind);
-    canvas.insertSection(el, afterSec || null);
+  /* The page's sections as rv-auto-sections.js placeFor reads them: what each one shows, the page it is on, whether
+     the template keeps it at the bottom */
+  function sectionsForPlacing() {
+    var map = ((canvas.template.content || {}).map) || [];
+    return canvas.sections().filter(function (sec) { return !sec.parentElement || !sec.parentElement.closest('[data-rv-section]'); }).map(function (sec) {
+      var type = sec.getAttribute('data-rv-section') || '', kinds = [];
+      function add(k) { if (k && kinds.indexOf(k) === -1) kinds.push(k); }
+      markedKinds(sec).forEach(add);
+      Array.prototype.forEach.call(sec.querySelectorAll(MARKED), function (n) { if (!n.closest('template')) markedKinds(n).forEach(add); });
+      map.forEach(function (m) { if (m && m.section === type) add(AS.kindOfMap(m.from) || String(m.from || '')); });
+      return { el: sec, type: type, kinds: kinds, page: sec.getAttribute('data-rv-page') || '', end: canvas.pinned(sec) === 'end',
+        footer: sec.tagName === 'FOOTER' || sec.hasAttribute('data-rv-et-footer') };
+    });
+  }
+  /* A section for the kind, where the server puts one (rv-auto-sections.js placeFor): in front of the page's closing
+     sections, on the home page */
+  function addAutoSection(kind) {
+    var secs = sectionsForPlacing(), place = AS.placeFor(kind, secs);
+    var el = createAutoSection(kind, place.page);
+    var before = place.before === -1 ? null : secs[place.before].el;
+    var after = before ? (secs[place.before - 1] ? secs[place.before - 1].el : null) : (secs.length ? secs[secs.length - 1].el : null);
+    canvas.insertSection(el, after);
+    /* on the page rv-auto-sections.js says (the home page), whichever page the canvas shows */
+    if (place.page) el.setAttribute('data-rv-page', place.page); else el.removeAttribute('data-rv-page');
     canvas.retag(el);
     return el;
   }
@@ -1500,11 +1499,10 @@
       return RevampCore.fetchSub(AUTO_SECTIONS[kind].resource, eventId).then(function (rows) { return rows && RevampRecords.onSite(kind, rows).length ? kind : ''; }, function () { return ''; });
     })).then(function (found) {
       var added = [];
-      // each goes after the one before it, so they come in AUTO_KINDS order
-      var after = null;
+      // in AUTO_KINDS order, each where the server puts it
       found.filter(Boolean).forEach(function (kind) {
         if (kindPlaced(kind)) return;
-        after = addAutoSection(kind, after);
+        addAutoSection(kind);
         added.push(kind);
       });
       return added;
@@ -1633,12 +1631,13 @@
   function applySubcollectionOverlay() {
     return ensureAutoSections().then(function (added) { addedAtOpening = added; return drawRecords(added.length > 0); });
   }
-  /* ---------- a section the editor added as it opened (NEW-1) ----------
-     The console sends the person here to add one ("Open the site editor to add the “Agenda” section … Press Save there
-     to keep it"), and the editor adds it as the page opens (ensureAutoSections). That is a change to the site nobody
-     would see until it is saved, so it is never only "Updated automatically": the words under the name say "Unsaved
-     changes", Save shows its dot, a line above the page names what was added, and leaving asks first. Save keeps it as
-     the editor's own update, apart from the person's changes (UX-076). */
+  /* ---------- a section the editor added as it opened (NEW-1; 24 Dec 2026) ----------
+     The editor adds a section for records the page it opened has no place for (ensureAutoSections). The server adds
+     the very same section to the saved site by itself — whenever Content is put on it, on every save and before every
+     request for approval (functions/lib/site-records.js addSections) — so nobody has to come here to keep it. It is one
+     of the editor's own updates, like the records drawn in: "Updated automatically", nothing asked on leaving, and a
+     line above the page names what was added, with the way to it. Save keeps it in the editor's state, apart from the
+     person's changes (UX-076). */
   var addedAtOpening = [];          // the kinds a section was added for as the page opened, until a save keeps them
   var addedNoteGone = false;        // the line about them was dismissed for this visit
   function addedSectionsLeft() {
@@ -1649,26 +1648,24 @@
       return !!sec && !sec.classList.contains('is-hidden-sec');
     });
   }
-  // the added sections still on the page while it is not saved
-  function addedUnsaved() { return addedSectionsLeft().length > 0 && isDirty(); }
   function kindsWords(kinds) {
     var names = kinds.map(function (k) { return '“' + AUTO_SECTIONS[k].name + '”'; });
     var recs = kinds.map(function (k) { return (window.RevampRecords && RevampRecords.TABS[k] && RevampRecords.TABS[k].many) || 'records'; });
     function list(a) { return a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]; }
     return { names: list(names), recs: list(recs), many: kinds.length > 1, first: names[0] };
   }
-  /* "An “Agenda” section was added for your sessions — press Save to keep it." */
+  /* "An “Agenda” section was added for your sessions. Your site gets it by itself: change it here like any other section." */
   function addedLine(kinds) {
     var w = kindsWords(kinds);
-    return w.many ? w.names + ' sections were added for your ' + w.recs + ' — press Save to keep them.'
-      : (/^“(?:[AEIOU]|FAQ)/.test(w.first) ? 'An ' : 'A ') + w.first + ' section was added for your ' + w.recs + ' — press Save to keep it.';
+    return (w.many ? w.names + ' sections were added for your ' + w.recs + '. Your site gets them by itself: change them'
+      : (/^“(?:[AEIOU]|FAQ)/.test(w.first) ? 'An ' : 'A ') + w.first + ' section was added for your ' + w.recs + '. Your site gets it by itself: change it') +
+      ' here like any other section.';
   }
-  // what the automatic version is noted as, and what leaving names: "the “Agenda” section added for your sessions"
+  // what the automatic update is noted as: "the “Agenda” section added for your sessions"
   function addedPhrase(kinds) {
     var w = kindsWords(kinds);
     return 'the ' + w.names + ' section' + (w.many ? 's' : '') + ' added for your ' + w.recs;
   }
-  function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   var addedNoteSaid = '';
   function noteAddedSections() {
     var left = addedSectionsLeft();
@@ -1684,13 +1681,12 @@
     if (line === addedNoteSaid) return;
     addedNoteSaid = line;
     showNotice('auto-sections', {
-      kind: 'info', text: addedLine(left), dismissible: true,
+      kind: 'info', text: line, dismissible: true,
       actions: [
         { label: left.length > 1 ? 'Show them' : 'Show it', onClick: function () {
           var sec = canvas && canvas.doc.querySelector('[data-rv-auto="' + addedSectionsLeft()[0] + '"]');
           if (sec) { selectSection(sec); canvas.scrollToSection(sec); }
-        } },
-        { label: 'Save', onClick: function () { saveToStaging().then(null, function () {}); } }
+        } }
       ],
       onDismiss: function () { addedNoteGone = true; addedNoteSaid = ''; }
     });
@@ -1847,7 +1843,7 @@
      The owner, 12 Dec 2026: "Speakers, agenda and sponsors edited in a side panel: no leaving the editor to add a
      speaker." The panel writes a record through the console's own routes (RevampCore) and then calls this: the page
      draws Content again as it does on opening — a section for a kind that had none is added the same way
-     (ensureAutoSections), with the same "press Save to keep it" line — and the saved site is brought up to date the
+     (ensureAutoSections), with the same line about it — and the saved site is brought up to date the
      way the console does it after a change in Content (RevampCore.stageSiteContent: a version of its own, "Content:
      1 speaker added"). A page that stood as its saved version stands as the new one afterwards, so Save has nothing
      to do; one that was "Updated automatically" stays that; a page with the person's own unsaved changes keeps them
@@ -1874,9 +1870,11 @@
           if (!canvas || remounting) return null;
           after = undoStack[undoPtr];
           changed = !canvas.sameSnapshot(after, was);
-          /* only the editor's own updates were on the page: these records are one more of them (UX-076) */
-          if (changed && auto && !added.length) {
+          /* only the editor's own updates were on the page: these records are one more of them (UX-076), a section
+             added for them too (the server adds it to the saved site by itself: NEW-1) */
+          if (changed && auto) {
             var told = auto.names.slice();
+            if (added.length) told.push(addedPhrase(added));
             recordsNamed(seen).forEach(function (n) { if (told.indexOf(n) === -1) told.push(n); });
             autoPoints.push({ ptr: undoPtr, hash: snapHash(after), html: canvas.serialize(), names: told });
           }
@@ -6585,14 +6583,18 @@
         if (aiWorking) { busyToast(); return false; }
         if (!sec.isConnected) return;
         deselect();
-        var autoKind = sec.getAttribute('data-rv-auto');
+        /* the kinds of record it shows (the one it was added for, its lists', a real template's content.map ones) */
+        var shownKinds = [];
+        sectionsForPlacing().forEach(function (d) { if (d.el === sec) shownKinds = d.kinds.filter(function (k) { return !!AUTO_SECTIONS[k]; }); });
         canvas.removeSection(sec);
-        if (autoKind && !canvas.doc.querySelector('[data-rv-auto="' + autoKind + '"]')) {
-          // taken away on purpose: the records of this kind do not bring the section back (ensureAutoSections)
+        shownKinds.forEach(function (kind) {
+          if (kindPlaced(kind)) return;
+          /* taken away on purpose, and the page shows the kind nowhere else: its records do not bring a section back,
+             here (ensureAutoSections) or on the server (functions/lib/site-records.js addSections) */
           var off = canvas.doc.createElement('template');
-          off.setAttribute('data-rv-auto-off', autoKind);
+          off.setAttribute('data-rv-auto-off', kind);
           canvas.contentRoot().appendChild(off);
-        }
+        });
         commitNow();
         offerUndo('"' + name + '" deleted.');
       } }
@@ -12545,9 +12547,8 @@
      work there is worth a question (workSafety.unsavedWork) */
   function hasUnsavedWork() {
     /* what the editor updated by itself as it opened is nothing of the person's: it makes the same updates next time —
-       except a section it added, which the console sent the person here to keep with Save (NEW-1) */
-    var added = addedUnsaved();
-    return workSafety.unsavedWork({ dirty: isDirty() && (!autoOnly() || added), savedVersion: siteInfo ? siteInfo.savedVersion : baseVersion, edited: localEdited || added });
+       a section it added for the event's records too, which the server adds to the saved site by itself (NEW-1) */
+    return workSafety.unsavedWork({ dirty: isDirty() && !autoOnly(), savedVersion: siteInfo ? siteInfo.savedVersion : baseVersion, edited: localEdited });
   }
 
   function loadSiteInfo() {
@@ -12596,13 +12597,9 @@
     var pend = siteInfo.pending, last = siteInfo.last, saved = '/preview/' + eventId + '?staged=1';
     /* words a marketer uses: saved, not live yet, waiting for approval, live; the version number only where two have
        to be told apart (UX-112) */
-    /* a section the editor added as it opened is waiting for Save, said as unsaved (NEW-1) */
-    var added = dirty ? addedSectionsLeft() : [];
+    /* a section the editor added as it opened is one of its own updates: the server adds it to the saved site by
+       itself (NEW-1) */
     if (!v) { kind = 'warn'; text = 'Not saved yet'; title = 'Save keeps the site on the server, where your team can see it. Nothing goes live until it is published.'; }
-    else if (dirty && added.length) {
-      kind = 'warn'; text = 'Unsaved changes'; href = saved;
-      title = cap(addedPhrase(added)) + ' as the editor opened ' + (added.length > 1 ? 'are' : 'is') + ' only in this browser until you press Save (' + saveKeys() + '); the saved site still shows version ' + v + '.';
-    }
     else if (dirty && autoOnly()) {
       kind = 'plain'; text = 'Updated automatically'; href = saved;
       title = 'Updated automatically when the editor opened: ' + autoPoint().names.join(', ') + '. Nothing of yours is waiting to be saved; Save keeps these updates apart from your own changes.';
@@ -12765,8 +12762,7 @@
     /* unsaved changes: the question the editor asks before it is left, about going back (workSafety.leaveAsk). Not
        asked from one earlier version to another: an earlier version nobody has touched is kept already. */
     var untouched = !!broughtBack && broughtBack.ptr === undoPtr;
-    var q = !untouched && hasUnsavedWork() ? workSafety.leaveAsk({ ai: aiState, saving: false, dirty: true, back: version,
-      added: addedUnsaved() ? addedPhrase(addedSectionsLeft()) : '' }) : null;
+    var q = !untouched && hasUnsavedWork() ? workSafety.leaveAsk({ ai: aiState, saving: false, dirty: true, back: version }) : null;
     var ready = !q ? Promise.resolve(true) : ask({ title: q.title, text: q.text, actions: [
       { key: 'stay', label: 'Cancel', kind: 'ghost', aside: true },
       { key: 'discard', label: 'Go back without saving', kind: 'secondary' },
@@ -13072,8 +13068,7 @@
   function leave(url) {
     flush();
     function go() { leavingNow = true; location.href = url; }
-    var q = workSafety.leaveAsk({ ai: aiState, saving: saving, dirty: !!eventId && !!canvas && hasUnsavedWork(),
-      added: canvas && addedUnsaved() ? addedPhrase(addedSectionsLeft()) : '' });
+    var q = workSafety.leaveAsk({ ai: aiState, saving: saving, dirty: !!eventId && !!canvas && hasUnsavedWork() });
     if (!q) { go(); return; }
     if (q.kind === 'wait') {
       // the server is finishing the version: this browser records it before the page goes, then asks again if need be
@@ -13156,7 +13151,7 @@
     openVersions: whenPageFree(openVersions),     // More › Earlier versions (editor-versions.js)
     languagesOn: function () { return languagesOn; },   // More › Languages… (editor-languages.js): the server's switch
     open: open, leave: leave, handoffFor: handoffFor,
-    setDevice: setDevice, openPreview: openPreview, publish: publish, save: saveToStaging, siteState: function () { return { info: siteInfo, dirty: isDirty(), saving: saving, firstSave: firstSaveDue || firstSavePending }; }, undo: undo, redo: redo, flush: flush,
+    setDevice: setDevice, openPreview: openPreview, publish: publish, save: saveToStaging, siteState: function () { return { info: siteInfo, dirty: isDirty(), autoOnly: isDirty() && autoOnly(), saving: saving, firstSave: firstSaveDue || firstSavePending }; }, undo: undo, redo: redo, flush: flush,
     /* why Save, Publish changes, Undo and Redo wait while ETB2B AI is busy ('' when they need not): the Ctrl/Cmd+S
        shortcuts say it rather than doing nothing */
     busyLine: function () { return workSafety.busyLine(aiState); },
