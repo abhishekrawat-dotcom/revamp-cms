@@ -90,7 +90,28 @@ check('3 …and in the first group when there is one', E.blank('speakers', LISTS
 var bs = E.blank('agenda', LISTS, null);
 check('3 a new session starts where the day\'s last one ends, 45 minutes long', bs.group === 'd1' && bs.start === '11:45' && bs.end === '12:30' && bs.kind === 'session', bs);
 var b0 = E.blank('agenda', {}, { eventStart: '2027-06-22T09:00:00.000Z' });
-check('3 the first session of an event brings "Day 1" on the event\'s first day, at 09:00', b0.group === E.NEW && b0.newGroup === 'Day 1' && b0.newDate === '2027-06-22' && b0.start === '09:00' && b0.end === '09:45', b0);
+check('3 the first session of an event brings "Day 1" on the event\'s first day, at the event\'s start', b0.group === E.NEW && b0.newGroup === 'Day 1' && b0.newDate === '2027-06-22' && b0.start === '09:00' && b0.end === '09:45', b0);
+/* the event's start time, not a made-up 9:00 (tester's report, 24 Dec 2026): an event that opens at 10 has its first session at 10 */
+var b10 = E.blank('agenda', {}, { eventStart: '2027-02-18T10:00' });
+check('3 an event starting at 10:00: its first session starts at 10:00, 45 minutes long', b10.start === '10:00' && b10.end === '10:45' && b10.newDate === '2027-02-18', b10);
+var bDay = E.blank('agenda', { 'agenda-groups': [{ id: 'd9', name: 'Day 1', date: '2027-02-18', order: 0 }], sessions: [] }, { eventStart: '2027-02-18T14:30' });
+check('3 a day with no session yet: its first one starts when the event does', bDay.group === 'd9' && bDay.start === '14:30' && bDay.end === '15:15', bDay);
+check('3 a day with sessions: the next one still starts where the last one ended', E.blank('agenda', LISTS, { eventStart: '2027-06-22T14:30' }).start === '11:45');
+check('3 with no start time the event\'s first session starts at 09:00: a date alone, midnight, nothing, something unreadable',
+  ['2027-02-18', '2027-02-18T00:00', '', null, 'soon', '2027-02-18T25:00'].every(function (v) { var x = E.blank('agenda', {}, { eventStart: v }); return x.start === '09:00' && x.end === '09:45'; }));
+check('3 the time is read as written, as the Basics box shows it', E.startClock('2027-02-18T18:05') === '18:05' && E.startClock('2027-02-18 07:45') === '07:45' && E.startClock('2027-02-18T10:00:00.000Z') === '10:00' && E.startClock('2027-02-18T00:00') === '');
+/* the console's own session dialog (edit-event.html) has the same rule, run as it is written there */
+var CONSOLE = fs.readFileSync(path.join(ROOT, 'edit-event.html'), 'utf8');
+var agClock = (function () {
+  var at = CONSOLE.indexOf('  function agStartClock(');
+  if (at === -1) return null;
+  var src = CONSOLE.slice(at, CONSOLE.indexOf('\n  }\n', at) + 4), box = {};
+  vm.runInNewContext(src + '\nthis.f = agStartClock;', box);
+  return box.f;
+})();
+check('3 the console: a day\'s first session starts at the event\'s start time (agStartClock), 09:00 without one',
+  !!agClock && ['2027-02-18T10:00', '2027-02-18T18:05', '2027-02-18 07:45', '2027-02-18T00:00', '2027-02-18', '', null, 'soon'].every(function (v) { return agClock(v) === E.startClock(v); }) &&
+  /var start = prev && prev\.end \? prev\.end : \(agStartClock\(EV && EV\.start\) \|\| '09:00'\);/.test(CONSOLE));
 check('3 a new sponsor starts Confirmed, in "Sponsors"', E.blank('sponsors', {}, null).newGroup === 'Sponsors' && E.blank('sponsors', {}, null).status === 'confirmed');
 var v1 = E.valuesOf('agenda', LISTS.sessions[0], LISTS);
 check('3 a stored session in the form: its day, its times, only the speakers still in the line-up', v1.group === 'd1' && v1.start === '11:00' && v1.speakerIds.join() === 's1,s2', v1);
@@ -157,7 +178,7 @@ function page(o) {
       updateSub: function (res, ev, id, patch) { calls.push({ m: 'PATCH', res: res, ev: ev, id: id, data: patch }); return fail('PATCH ' + res) || Promise.resolve({ ok: true }); },
       deleteSub: function (res, ev, id) { calls.push({ m: 'DELETE', res: res, ev: ev, id: id }); return fail('DELETE ' + res) || Promise.resolve({ ok: true }); },
       uploadImage: function (ev, kind, file) { calls.push({ m: 'UPLOAD', ev: ev, kind: kind, file: file }); return fail('UPLOAD') || Promise.resolve({ url: 'https://files.example/' + kind + '/up.png' }); },
-      fetchEvent: function () { return Promise.resolve({ start: '2027-06-22T04:00:00.000Z' }); }
+      fetchEvent: function () { return Promise.resolve(o.event || { start: '2027-06-22T04:00:00.000Z' }); }
     }
   };
   if (o.ui !== false) win.RevampTemplateUI = { redrawRecords: function (a) { redraws.push(a); return Promise.resolve({ drawn: true, added: o.added || [], placed: o.placed || { speakers: true, partners: true, sessions: true, faq: true }, imported: false }); } };
@@ -221,6 +242,16 @@ step('4b', function () {
       check('4 a delete is one DELETE, and the page draws again', w.length === 1 && w[0].m === 'DELETE' && w[0].res === 'speakers' && w[0].id === 's1' && p.redraws.length === 3 && /“Anita Rao” deleted\. It is off the page now\./.test(p.body.innerHTML), w);
       check('4 …the speaker is off the list', !/data-ecp-edit="s1"/.test(p.body.innerHTML) && /data-ecp-edit="s2"/.test(p.body.innerHTML));
     });
+  });
+});
+
+step('4-start', function () {
+  /* the panel asks for the event and starts its first session when the event starts */
+  var p = page({ lists: {}, event: { start: '2027-02-18T10:00', end: '2027-02-18T18:00' } });
+  p.P.open('agenda', { add: true });
+  return tick().then(tick).then(function () {
+    var f = p.P._state().form;
+    check('4 the panel: an event at 10:00 gets its first session at 10:00 on its first day', !!f && f.v.start === '10:00' && f.v.end === '10:45' && f.v.newDate === '2027-02-18', f && f.v);
   });
 });
 

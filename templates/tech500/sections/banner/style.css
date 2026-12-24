@@ -10,5 +10,4 @@
 #banner .cntnd .banner-tagline{margin:0 0 26px;color:#4B4D50;font-family:var(--body-font-family);font-size:20px;font-weight:400;line-height:1.4;letter-spacing:0;text-align:center}
 @media(max-width:767px){#banner .cntnd .banner-tagline{font-size:16px;margin-bottom:16px}}
 
-/* an event logo takes at most the room the summit's own lock-up had (621×367): a bigger upload is scaled into that box */
-#banner .cntnd img.logo { max-height: 367px; }
+/* an event logo's height is capped for every design in templates/_shared/et-platform.css */

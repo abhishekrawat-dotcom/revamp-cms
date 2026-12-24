@@ -4161,6 +4161,15 @@
   }
 
   /* ---------------- page wiring ---------------- */
+  /* The time the event starts at, from its Starts ("2027-02-18T10:00" -> "10:00"): where the first session of a day
+     begins. '' when it has none: a date alone, or midnight, which is what a date typed without a time becomes. Read
+     as it is written, as the Basics box shows it (never moved to another time zone). The site editor's panel has the
+     same rule (editor-content.js startClock). */
+  function agStartClock(v){
+    var m = /^\d{4}-\d{2}-\d{2}[T ]([01]\d|2[0-3]):([0-5]\d)/.exec(String(v == null ? '' : v).trim());
+    var t = m ? m[1] + ':' + m[2] : '';
+    return t === '00:00' ? '' : t;
+  }
   /* the date a new day most likely runs on: the day after the last one, or the event's first day */
   function agNextDate(){
     var gs = agGroups(), last = gs[gs.length - 1];
@@ -4330,7 +4339,9 @@
 
      Same queue as the speaker dialog. Adding another session starts
      it where the last one ended, because that is almost always the
-     answer and nobody should type a clock twice.
+     answer and nobody should type a clock twice. A day's first session
+     starts when the event does (its Starts in Basics); 9:00 only when
+     the event has no start time.
      ============================================================ */
   function agDialog(editId, defaultGid){
     var G = GROUPED.agenda;
@@ -4339,7 +4350,7 @@
 
     /* an event's first sessions need a day: it is named here and created when the dialog is saved */
     function blank(prev){
-      var start = prev && prev.end ? prev.end : '09:00';
+      var start = prev && prev.end ? prev.end : (agStartClock(EV && EV.start) || '09:00');
       return {
         key: draftKey(), gid: prev ? prev.gid : gid,
         newGroup: prev ? prev.newGroup : (agGroups().length ? null : 'Day 1'),

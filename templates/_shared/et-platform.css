@@ -28,6 +28,13 @@ body{
 #banner .cntnd img.logo:not([src]){display:none}
 #banner .cntnd img.logo[src]:not([hidden]) + .banner-title{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 #banner .cntnd .banner-title{overflow-wrap:anywhere}
+/* The logo is drawn whole in its place and never fills the banner: as wide as the design lets it be, never taller
+   than a third of the screen (a little less on a phone) — the cap an AI-made site's logo has (gen-base.css
+   .rv-lu-img). A very tall logo (a portrait lock-up, a crest) is scaled down into that room with its shape kept;
+   a wide one is still held by the design's own width (et-global.css 100%, Warm retreat's 420px). Every design's
+   banner takes it from here: none of them sets a height of its own. */
+#banner .cntnd img.logo{width:auto;height:auto;max-height:min(300px,36vh);object-fit:contain}
+@media (max-width:640px){#banner .cntnd img.logo{max-height:min(220px,32vh)}}
 
 /* A contact card's inner row kept Bootstrap's -15px gutters on a screen where its column has no room for them, so it
    reached 15px past the edge of a phone and the whole page scrolled sideways (UX-002 screen-size sweep). Below the

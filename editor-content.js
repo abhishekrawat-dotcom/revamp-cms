@@ -111,6 +111,15 @@
     var t = (x + n) % 1440;
     return (t / 60 < 10 ? '0' : '') + Math.floor(t / 60) + ':' + (t % 60 < 10 ? '0' : '') + (t % 60);
   }
+  /* The time an event starts at, from its Starts ("2027-02-18T10:00" -> "10:00"), where the first session of a day
+     begins; '' when it has none: a date alone, or midnight, which is what a date typed without a time becomes. Read
+     as it is written, as the console's Basics box shows it (never moved to another time zone). The console's own
+     session dialog has the same rule (edit-event.html agStartClock). */
+  function startClock(v) {
+    var m = /^\d{4}-\d{2}-\d{2}[T ]([01]\d|2[0-3]):([0-5]\d)/.exec(str(v).trim());
+    var t = m ? m[1] + ':' + m[2] : '';
+    return t === '00:00' ? '' : t;
+  }
   /* "09:30" -> "9:30 AM" (templates/_shared/rv-records.js clockLabel, as the page shows it) */
   function clock(v) {
     var x = mins(v);
@@ -191,14 +200,15 @@
 
   /* ---------- a record in the form ----------
      The form's values, by the names its fields carry. A new record starts as the console starts one (edit-event.html
-     blank()): Confirmed, Normal priority, a session after the day's last one. opts: { eventStart: 'YYYY-MM-DD' } */
+     blank()): Confirmed, Normal priority, a session after the day's last one, and a day's first session when the
+     event starts (9:00 when the event has no start time). opts: { eventStart: the event's Starts, 'YYYY-MM-DDTHH:MM' } */
   function blank(tab, lists, opts) {
     var groups = groupsOf(tab, lists), first = groups[0] ? String(groups[0].id) : NEW;
     if (tab === 'speakers') return { name: '', desig: '', comp: '', photoUrl: '', group: first, newGroup: groups.length ? '' : TABS.speakers.firstGroup, status: 'confirmed', li: '', bio: '', email: '', phone: '' };
     if (tab === 'sponsors') return { name: '', url: '', logoUrl: '', group: first, newGroup: groups.length ? '' : TABS.sponsors.firstGroup, status: 'confirmed', contact: '', email: '', phone: '', note: '' };
     if (tab === 'agenda') {
       var last = groups.length ? itemsOf(tab, lists).filter(function (s) { return String(s.groupId) === first; }).sort(function (a, b) { return String(a.start || '').localeCompare(String(b.start || '')); }).slice(-1)[0] : null;
-      var start = last && mins(last.end) != null ? last.end : '09:00';
+      var start = last && mins(last.end) != null ? last.end : (startClock(opts && opts.eventStart) || '09:00');
       return { title: '', group: first, newGroup: groups.length ? '' : TABS.agenda.firstGroup, newDate: groups.length ? '' : str(opts && opts.eventStart).slice(0, 10),
         start: start, end: addMins(start, 45), speakerIds: [], kind: 'session', room: '', desc: '' };
     }
@@ -517,14 +527,14 @@
     for (k in words) if (Object.prototype.hasOwnProperty.call(words, k)) TABS.speakers[k] = words[k];
     st.award = !!on;
   }
-  /* what the panel needs of the event itself, asked once and never needed: its first day, for the date of a first
-     agenda day (as the console offers it), and whether it is an award */
+  /* what the panel needs of the event itself, asked once and never needed: when it starts, for the date and the
+     time of a first agenda day's first session (as the console offers them), and whether it is an award */
   function eventFacts() {
     var C = core();
     if (st.eventStart !== '' || !C || typeof C.fetchEvent !== 'function') return;
     st.eventStart = null;
     C.fetchEvent(ctx.eventId).then(function (ev) {
-      st.eventStart = str(ev && ev.start).slice(0, 10) || null;
+      st.eventStart = str(ev && ev.start) || null;
       if (isAward(ev) === !!st.award) return;
       setAward(isAward(ev));
       if (!st.form) draw();          // a form being filled in is not drawn again under the person: its words follow at the next step
@@ -909,7 +919,7 @@
     open: open, close: close, handles: handles, init: init, panelShown: panelShown,
     /* the parts that need no page (functions/lib/editor-content.test.js) */
     TABS: TABS, ORDER: ORDER, NEW: NEW, VIEWER_LINE: VIEWER_LINE, tabOf: tabOf, byOrder: byOrder, nextOrder: nextOrder, cleanWebUrl: cleanWebUrl, isEmail: isEmail, isPhone: isPhone,
-    isAward: isAward, setAward: setAward, rowsOf: rowsOf, offLine: offLine, blank: blank, valuesOf: valuesOf, problems: problems, bodyOf: bodyOf, createExtras: createExtras, groupFor: groupFor, movePlan: movePlan,
+    isAward: isAward, setAward: setAward, rowsOf: rowsOf, offLine: offLine, startClock: startClock, blank: blank, valuesOf: valuesOf, problems: problems, bodyOf: bodyOf, createExtras: createExtras, groupFor: groupFor, movePlan: movePlan,
     doneLine: doneLine, askLine: askLine, whyNot: whyNot, listHtml: listHtml, formHtml: formHtml, tabsHtml: tabsHtml,
     /* for the test's stubbed journey: the panel's state, and its steps by name */
     _state: function () { return st; }, _save: saveForm, _remove: removeRecord, _move: moveRecord, _openForm: openForm, _showTab: showTab

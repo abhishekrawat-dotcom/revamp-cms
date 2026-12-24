@@ -2178,19 +2178,44 @@
       return out;
     }
 
+    /* one field's message ('' for none), with its red edge and what a screen reader is told (aria-invalid; the
+       message itself is always one of the control's aria-describedby) */
+    function showError(p, msg) {
+      p.err.textContent = msg;
+      p.controls.forEach(function (c) {
+        if (msg) c.setAttribute('aria-invalid', 'true'); else c.removeAttribute('aria-invalid');
+      });
+      if (p.box) p.box.classList.toggle(p.field.type === 'consent' ? 'rv-form-consent--bad' : p.field.type === 'file' ? 'rv-form-file--bad' : 'rv-form-phone--bad', !!msg);
+    }
     function setErrors(map) {
       map = map || {};
       var loose = [];
-      parts.forEach(function (p) {
-        var msg = map[p.key] ? str(map[p.key]) : '';
-        p.err.textContent = msg;
-        p.controls.forEach(function (c) {
-          if (msg) c.setAttribute('aria-invalid', 'true'); else c.removeAttribute('aria-invalid');
-        });
-        if (p.box) p.box.classList.toggle(p.field.type === 'consent' ? 'rv-form-consent--bad' : p.field.type === 'file' ? 'rv-form-file--bad' : 'rv-form-phone--bad', !!msg);
-      });
+      parts.forEach(function (p) { showError(p, map[p.key] ? str(map[p.key]) : ''); });
       Object.keys(map).forEach(function (k) { if (map[k] && !partFor(k)) loose.push(str(map[k])); });
       if (alertEl) alertEl.textContent = loose.join(' ');
+    }
+    /* the field a control belongs to: the one whose box holds it */
+    function partOf(node) {
+      for (var n = node; n && n !== formEl; n = n.parentNode) {
+        for (var i = 0; i < parts.length; i++) if (parts[i].wrap === n) return parts[i];
+      }
+      return null;
+    }
+    /* A field's message goes as soon as its answer is right, not at the next Submit: on every keystroke and every
+       choice the field being changed is checked again by the rule Submit uses (cleanValue), and once it passes its
+       message, its red edge and its aria-invalid go. Nothing new is said while a person types: a field is told it
+       is wrong only by Submit or by the server. A field asked for only because of another answer (requiredWhen)
+       loses its "Please fill in…" too when that answer changes and it is no longer needed. The consent box and a
+       File upload field clear their own messages (a failed upload is not made right by another change). */
+    function clearWhenRight(target) {
+      var own = partOf(target), vals = null;
+      parts.forEach(function (p) {
+        if (!p.err.textContent || p.field.type === 'consent' || p.field.type === 'file') return;
+        var asked = p !== own && !p.field.required && !!p.field.requiredWhen && p.err.textContent === requiredMessage(p.field);
+        if (p !== own && !asked) return;
+        if (!vals) vals = values();
+        if (!cleanValue(effective(p.field, vals), vals[p.key]).error) showError(p, '');
+      });
     }
     function focusPart(p) { focusNode(p.focus); keepClear(p.wrap || p.focus); }
     function firstInvalid(map) {
@@ -2403,9 +2428,10 @@
       /* the button's own click too: the editor's live view stops a submit button's default action before the
          form hears of it, and there the answers must still be checked */
       submitBtn.addEventListener('click', onSubmit);
-      function touch() {
+      function touch(e) {
         st.touched = true;
         syncConditions();
+        clearWhenRight(e && e.target);
         if (typeof opts.onInput === 'function') { try { opts.onInput(values()); } catch (e) { /* the host's own */ } }
       }
       formEl.addEventListener('input', touch);

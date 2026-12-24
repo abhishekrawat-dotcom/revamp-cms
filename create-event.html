@@ -4142,13 +4142,18 @@
     if (isNaN(d.getTime())) return '';
     return d.getDate() + ' ' + MONTH_NAMES[d.getMonth()].slice(0,3) + ' ' + d.getFullYear();
   }
-  function fmtDT(v){
+  /* a moment's time of day: "10:00am", "6:30pm" ('' for none) */
+  function fmtT(v){
     if (!v) return '';
     var d = new Date(v);
     if (isNaN(d.getTime())) return '';
     var h = d.getHours(), ap = h >= 12 ? 'pm' : 'am', hh = h % 12;
     if (!hh) hh = 12;
-    return fmtD(v) + ', ' + hh + ':' + two(d.getMinutes()) + ap;
+    return hh + ':' + two(d.getMinutes()) + ap;
+  }
+  function fmtDT(v){
+    var t = fmtT(v);
+    return t ? fmtD(v) + ', ' + t : '';
   }
   var DAY_NAMES = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   /* a moment the way it is read back to the owner: "Thu 10 Dec 2026, 9:00 am" */
@@ -4174,6 +4179,19 @@
     if (!b.start)        return 'Date not picked yet';
     var s = fmtD(b.start), e = b.end ? fmtD(b.end) : '';
     return (e && e !== s) ? (s + ' – ' + e) : fmtDT(b.start);
+  }
+
+  /* The date as the summary before Create reads it back: when the event starts AND when it ends, each with its
+     time, so a wrong end is seen before the event is made — "18 Feb 2027, 10:00am – 6:00pm" (one day), "18 Feb
+     2027, 10:00am – 19 Feb 2027, 6:00pm" (more than one), the start alone with no end. A month, a quarter or "to be
+     announced" reads as the site prints it. Only the summary uses this: eventDateLabel stays the line the
+     banner prints. */
+  function reviewDateLabel(b){
+    var m = b.dateMode;
+    if (m === 'none' || m === 'tbd' || m === 'month' || m === 'quarter' || !b.start || !fmtDT(b.start)) return eventDateLabel(b);
+    var start = fmtDT(b.start), end = b.end ? fmtDT(b.end) : '';
+    if (!end) return start;
+    return start + ' – ' + (fmtD(b.end) === fmtD(b.start) ? fmtT(b.end) : end);
   }
 
   /* Location line for previews — categories with no venue print nothing. */
@@ -6422,6 +6440,27 @@
       if (shield.hidden && !(e.target && media.contains(e.target))) setCarouselShield(true);
     }, true);
   }
+  /* The gallery shows a design with the banner buttons the site made from it will really have, not the
+     template's own samples (Warm retreat's "Express Interest" and "Join As a Partner"): a new draft starts with
+     "Register now" and no second button (seed('hero'); the box for one is shown only when the banner is built
+     from text), and the design's own fill rules for its two buttons (template.json content.map, the rules that
+     fill the site) take away a button with no words. Only those rules run, so everything else in the preview
+     stays the design's sample, and nothing more is loaded. -> the hero entries with just those rules ([] for a
+     design without them) */
+  function bannerButtonRules(map){
+    return (map || []).filter(function(m){ return m && m.from === 'hero'; }).map(function(m){
+      return { from: 'hero', section: m.section, fill: (m.fill || []).filter(function(r){
+        return r && r.text && /\{hero\.cta[12]\}/.test(String(r.value || ''));
+      }) };
+    }).filter(function(m){ return m.fill.length; });
+  }
+  function showSiteButtons(canvas){
+    if (!window.RevampFill || !canvas || !canvas.doc) return;
+    var rules = bannerButtonRules(((canvas.template || {}).content || {}).map);
+    if (!rules.length) return;
+    var d = heroData() || seed('hero');        // the draft's own words once it has a banner section, else a new one's
+    RevampFill.fill(canvas.doc, rules, { hero: { cta1: d.cta1 == null ? seed('hero').cta1 : d.cta1, cta2: d.cta2 || '' } });
+  }
   /* mounts tpl.site once per template id and caches it — switching back to a template already visited in
      this carousel session reuses the live canvas instead of re-fetching/re-mounting it */
   function ensureCarouselCanvas(tpl){
@@ -6502,6 +6541,7 @@
       if (requestId !== tplCarouselRequestSeq) return;   // superseded by a later next/prev click
       renderToggles(canvas);
       applyExclusionsToCanvas(canvas, t.id);
+      showSiteButtons(canvas);
     }).catch(function(){
       if (requestId !== tplCarouselRequestSeq) return;
       canvasHost.hidden = true;
@@ -12900,7 +12940,7 @@
       reviewRow('Web address', siteAddress(S.createdEventId || b.slug.trim())) +
       reviewRow('Portal and type', (isRosterPortal(b.portal) ? portalName(b.portal) + ' · ' : '') + C.label,
         switchTo ? 'Your events list will switch to ' + portalName(switchTo) + ', so you can find this event there.' : '') +
-      (b.dateMode === 'none' ? '' : reviewRow('Date', eventDateLabel(b))) +
+      (b.dateMode === 'none' ? '' : reviewRow('Date', reviewDateLabel(b))) +
       (C.venue ? reviewRow('Venue', locLabel(b, false) || 'Not set yet') : '') +
       reviewRow('Logo', b.logo ? 'Added' : 'Not added yet', b.logo ? '' : 'The banner shows the event name until you add one, later in the event’s Basics.') +
       (gallery && caps ? reviewRow('Design', gallery.name + ' template · ' + designCountText(designCount(gallery.id, caps))) : '') +
@@ -12978,6 +13018,8 @@
     if (String(br.instructions || '').trim()) items.push('Your instructions for the AI.');
     items.push('Site type: ' + (br.siteMode === 'advanced' ? 'Advanced — the AI chooses the sections' : 'Standard — the usual ETB2B sections') +
       '. Theme: ' + (br.themeMode === 'light' ? 'light' : br.themeMode === 'dark' ? 'dark' : 'as the previous edition (or as the design decides)') + '.');
+    /* the event's dates, start and end, as the template path's summary reads them back */
+    if (S.basics.dateMode !== 'none') items.push('Date: ' + reviewDateLabel(S.basics) + '.');
     var id = S.createdEventId || S.basics.slug;
     items.push((S.createdEventId ? 'Updates the event at ' : 'Creates the event at ') + siteAddress(id) + '.');
     /* NU-005: where the new event will be found */
