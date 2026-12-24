@@ -375,7 +375,8 @@ function readEventIdFrom(value) {
 
 /* ---------- WHO MAY DELETE AND RESTORE ----------
    Deleting an event is for approvers only (the owner's rule, 2026-11-03: team members draft, edit and ask for
-   approval; lib/access.js notAnApprover is the one reading of it). It takes a live site off the web at once.
+   approval; lib/access.js notAnApprover is the one reading of it). It takes a live site off the web (for every
+   visitor within about a minute: lib/api.js LIVE_PAGE_CACHE_CONTROL).
    Restoring is for approvers too: it reverses an approver's decision, and it puts a published event's site
    back on the web exactly as it was, which would otherwise be a way round approval.
    The wizard's discard (?discard=1) is not covered: it removes only a draft its own creator made under a day

@@ -32,7 +32,7 @@
     return [
       d.approvers.length ? 'Approvers: ' + d.approvers.join(', ') + ' — everybody with the Approver or Admin role in Access, above.' : 'Anyone on the team can approve.',
       d.allowSelf ? 'A person may approve their own changes.' : 'Nobody approves their own changes.',
-      d.required ? 'Changes go live once an approver approves them.' : 'Approval is switched off: Publish puts a saved site live at once.'
+      d.required ? 'Changes go live once an approver approves them.' : 'Approval is switched off: Publish puts a saved site live with nobody checking it first.'
     ];
   }
 
@@ -85,7 +85,7 @@
   function ask(next) {
     var host = document.getElementById('pa-ask'), acts = document.getElementById('pa-acts');
     acts.hidden = true;
-    host.innerHTML = '<div class="pa-msg err" role="alertdialog" aria-labelledby="pa-ask-t"><p id="pa-ask-t" style="margin:0">Turn off approval for every event? Publish will then go live immediately, with nobody checking the changes first.</p>' +
+    host.innerHTML = '<div class="pa-msg err" role="alertdialog" aria-labelledby="pa-ask-t"><p id="pa-ask-t" style="margin:0">Turn off approval for every event? Publish will then put changes live with nobody checking them first.</p>' +
       '<div class="pa-acts"><button class="btn btn-secondary" type="button" id="pa-keep">Keep approval on</button>' +
       '<button class="btn btn-danger" type="button" id="pa-off">Turn approval off</button></div></div>';
     document.getElementById('pa-keep').focus();

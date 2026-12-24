@@ -8,11 +8,13 @@
      data-rv-after-end="2026-12-05T18:00:00+05:30"   the moment the event is over, with its time zone
      data-rv-after-date="5 December 2026"     the day(s) it took place, in the event's own time zone, as words
 
-   Only a site published from now on carries them (functions/lib/api.js liveWithShareCard): a site published before
-   has no marker, and nothing about it changes until it is published again. The dates of a page that has the marker
-   follow the event as it is when the page is served (served), so an event moved to another day never switches on
+   A publish writes them (functions/lib/api.js liveWithShareCard). Every live site carries them as it is served
+   (served): the dates follow the event as it is at that moment, so an event moved to another day never switches on
    the day it was first planned for, and the switch in Settings › Registration forms ("After the event, switch the
    site by itself", settings.registration.afterEvent, on unless turned off) reaches the live site without a publish.
+   A site published before this existed (5 Dec 2026) has no marker in its stored page: it is given the marker, the
+   runtime and its stylesheet on its way out, as a publish would write them today, so it switches too — nobody has
+   to publish it again. Its stored page is never changed.
 
    When is an event over (endOf)
      - its end, when that carries a time somebody chose: on the quarter hour and not midnight (site-seo.js chosenTime:
@@ -26,9 +28,9 @@
    moment, shown on India's clock.
 
    The server's refusal (refusal): POST /api/register for a form that counts as a registration, or a request for an
-   invitation, once the event is over — for an event whose live site switches by itself (publishedAfter, written
-   with the publish) and whose switch is on. A partner enquiry and a form that is not a registration are taken as
-   before. */
+   invitation, once the event is over — for any published event whose switch is on, whenever its site was
+   published (its live page switches by itself, as above). A partner enquiry, a nomination request and a form that
+   is not a registration are taken as before. */
 'use strict';
 
 var IST_MIN = 330;
@@ -116,30 +118,64 @@ function htmlAttrs(event) {
 function escAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 /* A stored live page on its way to a visitor: the marker and the dates as the event has them now. A page without
-   the marker (published before this existed) comes back as it is, byte for byte. */
+   the marker (published before this existed) is given it here (unmarked). */
 var HTML_TAG = /<html\b[^>]*>/i;
 var MARKED = /\sdata-rv-after=("[^"]*"|'[^']*')/i;
 function served(html, event) {
   if (typeof html !== 'string') return html;
   var m = HTML_TAG.exec(html);
-  if (!m || !MARKED.test(m[0])) return html;
-  var attrs = htmlAttrs(event), add = '', first = true;
-  ATTRS.forEach(function (name) { if (attrs[name] != null) add += ' ' + name + '="' + escAttr(attrs[name]) + '"'; });
+  if (!m) return html;
+  if (!MARKED.test(m[0])) return unmarked(html, m, event);
+  var add = attrText(event), first = true;
   /* in the place the publish wrote them, so a page whose event has not changed comes back as it is */
   var tag = m[0].replace(/\sdata-rv-after(?:-end|-date)?=(?:"[^"]*"|'[^']*')/gi, function () { var put = first ? add : ''; first = false; return put; });
   return tag === m[0] ? html : html.slice(0, m.index) + tag + html.slice(m.index + m[0].length);
 }
-/* what of the event the served page depends on (the page cache's key) */
+/* ' data-rv-after="auto" data-rv-after-end="…" data-rv-after-date="…"': what <html> carries, written out */
+function attrText(event) {
+  var attrs = htmlAttrs(event), add = '';
+  ATTRS.forEach(function (name) { if (attrs[name] != null) add += ' ' + name + '="' + escAttr(attrs[name]) + '"'; });
+  return add;
+}
+/* A live page published before this existed: the marker and the dates on <html>, the stylesheet before </head> and
+   the runtime just before the forms runtime (which asks it before a form opens, so it must be there first), as a
+   publish writes them today. Only while the switch is on and the event has an end: otherwise there is nothing to
+   switch, and the page comes back byte for byte — a site whose switch is off stays exactly as it was published. */
+var FORMS_SCRIPT = /<script\b[^>]*\ssrc\s*=\s*["'][^"']*\/templates\/_shared\/rv-forms\.js[^>]*>/i;
+function unmarked(html, m, event) {
+  var attrs = htmlAttrs(event);
+  if (attrs['data-rv-after'] !== 'auto' || !attrs['data-rv-after-end']) return html;
+  var tag = m[0].replace(/\s*\/?>$/, function (end) { return attrText(event) + end; });
+  var out = html.slice(0, m.index) + tag + html.slice(m.index + m[0].length);
+  if (out.indexOf('/templates/_shared/rv-after.css') === -1) {
+    var head = out.search(/<\/head\s*>/i);
+    /* a page with no </head>: right after <html>, where a browser still takes it as the page's own */
+    var at = head !== -1 ? head : m.index + tag.length;
+    out = out.slice(0, at) + STYLE_TAG + out.slice(at);
+  }
+  if (out.indexOf('/templates/_shared/rv-after.js') === -1) {
+    var forms = FORMS_SCRIPT.exec(out), body = out.toLowerCase().lastIndexOf('</body');
+    if (forms) out = out.slice(0, forms.index) + SCRIPT_TAG + '\n' + out.slice(forms.index);
+    else if (body !== -1) out = out.slice(0, body) + SCRIPT_TAG + '\n' + out.slice(body);
+    else out += SCRIPT_TAG + '\n';
+  }
+  return out;
+}
+/* what of the event the served page depends on (the page cache's key): the switch, the end and the day in words —
+   for a page published with the marker and for one given it as it is served alike */
 function cacheKey(event) {
   var a = htmlAttrs(event);
-  return a['data-rv-after'] + '~' + (a['data-rv-after-end'] || '');
+  return a['data-rv-after'] + '~' + (a['data-rv-after-end'] || '') + '~' + (a['data-rv-after-date'] || '');
 }
 
 /* POST /api/register: the words a visitor is refused with, or '' when the response is taken.
-   ask: { counts: the form counts as a registration, enquiry: '' | 'partner' | 'nominate' | 'ceremony' } */
+   ask: { counts: the form counts as a registration, enquiry: '' | 'partner' | 'nominate' | 'ceremony' }
+   Any published event, whenever its site was published: its live page has switched by itself (served), so the
+   server closes the same door. publishedAfter (written with each publish since 5 Dec 2026) is no longer asked:
+   while it was, a site published before that date went on taking registrations after its event. */
 function refusal(event, ask, nowMs) {
   event = event || {}; ask = ask || {};
-  if (event.publishedAfter !== true || !enabled(event)) return '';
+  if (event.published !== true || !enabled(event)) return '';
   var seat = ask.enquiry ? ask.enquiry === 'ceremony' : ask.counts === true;
   return seat && ended(event, nowMs) ? ENDED_MESSAGE : '';
 }

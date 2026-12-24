@@ -63,7 +63,7 @@ const {
 } = require('./http');
 const { logActivity, listActivity, actorOf, maskEmail } = require('./activity');
 const forms = require('./forms');
-/* after the event, registration is closed for a site that switches by itself (refusal) */
+/* after the event, registration is closed for every published event whose switch is on (refusal) */
 const siteAfter = require('./site-after');
 const phone = require('./phone');
 const pictures = require('./pictures');
@@ -1033,7 +1033,8 @@ function storeRegistrations(fb, eventId, items) {
           var form = formsById[it.formId];
           if (!form) return { error: registerError(404, FORM_MISSING_MESSAGE, 'form-missing') };
           if (form.open === false) return { error: registerError(403, FORM_CLOSED_MESSAGE, 'form-closed') };
-          /* the event ended while this response was waiting (site-after.js: a registration or a seat, never an enquiry) */
+          /* the event ended while this response was waiting (site-after.js: a registration or a request for a seat,
+             never a partner enquiry or a nomination request) */
           var over = siteAfter.refusal(ev, { counts: form.countsAsRegistration === true, enquiry: it.enquiry }, Date.now());
           if (over) return { error: registerError(403, over, 'ended') };
           /* a request (forms.ENQUIRIES) has an id of its own: sent again, it is the same request */
@@ -1175,8 +1176,9 @@ function handleRegister(req, res) {
               if (!form) throw registerError(404, FORM_MISSING_MESSAGE, 'form-missing');
               if (form.open === false) throw registerError(403, FORM_CLOSED_MESSAGE, 'form-closed');
               /* the event is over and its live site has switched by itself (lib/site-after.js): a registration, or a
-                 request for a seat, is refused in plain words; a partner enquiry and any other form are taken as
-                 before. Not for an event whose site was published before this existed, nor one whose switch
+                 request for a seat, is refused in plain words; a partner enquiry, a nomination request and any
+                 other form are taken as before. For every published event, whenever its site was published (a
+                 page published before the switch existed gets it as it is served); not for one whose switch
                  (Settings › Registration forms) is off; an admin's test from the preview is checked, not refused. */
               var over = preview ? '' : siteAfter.refusal(ev, { counts: form.countsAsRegistration === true, enquiry: enquiry ? enquiry.kind : '' }, Date.now());
               if (over) throw registerError(403, over, 'ended');

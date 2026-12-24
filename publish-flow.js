@@ -787,7 +787,7 @@
       var url = C.publicUrl(eventId);
       var d = dialog({
         title: 'Publish the site?', opener: opts.opener,
-        body: '<p>' + esc(savedLine(a, plan.version)) + ' goes live at <b>' + esc(url) + '</b> at once.</p>' +
+        body: '<p>' + esc(savedLine(a, plan.version)) + ' goes live at <b>' + esc(url) + '</b>. Visitors see it within about a minute.</p>' +
           '<p class="rvpf-muted">Approval is switched off for this team, so nobody else checks it first.</p>' +
           checksBox(),
         why: true,
@@ -810,7 +810,7 @@
           d.close(true);
           var r = dialog({
             title: 'Published', opener: opts.opener,
-            body: '<p>Version ' + num(out.publishedVersion) + ' is live now.</p>' +
+            body: '<p>Version ' + num(out.publishedVersion) + ' is live. Visitors see it within about a minute.</p>' +
               '<div class="rvpf-field"><label for="rvpf-url">Live address</label><div class="rvpf-link">' +
               '<input id="rvpf-url" type="text" readonly value="' + esc(live) + '"><button type="button" class="btn btn-secondary" data-rvpf="copy-link">Copy link</button></div></div>',
             actions: [{ key: 'view', label: 'View the live site', href: live, newTab: true }, { key: 'done', label: 'Done', kind: 'primary' }],

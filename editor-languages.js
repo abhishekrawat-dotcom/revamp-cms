@@ -392,7 +392,7 @@
         say(data.approvalRequired === false ? 'Publishing ' + data.name + '…' : 'Sending ' + data.name + ' for approval…');
         call(o.core, 'POST', '/api/event/site/language/request', { eventId: o.eventId, lang: code, origin: root.location ? root.location.origin : '' }).then(function (out) {
           return load('').then(function () {
-            if (out.status === 'published') say(data.name + ' is live.', out.publishedPath ? '<a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">Open it</a>' : '');
+            if (out.status === 'published') say(data.name + ' is live. Visitors see it within about a minute.', out.publishedPath ? '<a href="' + esc(out.publishedPath) + '" target="_blank" rel="noopener">Open it</a>' : '');
             else say(data.name + ' was sent for approval. It goes live once an approver approves it.', out.reviewPath ? '<a href="' + esc(out.reviewPath) + '" target="_blank" rel="noopener">Open the request</a>' : '');
           });
         }, function (err) {
@@ -404,7 +404,7 @@
       if (removing || !data) return;
       var live = !!data.published;
       say('', '<span class="lang-ask" role="alertdialog"><b>Remove ' + esc(data.name) + ' from the site?</b> ' +
-        (live ? 'Its address will lead to the ' + esc((data.main && data.main.name) || 'main') + ' site at once. ' : '') +
+        (live ? 'Within about a minute, its address leads to the ' + esc((data.main && data.main.name) || 'main') + ' site. ' : '') +
         'Its words are kept: add ' + esc(data.name) + ' again and they come back. ' +
         '<button type="button" class="btn btn-secondary btn-sm" data-lang-keep>Keep ' + esc(data.name) + '</button> ' +
         '<button type="button" class="btn btn-danger btn-sm" data-lang-remove>Remove ' + esc(data.name) + '</button></span>');

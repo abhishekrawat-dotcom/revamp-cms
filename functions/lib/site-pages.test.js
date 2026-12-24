@@ -306,7 +306,7 @@ Promise.all([
   ok(r[0].status === 200 && !/<html[^>]*data-rv-current-page/.test(r[0].text), '/e/<id> is the home page', String(r[0].status));
   ok(r[1].status === 200 && /data-rv-current-page="award-categories"/.test(r[1].text) && /<title>Award Categories \| ET Awards 2026<\/title>/.test(r[1].text), '/e/<id>/<slug> is that page', r[1].status + ' ' + r[1].text.slice(0, 200));
   ok(/<link rel="canonical" href="http:\/\/localhost\/e\/et-awards\/award-categories"/.test(r[1].text), '…with its own canonical address', (r[1].text.match(/<link rel="canonical"[^>]*>/) || [''])[0]);
-  ok(/public, max-age=60/.test(r[1].headers['cache-control'] || ''), '…cached like the home page', r[1].headers['cache-control']);
+  ok(/public, max-age=30/.test(r[1].headers['cache-control'] || ''), '…cached like the home page', r[1].headers['cache-control']);
   ok(r[2].status === 200 && r[2].text === r[1].text, 'the second visit is the same page (from the cache)');
   ok(!/<html[^>]*data-rv-current-page/.test(r[0].text), 'and the cached home page is not the internal page');
   /* the site is live, only the address is wrong: a 404 that says so and leads home (UX-153), not "not available" */

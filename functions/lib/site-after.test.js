@@ -1,8 +1,8 @@
 /* node functions/lib/site-after.test.js — "after the event, the site switches by itself".
 
    The server's half (lib/site-after.js): when an event is over (India's clock, an event abroad, a made-up time, no
-   end), what a publish writes on <html>, what a stored page carries when it is served, and what POST /api/register
-   refuses. The page's half (templates/_shared/rv-after.js), run as it is on the repo's small DOM (mini-dom.js) with
+   end), what a publish writes on <html>, what a stored page carries when it is served (one published before this
+   existed included: site-after-old-pages.test.js has the rest of that), and what POST /api/register refuses. The page's half (templates/_shared/rv-after.js), run as it is on the repo's small DOM (mini-dom.js) with
    a clock the test sets: before, during, one minute after the end and a year after; with and without a gallery; a
    partner button untouched; a page without the marker untouched; the dismissed line stays dismissed for the visit;
    and, with no JavaScript, the page as published. Then the wiring: the publish step, the forms runtime's question,
@@ -114,14 +114,18 @@ check('published with the switch off: marked off, no end', /<html\b[^>]*>/.exec(
 var liveView = H.publishTransform(PAGE, Object.assign({ after: true }, TOPTS, { mode: 'preview', liveView: true }));
 check('the editor\'s live view never carries it', liveView.indexOf('data-rv-after=') === -1 && liveView.indexOf('rv-after.js') === -1);
 var apiSrc = fs.readFileSync(path.join(__dirname, 'api.js'), 'utf8');
-check('a publish (direct or approved) asks for it, and records it on the event for the server\'s refusal',
+check('a publish (direct or approved) asks for it, and records on the event that its stored page carries it',
   /function liveWithShareCard[\s\S]{0,400}after: true/.test(apiSrc) && count(apiSrc, 'publishedAfter: true') === 2);
 check('a page published before forms/versions (transformed as it is served) does not ask for it',
   !/publishTransform\(html, \{\s*eventId: eventId, event: data, mode: 'live', templateId: data\.templateId[^}]*after:/.test(apiSrc));
 check('a new event made over a leftover address does not inherit it', /SHELL_STATE_FIELDS = \[[^\]]*'publishedAfter'/.test(apiSrc));
 
 /* a stored page on its way out */
-check('served: a page without the marker comes back byte for byte', S.served(plain, EV) === plain && S.served(PAGE, EV) === PAGE);
+function afterAttrsOf(page) { return (/<html\b[^>]*>/.exec(page)[0].match(/\sdata-rv-after(?:-end|-date)?="[^"]*"/g) || []).join(''); }
+check('served: a page without the marker (published before 5 Dec 2026) is given it, the end and the day as the event has them',
+  afterAttrsOf(S.served(plain, EV)) === afterAttrsOf(pub) && afterAttrsOf(pub).length > 0 && count(S.served(plain, EV), 'rv-after.js?v=' + S.RUNTIME_V) === 1);
+check('served: ...but with the switch off, or no date to switch on, it comes back byte for byte (more: site-after-old-pages.test.js)',
+  S.served(plain, OFF) === plain && S.served(PAGE, { name: 'No date yet' }) === PAGE);
 check('served: a page with the marker and an unchanged event comes back byte for byte', S.served(pub, EV) === pub);
 var later = S.served(pub, Object.assign({}, EV, { start: '2026-12-12T09:30', end: '2026-12-12T18:00' }));
 check('served: the event was moved a week after the publish: the page carries the new end (it never switches on the old day)',
@@ -132,6 +136,7 @@ check('served: the switch was turned off after the publish: the page says off at
   /<html\b[^>]*>/.exec(servedOff)[0].indexOf('data-rv-after="off"') !== -1 && servedOff.indexOf('data-rv-after-end') === -1);
 check('served: ...and on again', S.served(servedOff, EV) === pub);
 check('the page cache keeps a copy per end and switch', S.cacheKey(EV) !== S.cacheKey(OFF) && S.cacheKey(EV) !== S.cacheKey(Object.assign({}, EV, { end: '2026-12-06T18:00' })) && S.cacheKey(EV) === S.cacheKey(Object.assign({}, EV)));
+check('...and per day in words (a start moved, the end kept)', S.cacheKey(EV) !== S.cacheKey(Object.assign({}, EV, { start: '2026-12-04T09:30' })));
 check('handlePublicPage keys its cache on it and stamps the page', apiSrc.indexOf("siteAfter.cacheKey(data)") !== -1 && apiSrc.indexOf('page = siteAfter.served(page, data);') !== -1);
 
 /* =====================================================================================================
@@ -145,11 +150,12 @@ check('a year after it is still refused', S.refusal(LIVE, { counts: true }, ms('
 check('a partner enquiry and a nomination request are taken after the event', S.refusal(LIVE, { counts: true, enquiry: 'partner' }, AFTER) === '' && S.refusal(LIVE, { counts: true, enquiry: 'nominate' }, AFTER) === '');
 check('a request for an invitation to the ended event is refused', S.refusal(LIVE, { counts: false, enquiry: 'ceremony' }, AFTER) === S.ENDED_MESSAGE);
 check('a form that is not a registration (a brochure, feedback) is taken', S.refusal(LIVE, { counts: false }, AFTER) === '');
-check('an event whose site was published before this existed is not refused', S.refusal(Object.assign({}, EV, { published: true }), { counts: true }, AFTER) === '');
+check('an event whose site was published before this existed is refused too (its page switches as it is served)', S.refusal(Object.assign({}, EV, { published: true }), { counts: true }, AFTER) === S.ENDED_MESSAGE);
+check('an event that is not published is not this check\'s to refuse (POST /api/register turns it away first)', S.refusal(Object.assign({}, EV, { publishedAfter: true }), { counts: true }, AFTER) === '');
 check('the console\'s switch off: registration stays open after the event', S.refusal(Object.assign({}, LIVE, OFF), { counts: true }, AFTER) === '');
 check('abroad: refused from its own end, not India\'s',
-  S.refusal(Object.assign({ publishedAfter: true }, DUBAI), { counts: true }, ms('2027-03-10T19:29:00+05:30')) === '' &&
-  S.refusal(Object.assign({ publishedAfter: true }, DUBAI), { counts: true }, ms('2027-03-10T19:31:00+05:30')) === S.ENDED_MESSAGE);
+  S.refusal(Object.assign({ published: true }, DUBAI), { counts: true }, ms('2027-03-10T19:29:00+05:30')) === '' &&
+  S.refusal(Object.assign({ published: true }, DUBAI), { counts: true }, ms('2027-03-10T19:31:00+05:30')) === S.ENDED_MESSAGE);
 var audSrc = fs.readFileSync(path.join(__dirname, 'api-audience.js'), 'utf8');
 check('POST /api/register refuses it as it refuses a closed form (403, a code, the words), on arrival and again in the transaction',
   count(audSrc, 'siteAfter.refusal(ev, ') === 2 && count(audSrc, "registerError(403, over, 'ended')") === 2);
