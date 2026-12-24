@@ -353,6 +353,14 @@ var hooks = require('./api')._testHooks;
 })();
 
 /* ===================== 6. the four real templates ===================== */
+/* every closing section of the page (FAQs, contact, about, the footer) comes after the place at */
+function closesAfter(html, at) {
+  var re = /<(section|footer)\b[^>]*data-rv-section="([^"]+)"/g, m, ok = true;
+  while ((m = re.exec(html))) {
+    if (m[1] === 'footer' || /(^|-)(faqs?|contact|contact-us|about-us|footer)($|-)/.test(m[2])) { if (m.index < at && !/^auto-/.test(m[2])) ok = false; }
+  }
+  return ok;
+}
 (function () {
   var REAL = ['tech500', 'retail-leadership-summit', 'cx-leaders-forum', 'making-ai-work'];
   var EV = { name: 'QA Summit 2027', start: '2027-06-22T09:00', end: '2027-06-24T18:00', venue: 'Grand Hyatt', city: 'Mumbai' };
@@ -364,18 +372,33 @@ var hooks = require('./api')._testHooks;
       return fs.readFileSync(f, 'utf8').replace(/^(\s*(?:<!--[\s\S]*?-->\s*)*)<([a-z]+)/i, function (a, lead, tag) { return lead + '<' + tag + ' data-rv-section="' + s.id + '"'; });
     }).join('\n');
     var page = '<!DOCTYPE html><html><head><title>t</title></head><body>\n<header data-rv-section="nav"></header>\n' + body + '\n<footer data-rv-section="footer"></footer></body></html>';
-    var r = SR.renderRecords(page, rows(THREE, DAYS3), { templateId: tpl, event: EV });
-    check('6.' + tpl + ' its own sections drawn from the event\'s records carry none of the marks', r.html.indexOf('data-rv-start') === -1 && r.html.indexOf('data-rv-room') === -1 && r.html.indexOf('data-rv-agenda') === -1);
-    var out = hooks.publishTransform(r.html, { eventId: 'qa-real', event: EV, mode: 'live', templateId: tpl });
-    check('6.' + tpl + ' its published page loads no agenda runtime', out.indexOf('rv-agenda') === -1 && out.indexOf('"agenda":{') === -1);
-    var p = pageOf(r.html.replace('</body>', config({ start: '2027-06-22', end: '2027-06-24' })), ist('2027-06-23', '09:40'));
+    /* none of the four has an agenda of its own: with no sessions in Content none is added, and nothing is marked */
+    var bare = SR.renderRecords(page, rows([], []), { templateId: tpl, event: EV });
+    check('6.' + tpl + ' with no sessions: no Agenda section is added, and its own sections carry none of the marks',
+      bare.added.length === 0 && bare.html.indexOf('data-rv-auto="sessions"') === -1 && bare.html.indexOf('data-rv-start') === -1 && bare.html.indexOf('data-rv-room') === -1 && bare.html.indexOf('data-rv-agenda') === -1);
+    var bareOut = hooks.publishTransform(bare.html, { eventId: 'qa-real', event: EV, mode: 'live', templateId: tpl });
+    check('6.' + tpl + ' …its published page loads no agenda runtime', bareOut.indexOf('rv-agenda') === -1 && bareOut.indexOf('"agenda":{') === -1);
+    var p = pageOf(bare.html.replace('</body>', config({ start: '2027-06-22', end: '2027-06-24' })), ist('2027-06-23', '09:40'));
     var was = p.doc.querySelector('body').outerHTML;
     p.refresh();
-    check('6.' + tpl + ' the runtime, were it there, leaves the page as it is', p.doc.querySelector('body').outerHTML === was && p.log.timers.length === 0);
-    /* …and the Agenda section the editor adds to it for the event's sessions is an ordinary list: it does get them */
-    var auto = SR.renderRecords(r.html.replace('<footer data-rv-section="footer">', '<section data-rv-section="auto-sessions" data-rv-auto="sessions"><div class="rva-list">' + SESSION_MODEL + '</div></section><footer data-rv-section="footer">'),
-      rows(THREE, DAYS3), { templateId: tpl, event: EV });
-    check('6.' + tpl + ' the Agenda section added to it for the event\'s sessions carries the marks', count(auto.html, 'data-rv-start="') === 6);
+    check('6.' + tpl + ' …and the runtime, were it there, leaves the page as it is', p.doc.querySelector('body').outerHTML === was && p.log.timers.length === 0);
+    /* the tester's report (24 Dec 2026): with sessions in Content the server adds the editor's own “Agenda” section
+       (site-records.js addSections, rv-auto-sections.js), drawn as that template draws its sections, and it is an
+       ordinary list: it gets the marks, and the published page the agenda runtime */
+    var r = SR.renderRecords(page, rows(THREE, DAYS3), { templateId: tpl, event: EV });
+    var look = j.design.recordSection;
+    var at = r.html.indexOf('data-rv-auto="sessions"'), sec = at === -1 ? '' : r.html.slice(r.html.lastIndexOf('<section', at), r.html.indexOf('</section>', at));
+    check('6.' + tpl + ' with sessions: the server adds the Agenda section for them by itself', r.added.join() === 'sessions' && at !== -1 &&
+      /^<section data-rv-section="auto-sessions" data-rv-auto="sessions" class="mb-medium" id="sessions" data-rv-key="auto-sessions">/.test(sec), sec.slice(0, 200));
+    check('6.' + tpl + ' …in the template\'s own look: its section, box and heading classes, its heading font', !!look && look.section === 'mb-medium' && look.wrap === 'container' && look.head === 'page_hdng4' &&
+      sec.indexOf('<div class="rva-wrap container"><div class="rva-head page_hdng4"><h2 class="rva-title">Agenda</h2></div>') !== -1 &&
+      sec.indexOf('var(' + j.design.headingFontVar + ',') !== -1, sec.slice(0, 600));
+    check('6.' + tpl + ' …before the closing sections (FAQs, contact, the footer)', SR.notShownOn && closesAfter(r.html, at), r.html.slice(at - 200, at + 50));
+    check('6.' + tpl + ' …it carries the marks, and its own sections still none', count(r.html, 'data-rv-start="') === 6 &&
+      r.html.replace(sec, '').indexOf('data-rv-start') === -1);
+    var out = hooks.publishTransform(r.html, { eventId: 'qa-real', event: EV, mode: 'live', templateId: tpl });
+    check('6.' + tpl + ' …its published page loads the agenda runtime', out.indexOf('rv-agenda') !== -1);
+    check('6.' + tpl + ' …once: drawn again, nothing changes', !SR.renderRecords(r.html, rows(THREE, DAYS3), { templateId: tpl, event: EV }).changed);
   });
 })();
 

@@ -6,6 +6,12 @@
 /* Show every scroll-reveal block at once and still (et-animate.css holds them at opacity 0 until they scroll in). */
 html[data-rv-editing] .animated{ opacity:1 !important; animation:none !important; }
 
+/* A sponsor with no logo shows its name alone, as on the live site (templates/_shared/rv-live.css): the picture with no
+   address, and a box of the card's that holds nothing but it, take no room. */
+html[data-rv-editing] [data-rv-repeat-template="partners"] img[data-rv-field="logo"]:not([src]),
+html[data-rv-editing] [data-rv-repeat-template="partners"] img[data-rv-field="logo"][src=""]{ display:none !important; }
+html[data-rv-editing] [data-rv-repeat-template="partners"] :has(> img[data-rv-field="logo"]:only-child:not([src])){ display:none !important; }
+
 html[data-rv-editing] [data-editable]{ cursor:pointer; }
 html[data-rv-editing] [data-editable]:hover{ outline:1.5px dashed #8aa; outline-offset:2px; }
 html[data-rv-editing] [data-editable].ed-selected{ outline:2px solid #ED1C24 !important; outline-offset:2px; }

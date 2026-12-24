@@ -56,7 +56,7 @@ var S = require(path.join(ROOT, 'editor-start.js'));
   check('1 five steps, in the order of the work', t.map(function (s) { return s.key; }).join() === 'words,pictures,content,form,send', t);
   check('1 the words step says how many samples are left and what their outline means', t[0].state === '7 left' && !t[0].done &&
     t[0].text === 'Click any text on the page and type over it. 7 texts are still the design’s sample, with a dashed amber outline: replace them with your event’s own, or hide their section.', t[0].text);
-  check('1 the content step says Speakers, Agenda and Sponsors open the console, marked ↗, and never promises the site shows them when the design has no section for them', /in the left bar, open the event console \(marked ↗\)\. Each shows on the site in its own section; if this design has none for it yet, the site editor adds one the next time it opens \(press Save to keep it\)\./.test(t[2].text) && !/The site shows what you add there/.test(t[2].text));
+  check('1 the content step says Speakers, Agenda and Sponsors open the console, marked ↗, and never promises the site shows them when the design has no section for them', /in the left bar, open the event console \(marked ↗\)\. Each shows on the site in its own section; if this design has none for it yet, one is added for it by itself\./.test(t[2].text) && !/The site shows what you add there/.test(t[2].text));
   check('1 the last step: Save with its keys, that the editor does not save by itself, then Send for approval…; done once saved',
     t[4].text === 'Save (⌘S) keeps your changes: the editor does not save by itself. Preview opens the site in a new tab. Send for approval… asks an approver to put it live.' && t[4].state === 'Saved' && t[4].done === true);
   var none = S.steps({ kind: 'template', samples: { words: 0, pictures: 0 }, saved: false, dirty: true });
@@ -87,7 +87,7 @@ function stage(o) {
   o = o || {};
   var store = {}, opened = [], notices = {}, cleared = [], listeners = [], helpLs = [], scrim = null, timers = [];
   if (o.seen) store['revamp.editorSteps.seen.u1'] = '1';
-  var site = { info: { savedVersion: o.saved ? 1 : 0 }, dirty: !!o.dirty, saving: false, firstSave: !!o.firstSave };
+  var site = { info: { savedVersion: o.saved ? 1 : 0 }, dirty: !!o.dirty, autoOnly: !!o.autoOnly, saving: false, firstSave: !!o.firstSave };
   var samples = { words: o.words || 0, pictures: 0, total: o.words || 0 }, shownNext = { n: 0 };
   var help = { hidden: true, attrs: {}, getAttribute: function (k) { return this.attrs[k] || null; }, setAttribute: function (k, v) { this.attrs[k] = v; },
     addEventListener: function (t, fn) { helpLs.push(fn); } };
@@ -122,6 +122,15 @@ function stage(o) {
   var html = a.opened[0] ? a.opened[0].d.bodyHtml : '';
   check('2 … five numbered steps, where the editor knows where they stand', (html.match(/<li class="ed-step/g) || []).length === 5 && html.indexOf('7 left') !== -1 && html.indexOf('>Saved<') !== -1 &&
     /These steps open again from Help, above the page\./.test(html));
+  /* NEW-1 (24 Dec 2026): only the editor's own updates on the page (a section added for the event's records, which the
+     saved site gets by itself) are not "Unsaved changes": the step says Saved, as the words under the name say
+     "Updated automatically" */
+  var au = stage({ words: 7, saved: true, dirty: true, autoOnly: true });
+  au.win.RevampEditorStart.ready(au.host);
+  au.run();
+  var auHtml = au.opened[0] ? au.opened[0].d.bodyHtml : '';
+  check('2 NEW-1 … only the editor\'s own updates on the page: the last step says Saved, never "Unsaved changes"', auHtml.indexOf('>Saved<') !== -1 && auHtml.indexOf('Unsaved changes') === -1, auHtml.slice(-600));
+  check('2 NEW-1 … the editor tells it so (siteState autoOnly)', /siteState: function \(\) \{ return \{ info: siteInfo, dirty: isDirty\(\), autoOnly: isDirty\(\) && autoOnly\(\),/.test(SRC));
   var acts = a.opened[0].d.actions;
   check('2 … with "Show the sample texts" beside "Got it" while samples are left', acts.length === 2 && acts[0].label === 'Show the sample texts' && acts[1].label === 'Got it' && acts[1].autofocus === true);
   a.opened[0].d.onClose();
@@ -311,16 +320,17 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
     /showToast\('Press Save \(' \+ saveKeys\(\) \+ '\) to keep your changes\. Nothing goes live until it is published\.'\);/.test(body('firstUnsavedNote')) && /'revamp\.editorSaveNote\.' \+ personKey\(\)/.test(body('firstUnsavedNote')));
   check('6 … never for what the editor did as it opened (a hand-off, its own touch-ups, ETB2B AI\'s hero picture)', /if \(\(!automatic \|\| editingEl\) && bootDone\) editedThisVisit = true;/.test(body('record')) &&
     /applyAiHero\(heroDraft\); \}\s*\n\s*bootDone = true;/.test(SRC));
-  /* NEW-1: a section the editor added as it opened (the console's "Open the site editor to add the “Agenda” section") is
-     unsaved work, said so — never only "Updated automatically", with no dot and nothing asked on leaving */
-  check('6 NEW-1 a section added as the page opened makes the words say "Unsaved changes" (so Save shows its dot)',
-    /var added = dirty \? addedSectionsLeft\(\) : \[\];/.test(rs) && /else if \(dirty && added\.length\) \{\s*\n\s*kind = 'warn'; text = 'Unsaved changes';/.test(rs) &&
-    rs.indexOf('else if (dirty && added.length)') < rs.indexOf('else if (dirty && autoOnly())') && /noteAddedSections\(\);/.test(rs));
-  check('6 NEW-1 … leaving asks, as for the person\'s own changes', /var added = addedUnsaved\(\);\s*\n\s*return workSafety\.unsavedWork\(\{ dirty: isDirty\(\) && \(!autoOnly\(\) \|\| added\), savedVersion: [^,]+, edited: localEdited \|\| added \}\);/.test(body('hasUnsavedWork')) &&
-    /added: canvas && addedUnsaved\(\) \? addedPhrase\(addedSectionsLeft\(\)\) : ''/.test(body('leave')));
+  /* NEW-1 (24 Dec 2026): a section the editor adds as it opens, for records the page has no place for, is one the server
+     adds to the saved site by itself too (functions/lib/site-records.js addSections): nobody has to come here and press
+     Save to keep it, so it is one of the editor's own updates — "Updated automatically", no dot, nothing asked on leaving */
+  check('6 NEW-1 a section added as the page opened is not "Unsaved changes": the editor\'s own update, like the records drawn in',
+    !/addedSectionsLeft\(\)/.test(rs) && !/added\.length/.test(rs) && /else if \(dirty && autoOnly\(\)\) \{\s*\n\s*kind = 'plain'; text = 'Updated automatically';/.test(rs) && /noteAddedSections\(\);/.test(rs));
+  check('6 NEW-1 … leaving does not ask for it: only the person\'s own work is worth the question', /return workSafety\.unsavedWork\(\{ dirty: isDirty\(\) && !autoOnly\(\), savedVersion: [^,]+, edited: localEdited \}\);/.test(body('hasUnsavedWork')) &&
+    !/added:/.test(body('leave')) && !/addedUnsaved/.test(SRC));
   check('6 NEW-1 … the kinds added are kept from the opening, and named in the automatic version\'s note', /addedAtOpening = added; return drawRecords\(added\.length > 0\);/.test(body('applySubcollectionOverlay')) &&
     /if \(addedAtOpening\.length\) noteAuto\(\[addedPhrase\(addedAtOpening\)\]\);/.test(SRC));
-  /* the line above the page, run as it is: what was added, for what, and the one step that keeps it */
+  check('6 NEW-1 … a section the side panel\'s change brings is named in that automatic update too', /if \(changed && auto\) \{\s*\n\s*var told = auto\.names\.slice\(\);\s*\n\s*if \(added\.length\) told\.push\(addedPhrase\(added\)\);/.test(SRC));
+  /* the line above the page, run as it is: what was added, for what, that the site gets it by itself, and the way to it */
   var notices = [], cleared = [];
   var N = vm.createContext({ window: { RevampRecords: { TABS: { sessions: { many: 'sessions' }, speakers: { many: 'speakers' }, faq: { many: 'FAQs' } } } }, notices: notices, cleared: cleared });
   N.RevampRecords = N.window.RevampRecords;
@@ -328,15 +338,15 @@ function h(tag, attrs, kids) { return new El(tag, attrs, kids); }
     'var addedAtOpening = [], addedNoteGone = false, addedNoteSaid = "", saving = false, firstSaveDue = false, firstSavePending = false, dirty = true, siteInfo = { savedVersion: 2 };' +
     'var onPage = {}; var canvas = { doc: { querySelector: function (s) { var k = /data-rv-auto="([a-z]+)"/.exec(s)[1]; return onPage[k] ? { classList: { contains: function () { return false; } } } : null; } } };' +
     'function isDirty() { return dirty; } function showNotice(id, o) { notices.push(o); } function clearNotice(id) { cleared.push(id); } function saveToStaging() { return Promise.resolve(); }' +
-    ['addedSectionsLeft', 'addedUnsaved', 'kindsWords', 'addedLine', 'addedPhrase', 'noteAddedSections'].map(function (n) { return body(n); }).join('\n'), N);
+    ['addedSectionsLeft', 'kindsWords', 'addedLine', 'addedPhrase', 'noteAddedSections'].map(function (n) { return body(n); }).join('\n'), N);
   vm.runInContext('addedAtOpening = ["sessions"]; onPage.sessions = true; noteAddedSections(); noteAddedSections();', N);
-  check('6 NEW-1 the line names what was added and how to keep it, once, with Show it and Save', notices.length === 1 &&
-    notices[0].text === 'An “Agenda” section was added for your sessions — press Save to keep it.' && notices[0].actions.map(function (a) { return a.label; }).join() === 'Show it,Save' && notices[0].dismissible === true, notices);
-  check('6 NEW-1 … and in the words the leave question and the saved version use', vm.runInContext('addedPhrase(["sessions"])', N) === 'the “Agenda” section added for your sessions' &&
-    vm.runInContext('addedLine(["speakers", "sessions"])', N) === '“Speakers” and “Agenda” sections were added for your speakers and sessions — press Save to keep them.' &&
-    vm.runInContext('addedLine(["faq"])', N) === 'An “FAQs” section was added for your FAQs — press Save to keep it.');
+  check('6 NEW-1 the line names what was added and that the site gets it by itself, once, with Show it (no Save to press)', notices.length === 1 &&
+    notices[0].text === 'An “Agenda” section was added for your sessions. Your site gets it by itself: change it here like any other section.' && notices[0].actions.map(function (a) { return a.label; }).join() === 'Show it' && notices[0].dismissible === true, notices);
+  check('6 NEW-1 … and in the words the saved version uses', vm.runInContext('addedPhrase(["sessions"])', N) === 'the “Agenda” section added for your sessions' &&
+    vm.runInContext('addedLine(["speakers", "sessions"])', N) === '“Speakers” and “Agenda” sections were added for your speakers and sessions. Your site gets them by itself: change them here like any other section.' &&
+    vm.runInContext('addedLine(["faq"])', N) === 'An “FAQs” section was added for your FAQs. Your site gets it by itself: change it here like any other section.');
   vm.runInContext('dirty = false; noteAddedSections();', N);
-  check('6 NEW-1 … gone once a save keeps it, and from then on it is a section like any other', cleared.indexOf('auto-sections') !== -1 && vm.runInContext('addedAtOpening.length', N) === 0 && vm.runInContext('addedUnsaved()', N) === false);
+  check('6 NEW-1 … gone once a save keeps it, and from then on it is a section like any other', cleared.indexOf('auto-sections') !== -1 && vm.runInContext('addedAtOpening.length', N) === 0);
   vm.runInContext('addedAtOpening = ["sessions"]; dirty = true; firstSaveDue = true; addedNoteSaid = ""; noteAddedSections();', N);
   check('6 NEW-1 … not said while the first save of a site Create Event just made is due (that save keeps it)', notices.length === 1, notices.length);
   var C = vm.createContext({ navigator: { platform: 'MacIntel' } });

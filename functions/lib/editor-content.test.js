@@ -292,8 +292,8 @@ step('4g', function () {
 step('4h', function () {
   /* the page could not follow, a section was added, no section for the kind */
   check('4 the line after a change: on the page', E.doneLine('speakers', 'added', 'Anita Rao', { drawn: true, added: [], placed: { speakers: true } }, false) === '“Anita Rao” added. It is on the page now.');
-  check('4 …a section added for it, with the editor\'s own "press Save"', E.doneLine('agenda', 'added', 'Keynote', { drawn: true, added: ['sessions'], placed: { sessions: true } }, false) ===
-    '“Keynote” added. A section for your sessions was added to the page — press Save to keep it.');
+  check('4 …a section added for it, on the page and on the saved site (the server adds it too: nothing to keep with Save)', E.doneLine('agenda', 'added', 'Keynote', { drawn: true, added: ['sessions'], placed: { sessions: true } }, false) ===
+    '“Keynote” added. A section for your sessions was added to the page and to your saved site.');
   check('4 …no section for the kind', E.doneLine('sponsors', 'added', 'Tata', { drawn: false, added: [], placed: {} }, false) === '“Tata” added. This page has no section for sponsors: add one with Add section.');
   check('4 …not Confirmed', E.doneLine('speakers', 'added', 'V', { drawn: false, added: [], placed: { speakers: true } }, true) === '“V” added. Not on the page: only Confirmed speakers are on the site.');
   check('4 …an imported site', /imported with its own speakers/.test(E.doneLine('speakers', 'saved', 'V', { imported: true, added: [], placed: {} }, false)));

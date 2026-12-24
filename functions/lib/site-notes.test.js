@@ -71,17 +71,29 @@ check('Sponsors with a confirmed one: nothing hidden', !n.hidden && !n.none && n
 
 n = SN.forTab('speakers', BWS, { total: 0, shown: 0 });
 check('Speakers on BWS (UX-067): no section for this edition\'s speakers, and the 49 of the previous edition said',
-  n.none === 'Your live site has no section for speakers yet, so speakers added here do not show on it until it has one. Add them here first: the next time the site editor opens, it adds a “Speakers” section for them (confirmed speakers only). Press Save there to keep it.' &&
-  n.add && n.add.name === 'Speakers' && n.add.ready === false &&
+  /* the tester's report (24 Dec 2026): the section is added by itself (site-records.js addSections): no step, no editor */
+  n.none === 'Your live site has no section for speakers yet, so speakers added here do not show on it until it has one. Add them here first: a “Speakers” section is added for them by itself (confirmed speakers only).' &&
+  !n.add &&
   !n.hidden && n.previous && n.previous.count === 49 && /also shows 49 speakers from the previous edition, in its “Previous Edition Speakers” section/.test(n.previous.text), n);
 n = SN.forTab('speakers', BWS, { total: 2, shown: 2 });
-check('Speakers added with no section for them: none of these is on the site, and opening the editor adds the section (NU-004)',
-  n.none === 'Your live site has no section for speakers yet, so these are not on it. Open the site editor: it adds a “Speakers” section for the confirmed speakers as it opens. Press Save there to keep it.' &&
-  n.add && n.add.ready === true, n);
+check('Speakers added with no section for them: none of these is on the live site yet, and the section is added by itself (NU-004, 24 Dec 2026)',
+  n.none === 'Your live site has no section for speakers yet, so these are not on it. A “Speakers” section is added for the confirmed speakers by itself: it is on your saved site, and the live site shows it once it is approved.' &&
+  !n.add, n);
+n = SN.forTab('speakers', Object.assign({}, BWS, { of: 'saved' }), { total: 2, shown: 2 });
+check('… on a site not live yet: on the saved site already', /A “Speakers” section is added for the confirmed speakers by itself: it is on your saved site\.$/.test(n.none) && !n.add, n);
+/* a section the owner took off in the site editor is never brought back by the records: there is where it comes back */
+n = SN.forTab('agenda', Object.assign({}, BWS, { places: Object.assign({}, BWS.places, { sessions: [] }), off: ['sessions'] }), { total: 3 });
+check('the agenda\'s section deleted in the site editor: said, with the way back there', n.none === 'Your live site’s “Agenda” section was deleted in the site editor, so these are not on it. To show them, add an “Agenda” section again from Add section there, then save.' &&
+  n.add && n.add.ready === true && n.add.why === 'deleted', n);
+n = SN.forTab('speakers', Object.assign({}, BWS, { hidden: ['speakers'] }), { total: 2, shown: 2 });
+check('the speakers\' section hidden in the site editor: said, with the way back there', n.none === 'Your live site’s section for speakers is hidden in the site editor, so these are not on it. Show the section there, then save.' &&
+  n.add && n.add.ready === true && n.add.why === 'hidden', n);
+n = SN.forTab('speakers', Object.assign({}, BWS, { hidden: ['speakers'] }), { total: 0, shown: 0 });
+check('… and none added yet: nothing to show, so no way offered yet', /hidden in the site editor, so speakers added here do not show on it/.test(n.none) && n.add.ready === false, n);
 n = SN.forTab('speakers', BWS, { total: 2, shown: 0 });
-check('NU-004 only invited speakers: the section comes once one is confirmed, and nothing is offered yet', /Once one of them is confirmed, the site editor adds a “Speakers” section/.test(n.none) && n.add && n.add.ready === false, n);
+check('NU-004 only invited speakers: the section comes once one is confirmed, and nothing is offered', /Once one of them is confirmed, a “Speakers” section is added for them by itself\.$/.test(n.none) && !n.add, n);
 n = SN.forTab('agenda', Object.assign({}, BWS, { places: Object.assign({}, BWS.places, { sessions: [] }) }), { total: 3 });
-check('NU-004 the agenda: the editor\'s “Agenda” section, for every session (no confirming)', /it adds an “Agenda” section for them as it opens/.test(n.none) && n.add.ready === true, n);
+check('NU-004 the agenda: the “Agenda” section, for every session (no confirming)', /An “Agenda” section is added for them by itself: it is on your saved site/.test(n.none) && !n.add, n);
 n = SN.forTab('speakers', Object.assign({}, BWS, { imported: true }), { total: 2, shown: 2 });
 check('NU-004 an imported site says it cannot show them, and offers nothing', n.none === 'Your live site was imported as one finished page, so it cannot show speakers added here.' && !n.add, n);
 n = SN.forTab('speakers', BWS, { total: 0, shown: 0 }, { award: true });
@@ -151,11 +163,14 @@ check('NEW-9 glance: while the site is not known, how many there are and nothing
   j(SN.glance('speakers', null, { total: 3, shown: 2 })) === j({ text: '2 confirmed', on: null }) && j(SN.glance('agenda', null, { total: 1 })) === j({ text: '1 session', on: null }));
 check('readiness: a hidden section is a thing to do, said', j(SN.readiness('sponsors', 0, BWS)) === j({ ok: false, text: 'None yet: the site’s “Sponsors” section is hidden until one is added' }), SN.readiness('sponsors', 0, BWS));
 check('readiness: no section for them: not a thing to get ready, and the previous edition\'s said', j(SN.readiness('speakers', 0, BWS)) === j({ ok: 'na', text: 'The site has no section for speakers; it shows 49 speakers from the previous edition' }), SN.readiness('speakers', 0, BWS));
-check('readiness: some added but no section shows them: a thing to do, with the step (NU-004)', j(SN.readiness('speakers', 1, BWS)) === j({ ok: false, text: '1 speaker, not on the site yet: open the site editor to add a “Speakers” section, then save' }), SN.readiness('speakers', 1, BWS));
+check('readiness: some added but no section shows them: a thing to do, with the step (NU-004)', j(SN.readiness('speakers', 1, BWS)) === j({ ok: false, text: '1 speaker, not on the site yet: a “Speakers” section is added for them by itself, live once approved' }), SN.readiness('speakers', 1, BWS));
 var NOPREV = Object.assign({}, BWS, { previous: [] });
 check('NU-004 readiness: no section and none added: says one comes with the first', j(SN.readiness('agenda', 0, Object.assign({}, NOPREV, { places: Object.assign({}, BWS.places, { sessions: [] }) }))) ===
-  j({ ok: 'na', text: 'The site has no section for sessions yet: add some, and the site editor adds one' }));
-check('NU-004 the Dashboard\'s "Add a speaker" says when the site has no section for them', SN.actionNote('speakers', NOPREV) === 'Your site has no Speakers section yet: add speakers, then open the site editor, which adds one' &&
+  j({ ok: 'na', text: 'The site has no section for sessions yet: add some, and one is added for them by itself' }));
+check('readiness: a section deleted in the site editor is said as that', j(SN.readiness('speakers', 1, Object.assign({}, NOPREV, { off: ['speakers'] }))) ===
+  j({ ok: false, text: '1 speaker, not on the site: its “Speakers” section was deleted in the site editor' }), SN.readiness('speakers', 1, Object.assign({}, NOPREV, { off: ['speakers'] })));
+check('NU-004 the Dashboard\'s "Add a speaker" says when the site has no section for them', SN.actionNote('speakers', NOPREV) === 'Your site has no Speakers section yet: add speakers and one is added for them by itself' &&
+  SN.actionNote('speakers', Object.assign({}, NOPREV, { off: ['speakers'] })) === 'Your site’s Speakers section was deleted: add it again in the site editor to show speakers' &&
   SN.actionNote('speakers', Object.assign({}, NOPREV, { imported: true })) === 'This imported site cannot show speakers' && SN.actionNote('speakers', null) === '' &&
   SN.actionNote('agenda', BWS) === '', [SN.actionNote('speakers', NOPREV), SN.actionNote('agenda', BWS)]);
 check('readiness: shown, with a section: ready, counted with commas', j(SN.readiness('agenda', 1200, BWS)) === j({ ok: true, text: '1,200 sessions on the site' }));
@@ -235,9 +250,11 @@ check('UX-067: the previous edition\'s note opens the editor at that section', /
   var hid = box.emptySiteLine(SN.forTab('faq', BWS, { total: 0 }));
   check('an AI site\'s hidden FAQ: the line as before, no editor link', /section is hidden until you add a question\.<\/span><\/p>$/.test(hid) && hid.indexOf('<a ') === -1, hid);
   var none = box.emptySiteLine(SN.forTab('speakers', BWS, { total: 0, shown: 0 }));
-  check('no section for speakers and none added: the line says what to do first, and offers no editor link that would add nothing (NU-004)', /Add them here first: the next time the site editor opens, it adds a “Speakers” section for them/.test(none) && none.indexOf('<a ') === -1, none);
+  check('no section for speakers and none added: the line says what to do first, and offers no editor link that would add nothing (NU-004)', /Add them here first: a “Speakers” section is added for them by itself/.test(none) && none.indexOf('<a ') === -1, none);
   var ready = box.siteCallout(SN.forTab('speakers', BWS, { total: 2, shown: 2 }), true);
-  check('NU-004 speakers added with no section: the callout offers the one step, a button to the site editor', ready.indexOf('<a class="btn btn-secondary btn-sm sn-add" href="/custom_editor.html?event=e1">Open the site editor to add the “Speakers” section</a>') !== -1, ready);
+  check('NU-004 speakers added with no section: no step to offer, as the section is added by itself (24 Dec 2026)', ready.indexOf('sn-add') === -1 && /is added for the confirmed speakers by itself/.test(ready), ready);
+  var back = box.siteCallout(SN.forTab('speakers', Object.assign({}, BWS, { off: ['speakers'] }), { total: 2, shown: 2 }), true);
+  check('… but a section deleted in the site editor: the callout offers the way back, a button to the site editor', back.indexOf('<a class="btn btn-secondary btn-sm sn-add" href="/custom_editor.html?event=e1">Open the site editor</a>') !== -1, back);
   var never = box.emptySiteLine(SN.forTab('speakers', NEVER, { total: 0, shown: 0 }));
   check('NU-004c a site never saved: the empty tab says what to do, with a button to the site editor', /has not been saved yet, so speakers added here are not on it\. Open the site editor and press Save/.test(never) &&
     never.indexOf('<a class="btn btn-secondary btn-sm sn-add" href="/custom_editor.html?event=e1">Open the site editor</a>') !== -1, never);
@@ -314,7 +331,7 @@ function text(html) { return html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&'
     /Agenda None yet: the site’s “Agenda” section is hidden until one is added To do/.test(tv) && /Sponsors None yet: the site’s “Sponsors” section is hidden until one is added To do/.test(tv), tv);
   check('Dashboard: the ready count leaves out the row with no section, and says so (NEW-11)', /Ready to publish \d of 5 ready · 1 with no section/.test(tv), (tv.match(/Ready to publish .{0,40}/) || [])[0]);
   check('NU-004 Dashboard: "Add a speaker" says the site has no section for them, and what adds one',
-    /Add a speaker Your site has no Speakers section yet: add speakers, then open the site editor, which adds one/.test(tv) && !/The line-up drives registrations/.test(tv), tv);
+    /Add a speaker Your site has no Speakers section yet: add speakers and one is added for them by itself/.test(tv) && !/The line-up drives registrations/.test(tv), tv);
   var d2 = loadDash({ ev: { id: 'x2', eventId: 'x2', name: 'X', site: { version: 1 } }, counts: { speakers: 0, agenda: 0, sponsors: 0 }, outline: null,
     words: require('../../activity-words.js'), log: [{ at: '2026-11-14T05:52:00Z', by: 'qa@x.in', action: 'updated', area: 'event', detail: 'templateId', fields: [{ field: 'templateId', before: '', after: 'gen-x2' }] }] });
   d2.D.view(d2.ctx); d2.D.wire(d2.ctx);

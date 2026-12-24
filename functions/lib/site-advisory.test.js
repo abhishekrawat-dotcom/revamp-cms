@@ -319,6 +319,29 @@ pending.push(Promise.all(pending).then(function () {
   });
 }).then(function () { helper.close(); }, function (e) { helper.close(); throw e; }));
 
+/* The tester's report (24 Dec 2026): a section is added for records the page has no place for (site-records.js
+   addSections), except where the owner took it off in the site editor. Those records are then the check before
+   Publish's last line, in plain words, with the way to the site editor — never a block. */
+pending.push(Promise.all(pending).then(function () {
+  var base = fakeFb({});
+  function coll(name) {
+    return { doc: function () { return { get: function () { return Promise.resolve({ exists: false, data: function () { return undefined; } }); }, collection: coll }; },
+      get: function () { return Promise.resolve(name === 'sessions' ? { docs: [{ id: 's1', data: function () { return { title: 'Opening keynote', start: '09:30' }; } }], empty: false, size: 1 } : { docs: [], empty: true, size: 0 }); },
+      orderBy: function () { return this; }, limit: function () { return this; }, where: function () { return this; }, select: function () { return this; } };
+  }
+  base.db = { collection: coll };
+  var P = page('<section data-rv-section="hero" id="hero"><h1>E</h1></section><template data-rv-auto-off="sessions"></template><footer data-rv-section="footer" id="footer"><p>Footer words</p></footer>', 'id="gen" class="microsite rv-generated"');
+  return Promise.all([
+    hooks.siteCheckOf(base, 'qa-n', { name: 'N', templateId: 'gen-n' }, P, { forms: FORMS, advisory: { version: 1, waitMs: 0, fetch: stubFetch } }),
+    hooks.siteCheckOf(base, 'qa-n', { name: 'N', templateId: 'gen-n' }, P, { forms: FORMS })
+  ]).then(function (r) {
+    var x = r[0].items.filter(function (i) { return i.code === 'records-not-shown'; })[0];
+    ok(x && x.level === 'warn' && x.advisory === true && !r[0].blocking && x.lines.join() === '1 session in Content › Agenda: the “Agenda” section was deleted from the site, so it is not on it.' &&
+      x.fix && x.fix[0].where === 'editor' && x.fix[0].href === '/custom_editor.html?event=qa-n&template=gen-n', 'sessions whose section was deleted in the site editor: said in the check before Publish, with the site editor', x);
+    ok(!r[1].items.some(function (i) { return i.code === 'records-not-shown'; }), '…only there (advisory), never in the gate', r[1].items.map(function (i) { return i.code; }));
+  });
+}));
+
 Promise.all(pending).then(function () {
   /* wait for every chained check */
   return new Promise(function (r) { setTimeout(r, 50); });

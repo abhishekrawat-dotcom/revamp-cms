@@ -26,10 +26,12 @@
                   then Save)
         unsaved   true when none is about a site never saved (the server read nothing: site-outline's of 'none'); the
                   tab then offers the site editor itself
-        add       null or { name, ready }: the section the site editor adds for these when it opens (editor-template-ui.js
-                  ensureAutoSections: it adds one for the records the site would show, when the page has none) —
-                  name as the editor lists it ("Speakers"); ready: true when opening the editor now adds it (there are
-                  records to show). null for an imported site, which the editor adds no section to.
+        add       null or { name, ready, why }: the site editor is the way to show these again, because their section
+                  was taken off the site there — why 'deleted' (outline.off) or 'hidden' (outline.hidden); name as the
+                  editor lists such a section ("Agenda"); ready: true when there are records to show. Otherwise null:
+                  a site with no section for these gets one by itself with the first record it can show
+                  (functions/lib/site-records.js addSections, the tester's report of 24 Dec 2026), and nobody has to
+                  open the site editor for it; an imported site never does.
         previous  null or { text, key, name, count }: the previous edition's own section of the same kind, which the
                   tab does not hold (it is part of the site's design; the site editor changes it)
      readiness(tab, shown, outline, o) -> { ok: true | false | 'na', text }
@@ -69,6 +71,7 @@
 
   function comma(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function count(n, one, many) { return comma(n) + ' ' + (n === 1 ? one : many); }
+  function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   function wordsOf(T, o) { return o && o.award && T.jury ? T.jury : T; }
 
   /* only an answer that read a page says what the site shows: none at all while it is loading or failed */
@@ -97,6 +100,14 @@
   }
   function standing(list) { return list.reduce(function (sum, p) { return sum + standsOf(p); }, 0); }
   function placesOf(outline, T) { return (outline.places[T.kind] || []).filter(function (p) { return p && p.name; }); }
+  /* the owner took the kind's section off the site in the site editor: 'deleted', 'hidden' or '' (site-outline.js off;
+     lib/api.js handleSiteOutline hidden) */
+  function takenOff(outline, T) {
+    if (outline && Array.isArray(outline.off) && outline.off.indexOf(T.kind) !== -1) return 'deleted';
+    if (outline && Array.isArray(outline.hidden) && outline.hidden.indexOf(T.kind) !== -1) return 'hidden';
+    return '';
+  }
+  function anOf(name) { return (/^(?:[AEIOU]|FAQ)/.test(name) ? 'an' : 'a') + ' “' + name + '”'; }
   function previousOf(outline, T) {
     if (!T.prev) return null;
     return (outline.previous || []).filter(function (p) { return p && p.kind === T.prev; })[0] || null;
@@ -145,15 +156,24 @@
     } else if (outline.imported) {
       /* one captured page: the site editor adds no section to it */
       out.none = out.where + ' was imported as one finished page, so it cannot show ' + W.many + ' added here.';
+    } else if (takenOff(outline, T)) {
+      /* its section was deleted or hidden in the site editor, which is where it comes back: records never bring back a
+         section the owner took off (functions/lib/site-records.js addSections) */
+      var off = takenOff(outline, T);
+      out.add = { name: T.section, ready: shown > 0, why: off };
+      out.none = (off === 'deleted' ? out.where + '’s “' + T.section + '” section was deleted in the site editor'
+        : out.where + '’s section for ' + W.many + ' is hidden in the site editor') + ', so ' + (total ? 'these are not on it. ' : W.many + ' added here do not show on it. ') +
+        (off === 'deleted' ? 'To show them, add ' + anOf(T.section) + ' section again from Add section there, then save.' : 'Show the section there, then save.');
     } else {
-      /* NU-004: said plainly where they are added, with the one step that puts them on the site: the site editor adds
-         a section for the records the site would show when it opens (editor-template-ui.js ensureAutoSections) */
-      var nm = (/^(?:[AEIOU]|FAQ)/.test(T.section) ? 'an' : 'a') + ' “' + T.section + '”';
-      out.add = { name: T.section, ready: shown > 0 };
+      /* NU-004: said plainly that nothing has to be done for them: a site with no section for these gets one by itself
+         with the first record it can show (functions/lib/site-records.js addSections — on the saved site at once, live
+         with the next approval) */
+      var nm = anOf(T.section);
       out.none = out.where + ' has no section for ' + W.many + ' yet, so ' + (total ? 'these are not on it. ' : W.many + ' added here do not show on it until it has one. ') +
-        (shown ? 'Open the site editor: it adds ' + nm + ' section for ' + (T.confirms ? 'the confirmed ' + W.many : 'them') + ' as it opens. Press Save there to keep it.'
-          : total && T.confirms ? 'Once one of them is confirmed, the site editor adds ' + nm + ' section for them when it opens; press Save there to keep it.'
-          : 'Add them here first: the next time the site editor opens, it adds ' + nm + ' section for them' + (T.confirms ? ' (confirmed ' + W.many + ' only)' : '') + '. Press Save there to keep it.');
+        (shown ? cap(nm) + ' section is added for ' + (T.confirms ? 'the confirmed ' + W.many : 'them') + ' by itself' +
+            (outline.of === 'live' ? ': it is on your saved site, and the live site shows it once it is approved.' : ': it is on your saved site.')
+          : total && T.confirms ? 'Once one of them is confirmed, ' + nm + ' section is added for them by itself.'
+          : 'Add them here first: ' + nm + ' section is added for them by itself' + (T.confirms ? ' (confirmed ' + W.many + ' only)' : '') + '.');
     }
     var p = previousOf(outline, T);
     if (p) {
@@ -191,12 +211,15 @@
       return { ok: false, text: 'None yet: the site’s ' + (sp.whole.length ? namesOf(sp.whole) + sectionsWord(sp.whole) + ' hidden'
         : namesOf(sp.list) + sectionsShow(sp.list) + ' none') + ' until one is added' };
     }
+    var off = takenOff(outline, T);
     if (shown) return { ok: false, text: outline.imported ? have + ', but this imported site cannot show them'
-      : have + ', not on the site yet: open the site editor to add ' + (/^(?:[AEIOU]|FAQ)/.test(T.section) ? 'an' : 'a') + ' “' + T.section + '” section, then save' };
+      : off === 'deleted' ? have + ', not on the site: its “' + T.section + '” section was deleted in the site editor'
+      : off === 'hidden' ? have + ', not on the site: their section is hidden in the site editor'
+      : have + ', not on the site yet: ' + anOf(T.section) + ' section is added for them by itself' + (outline.of === 'live' ? ', live once approved' : '') };
     var p = previousOf(outline, T), c = p ? Math.max(0, +p.count || 0) : 0;
     return { ok: 'na', text: 'The site has no section for ' + W.many +
       (p ? '; it shows ' + (c ? count(c, PREV_WORDS[T.prev][0], PREV_WORDS[T.prev][1]) : PREV_WORDS[T.prev][1]) + ' from the previous edition'
-        : outline.imported ? '' : ' yet: add some, and the site editor adds one') };
+        : outline.imported ? '' : off ? ': it was taken off in the site editor' : ' yet: add some, and one is added for them by itself') };
   }
 
   /* The line under the Dashboard's "Add a speaker" (NU-004): with no section on the site to show them, adding one
@@ -206,8 +229,11 @@
     if (T && unsaved(outline) && !outline.imported) return 'Your site is not saved yet: open the site editor and press Save, then the ' + wordsOf(T, o).many + ' you add show on it';
     if (!T || !known(outline) || placesOf(outline, T).length) return '';
     var W = wordsOf(T, o);
-    return outline.imported ? 'This imported site cannot show ' + W.many
-      : 'Your site has no ' + T.section + ' section yet: add ' + W.many + ', then open the site editor, which adds one';
+    if (outline.imported) return 'This imported site cannot show ' + W.many;
+    var off = takenOff(outline, T);
+    return off === 'deleted' ? 'Your site’s ' + T.section + ' section was deleted: add it again in the site editor to show ' + W.many
+      : off === 'hidden' ? 'Your site’s section for ' + W.many + ' is hidden: show it in the site editor to show them'
+      : 'Your site has no ' + T.section + ' section yet: add ' + W.many + ' and one is added for them by itself';
   }
 
   /* The count beside "Order at a glance" (NEW-9): "on site" only for a section that shows them. n as for forTab. */

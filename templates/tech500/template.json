@@ -14,6 +14,7 @@
   "design": {
     "notes": "What the editor's theme controls act on. headingFontVar = the variable most headings read (the event theme sets --heading-font-family-v2 = Fraunces; --heading-font-family = Playfair is only for a few labels). headings/buttons/cards = selectors for the heading, corner-radius controls. swatches = theme colours offered besides the template's own.",
     "headingFontVar": "--heading-font-family-v2",
+    "recordSection": { "section": "mb-medium", "wrap": "container", "head": "page_hdng4" },
     "headings": ".page_hdng2 h2, .page_hdng4 h1, .page_hdng4 h2, .page_hdng5 h1, .page_hdng5 h2",
     "buttons": "a.book-btn, .agenda-cta, .strategic-influence-btn",
     "cards": ".why-now-card, .agenda-card, .summit-spotlight-card, .power-chain-insight, .contacts .contact-box-wrapper .contact-box",

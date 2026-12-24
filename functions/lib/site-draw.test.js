@@ -322,8 +322,9 @@ Object.keys(TEMPLATES).forEach(function (tpl) {
   var siteRec = read('functions/lib/api.js');
   check('7.1 every draw of the saved site (a save, a Content or Basics change, a request for approval) is given the template and the event',
     /* …and the event's testimonials (withTestimonials: the one list, kept with the event's search settings) */
-    /siteRecords\.renderRecords\(pageHtml, withTestimonials\(got\[2\], data\) \|\| \{\}, \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
-    /siteRecords\.renderRecords\(page, withTestimonials\(got\[1\], data\), \{ templateId: templateId, event: data \}\)/.test(siteRec) &&
+    /* …and the kinds hidden in the editor (its saved state), so a section for them is not added again (addSections) */
+    /siteRecords\.renderRecords\(pageHtml, withTestimonials\(got\[2\], data\) \|\| \{\}, \{ templateId: templateId, event: data, hidden: siteRecords\.hiddenKinds\(body\.snapshot, templateId\) \}\)/.test(siteRec) &&
+    /siteRecords\.renderRecords\(page, withTestimonials\(got\[1\], data\), \{ templateId: templateId, event: data, hidden: got\[2\] \}\)/.test(siteRec) &&
     /var RECORD_RESOURCES = \['speakers', 'sessions', 'agenda-groups', 'faqs', 'partners', 'partner-tiers', 'contacts', 'gallery'\];/.test(siteRec));
 
   check('7.2 a rename keeps the name it replaces (previousNames, newest first, at most 10), which the top bar and footer follow',

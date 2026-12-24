@@ -409,10 +409,15 @@ function render(text, unit, out) {
   return ok ? res + escText(text.slice(last)) : null;
 }
 /* dict: { key: { t } | 'text' }. -> { html, applied, missing: [keys with no entry, each once] }
-   opts.protect as extract's. A text with no entry stays as the main language has it. */
+   opts.protect as extract's. A text with no entry stays as the main language has it — except the heading of a section
+   the site gets by itself for the event's records ("Agenda", "Our Partners": templates/_shared/rv-auto-sections.js),
+   which shows in the product's own words for opts.lang until the dictionary has words of its own for it: a section the
+   server added after the site was translated is never left with an English heading on a Hindi page. */
+var AUTO_SECTIONS = require('../../templates/_shared/rv-auto-sections.js');
 function apply(html, dict, kit, opts) {
   html = String(html == null ? '' : html);
   dict = dict || {};
+  var lang = opts && opts.lang ? String(opts.lang) : '';
   var ex = extract(html, kit, opts), tokens = ex.tokens;
   var out = tokens.map(function (t) { return html.slice(t.s, t.e); });
   var applied = 0, missing = [], miss = {}, formMap = {}, formAt = -1;
@@ -423,7 +428,8 @@ function apply(html, dict, kit, opts) {
   function entry(key) {
     var e = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : null;
     var t = e && typeof e === 'object' ? e.t : e;
-    return typeof t === 'string' && t ? t : null;
+    if (typeof t === 'string' && t) return t;
+    return (lang && AUTO_SECTIONS.builtIn(key, lang)) || null;
   }
   function noted(key) { if (!miss[key]) { miss[key] = 1; missing.push(key); } }
   /* attributes and the title first: a text's marks are then written with them in */

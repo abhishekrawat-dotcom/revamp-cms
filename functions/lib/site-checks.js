@@ -235,9 +235,13 @@ function placeOf(c) {
   return name === 'Page' && c.chrome ? (c.chrome === 'footer' ? 'Footer' : 'Header') : name;
 }
 
-/* the sections the site editor adds for the event's records when it opens (editor-template-ui.js AUTO_SECTIONS:
-   data-rv-section="auto-<kind>"), by the names it lists them under */
-var AUTO_NAMES = { speakers: 'Speakers', sessions: 'Agenda', partners: 'Partners', glimpses: 'Gallery', faq: 'FAQs', contact: 'Contact', testimonials: 'What people say' };
+/* the sections the event's records bring with them (templates/_shared/rv-auto-sections.js, the one copy the site editor
+   and the server share: data-rv-section="auto-<kind>"), by the names the editor lists them under */
+var AUTO_NAMES = (function () {
+  var S = require('../../templates/_shared/rv-auto-sections.js').SECTIONS, out = {};
+  Object.keys(S).forEach(function (k) { out[k] = S[k].name; });
+  return out;
+})();
 function own(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
 /* a section's id as a name: what the editor shows for a section its design gives no name of its own */
 function idWords(id) {

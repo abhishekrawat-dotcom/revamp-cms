@@ -4315,7 +4315,7 @@ function handleSitePut(req, res) {
         beforeSnapshot = got[1];
         /* today's records, and the event's name, date and place as Basics hold them (records that could not be read
            are left as the editor drew them) */
-        pageHtml = siteRecords.renderRecords(pageHtml, withTestimonials(got[2], data) || {}, { templateId: templateId, event: data }).html;
+        pageHtml = siteRecords.renderRecords(pageHtml, withTestimonials(got[2], data) || {}, { templateId: templateId, event: data, hidden: siteRecords.hiddenKinds(body.snapshot, templateId) }).html;
         var same = beforeHtml != null && pageHtml === beforeHtml && (automatic || snapshotText === beforeSnapshot);
         if (!same && automatic && beforeHtml != null) {
           var seen = [];
@@ -5602,6 +5602,30 @@ function testimonialRows(data) {
   return Array.isArray(list) ? list.filter(isPlainObject) : [];
 }
 function withTestimonials(rows, data) { return rows ? Object.assign({}, rows, { testimonials: testimonialRows(data) }) : rows; }
+/* The kinds of record the sections hidden in the site editor show (they are left out of the saved page, so they are read
+   from the editor's state beside it): no section is added for them (site-records.js hiddenKinds). [] when there is no
+   state, or it cannot be read. -> Promise<[kind]> */
+function hiddenKindsOf(fb, eventId, templateId) {
+  return readObject(fb, sitePath(eventId, 'snapshot.json')).then(function (text) {
+    return text == null ? [] : siteRecords.hiddenKinds(JSON.parse(text), templateId);
+  }).then(null, function (err) {
+    console.error('api: the hidden sections of ' + eventId + ' could not be read — ' + (err && err.message));
+    return [];
+  });
+}
+/* For the check before Publish: the records in Content the saved site does not show and gets no section for — its
+   section deleted or hidden, or an imported page (site-records.js notShownItem). -> Promise<item | null>, never rejects */
+function recordsNotShownItem(fb, eventId, data, page) {
+  var templateId = (data.site && data.site.templateId) || data.templateId || null;
+  return Promise.all([readRecordRows(fb, eventId), hiddenKindsOf(fb, eventId, templateId)]).then(function (r) {
+    var item = siteRecords.notShownItem(siteRecords.notShownOn(page, r[0], { templateId: templateId, event: data, hidden: r[1] }));
+    if (item && !/^imported-/.test(String(templateId || ''))) item.fix = [siteAdvisory.editorFix(eventId, data, '', '')];
+    return item;
+  }).then(null, function (err) {
+    console.error('api: the records not on the site of ' + eventId + ' could not be read — ' + (err && err.message));
+    return null;
+  });
+}
 /* GET /api/event/testimonials?eventId= -> { items }: that list, as every Content resource is listed (the site editor
    asks for it to draw the section). It is written with the event's settings (PATCH /api/event, settings.seo), the
    one way it has always been written: nothing else is accepted here. */
@@ -5635,14 +5659,17 @@ function stageContent(fb, eventId, decoded, opts) {
     if (!siteVersionOf(data)) return { notSaved: true, published: data.published === true };
     return acquireSiteLock(fb, eventId, token, null).then(function (data) {
       var site = data.site || {}, current = siteVersionOf(data), templateId = site.templateId || data.templateId || null;
-      var answer = { version: current, staged: false, summary: '', items: [], unplaced: [], needsEditor: [],
+      var answer = { version: current, staged: false, summary: '', items: [], unplaced: [], needsEditor: [], added: [], notShown: [],
         published: data.published === true, publishedVersion: data.published === true ? (+data.publishedVersion || 0) : 0 };
-      return Promise.all([readObject(fb, sitePath(eventId, 'page.html')), readRecordRows(fb, eventId)]).then(function (got) {
+      return Promise.all([readObject(fb, sitePath(eventId, 'page.html')), readRecordRows(fb, eventId), hiddenKindsOf(fb, eventId, templateId)]).then(function (got) {
         var page = got[0];
         if (page == null) throw httpError(409, 'The saved site could not be found. Open the site editor and save it again.', { code: 'site-not-saved' });
+        /* a kind with records and no place on the page gets its section here (site-records.js addSections) */
         var drawn = opts && typeof opts.transform === 'function' ? opts.transform(page, data)
-          : siteRecords.renderRecords(page, withTestimonials(got[1], data), { templateId: templateId, event: data });
+          : siteRecords.renderRecords(page, withTestimonials(got[1], data), { templateId: templateId, event: data, hidden: got[2] });
         answer.unplaced = drawn.unplaced || [];
+        answer.added = drawn.added || [];
+        answer.notShown = drawn.notShown || [];
         var items = [];
         if (drawn.changed) { try { items = diffPages(page, drawn.html); } catch (e) { items = [{ type: 'unknown' }]; } }
         /* nothing a visitor would see (a page that only gains its records' ids): no new version */
@@ -6554,6 +6581,11 @@ function siteCheckOf(fb, eventId, data, html, opts) {
     console.error('api: the check before Publish of ' + eventId + ' failed — ' + (err && err.message));
     return null;
   }) : Promise.resolve(null);
+  /* ...its last line: the records in Content the site does not show, and why (a section deleted or hidden in the site
+     editor, an imported page: recordsNotShownItem) */
+  if (opts.advisory) adv = Promise.all([adv, recordsNotShownItem(fb, eventId, data, page)]).then(function (r) {
+    return r[1] ? Object.assign({ items: [], pending: 0 }, r[0] || {}, { items: ((r[0] && r[0].items) || []).concat([r[1]]) }) : r[0];
+  });
   /* the places to put right what the check finds (the site editor at a section, the console at a tab) */
   function inEditor(places) { return siteAdvisory.sectionFixes(eventId, data, places || []); }
   function placesOf(list) { var out = []; (list || []).forEach(function (h) { out = out.concat(h.places || []); }); return out; }
@@ -6856,10 +6888,11 @@ function handleSiteOutline(req, res) {
              section does with no records (site-outline.js placeState) */
           var o = siteOutline.outline(html, namedKit(data), contentMapFor(templateId), { redrawn: LIVE_RUNTIME_PRESENT });
           var design = aiDesignOf(data.designPlan);
-          return sameStoredPicture(fb, o.logo, design ? String(design.logoUnitUrl || '') : '').then(function (same) {
+          /* hidden: the kinds whose section is hidden in the site editor, which get no section by themselves */
+          return Promise.all([sameStoredPicture(fb, o.logo, design ? String(design.logoUnitUrl || '') : ''), hiddenKindsOf(fb, eventId, templateId)]).then(function (got) {
             /* imported: one captured page, which the site editor adds no section to (edit-event-site-notes.js says so) */
-            sendJson(res, 200, { eventId: eventId, of: reads[i][0], version: reads[i][2], places: o.places, previous: o.previous, logo: o.logo, logoIsUnit: same,
-              imported: /^imported-/.test(templateId) });
+            sendJson(res, 200, { eventId: eventId, of: reads[i][0], version: reads[i][2], places: o.places, previous: o.previous, logo: o.logo, logoIsUnit: got[0],
+              imported: /^imported-/.test(templateId), off: o.off || [], hidden: got[1] });
           });
         });
       }

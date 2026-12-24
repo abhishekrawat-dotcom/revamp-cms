@@ -13,6 +13,7 @@
   "design": {
     "notes": "What the editor's theme controls act on. SangBleu Versailles isn't a real Google Font (the live page's own fonts.googleapis.com link for it 404s) — it's self-hosted, declared with @font-face in theme.css, so headingFontVar still names the CSS variable the design's headings read, same shape as TECH500's. headings/buttons/cards = selectors for the heading/corner-radius controls. swatches = theme colours offered besides the template's own.",
     "headingFontVar": "--heading-font-family",
+    "recordSection": { "section": "mb-medium", "wrap": "container", "head": "page_hdng4" },
     "headings": ".page_hdng2 h2, .page_hdng4 h1, .page_hdng4 h2, .page_hdng5 h1, .page_hdng5 h2",
     "buttons": "a.book-btn",
     "cards": ".stack-card, .conventions-grid li, .contact-box, .faq-item, .speaker-card, .quote-card",
